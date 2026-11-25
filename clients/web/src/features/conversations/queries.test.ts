@@ -5,7 +5,9 @@ import {
   flattenConversationEvents,
   flattenConversations,
   formatRelativeTime,
+  groupConversationsByRecency,
   mergeConversationEvents,
+  takeConversationGroups,
 } from "@/features/conversations/queries";
 import {
   buildConversationListUrl,
@@ -18,6 +20,7 @@ const conversation: Conversation = {
   user_id: "user_1",
   title: "Article 21 research",
   is_active: true,
+  memory_disabled: false,
   created_at: "2026-09-15T10:00:00Z",
   updated_at: "2026-09-15T10:00:00Z",
 };
@@ -41,6 +44,24 @@ describe("conversation API helpers", () => {
     });
 
     expect(event.metadata).toEqual({ agents: ["legal"] });
+  });
+
+  it("copies top-level message citations onto metadata", () => {
+    const event = normalizeConversationEvent({
+      id: "evt_2",
+      conversation_id: "conv_1",
+      parent_event_id: "evt_1",
+      role: "assistant",
+      content: "Answer",
+      metadata: { agents: ["legal"] },
+      citations: [{ title: "Art. 21", source: "Constitution" }],
+      sources: [{ title: "Constitution" }],
+      created_at: "2026-09-15T10:00:00Z",
+    });
+    expect(event.metadata.citations).toEqual([
+      { title: "Art. 21", source: "Constitution" },
+    ]);
+    expect(event.metadata.sources).toEqual([{ title: "Constitution" }]);
   });
 });
 
@@ -102,5 +123,113 @@ describe("conversation query helpers", () => {
     const now = new Date("2026-09-15T10:00:00Z").getTime();
     expect(formatRelativeTime("2026-09-15T09:58:00Z", now)).toBe("2m");
     expect(formatRelativeTime("2026-09-14T10:00:00Z", now)).toBe("1d");
+  });
+
+  it("groups local calendar days and leaves today and past-week items unlabeled", () => {
+    const now = new Date("2026-09-15T12:00:00").getTime();
+    const item = (id: string, updated_at: string): Conversation => ({
+      ...conversation,
+      id,
+      updated_at,
+    });
+    const groups = groupConversationsByRecency(
+      [
+        item("today", "2026-09-15T11:00:00"),
+        item("yesterday", "2026-09-14T11:00:00"),
+        item("week", "2026-09-10T11:00:00"),
+        item("week-cutoff", "2026-09-09T11:00:00"),
+        item("older-week", "2026-09-08T11:00:00"),
+        item("former-month", "2026-08-25T11:00:00"),
+      ],
+      now,
+    );
+    expect(groups.map((group) => group.group)).toEqual([
+      "today",
+      "yesterday",
+      "week",
+      "older",
+    ]);
+    expect(groups.map((group) => group.label)).toEqual([
+      null,
+      "Yesterday",
+      "Previous 7 days",
+      null,
+    ]);
+    expect(
+      groups
+        .find((group) => group.group === "week")
+        ?.items.map((row) => row.id),
+    ).toEqual(["week", "week-cutoff"]);
+    expect(
+      groups
+        .find((group) => group.group === "older")
+        ?.items.map((row) => row.id),
+    ).toEqual(["older-week", "former-month"]);
+  });
+
+  it("omits empty buckets and uses the caller's local calendar date around midnight", () => {
+    const now = new Date(2026, 8, 15, 0, 10).getTime();
+    const item = (id: string, updated_at: string): Conversation => ({
+      ...conversation,
+      id,
+      updated_at,
+    });
+    const groups = groupConversationsByRecency(
+      [
+        item("before-midnight", new Date(2026, 8, 14, 23, 59).toISOString()),
+        item("after-midnight", new Date(2026, 8, 15, 0, 1).toISOString()),
+      ],
+      now,
+    );
+    expect(groups.map((group) => group.label)).toEqual([null, "Yesterday"]);
+    expect(groupConversationsByRecency([], now)).toEqual([]);
+  });
+
+  it("limits grouped history across recency headers", () => {
+    const now = new Date("2026-09-15T12:00:00").getTime();
+    const item = (id: string, updated_at: string): Conversation => ({
+      ...conversation,
+      id,
+      updated_at,
+    });
+    const groups = groupConversationsByRecency(
+      [
+        item("today-1", "2026-09-15T11:00:00"),
+        item("today-2", "2026-09-15T10:00:00"),
+        item("yesterday", "2026-09-14T11:00:00"),
+        item("week", "2026-09-10T11:00:00"),
+      ],
+      now,
+    );
+    const limited = takeConversationGroups(groups, 3);
+    expect(limited.map((group) => [group.label, group.items.length])).toEqual([
+      [null, 2],
+      ["Yesterday", 1],
+    ]);
+    expect(takeConversationGroups(groups, 0)).toEqual([]);
+  });
+
+  it("uses the browser local timezone when UTC midnight and local midnight differ", () => {
+    const originalTimezone = process.env.TZ;
+    process.env.TZ = "America/Los_Angeles";
+    try {
+      const now = new Date("2026-09-15T07:10:00Z").getTime();
+      const item = (id: string, updated_at: string): Conversation => ({
+        ...conversation,
+        id,
+        updated_at,
+      });
+      const groups = groupConversationsByRecency(
+        [
+          item("local-yesterday", "2026-09-15T06:59:00Z"),
+          item("local-today", "2026-09-15T07:01:00Z"),
+        ],
+        now,
+      );
+      expect(groups.map((group) => group.label)).toEqual([null, "Yesterday"]);
+    } finally {
+      if (originalTimezone === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTimezone;
+    }
   });
 });
