@@ -10,7 +10,7 @@ html {
 }
 
 body {
-  min-height: 100vh;
+  min-height: 100dvh;
   margin: 0;
   background: hsl(var(--background));
   color: hsl(var(--foreground));
@@ -48,4 +48,35 @@ select {
 .markdown-code {
   color: hsl(var(--code-foreground));
   background: hsl(var(--code));
+}
+
+.sidebar-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.sidebar-scroll:hover,
+.sidebar-scroll:focus-within,
+.sidebar-scroll[data-scrolling="true"] {
+  scrollbar-color: hsl(var(--sidebar-muted) / 0.75) transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  width: 0.5rem;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.sidebar-scroll:hover::-webkit-scrollbar-thumb,
+.sidebar-scroll:focus-within::-webkit-scrollbar-thumb,
+.sidebar-scroll[data-scrolling="true"]::-webkit-scrollbar-thumb {
+  background: hsl(var(--sidebar-muted) / 0.55);
 }

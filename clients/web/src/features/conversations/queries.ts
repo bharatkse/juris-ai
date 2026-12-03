@@ -14,7 +14,7 @@ import {
   getConversation,
   listConversationEvents,
   listConversations,
-  renameConversation,
+  setConversationMemoryDisabled,
 } from "@/features/conversations/api";
 import type {
   Conversation,
@@ -33,7 +33,8 @@ export const conversationKeys = {
   detail: (id: string) => [...conversationKeys.all, "detail", id] as const,
   history: (id: string) => [...conversationKeys.all, "history", id] as const,
   answers: (id: string) => [...conversationKeys.all, "answers", id] as const,
-  approvals: (id: string) => [...conversationKeys.all, "approvals", id] as const,
+  approvals: (id: string) =>
+    [...conversationKeys.all, "approvals", id] as const,
 };
 
 export function flattenConversations(
@@ -84,10 +85,89 @@ export function mergeConversationEvents(
   );
 }
 
-export function formatRelativeTime(
-  isoDate: string,
+export type RecencyGroup = "today" | "yesterday" | "week" | "older";
+
+export const RECENCY_LABELS: Record<RecencyGroup, string | null> = {
+  today: null,
+  yesterday: "Yesterday",
+  week: "Previous 7 days",
+  older: null,
+};
+
+export const RECENCY_ORDER: RecencyGroup[] = [
+  "today",
+  "yesterday",
+  "week",
+  "older",
+];
+
+export function recencyGroup(isoDate: string, now = Date.now()): RecencyGroup {
+  const timestamp = new Date(isoDate).getTime();
+  if (!Number.isFinite(timestamp)) {
+    return "older";
+  }
+  const current = new Date(now);
+  const date = new Date(timestamp);
+  const dayDelta = Math.round(
+    (Date.UTC(current.getFullYear(), current.getMonth(), current.getDate()) -
+      Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) /
+      86_400_000,
+  );
+  if (dayDelta <= 0) return "today";
+  if (dayDelta === 1) return "yesterday";
+  if (dayDelta < 7) return "week";
+  return "older";
+}
+
+export function groupConversationsByRecency(
+  conversations: readonly Conversation[],
   now = Date.now(),
-): string {
+): Array<{ group: RecencyGroup; label: string | null; items: Conversation[] }> {
+  const buckets: Record<RecencyGroup, Conversation[]> = {
+    today: [],
+    yesterday: [],
+    week: [],
+    older: [],
+  };
+  for (const conversation of conversations) {
+    buckets[recencyGroup(conversation.updated_at, now)].push(conversation);
+  }
+  return RECENCY_ORDER.filter((group) => buckets[group].length).map(
+    (group) => ({
+      group,
+      label: RECENCY_LABELS[group],
+      items: buckets[group],
+    }),
+  );
+}
+
+export type RecencyBucket = {
+  group: RecencyGroup;
+  label: string | null;
+  items: Conversation[];
+};
+
+export function takeConversationGroups(
+  groups: readonly RecencyBucket[],
+  limit: number,
+): RecencyBucket[] {
+  if (limit < 0) return [];
+  let remaining = limit;
+  const next: RecencyBucket[] = [];
+  for (const group of groups) {
+    if (remaining <= 0) break;
+    const items = group.items.slice(0, remaining);
+    remaining -= items.length;
+    next.push({ ...group, items });
+  }
+  return next;
+}
+
+export function isListedConversation(conversation: Conversation): boolean {
+  return conversation.title.trim().length > 0;
+}
+
+export function formatRelativeTime(isoDate: string, now = Date.now()): string {
   const timestamp = new Date(isoDate).getTime();
   if (!Number.isFinite(timestamp)) {
     return "";
@@ -148,10 +228,7 @@ async function loadHistoryPage(
     return first;
   }
 
-  const latestOffset = Math.max(
-    0,
-    first.pagination.total - HISTORY_PAGE_SIZE,
-  );
+  const latestOffset = Math.max(0, first.pagination.total - HISTORY_PAGE_SIZE);
   return listConversationEvents(id, latestOffset, HISTORY_PAGE_SIZE, signal);
 }
 
@@ -202,31 +279,36 @@ export function useCreateConversation() {
   });
 }
 
-export function useRenameConversation() {
+export function useSetConversationMemory() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, title }: { id: string; title: string }) =>
-      renameConversation(id, title),
+    mutationFn: ({
+      id,
+      memoryDisabled,
+    }: {
+      id: string;
+      memoryDisabled: boolean;
+    }) => setConversationMemoryDisabled(id, memoryDisabled),
     onSuccess: (conversation) => {
       queryClient.setQueryData(
         conversationKeys.detail(conversation.id),
         conversation,
       );
-      queryClient.setQueryData<
-        InfiniteData<Paginated<Conversation>, number>
-      >(conversationKeys.list(), (current) =>
-        current
-          ? {
-              ...current,
-              pages: current.pages.map((page) => ({
-                ...page,
-                items: page.items.map((item) =>
-                  item.id === conversation.id ? conversation : item,
-                ),
-              })),
-            }
-          : current,
+      queryClient.setQueryData<InfiniteData<Paginated<Conversation>, number>>(
+        conversationKeys.list(),
+        (current) =>
+          current
+            ? {
+                ...current,
+                pages: current.pages.map((page) => ({
+                  ...page,
+                  items: page.items.map((item) =>
+                    item.id === conversation.id ? conversation : item,
+                  ),
+                })),
+              }
+            : current,
       );
     },
   });
@@ -242,22 +324,22 @@ export function useArchiveConversation() {
       queryClient.removeQueries({ queryKey: conversationKeys.history(id) });
       queryClient.removeQueries({ queryKey: conversationKeys.answers(id) });
       queryClient.removeQueries({ queryKey: conversationKeys.approvals(id) });
-      queryClient.setQueryData<
-        InfiniteData<Paginated<Conversation>, number>
-      >(conversationKeys.list(), (current) =>
-        current
-          ? {
-              ...current,
-              pages: current.pages.map((page) => ({
-                ...page,
-                items: page.items.filter((item) => item.id !== id),
-                pagination: {
-                  ...page.pagination,
-                  total: Math.max(0, page.pagination.total - 1),
-                },
-              })),
-            }
-          : current,
+      queryClient.setQueryData<InfiniteData<Paginated<Conversation>, number>>(
+        conversationKeys.list(),
+        (current) =>
+          current
+            ? {
+                ...current,
+                pages: current.pages.map((page) => ({
+                  ...page,
+                  items: page.items.filter((item) => item.id !== id),
+                  pagination: {
+                    ...page.pagination,
+                    total: Math.max(0, page.pagination.total - 1),
+                  },
+                })),
+              }
+            : current,
       );
       void queryClient.invalidateQueries({ queryKey: conversationKeys.list() });
     },

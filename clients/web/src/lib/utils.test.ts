@@ -7,6 +7,8 @@ describe("getSafeNextPath", () => {
     expect(getSafeNextPath("/app/c/conv_123?source=login")).toBe(
       "/app/c/conv_123?source=login",
     );
+    expect(getSafeNextPath("/settings/memory")).toBe("/settings/memory");
+    expect(getSafeNextPath("/projects/abc")).toBe("/projects/abc");
   });
 
   it.each([
@@ -26,7 +28,7 @@ describe("utility helpers", () => {
   });
 
   it("builds initials with an email fallback", () => {
-    expect(getInitials("Amit", "Vishvakarma", "amit@example.com")).toBe("AV");
+    expect(getInitials("Bharat", "Kumar", "bharat@example.com")).toBe("BK");
     expect(getInitials(null, null, "jurist@example.com")).toBe("J");
   });
 });

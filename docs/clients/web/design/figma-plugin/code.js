@@ -1089,7 +1089,7 @@
     nodes.push(
       componentFrom("UserMenu", (component) =>
         append(component, [
-          iconLabel("AV", "Amit Vishvakarma", C.ink950),
+          iconLabel("BK", "Bharat Kumar", C.ink950),
           divider(220),
           iconLabel("⚙", "Settings"),
           iconLabel("↪", "Log out", C.danger600),
@@ -1186,7 +1186,7 @@
     append(node, [
       text(titleValue, "H2", C.ink950),
       spacer(),
-      iconLabel("AV", "Amit", C.ink950),
+      iconLabel("BK", "Bharat", C.ink950),
     ]);
     const settings = node.children[node.children.length - 1];
     settings.name = "Hotspot / UserMenu Settings";
@@ -1248,7 +1248,7 @@
     append(node, [
       spacer(),
       divider(228),
-      iconLabel("AV", "Amit Vishvakarma", C.paper0),
+      iconLabel("BK", "Bharat Kumar", C.paper0),
     ]);
     return node;
   }
@@ -1570,8 +1570,8 @@
     append(profile, text("Profile", "H2", C.ink950));
     const rowOne = autoFrame("Profile names", { direction: "HORIZONTAL", gap: 12, fill: null });
     append(rowOne, [
-      field("First name", "Amit", "default", 260),
-      field("Last name", "Vishvakarma", "default", 260),
+      field("First name", "Bharat", "default", 260),
+      field("Last name", "Kumar", "default", 260),
     ]);
     const rowTwo = autoFrame("Profile details", { direction: "HORIZONTAL", gap: 12, fill: null });
     append(rowTwo, [
