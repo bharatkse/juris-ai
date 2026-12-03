@@ -33,10 +33,10 @@ First run builds the image locally (a few minutes) — this will switch to a fas
 
 ## Deployment Tiers
 
-| Tier | What | Best for |
-| --- | --- | --- |
-| **1 — `setup.sh`** (Quick Start above) | Auto-generates secrets, prompts only for `GROQ_API_KEY`, waits for a real health check | Just want it running |
-| **2 — Manual configuration** | `cp server/env.example server/.env`, fill in every value yourself, then start the stacks with `./setup.sh --install` (compose files live under `docker/`) | Full control over configuration, or scripting your own install |
+| Tier                                   | What                                                                                                                                                      | Best for                                                       |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| **1 — `setup.sh`** (Quick Start above) | Auto-generates secrets, prompts only for `GROQ_API_KEY`, waits for a real health check                                                                    | Just want it running                                           |
+| **2 — Manual configuration**           | `cp server/env.example server/.env`, fill in every value yourself, then start the stacks with `./setup.sh --install` (compose files live under `docker/`) | Full control over configuration, or scripting your own install |
 
 Developer setup (running from source, tests) or a cloud deploy (Terraform/AWS SAM)? See [`docs/server/`](docs/server/).
 
@@ -71,28 +71,29 @@ juris-ai/
                        # Configuration template: server/env.example
 ```
 
+The web workspace sidebar has New chat, Search, Library, and Projects navigation, an always-visible collapsible Pinned section, and a limited then expandable Chats and tasks history (Yesterday and Previous 7 days headers; today and older items have no label). Only the history list scrolls, and the profile block stays pinned. New chat is lazy: it opens an empty draft and creates a conversation only on the first message. Projects is a single row to `/projects`. Library cards can show a thumbnail when the API provides one; otherwise see [docs/api-requests/library-thumbnails.md](docs/api-requests/library-thumbnails.md). Sidebar behavior is specified in [`docs/design/sidebar-spec.md`](docs/design/sidebar-spec.md); the web client guide is [`clients/web/README.md`](clients/web/README.md).
+
 ## Data Processing & Privacy
 
 Describes what the code actually does — not a legal privacy policy. If you deploy this for others, you own your own compliance obligations.
 
-| What | Detail |
-| --- | --- |
-| LLM inference | **Groq** (`GROQ_API_KEY`) — chat messages + retrieved context, always on |
-| Web search | **SearXNG** (self-hosted, `docker/development/`), which forwards queries to Google/Bing/Yahoo — only when the web-research tool runs. A Brave client exists but isn't wired in |
-| Tracing | **LangSmith** — off by default; can include conversation content if enabled |
-| PII redaction | Presidio-based, on generated output only; custom `IN_PAN`/`IN_AADHAAR` recognizers |
-| Local data | Legal corpus is local public-domain PDFs (`sample_data/acts/`; the test/eval copy is `server/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra |
-| Retention | No automatic deletion — conversations/events persist in Postgres until you remove them |
+| What                      | Detail                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LLM inference             | **Groq** (`GROQ_API_KEY`) — chat messages + retrieved context, always on                                                                                                                                                                                                                                                                                                                                                                |
+| Web search                | **SearXNG** (self-hosted, `docker/development/`), which forwards queries to Google/Bing/Yahoo — only when the web-research tool runs. A Brave client exists but isn't wired in                                                                                                                                                                                                                                                          |
+| Tracing                   | **LangSmith** — off by default; can include conversation content if enabled                                                                                                                                                                                                                                                                                                                                                             |
+| PII redaction             | Presidio-based, on generated output only; custom `IN_PAN`/`IN_AADHAAR` recognizers                                                                                                                                                                                                                                                                                                                                                      |
+| Local data                | Legal corpus is local public-domain PDFs (`sample_data/acts/`; the test/eval copy is `server/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra                                                                                                                                                                                                                                                              |
+| Retention                 | No automatic deletion — conversations/events persist in Postgres until you remove them                                                                                                                                                                                                                                                                                                                                                  |
 | Cross-conversation memory | Off by default (opt-in). When a user turns it on, short preference/profile facts they state are saved and reused in later conversations, sent to the LLM provider on every request that injects them; turning it off deletes them immediately. Unlike conversation history, saved memories DO expire automatically (sliding retention window). See [`docs/server/architecture/user-memory.md`](docs/server/architecture/user-memory.md) |
 
 ## Verification
 
-| Area | Status |
-| --- | --- |
+| Area               | Status                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | Compliance logging | Real, DB-trigger-enforced immutability on `compliance_log` — verified by e2e tests against a real Postgres instance |
-| Streaming | `POST /chat/stream` is covered by end-to-end tests |
-| Test suite | 1,388 unit tests passing (2026-09-23) · coverage via Codecov in CI |
-
+| Streaming          | `POST /chat/stream` is covered by end-to-end tests                                                                  |
+| Test suite         | 1,388 unit tests passing (2026-09-23) · coverage via Codecov in CI                                                  |
 
 ## Contributing
 

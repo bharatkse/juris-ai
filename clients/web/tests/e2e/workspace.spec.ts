@@ -1,0 +1,557 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+const user = {
+  id: "user_e2e",
+  email: "researcher@example.com",
+  first_name: "Legal",
+  last_name: "Researcher",
+  gender: null,
+  phone_number: null,
+  date_of_birth: null,
+  created_at: "2026-09-15T10:00:00Z",
+  updated_at: "2026-09-15T10:00:00Z",
+};
+
+const conversation = {
+  id: "conv_e2e",
+  user_id: user.id,
+  title: "Article 21 research",
+  is_active: true,
+  memory_disabled: false,
+  created_at: "2026-09-15T10:00:00Z",
+  updated_at: "2026-09-15T10:00:00Z",
+};
+
+function envelope(data: unknown) {
+  return JSON.stringify({ success: true, data, metadata: {} });
+}
+
+async function fulfillJson(route: Route, data: unknown, status = 200) {
+  await route.fulfill({
+    status,
+    contentType: "application/json",
+    body: envelope(data),
+  });
+}
+
+async function authenticate(page: Page) {
+  await page.context().addCookies([
+    {
+      name: "juris_access_token",
+      value: "e2e-access-token",
+      domain: "127.0.0.1",
+      path: "/",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await page.route("**/api/auth/me", (route) => fulfillJson(route, user));
+}
+
+let conversationCreateCount = 0;
+
+function conversationPage(items: (typeof conversation)[] = [conversation]) {
+  return {
+    items,
+    pagination: {
+      offset: 0,
+      limit: 20,
+      total: items.length,
+      has_more: false,
+    },
+  };
+}
+
+test.beforeEach(async ({ page }) => {
+  conversationCreateCount = 0;
+  await authenticate(page);
+  await page.route("**/api/backend/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace("/api/backend", "");
+    if (path === "/conversations" && request.method() === "POST") {
+      conversationCreateCount += 1;
+      await fulfillJson(route, conversation, 201);
+      return;
+    }
+    if (path === "/conversations") {
+      await fulfillJson(route, conversationPage());
+      return;
+    }
+    if (path === `/conversations/${conversation.id}`) {
+      await fulfillJson(route, conversation);
+      return;
+    }
+    if (path === `/conversations/${conversation.id}/messages`) {
+      await fulfillJson(route, {
+        items: [],
+        pagination: { offset: 0, limit: 100, total: 0, has_more: false },
+      });
+      return;
+    }
+    if (path === "/memory/settings") {
+      await fulfillJson(route, {
+        enabled: true,
+        consent_updated_at: "2026-09-15T10:00:00Z",
+      });
+      return;
+    }
+    if (path === "/memory/items" && request.method() === "GET") {
+      await fulfillJson(route, {
+        items: [
+          {
+            id: "mem_1",
+            kind: "preference",
+            content: "Prefers Indian Constitution citations",
+            status: "active",
+            confidence: 0.9,
+            last_used_at: "2026-09-15T10:00:00Z",
+            created_at: "2026-09-15T09:00:00Z",
+          },
+        ],
+        pagination: { offset: 0, limit: 20, total: 1, has_more: false },
+      });
+      return;
+    }
+    if (path === "/memory/items/mem_1") {
+      await fulfillJson(route, {
+        id: "mem_1",
+        kind: "preference",
+        content: "Prefers Indian Constitution citations",
+        status: "active",
+        confidence: 0.9,
+        last_used_at: "2026-09-15T10:00:00Z",
+        created_at: "2026-09-15T09:00:00Z",
+      });
+      return;
+    }
+    if (path.startsWith("/memory/items") && request.method() === "POST") {
+      await fulfillJson(
+        route,
+        {
+          id: "mem_new",
+          kind: "note",
+          content: "Remember to cite Article 14",
+          status: "active",
+          confidence: 1,
+          last_used_at: "2026-09-15T10:00:00Z",
+          created_at: "2026-09-15T10:00:00Z",
+        },
+        201,
+      );
+      return;
+    }
+    if (path === "/memory/items/mem_1" && request.method() === "DELETE") {
+      await route.fulfill({ status: 204, body: "" });
+      return;
+    }
+    if (path === "/health") {
+      await fulfillJson(route, { status: "ok", service: "juris-ai" });
+      return;
+    }
+    await route.fulfill({ status: 404, body: "Unhandled mock route" });
+  });
+});
+
+test("profile menu opens settings and hides admin", async ({ page }) => {
+  await page.goto("/app");
+  await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Memory" })).toHaveCount(0);
+  await page.getByRole("button", { name: /legal researcher/iu }).click();
+  const menu = page.getByRole("menu", { name: "Account" });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Admin" })).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/settings\/general/u);
+  await expect(page.getByRole("link", { name: "Back to chat" })).toBeVisible();
+});
+
+test("memory master-detail", async ({ page }) => {
+  await page.goto("/settings/memory");
+  await expect(
+    page.getByRole("heading", { name: "Memory", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("link", { name: /Prefers Indian Constitution/u })
+    .click();
+  await expect(page).toHaveURL(/\/settings\/memory\/mem_1/u);
+  await expect(page.getByRole("button", { name: "Copy" })).toBeVisible();
+});
+
+test("projects create flow", async ({ page }) => {
+  await page.goto("/projects");
+  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByLabel("Project name").fill("Constitution workspace");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page).toHaveURL(/\/projects\//u);
+  await expect(
+    page.getByRole("heading", { name: "Constitution workspace" }),
+  ).toBeVisible();
+  await expect(page.getByText("Saved on this device").first()).toBeVisible();
+});
+
+test("pin from conversation menu", async ({ page }) => {
+  await page.goto("/app");
+  await expect(
+    page.getByText("Pin chats and projects from the … menu"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Actions for Article 21/u }).click();
+  await page.getByRole("menuitem", { name: "Pin" }).click();
+  const pinned = page.getByLabel("Pinned");
+  await expect(
+    pinned.getByRole("link", { name: "Article 21 research" }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Conversation history" })
+      .getByRole("link", { name: "Article 21 research" }),
+  ).toHaveCount(0);
+});
+
+test("sidebar menu clicks never create a conversation", async ({ page }) => {
+  await page.goto("/app");
+  await page.getByRole("link", { name: "Library" }).click();
+  await expect(page).toHaveURL(/\/library$/u);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("button", { name: "Close search" }).click();
+  await page
+    .getByRole("complementary")
+    .getByRole("link", { name: "Projects", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/projects$/u);
+  await expect(
+    page.getByRole("complementary").getByText("No projects yet"),
+  ).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "View all" })).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("complementary", { name: "Workspace navigation" })
+      .getByRole("button", { name: "New project" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: /legal researcher/iu }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/settings\/general/u);
+  expect(conversationCreateCount).toBe(0);
+});
+
+test("library is reachable from expanded, rail, and drawer", async ({
+  page,
+}) => {
+  await page.goto("/app");
+  const library = page.getByRole("link", { name: "Library" });
+  await library.click();
+  await expect(page).toHaveURL(/\/library$/u);
+  await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+  await expect(library).toHaveAttribute("aria-current", "page");
+  expect(await library.getAttribute("class")).toContain("bg-sidebar-active");
+
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await page.getByRole("link", { name: "Library" }).click();
+  await expect(page).toHaveURL(/\/library$/u);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Open sidebar" }).click();
+  await page.getByRole("link", { name: "Library" }).click();
+  await expect(page).toHaveURL(/\/library$/u);
+  await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+});
+
+test("chats and tasks keeps Yesterday and drops Recents and Older labels", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Date.now = () => new Date("2026-09-15T12:00:00").getTime();
+  });
+  await page.route("**/api/backend/conversations**", async (route) => {
+    if (route.request().method() === "GET") {
+      await fulfillJson(
+        route,
+        conversationPage([
+          conversation,
+          {
+            ...conversation,
+            id: "conv_yesterday",
+            title: "Yesterday thread",
+            updated_at: "2026-09-14T11:00:00Z",
+          },
+          {
+            ...conversation,
+            id: "conv_old",
+            title: "August research",
+            updated_at: "2026-08-20T11:00:00Z",
+          },
+        ]),
+      );
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto("/app");
+  await expect(page.getByText("Chats and tasks")).toBeVisible();
+  await expect(page.getByText("Recents", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Yesterday", { exact: true })).toBeVisible();
+  await expect(page.getByText("Older", { exact: true })).toHaveCount(0);
+  const history = page.getByRole("navigation", {
+    name: "Conversation history",
+  });
+  await expect(
+    history.getByRole("link", { name: "Article 21 research" }),
+  ).toBeVisible();
+  await expect(history.locator("svg").first()).toBeVisible();
+});
+
+test("sidebar has no Plans or Chats nav row", async ({ page }) => {
+  await page.goto("/app");
+  await expect(
+    page.getByRole("link", { name: "Plans", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Chats", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Plans", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("navigation", { name: "Conversation history" }),
+  ).toBeVisible();
+  await expect(page.getByText("Chats and tasks")).toBeVisible();
+});
+
+test("history preview then show more", async ({ page }) => {
+  const items = Array.from({ length: 12 }, (_, index) => ({
+    ...conversation,
+    id: `conv_${index}`,
+    title: `Thread ${index + 1}`,
+    updated_at: `2026-09-15T${String(10 - (index % 8)).padStart(2, "0")}:00:00Z`,
+  }));
+  await page.route("**/api/backend/conversations**", async (route) => {
+    if (route.request().method() === "GET") {
+      await fulfillJson(route, conversationPage(items));
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto("/app");
+  await expect(page.getByRole("link", { name: "Thread 1" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Thread 12" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show more" }).click();
+  await expect(page.getByRole("link", { name: "Thread 12" })).toBeVisible();
+  const overflow = await page
+    .getByRole("navigation", { name: "Conversation history" })
+    .evaluate((node) => getComputedStyle(node).overflowY);
+  expect(overflow).toMatch(/auto|scroll/u);
+  await page.getByRole("button", { name: "Show less" }).click();
+  await expect(page.getByRole("link", { name: "Thread 12" })).toHaveCount(0);
+});
+
+test("projects nav opens the list and pinned toggle persists", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto("/app");
+  const projects = page.getByRole("link", { name: "Projects" });
+  await projects.click();
+  await expect(page).toHaveURL(/\/projects$/u);
+  expect(conversationCreateCount).toBe(0);
+  await expect(page.getByRole("button", { name: "New project" })).toBeVisible();
+  await page.getByRole("button", { name: "New project" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    page
+      .getByRole("complementary", { name: "Workspace navigation" })
+      .getByText("No projects yet"),
+  ).toHaveCount(0);
+
+  const pinnedHeader = page.getByRole("button", { name: "Pinned" });
+  await expect(pinnedHeader).toHaveAttribute("aria-expanded", "true");
+  await pinnedHeader.click();
+  await expect(pinnedHeader).toHaveAttribute("aria-expanded", "false");
+  const pinnedHeight = await page
+    .getByRole("region", { name: "Pinned" })
+    .evaluate((node) => {
+      const body = node.querySelector("[id^='sidebar-section-']");
+      return body ? body.getBoundingClientRect().height : -1;
+    });
+  expect(pinnedHeight).toBeLessThan(2);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Pinned" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+
+  await page.setViewportSize({ width: 1440, height: 1440 });
+  await expect(page.getByRole("link", { name: "Projects" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("history scrolls at a short viewport and the profile stays pinned", async ({
+  page,
+}) => {
+  const items = Array.from({ length: 42 }, (_, index) => ({
+    ...conversation,
+    id: `conv_scroll_${index}`,
+    title: `Scroll thread ${index + 1}`,
+    updated_at: "2026-09-15T10:00:00Z",
+  }));
+  await page.route("**/api/backend/conversations**", async (route) => {
+    if (route.request().method() === "GET") {
+      await fulfillJson(route, conversationPage(items));
+      return;
+    }
+    await route.fallback();
+  });
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Show more" }).click();
+  const history = page.getByRole("navigation", {
+    name: "Conversation history",
+  });
+  const metrics = await history.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return {
+      overflowY: style.overflowY,
+      gutter: style.scrollbarGutter,
+      scrollHeight: node.scrollHeight,
+      clientHeight: node.clientHeight,
+    };
+  });
+  expect(metrics.overflowY).toMatch(/auto|scroll/u);
+  expect(metrics.gutter).toContain("stable");
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+  await expect(
+    page.getByRole("button", { name: /legal researcher/iu }),
+  ).toBeVisible();
+  const profileBox = await page
+    .getByRole("button", { name: /legal researcher/iu })
+    .boundingBox();
+  expect(profileBox).not.toBeNull();
+  expect((profileBox?.y ?? 0) + (profileBox?.height ?? 0)).toBeLessThanOrEqual(
+    600,
+  );
+});
+
+test("row menus stay on screen for the first, middle, and last rows", async ({
+  page,
+}) => {
+  const items = Array.from({ length: 42 }, (_, index) => ({
+    ...conversation,
+    id: `conv_menu_${index}`,
+    title: `Menu thread ${index + 1}`,
+    updated_at: "2026-09-15T10:00:00Z",
+  }));
+  await page.route("**/api/backend/conversations**", async (route) => {
+    if (route.request().method() === "GET") {
+      await fulfillJson(route, conversationPage(items));
+      return;
+    }
+    await route.fallback();
+  });
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Show more" }).click();
+  const history = page.getByRole("navigation", {
+    name: "Conversation history",
+  });
+  const names = ["Menu thread 1", "Menu thread 20", "Menu thread 42"];
+  for (const name of names) {
+    const row = history.getByRole("link", { name, exact: true });
+    await row.scrollIntoViewIfNeeded();
+    const before = await history.evaluate((node) => node.scrollTop);
+    await history.getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
+    const menu = page.getByRole("menu", { name: `${name} actions` });
+    await expect(menu).toBeVisible();
+    const box = await menu.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(600);
+    const after = await history.evaluate((node) => node.scrollTop);
+    expect(after).toBe(before);
+    await page.keyboard.press("Escape");
+    await expect(
+      history.getByRole("button", { name: `Actions for ${name}`, exact: true }),
+    ).toBeFocused();
+  }
+});
+
+test("library cards, layout toggle, upload, and empty state", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "juris:user_e2e:documents",
+      JSON.stringify({
+        version: 1,
+        data: [
+          {
+            id: "doc_pdf",
+            name: "Constitution extract.pdf",
+            mime: "application/pdf",
+            size: 4096,
+            created_at: "2026-09-15T10:00:00Z",
+            thumbnail_url:
+              "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='30'%3E%3Crect width='40' height='30' fill='black'/%3E%3C/svg%3E",
+            status: "ready",
+            version: "1",
+          },
+          {
+            id: "doc_txt",
+            name: "Hearing notes.txt",
+            mime: "text/plain",
+            size: 128,
+            created_at: "2026-09-14T10:00:00Z",
+            status: "failed",
+          },
+        ],
+      }),
+    );
+  });
+  await page.goto("/library");
+  await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+  const pdfCard = page.getByRole("link", { name: "Constitution extract.pdf" });
+  await expect(pdfCard).toBeVisible();
+  await expect(pdfCard.locator("img")).toBeVisible();
+  await expect(page.getByText("Failed", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByLabel("Upload").setInputFiles({
+    name: "memo.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("memo"),
+  });
+  await expect(page.getByRole("link", { name: "memo.txt" })).toBeVisible();
+  await expect(page.getByText("Ready", { exact: true }).first()).toBeVisible();
+});
+
+test("library empty state offers upload", async ({ page }) => {
+  await page.goto("/library");
+  await expect(page.getByText("No documents yet")).toBeVisible();
+  await expect(page.getByLabel("Upload a document")).toBeAttached();
+});
+
+test("conversation row menu portals and works in a short viewport", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto("/app");
+  const trigger = page.getByRole("button", {
+    name: /Actions for Article 21/u,
+  });
+  await trigger.click();
+  const menu = page.getByRole("menu", { name: "Article 21 research actions" });
+  await expect(menu).toBeVisible();
+  const clipped = await menu.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    return rect.bottom > window.innerHeight + 1 || rect.top < -1;
+  });
+  expect(clipped).toBe(false);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});

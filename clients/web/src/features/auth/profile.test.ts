@@ -38,14 +38,14 @@ describe("profile form logic", () => {
 
   it("creates a valid update payload", () => {
     const values = profileSchema.parse({
-      first_name: "Amit",
-      last_name: "Vishvakarma",
+      first_name: "Bharat",
+      last_name: "Kumar",
       phone_number: "1234567890",
       date_of_birth: "1990-01-02",
       gender: "male",
     });
     expect(profileUpdatePayload(values)).toMatchObject({
-      first_name: "Amit",
+      first_name: "Bharat",
       phone_number: "1234567890",
       date_of_birth: "1990-01-02",
       gender: "male",
