@@ -169,6 +169,12 @@ class AnswerQualityPolicy:
     # sources, not the model's own knowledge. Wired True in
     # wiring/factories/executor.py.
     require_evidence: bool = False
+    # When the library has nothing on the question, answer once from
+    # general knowledge with an explicit label (still relevance- and
+    # citation-checked) instead of only saying it isn't in the library.
+    # Off here so the policy's own default stays the grounded-only rule
+    # (A1); wired from settings.llm.ALLOW_GENERAL_KNOWLEDGE.
+    allow_general_knowledge: bool = False
 
     def is_sufficient(self, result: AnswerEvaluationResult) -> bool:
         """Return whether the evaluated answer satisfies the quality policy.
@@ -300,6 +306,12 @@ class AnswerEvaluationSummary:
     # no budget was left to improve it (the scores are the rejected
     # answer's); True for an accepted answer.
     verified: bool = True
+    # "library": judged against retrieved evidence. "general_knowledge":
+    # the library had nothing on the question, and the answer was
+    # accepted from the model's general knowledge with an explicit label,
+    # after a relevance and invented-citation check (continuation's
+    # answer_without_library).
+    answer_basis: str = "library"
 
 
 class AnswerEvaluator:

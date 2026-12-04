@@ -15,6 +15,7 @@ from agentic.agents.runtime.retry import RetryClassifier
 from agentic.collaboration.bus import CollaborationBus
 from agentic.decisions.validator import AgentDecisionValidator
 from agentic.evaluation.answer import AnswerEvaluator, AnswerQualityPolicy
+from agentic.evaluation.evidence_coverage import EvidenceCoverageJudge
 from agentic.execution.config import ExecutionRetryPolicy
 from agentic.execution.graph.builder import ExecutionGraphBuilder
 from agentic.execution.graph.nodes import AgentExecutionNode
@@ -58,6 +59,8 @@ class ExecutionGraphFactory:
         answer_quality_policy: AnswerQualityPolicy,
         checkpointer: BaseCheckpointSaver,
         compliance_log: StandaloneComplianceLogWriter,
+        no_evidence_tool_steps: int = 2,
+        evidence_coverage_judge: EvidenceCoverageJudge | None = None,
     ) -> None:
         self._builder = builder
         self._agent_registry = agent_registry
@@ -73,6 +76,8 @@ class ExecutionGraphFactory:
         self._decision_validator = AgentDecisionValidator()
         self._checkpointer = checkpointer
         self._compliance_log = compliance_log
+        self._no_evidence_tool_steps = no_evidence_tool_steps
+        self._evidence_coverage_judge = evidence_coverage_judge
 
     def create(
         self,
@@ -129,4 +134,6 @@ class ExecutionGraphFactory:
             answer_quality_policy=self._answer_quality_policy,
             agent_policy_guard=self._agent_policy_guard,
             compliance_log=self._compliance_log,
+            no_evidence_tool_steps=self._no_evidence_tool_steps,
+            evidence_coverage_judge=self._evidence_coverage_judge,
         )

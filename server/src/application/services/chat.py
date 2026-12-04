@@ -56,6 +56,13 @@ logger = get_logger(__name__)
 _usage_writes: set[asyncio.Future[None]] = set()
 
 
+def _unanswered(event: ConversationEvent) -> bool:
+    """An assistant event persisted as a turn that produced no answer."""
+
+    metadata = event.event_metadata or {}
+    return event.role == MessageRoleEnum.ASSISTANT and metadata.get("answered") is False
+
+
 class ChatService(BaseService):
     """
     Coordinates chat interactions.
@@ -619,13 +626,19 @@ class ChatService(BaseService):
                 )
             )
 
+        # An assistant turn that produced no answer (a provider failure,
+        # timeout, budget stop or fallback sentence) is stored with
+        # metadata answered=False (ResponseMetadata.answered). It stays in
+        # the conversation for the user but is not sent back to the
+        # model: it only spends the request's token cap and invites the
+        # model to repeat the failure.
         history.extend(
             ConversationMessageSchema(
                 content=event.content,
                 role=event.role,
             )
             for event in events
-            if event.id != current_event_id
+            if event.id != current_event_id and not _unanswered(event)
         )
 
         return OrchestratorRequest(

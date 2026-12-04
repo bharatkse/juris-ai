@@ -37,6 +37,9 @@ class AggregationMetadata(BaseModel):
 
     relevance: float | None = None
 
+    # "library" or "general_knowledge" (AnswerEvaluationSummary).
+    answer_basis: str | None = None
+
 
 class AggregatedResponse(BaseModel):
     """
