@@ -4,6 +4,8 @@ Groq LLM client.
 
 from __future__ import annotations
 
+import asyncio
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -20,6 +22,7 @@ from groq import (
 from adapters.clients.helper import map_exception
 from adapters.clients.llm.base import LLMClient
 from adapters.observability.logger import get_logger
+from core.deadline import remaining_seconds
 from core.dto.clients.llm import (
     LLMMessageDTO,
     LLMRequestDTO,
@@ -33,11 +36,81 @@ from core.exceptions.client import (
     ClientInvalidResponseError,
     ClientProviderError,
     ClientRateLimitError,
+    ClientRequestTooLargeError,
     ClientServiceUnavailableError,
     ClientTimeoutError,
 )
 
 log = get_logger(__name__)
+
+# Groq's token-cap text: "... (TPM): Limit 8000, Requested 8882, ...".
+# Matched separately: the order isn't something to depend on.
+_REQUESTED = re.compile(r"Requested\s+(\d+)")
+_LIMIT = re.compile(r"Limit\s+(\d+)")
+
+
+def _token_numbers(text: str) -> tuple[int | None, int | None]:
+    requested = _REQUESTED.search(text)
+    limit = _LIMIT.search(text)
+    return (
+        int(requested.group(1)) if requested else None,
+        int(limit.group(1)) if limit else None,
+    )
+
+
+def _too_large(exc: Exception) -> bool:
+    """
+    A request bigger than the token cap itself, not a per-minute throttle.
+
+    Groq answers that with 413, and sometimes with a 429 whose message
+    has Requested > Limit; neither succeeds on retry.
+    """
+
+    if getattr(exc, "status_code", None) == 413:
+        return True
+    requested, limit = _token_numbers(str(exc))
+    return requested is not None and limit is not None and requested > limit
+
+
+def _status_error(exc: Exception) -> Exception:
+    """Map a Groq 4xx. A token-cap 413 is not a generic provider failure."""
+
+    text = str(exc)
+    if _too_large(exc):
+        requested, limit = _token_numbers(text)
+        return ClientRequestTooLargeError(message=text, requested=requested, limit=limit)
+    return ClientProviderError(message=text)
+
+
+def _rate_limit_error(exc: Exception) -> Exception:
+    if _too_large(exc):
+        return _status_error(exc)
+    return ClientRateLimitError()
+
+
+def _retry_after_seconds(exc: Exception) -> float | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+    value = headers.get("retry-after")
+    if value is None:
+        return None
+    try:
+        return max(float(value), 0.0)
+    except ValueError:
+        return None
+
+
+# Retries are done here, not by the SDK: the SDK sleeps through any
+# retry-after (19 s observed on 2026-12-04) whether or not the turn has
+# that long left. Here a wait is taken only if it, plus one useful
+# attempt, fits in core.deadline.remaining_seconds().
+_MAX_RETRIES = 2
+_BACKOFF_SECONDS = (1.0, 2.0)
+_MIN_ATTEMPT_SECONDS = 3.0
+# Upper bound on one wait when no deadline is set (e.g. scripts).
+_NO_DEADLINE_MAX_WAIT_SECONDS = 30.0
 
 
 class GroqClient(LLMClient):
@@ -54,6 +127,7 @@ class GroqClient(LLMClient):
     ) -> None:
         self._client = AsyncGroq(
             api_key=api_key,
+            max_retries=0,
         )
         self._model = model
         # settings.llm.GROQ_SEND_RESPONSE_SCHEMA (review A20).
@@ -61,6 +135,58 @@ class GroqClient(LLMClient):
 
     async def aclose(self) -> None:
         await self._client.close()
+
+    async def _create(self, **request_kwargs: Any) -> Any:
+        """
+        chat.completions.create with deadline-bounded retries.
+
+        429 (rate limit), 5xx and connection errors are retried up to
+        _MAX_RETRIES times, waiting retry-after when the provider sends
+        it. A wait that would not leave _MIN_ATTEMPT_SECONDS before the
+        deadline is not taken: the error is raised at once, so the
+        caller can answer with the time that is left. A too-large
+        request is never retried here (BaseAgent shrinks it once).
+        """
+
+        attempt = 0
+        while True:
+            try:
+                return await self._client.chat.completions.create(**request_kwargs)
+            except (RateLimitError, InternalServerError, APIConnectionError) as exc:
+                if isinstance(exc, APITimeoutError) or _too_large(exc):
+                    raise
+                retry_after = _retry_after_seconds(exc)
+                wait = (
+                    retry_after
+                    if retry_after is not None
+                    else _BACKOFF_SECONDS[min(attempt, len(_BACKOFF_SECONDS) - 1)]
+                )
+                left = remaining_seconds()
+                budget = left if left is not None else _NO_DEADLINE_MAX_WAIT_SECONDS
+                attempt += 1
+                if attempt > _MAX_RETRIES or wait + _MIN_ATTEMPT_SECONDS > budget:
+                    log.warning(
+                        "Groq call not retried: retry budget or deadline exhausted.",
+                        extra={
+                            "operation": "groq_retry_skipped",
+                            "error_type": type(exc).__name__,
+                            "attempt": attempt,
+                            "retry_after_seconds": retry_after,
+                            "time_left_seconds": None if left is None else round(left, 1),
+                        },
+                    )
+                    raise
+                log.warning(
+                    "Groq call failed; retrying within the deadline.",
+                    extra={
+                        "operation": "groq_retry",
+                        "error_type": type(exc).__name__,
+                        "attempt": attempt,
+                        "wait_seconds": wait,
+                        "time_left_seconds": None if left is None else round(left, 1),
+                    },
+                )
+                await asyncio.sleep(wait)
 
     @property
     def provider(
@@ -125,7 +251,7 @@ class GroqClient(LLMClient):
         )
 
         try:
-            response = await self._client.chat.completions.create(
+            response = await self._create(
                 **request_kwargs,
             )
 
@@ -140,16 +266,14 @@ class GroqClient(LLMClient):
                 exc=exc,
                 mappings={
                     AuthenticationError: lambda _: ClientAuthenticationError(),
-                    RateLimitError: lambda _: ClientRateLimitError(),
+                    RateLimitError: _rate_limit_error,
                     APITimeoutError: lambda _: ClientTimeoutError(),
                     APIConnectionError: lambda _: ClientConnectionError(),
                     # 5xx, before the APIStatusError catch-all (4xx).
                     InternalServerError: lambda e: ClientServiceUnavailableError(
                         message=str(e),
                     ),
-                    APIStatusError: lambda e: ClientProviderError(
-                        message=str(e),
-                    ),
+                    APIStatusError: _status_error,
                 },
                 default=lambda e: ClientProviderError(
                     message=str(e),
@@ -247,7 +371,7 @@ class GroqClient(LLMClient):
             request_kwargs["response_format"] = request.response_format
 
         try:
-            stream = await self._client.chat.completions.create(
+            stream = await self._create(
                 **request_kwargs,
             )
 
@@ -284,16 +408,14 @@ class GroqClient(LLMClient):
                 exc=exc,
                 mappings={
                     AuthenticationError: lambda _: ClientAuthenticationError(),
-                    RateLimitError: lambda _: ClientRateLimitError(),
+                    RateLimitError: _rate_limit_error,
                     APITimeoutError: lambda _: ClientTimeoutError(),
                     APIConnectionError: lambda _: ClientConnectionError(),
                     # 5xx, before the APIStatusError catch-all (4xx).
                     InternalServerError: lambda e: ClientServiceUnavailableError(
                         message=str(e),
                     ),
-                    APIStatusError: lambda e: ClientProviderError(
-                        message=str(e),
-                    ),
+                    APIStatusError: _status_error,
                 },
                 default=lambda e: ClientProviderError(
                     message=str(e),
