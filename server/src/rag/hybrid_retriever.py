@@ -99,6 +99,8 @@ class HybridRetriever:
         keyword_store: KeywordStoreProtocol,
         reranker: RerankerProtocol,
         rrf_k: int = DEFAULT_RRF_K,
+        rerank_candidates: int | None = None,
+        min_rerank_score: float = 0.0,
     ) -> None:
         """
         Initialize the hybrid retriever.
@@ -118,6 +120,17 @@ class HybridRetriever:
 
             rrf_k:
                 RRF ranking constant.
+
+            rerank_candidates:
+                Most fused candidates sent to the cross-encoder (None:
+                every fused candidate up to fusion_candidates). Rerank
+                cost is linear in this (settings.llm.rag_rerank_candidates).
+
+            min_rerank_score:
+                Reranked candidates whose cross-encoder relevance is
+                below this are not returned (settings.llm.
+                rag_min_rerank_score). Not applied to the fused-order
+                fallback, whose scores are not relevance.
         """
 
         if rrf_k <= 0:
@@ -128,8 +141,13 @@ class HybridRetriever:
         self._embedding_provider = embedding_provider
         self._vector_store = vector_store
         self._keyword_store = keyword_store
+        if rerank_candidates is not None and rerank_candidates <= 0:
+            raise ValueError("rerank_candidates must be greater than zero.")
+
         self._reranker = reranker
         self._rrf_k = rrf_k
+        self._rerank_candidates = rerank_candidates
+        self._min_rerank_score = min_rerank_score
 
     async def retrieve(
         self,
@@ -319,13 +337,17 @@ class HybridRetriever:
             )
             return [], mode
 
-        rerank_candidates = [result for result, _ in fused[:fusion_candidates]]
+        candidate_cap = fusion_candidates
+        if self._rerank_candidates is not None:
+            candidate_cap = min(candidate_cap, max(self._rerank_candidates, top_k))
+        rerank_candidates = [result for result, _ in fused[:candidate_cap]]
 
         try:
             reranked_results = await self._reranker.rerank(
                 query=query,
                 candidates=rerank_candidates,
                 top_k=top_k,
+                min_relevance=self._min_rerank_score,
             )
         except asyncio.CancelledError:
             raise

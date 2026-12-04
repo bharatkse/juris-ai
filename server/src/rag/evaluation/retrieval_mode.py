@@ -180,6 +180,8 @@ class ModeCheckedRetriever:
         reranker: RerankerProtocol,
         rrf_k: int,
         clock: Callable[[], float] = time.perf_counter,
+        rerank_candidates: int | None = None,
+        min_rerank_score: float = 0.0,
     ) -> ModeCheckedRetriever:
         if mode not in EVAL_MODES:
             raise ValueError(f"Unknown evaluation mode {mode!r}; expected one of {EVAL_MODES}.")
@@ -191,6 +193,8 @@ class ModeCheckedRetriever:
             keyword_store=_KeywordStore(keyword_store, recorder),
             reranker=_Reranker(reranker, recorder),
             rrf_k=rrf_k,
+            rerank_candidates=rerank_candidates,
+            min_rerank_score=min_rerank_score,
         )
         return cls(
             mode=cast("EvalMode", mode),
