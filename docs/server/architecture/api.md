@@ -209,7 +209,7 @@ Each item:
 | `parent_event_id` | The user message an answer replies to. An answer saved after an approval points to the same user message as the reply that asked for the approval. Absent for a user message |
 | `role`            | `user` or `assistant` |
 | `content`         | The message text |
-| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness` and `relevance`, plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `approval` if it asked for another one |
+| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library` or `general_knowledge`) and `answered` (`false` for a turn that produced no answer), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `approval` if it asked for another one |
 | `citations`       | Citations stored with an answer (same shape as in the chat response); `[]` when none |
 | `sources`         | Sources stored with an answer (same shape as in the chat response); `[]` when none |
 | `created_at`      | When the message was saved |
@@ -326,7 +326,8 @@ Requires a bearer token. Both endpoints take `multipart/form-data`.
   still adds the tokens its LLM calls used to the daily quota, once per
   request.
 - **Planning time:** planning runs on the local model first. If it
-  doesn't finish within `PLANNER_TIMEOUT_S` (default 45 s) or fails, the
+  doesn't finish within `PLANNER_TIMEOUT_S` (default 8 s; an env value
+  overrides it) or fails, the
   plan is asked once of `PLANNER_FAILOVER_PROVIDER` (default Groq) within
   the rest of the request's time budget. If either call runs out of time,
   or too little time is left for the second, the request fails with `504`
@@ -336,7 +337,24 @@ Requires a bearer token. Both endpoints take `multipart/form-data`.
   header (`PLANNER_UNAVAILABLE_RETRY_AFTER_S`, default 30 s; also in
   `error.details.retry_after_seconds`). On `/chat/stream` either is a
   final `error` event. Nothing is run. Planning time counts toward the
-  request's overall time budget.
+  request's overall time budget. After `PLANNER_CIRCUIT_FAILURES`
+  (default 2) local failures in a row, plans skip the local model for
+  `PLANNER_CIRCUIT_OPEN_S` (default 300 s) and go straight to the
+  failover provider.
+- **Questions the library doesn't cover:** each agent step retrieves
+  first, then asks a judge model whether the passages address the
+  question. When nothing relevant is found, the answer is given from
+  general knowledge, starting with "Not found in the indexed library;
+  this is general information, not a cited source." and citing nothing
+  (`metadata.answer_basis` is `general_knowledge`). An answer that cites
+  a source anyway, or isn't relevant to the question, is replaced with
+  the fixed "no sources" reply. `ALLOW_GENERAL_KNOWLEDGE=false` gives
+  that reply without the general-knowledge answer.
+- **Failed turns:** a turn that ends without an answer (a provider error
+  or limit, a timeout, a step limit) gets a sentence naming the cause
+  instead of a generic failure, and is stored with
+  `metadata.answered=false`. Those turns are not sent back to the model
+  as conversation history.
 - **Long conversations:** once a conversation has more than 20 messages
   not yet summarized, older ones are folded into a summary by an LLM call
   before the request is planned. Its tokens count toward both token

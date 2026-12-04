@@ -33,6 +33,20 @@ that fails the answer-quality gate with no budget left to improve it, is
 replaced with a fixed "no sources" / "couldn't verify" answer and marked
 `answer_verified=False`.
 
+When the seed retrieval finds nothing above `rag_min_rerank_score`, or
+the evidence-coverage judge (`evaluation/evidence_coverage.py`) says the
+passages don't address the question, the agent still reasons (a
+greeting or a tool request needs no library), with a runtime note that
+the library has nothing on it. Its FINAL is then gated as general
+knowledge in `_gate_final`: labeled, citing nothing, relevant to the
+question (`answer_basis=general_knowledge`), else the "no sources"
+answer; no corrective retrieval. Inside the loop,
+`NO_EVIDENCE_TOOL_STEPS` (default 2) consecutive empty searches stop
+searching: `answer_without_library()` drafts one labeled answer, gated
+the same way. `AIOrchestrator` logs one `turn_timing`
+line per turn (authorize, plan, execute, validate, aggregate,
+guardrails) and sets the same numbers on the orchestration span.
+
 ```mermaid
 flowchart TD
     REQ[ChatService] --> ORCH["AIOrchestrator.handle()<br/>(orchestration/orchestrator.py)"]
