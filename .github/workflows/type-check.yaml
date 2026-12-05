@@ -1,7 +1,7 @@
 # Pinned to ubuntu-24.04: python 3.11.9 has no prebuilt build for ubuntu-26.04 yet. Revisit when actions/python-versions adds it.
 name: Type Check
 
-# Runs mypy over server/src and server/scripts with the project's full dependency set
+# Runs mypy over servers/src and servers/scripts with the project's full dependency set
 # (mypy resolves real third-party types, so dev-only installs are not
 # enough). Same command as `make type-check`.
 

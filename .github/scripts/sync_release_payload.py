@@ -2,7 +2,7 @@
 Build the GraphQL createCommitOnBranch request for the release sync PR.
 
 Prints JSON for `gh api graphql --input -`. The commit:
-  - sets [project].version in develop's own server/pyproject.toml (only that
+  - sets [project].version in develop's own servers/pyproject.toml (only that
     line; develop may have changed the rest since the release was cut)
   - replaces CHANGELOG.md with the one semantic-release regenerated
 
@@ -82,7 +82,7 @@ def main() -> None:
                 "fileChanges": {
                     "additions": [
                         {
-                            "path": "server/pyproject.toml",
+                            "path": "servers/pyproject.toml",
                             "contents": encode(pyproject),
                         },
                         {
