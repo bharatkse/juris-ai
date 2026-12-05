@@ -23,12 +23,12 @@ cd juris-ai
 
 Everything below runs from the **repo root** unless noted otherwise. The
 `Makefile` and `setup.sh` both live there; the Makefile runs the Python
-tooling (Poetry, Alembic, pytest, Ruff, SAM) inside `server/` for you.
+tooling (Poetry, Alembic, pytest, Ruff, SAM) inside `servers/` for you.
 
 ## Create a virtual environment
 
 The virtualenv lives at the **repo root** (`.venv`). Poetry is configured
-in-project for `server/`, so `server/.venv` is a symlink to it:
+in-project for `servers/`, so `servers/.venv` is a symlink to it:
 
 ```bash
 make venv
@@ -50,12 +50,12 @@ make poetry-install
 ## Configure environment
 
 ```bash
-cp server/env.example server/.env
+cp servers/env.example servers/.env
 ```
 
-Update the required values in `server/.env` — at minimum `SECRET_KEY`,
+Update the required values in `servers/.env` — at minimum `SECRET_KEY`,
 `JWT_SECRET_KEY`, `DB_*`, and `GROQ_API_KEY`. See the comments in
-`server/env.example` for what else is configurable.
+`servers/env.example` for what else is configurable.
 
 ## Install git hooks
 
@@ -64,7 +64,7 @@ make install-hooks
 ```
 
 Runs the repo-root [`.pre-commit-config.yaml`](../.pre-commit-config.yaml)
-— it covers `server/` and `iac/cloud/` both, not just this directory.
+— it covers `servers/` and `iac/cloud/` both, not just this directory.
 
 ## Start the full local environment
 

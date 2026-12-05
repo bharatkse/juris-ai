@@ -1,6 +1,6 @@
 ---
 description: OpenTelemetry metrics/spans, LangSmith standalone SDK, LangChain banned on the runtime path.
-globs: server/src/adapters/observability/**/*.py,server/src/adapters/clients/llm/**/*.py,server/src/config/llm.py,server/src/rag/evaluation/ragas_llm_adapter.py
+globs: servers/src/adapters/observability/**/*.py,servers/src/adapters/clients/llm/**/*.py,servers/src/config/llm.py,servers/src/rag/evaluation/ragas_llm_adapter.py
 alwaysApply: false
 ---
 
