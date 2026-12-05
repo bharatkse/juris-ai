@@ -2,7 +2,7 @@
 
 The `email_send` and `slack_post` tools send only after a person approves the
 draft. The unit and e2e suites check that flow with the outbound call replaced.
-The live suite (`servers/tests/e2e/live_messaging/`) runs the same flow through
+The live suite (`servers/backend/tests/e2e/live_messaging/`) runs the same flow through
 real delivery, so run it with real accounts before turning on
 `ENABLE_MESSAGING_TOOLS`.
 
@@ -71,7 +71,7 @@ the app from a manifest and ends with `make slack-test-check`, which verifies th
 token and channel before you run the suite. Then:
 
 ```bash
-docker compose --env-file servers/.env \
+docker compose --env-file servers/backend/.env \
   -f docker/development/docker-compose-messaging-test.yml \
   --profile messaging-test up -d --build
 make test-live-messaging
@@ -83,7 +83,7 @@ channel, each with its marker.
 ## Using real MCP servers
 
 The app reads `MCP_GMAIL_SERVER_URL` and `MCP_SLACK_SERVER_URL`. The suite uses
-them when they are set (in the environment or `servers/.env`), and the sandbox
+them when they are set (in the environment or `servers/backend/.env`), and the sandbox
 server when they are not. Delivery is checked by:
 
 | Channel | Checked through | Needs |
@@ -113,7 +113,7 @@ Use a test inbox and a test workspace: the suite sends real messages.
 ## Settings
 
 The test variables below are read from the environment, or else from
-`servers/.env` (gitignored). An exported variable wins.
+`servers/backend/.env` (gitignored). An exported variable wins.
 
 | Variable | Default | Purpose |
 |---|---|---|

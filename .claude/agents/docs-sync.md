@@ -17,8 +17,8 @@ nothing. With nothing, use `git diff HEAD` plus untracked files
 ## Which docs to check
 1. Always: `docs/server/architecture/api.md`,
    `docs/server/architecture/overview.md`,
-   `servers/src/agentic/orchestration/README.md`,
-   `servers/src/agentic/README.md`, root `README.md`, root `CLAUDE.md`.
+   `servers/backend/src/agentic/orchestration/README.md`,
+   `servers/backend/src/agentic/README.md`, root `README.md`, root `CLAUDE.md`.
 2. For each changed file, every `CLAUDE.md` and `README.md` in its directory
    and each ancestor directory up to the repo root.
 3. Any other `*.md` that greps up a changed symbol (below).

@@ -2,11 +2,11 @@
 
 Agent: $ARGUMENTS
 
-Checklist from `servers/src/agentic/CLAUDE.md` (do not skip wiring).
+Checklist from `servers/backend/src/agentic/CLAUDE.md` (do not skip wiring).
 
 ## Steps
 
-1. `servers/src/agentic/agents/<name>.py` — `@final` subclass of `BaseAgent` like `legal.py`. `metadata = AgentMetadataDTO(name=..., description=...)` **is planner routing text**. Do not list agents in `planning.md`.
+1. `servers/backend/src/agentic/agents/<name>.py` — `@final` subclass of `BaseAgent` like `legal.py`. `metadata = AgentMetadataDTO(name=..., description=...)` **is planner routing text**. Do not list agents in `planning.md`.
 2. `agents/prompts/<name>.py` + `agents/prompts/templates/<name>.md`. Planner prompts stay in `planning/prompts/`.
 3. Add value to `AgentTypeEnum` (plan steps are constrained to it).
 4. `wiring/factories/agents.py` — construct with the shared `build_agent_llm_client()`, `registries.agent_registry.register(component=...)`.

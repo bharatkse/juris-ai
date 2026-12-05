@@ -5,7 +5,7 @@ model: inherit
 readonly: true
 ---
 
-Scan only. Do not edit. Scope: $ARGUMENTS or `servers/src/`.
+Scan only. Do not edit. Scope: $ARGUMENTS or `servers/backend/src/`.
 
 Grep / read for:
 

@@ -1,12 +1,12 @@
 ---
 description: Pytest layout, markers, fixtures, and real-artifact tests vs mocks.
-globs: servers/tests/**/*.py,tests/**/*.py
+globs: servers/backend/tests/**/*.py,tests/**/*.py
 alwaysApply: false
 ---
 
 # Testing
 
-Layout under `servers/tests/`: `unit/` (no I/O), `smoke/` (real Postgres/Redis, legal PDFs under `tests/datasets/rag/raw_datasets/`), `e2e/` (real app; `hermetic_llm` stubs the judge and fails other LLM calls). Repo-root: `tests/` via `make test-root`. Markers auto-applied from path (`servers/tests/conftest.py`).
+Layout under `servers/backend/tests/`: `unit/` (no I/O), `smoke/` (real Postgres/Redis, legal PDFs under `tests/datasets/rag/raw_datasets/`), `e2e/` (real app; `hermetic_llm` stubs the judge and fails other LLM calls). Repo-root: `tests/` via `make test-root`. Markers auto-applied from path (`servers/backend/tests/conftest.py`).
 
 Run **make**, not raw pytest: `make test-unit TARGET=agentic/tools`, `make test-e2e TARGET=test_hitl_approval_flow.py`, `make test-smoke`, `make test-path TARGET=...`. `TEST_ENV` points hosts at localhost.
 

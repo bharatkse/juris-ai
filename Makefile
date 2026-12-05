@@ -2,8 +2,8 @@
 # Juris AI - Local Development Makefile
 #
 # Lives at the repo root, next to ./setup.sh, because it drives paths outside
-# servers/ (docker/, iac/). Run `make` from the repo root. Python-side tooling
-# (poetry, alembic, pytest, ruff, sam, servers/scripts) runs inside servers/ via
+# servers/backend/ (docker/, iac/). Run `make` from the repo root. Python-side tooling
+# (poetry, alembic, pytest, ruff, sam, servers/backend/scripts) runs inside servers/backend/ via
 # the IN_SERVER prefix below.
 #
 # Purpose:
@@ -44,10 +44,10 @@ RESET  := $(shell tput -Txterm sgr0)
 # -------------------------------------------------
 
 PROJECT_ROOT := $(CURDIR)
-SERVER_DIR   := $(PROJECT_ROOT)/servers
+SERVER_DIR   := $(PROJECT_ROOT)/servers/backend
 
-# Prefix for every recipe line that must run with servers/ as its working
-# directory (poetry, alembic, pytest, ruff, mypy, sam, servers/scripts).
+# Prefix for every recipe line that must run with servers/backend/ as its working
+# directory (poetry, alembic, pytest, ruff, mypy, sam, servers/backend/scripts).
 IN_SERVER := cd $(SERVER_DIR) &&
 
 PYTHONPATH := $(SERVER_DIR)/src
@@ -119,7 +119,7 @@ ENDPOINT   := http://localhost:4566
 
 MAIN_TEMPLATE  := iac/cloud/template.yaml
 ECS_TEMPLATE   := iac/cloud/ecs-template.yaml
-# Relative to servers/, where `sam build` / `sam deploy` run (see IN_SERVER).
+# Relative to servers/backend/, where `sam build` / `sam deploy` run (see IN_SERVER).
 BUILD_TEMPLATE := .aws-sam/build/template.yaml
 
 POETRY  := poetry
@@ -135,12 +135,12 @@ STACK_DEPLOY := main
 # ============================================================================
 # Project names come from `name:` in each compose file (single source of truth,
 # shared with ./setup.sh); do not pass --project-name here.
-DOCKER_COMPOSE := docker compose --env-file servers/.env
+DOCKER_COMPOSE := docker compose --env-file servers/backend/.env
 
 SERVER_COMPOSE        := $(DOCKER_COMPOSE) -f docker/server/docker-compose.yml
 OBSERVABILITY_COMPOSE := $(DOCKER_COMPOSE) -f docker/observability/docker-compose.yml
 OLLAMA_COMPOSE        := $(DOCKER_COMPOSE) -f docker/development/docker-compose-llm.yml
-# Do not pass servers/.env here (DB secrets). Web env is compose defaults / WEB_PORT.
+# Do not pass servers/backend/.env here (DB secrets). Web env is compose defaults / WEB_PORT.
 CLIENTS_COMPOSE       := docker compose -f docker/clients/docker-compose.yml
 WEB_DIR               := $(PROJECT_ROOT)/clients/web
 WEB_IMAGE             := juris-ai-web:local
@@ -323,17 +323,17 @@ docker-exec-app: ## Open shell in application container
 
 # Feature profiles (docs/configuration/features.md): bootstrap values for
 # RAG_ENABLED, ROUTING_LLM_PROVIDER and the other runtime settings, from
-# servers/profiles/<name>.profile added after servers/.env. Both targets
+# servers/backend/profiles/<name>.profile added after servers/backend/.env. Both targets
 # recreate only the API container. Runtime changes go through the admin
 # settings API and need no restart.
-PROFILE_DIR := servers/profiles
+PROFILE_DIR := servers/backend/profiles
 
 .PHONY: server-run server-run-profile
 
-server-run: ## (Re)start the API with servers/.env only
+server-run: ## (Re)start the API with servers/backend/.env only
 	@$(SERVER_COMPOSE) up -d --force-recreate --no-deps $(API_SERVICE)
 
-server-run-profile: ## (Re)start the API with a feature profile [PROFILE=<name> in servers/profiles/]
+server-run-profile: ## (Re)start the API with a feature profile [PROFILE=<name> in servers/backend/profiles/]
 ifndef PROFILE
 	$(error Usage: make server-run-profile PROFILE=<name> (one of: $(notdir $(basename $(wildcard $(PROFILE_DIR)/*.profile)))))
 endif
@@ -402,16 +402,16 @@ llm-ps: ## Show Ollama LLM infrastructure container
 .PHONY: venv poetry-install poetry-update poetry-lock \
         poetry-check poetry-show poetry-activate poetry-export
 
-# The venv lives at the repo root; servers/.venv is a symlink so Poetry
-# (in-project = true) installs into it. Created from servers/ so pyenv's
-# servers/.python-version picks the interpreter.
-venv: ## Create repo-root .venv and link servers/.venv to it
+# The venv lives at the repo root; servers/backend/.venv is a symlink so Poetry
+# (in-project = true) installs into it. Created from servers/backend/ so pyenv's
+# servers/backend/.python-version picks the interpreter.
+venv: ## Create repo-root .venv and link servers/backend/.venv to it
 	@if [ -d $(SERVER_DIR)/.venv ] && [ ! -L $(SERVER_DIR)/.venv ]; then \
-		echo "servers/.venv is a real directory; move it aside to use the root .venv"; \
+		echo "servers/backend/.venv is a real directory; move it aside to use the root .venv"; \
 		exit 1; \
 	fi
-	@test -d $(PROJECT_ROOT)/.venv || $(IN_SERVER) python3 -m venv ../.venv
-	@ln -sfn ../.venv $(SERVER_DIR)/.venv
+	@test -d $(PROJECT_ROOT)/.venv || $(IN_SERVER) python3 -m venv ../../.venv
+	@ln -sfn ../../.venv $(SERVER_DIR)/.venv
 
 poetry-install: venv ## Install Python dependencies via Poetry
 	@$(IN_SERVER) $(POETRY) install
@@ -488,7 +488,7 @@ install-hooks: ## Install pre-commit and pre-push git hooks (pre-push runs mypy)
 # Alembic / Database Migrations
 #
 # Run INSIDE the already-running api container via `docker compose exec`,
-# not on the host: servers/.env's DB_HOST=postgres is a compose-internal
+# not on the host: servers/backend/.env's DB_HOST=postgres is a compose-internal
 # hostname that only resolves on the compose network, so a host-run
 # `poetry run alembic` fails with "failed to resolve host 'postgres'".
 # This mirrors setup.sh's own run_server_migrations() exactly (`compose
@@ -687,7 +687,7 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 .PHONY: test test-root test-unit test-integration test-smoke test-e2e \
         test-cov test-failed test-path test-watch test-rag-off
 
-# Tests run on the host, but servers/.env names Postgres and Redis by their
+# Tests run on the host, but servers/backend/.env names Postgres and Redis by their
 # compose hostnames (DB_HOST=postgres, REDIS_HOST=redis), which only resolve
 # inside the compose network -- so smoke/e2e tests failed on the host with
 # "Temporary failure in name resolution". Both services publish their
@@ -712,7 +712,7 @@ test: ## Run all tests [TARGET=<path>]
 	@$(IN_SERVER) $(PYTEST) $(TARGET) -v -s
 
 # Repo-level tests (e.g. Claude hooks) live in the root tests/ dir, outside
-# servers/, so they run from the repo root with the root venv's pytest.
+# servers/backend/, so they run from the repo root with the root venv's pytest.
 test-root: ## Run repo-root tests/ [TARGET=<path>]
 	@target="$(TARGET)"; \
 	if [ -z "$$target" ]; then \

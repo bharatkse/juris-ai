@@ -1,10 +1,10 @@
 # Example deployment profile override: start the API with a feature profile
-# (servers/profiles/<name>.profile, flags only) added after servers/.env, so
+# (servers/backend/profiles/<name>.profile, flags only) added after servers/backend/.env, so
 # its values are the bootstrap defaults. Runtime settings stored in the
 # database (system_settings) still take precedence unless a key is listed in
 # RUNTIME_SETTINGS_LOCKED. Used by `make server-run-profile PROFILE=<name>`.
 services:
   api:
     env_file:
-      - ../../servers/.env
+      - ../../servers/backend/.env
       - ${SERVER_PROFILE_FILE:?set SERVER_PROFILE_FILE, e.g. via make server-run-profile}
