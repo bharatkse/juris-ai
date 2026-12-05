@@ -5,8 +5,19 @@ Global pytest configuration.
 from __future__ import annotations
 
 import os
+from collections import Counter
+from typing import Any
 
 import pytest
+
+from config.debug import DebugModeSettings
+from tests.quarantine import (
+    DebugFlags,
+    apply_quarantine,
+    load_registry,
+    run_quarantined,
+    summary_line,
+)
 
 # ragas (imported transitively by rag.evaluation.faithfulness_backend,
 # regardless of which FaithfulnessBackend is actually selected) starts
@@ -23,7 +34,42 @@ import pytest
 os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+_QUARANTINE_COUNTS = pytest.StashKey[Counter[str]]()
+_QUARANTINE_ENABLED = pytest.StashKey[bool]()
+
+
+def _debug_flags() -> DebugFlags:
+    # The same settings class the app reads (environment, then server/.env).
+    debug = DebugModeSettings()
+    return DebugFlags(rag_enabled=debug.RAG_ENABLED, local_routing=debug.local_routing)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "requires_rag: needs RAG; skipped while RAG_ENABLED=false (tests/quarantine.py)",
+    )
+    config.addinivalue_line(
+        "markers",
+        "requires_remote_routing: needs the remote planner failover; skipped while "
+        "ROUTING_LLM_PROVIDER=local (tests/quarantine.py)",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    # Quarantine (tests/quarantine.py, tests/quarantine.yaml): only while
+    # RUN_QUARANTINED_TESTS is false, which is its default only in the
+    # temporary debug mode.
+    flags = _debug_flags()
+    enabled = not run_quarantined(os.environ, flags)
+    config.stash[_QUARANTINE_ENABLED] = enabled
+    config.stash[_QUARANTINE_COUNTS] = apply_quarantine(
+        items,
+        load_registry(),
+        flags=flags,
+        enabled=enabled,
+    )
+
     for item in items:
         path = str(item.path)
 
@@ -63,3 +109,16 @@ def disable_langsmith(
 #         batcher.shutdown()
 #     except ImportError:
 #         pass
+
+
+def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:
+    """Make quarantined skips visible at the end of every run."""
+
+    if _QUARANTINE_ENABLED not in config.stash:
+        return
+    terminalreporter.write_line(
+        summary_line(
+            config.stash[_QUARANTINE_COUNTS],
+            enabled=config.stash[_QUARANTINE_ENABLED],
+        )
+    )
