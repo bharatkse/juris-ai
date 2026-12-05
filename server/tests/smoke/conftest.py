@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import uuid
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +31,33 @@ from rag.reranker import CrossEncoderReranker
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RAW_DATASETS_DIR = PROJECT_ROOT / "tests/datasets/rag/raw_datasets"
+
+# Every knowledge source the smoke tests create starts with this, then a
+# per-run id. The dev eval corpus is ingested from the same files with
+# ksrc_<sha256(path)[:32]> (rag/ingestion/ingest_offline.py); the smoke
+# tests used that same scheme, so they re-indexed the dev rows in place
+# and their teardown deleted them.
+SMOKE_SOURCE_PREFIX = "ksrc_smoke_"
+
+
+class SmokeCleanupError(AssertionError):
+    """The smoke cleanup was asked to delete a source it didn't create."""
+
+
+def smoke_source_id(*, run_id: str, path: Path) -> str:
+    """A source id no other ingestion (dev corpus, other runs) can produce."""
+
+    digest = hashlib.sha256(str(path.resolve()).encode("utf-8")).hexdigest()[:20]
+    return f"{SMOKE_SOURCE_PREFIX}{run_id}_{digest}"
+
+
+@dataclass(frozen=True)
+class SmokeRagData:
+    run_id: str
+    source_ids: tuple[str, ...]
+    sources: tuple[DocumentSource, ...]
+    results: tuple[IndexedRepresentation, ...]
+    indexing_service: KnowledgeIndexingService
 
 
 @dataclass(frozen=True)
@@ -141,49 +171,25 @@ async def rag_smoke_environment() -> RAGSmokeEnvironment:
 
     source_paths = _find_legal_documents()
 
-    source_path_keys = {
-        str(
-            f"ksrc_{hashlib.sha256(str(source_path.resolve()).encode('utf-8')).hexdigest()[:32]}"
-        ): str(source_path.resolve())
-        for source_path in source_paths
-    }
+    async with smoke_rag_data(source_paths) as data:
+        environment = await _build_environment(source_paths=source_paths, data=data)
+        try:
+            yield environment
+        finally:
+            await environment.session.close()
 
-    source_ids = list(source_path_keys.keys())
+    # Symmetric with the dispose_engine() call above: connections opened
+    # under this fixture's session-scoped loop must not be handed back out
+    # once control returns to function-scoped tests running under their
+    # own, different loops.
+    await dispose_engine()
 
-    sources = tuple(
-        DocumentSource(
-            id=pk,
-            location=location_id,
-        )
-        for pk, location_id in source_path_keys.items()
-    )
 
-    indexing_service = _build_indexing_service()
-
-    results: list[IndexedRepresentation] = []
-
-    for source in sources:
-        result = await indexing_service.index(
-            source=source,
-        )
-
-        assert result.chunk_count > 0, (
-            "RAG ingestion completed but produced zero chunks " f"for source: {source.id}"
-        )
-
-        assert result.embedding_model, (
-            "RAG ingestion completed without an embedding model " f"for source: {source.id}"
-        )
-
-        assert result.embedding_dimension > 0, (
-            "RAG ingestion completed with an invalid embedding "
-            f"dimension for source: {source.id}"
-        )
-
-        results.append(result)
-
-    indexed_results = tuple(results)
-
+async def _build_environment(
+    *,
+    source_paths: tuple[Path, ...],
+    data: SmokeRagData,
+) -> RAGSmokeEnvironment:
     session = session_factory()
 
     retrieval_repository = RAGRetrievalRepository(
@@ -205,71 +211,112 @@ async def rag_smoke_environment() -> RAGSmokeEnvironment:
         reranker=reranker,
     )
 
-    environment = RAGSmokeEnvironment(
+    return RAGSmokeEnvironment(
         source_paths=source_paths,
-        source_ids=source_ids,
-        sources=sources,
-        indexing_service=indexing_service,
+        source_ids=data.source_ids,
+        sources=data.sources,
+        indexing_service=data.indexing_service,
         embedding_provider=embedding_provider,
         retrieval_vector_store=retrieval_vector_store,
         keyword_store=keyword_store,
         reranker=reranker,
         hybrid_retriever=hybrid_retriever,
-        results=indexed_results,
+        results=data.results,
         retrieval_repository=retrieval_repository,
         session=session,
     )
 
-    try:
-        yield environment
 
-    finally:
-        await session.close()
+@asynccontextmanager
+async def smoke_rag_data(source_paths: Sequence[Path]) -> AsyncIterator[SmokeRagData]:
+    """
+    Index ``source_paths`` under fresh smoke-only source ids, yield them,
+    then delete exactly those sources (their chunks and embeddings
+    cascade) and nothing else.
 
-        await _cleanup_rag_smoke_data(
-            source_ids=source_ids,
+    Refuses to start if any of its ids already exists: a collision would
+    mean indexing into, and then deleting, someone else's rows.
+    """
+
+    run_id = uuid.uuid4().hex[:8]
+    sources = tuple(
+        DocumentSource(id=smoke_source_id(run_id=run_id, path=path), location=str(path.resolve()))
+        for path in source_paths
+    )
+    source_ids = tuple(source.id for source in sources)
+
+    async with session_factory() as session:
+        existing = (
+            (
+                await session.execute(
+                    select(KnowledgeSource.id).where(KnowledgeSource.id.in_(source_ids))
+                )
+            )
+            .scalars()
+            .all()
         )
+    if existing:
+        raise SmokeCleanupError(f"Smoke source ids already exist, refusing to index: {existing}")
 
-        # Symmetric with the dispose_engine() call above: connections
-        # opened under this fixture's session-scoped loop must not be
-        # handed back out once control returns to function-scoped
-        # tests running under their own, different loops.
-        await dispose_engine()
+    indexing_service = _build_indexing_service()
+    created: list[str] = []
+    results: list[IndexedRepresentation] = []
+
+    try:
+        for source in sources:
+            # Recorded before indexing: a failure halfway through can still
+            # leave this source's rows behind, and they are ours to remove.
+            created.append(source.id)
+            result = await indexing_service.index(source=source)
+
+            assert result.chunk_count > 0, (
+                "RAG ingestion completed but produced zero chunks " f"for source: {source.id}"
+            )
+            assert result.embedding_model, (
+                "RAG ingestion completed without an embedding model " f"for source: {source.id}"
+            )
+            assert result.embedding_dimension > 0, (
+                "RAG ingestion completed with an invalid embedding "
+                f"dimension for source: {source.id}"
+            )
+            results.append(result)
+
+        yield SmokeRagData(
+            run_id=run_id,
+            source_ids=source_ids,
+            sources=sources,
+            results=tuple(results),
+            indexing_service=indexing_service,
+        )
+    finally:
+        await cleanup_smoke_sources(source_ids=tuple(created), created=frozenset(created))
 
 
-async def _cleanup_rag_smoke_data(
+def _check_deletable(source_ids: Sequence[str], created: frozenset[str]) -> None:
+    for source_id in source_ids:
+        if source_id not in created or not source_id.startswith(SMOKE_SOURCE_PREFIX):
+            raise SmokeCleanupError(
+                f"Refusing to delete knowledge source {source_id!r}: "
+                "the smoke fixture did not create it."
+            )
+
+
+async def cleanup_smoke_sources(
     *,
     source_ids: tuple[str, ...],
+    created: frozenset[str],
 ) -> None:
     """
-    Remove all RAG data created by the smoke-test ingestion.
+    Delete the smoke run's own sources. Every id must be one this run
+    created (SmokeCleanupError otherwise, before anything is deleted).
     """
 
-    source_ids = tuple(source_id for source_id in source_ids if source_id.strip())
-
+    _check_deletable(source_ids, created)
     if not source_ids:
         return
 
     async with session_factory() as session:
-        knowledge_source_ids_result = await session.execute(
-            select(KnowledgeSource.id).where(
-                KnowledgeSource.id.in_(
-                    source_ids,
-                ),
-            )
-        )
-
-        knowledge_source_ids = list(
-            knowledge_source_ids_result.scalars().all(),
-        )
-
-        if not knowledge_source_ids:
-            return
-
         await session.execute(
-            delete(KnowledgeSource).where(
-                KnowledgeSource.id.in_(knowledge_source_ids),
-            )
+            delete(KnowledgeSource).where(KnowledgeSource.id.in_(source_ids)),
         )
-
         await session.commit()
