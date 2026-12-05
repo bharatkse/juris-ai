@@ -87,6 +87,23 @@ Describes what the code actually does — not a legal privacy policy. If you dep
 | Retention                 | No automatic deletion — conversations/events persist in Postgres until you remove them                                                                                                                                                                                                                                                                                                                                                  |
 | Cross-conversation memory | Off by default (opt-in). When a user turns it on, short preference/profile facts they state are saved and reused in later conversations, sent to the LLM provider on every request that injects them; turning it off deletes them immediately. Unlike conversation history, saved memories DO expire automatically (sliding retention window). See [`docs/server/architecture/user-memory.md`](docs/server/architecture/user-memory.md) |
 
+## Temporary debug flags
+
+For debugging only; the defaults are the normal behaviour. Details,
+the quarantine table and removal steps:
+[`docs/debug/temporary-debug-mode.md`](docs/debug/temporary-debug-mode.md).
+
+| Flag | Default | Debug value |
+| ---- | ------- | ----------- |
+| `RAG_ENABLED` | `true` | `false`: no retrieval, reranker or embedding model; answers labeled as general information |
+| `ROUTING_LLM_PROVIDER` | `default` | `local`: planning on the local Ollama model only; `503 PLANNING_LOCAL_MODEL_UNAVAILABLE` if it fails |
+| `LOCAL_ROUTING_FALLBACK_TO_REMOTE` | `false` | `true`: let local routing fall back to the remote planner |
+| `RUN_QUARANTINED_TESTS` | `true` (`false` while a flag above is on) | Tests only: skip the entries in `server/tests/quarantine.yaml` |
+
+- `make server-run-debug` restarts the API with `server/debug-local.profile` (RAG off, local routing).
+- `make server-run` restarts it with `server/.env` alone: that is the revert. Unsetting the flags does the same.
+- `make test-debug-mode` runs unit + e2e with the profile and the quarantine on; every run prints `N tests quarantined (by category: ...)`.
+
 ## Verification
 
 | Area               | Status                                                                                                              |

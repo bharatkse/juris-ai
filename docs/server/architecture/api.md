@@ -337,7 +337,11 @@ Requires a bearer token. Both endpoints take `multipart/form-data`.
   header (`PLANNER_UNAVAILABLE_RETRY_AFTER_S`, default 30 s; also in
   `error.details.retry_after_seconds`). On `/chat/stream` either is a
   final `error` event. Nothing is run. Planning time counts toward the
-  request's overall time budget. After `PLANNER_CIRCUIT_FAILURES`
+  request's overall time budget. With the temporary debug switch
+  `ROUTING_LLM_PROVIDER=local` there is no failover: a local call that
+  fails, times out or returns unusable output is `503`
+  `PLANNING_LOCAL_MODEL_UNAVAILABLE` (`details.reason`: `timeout`,
+  `unavailable` or `invalid_response`; `Retry-After` as above). After `PLANNER_CIRCUIT_FAILURES`
   (default 2) local failures in a row, plans skip the local model for
   `PLANNER_CIRCUIT_OPEN_S` (default 300 s) and go straight to the
   failover provider.
@@ -349,7 +353,12 @@ Requires a bearer token. Both endpoints take `multipart/form-data`.
   (`metadata.answer_basis` is `general_knowledge`). An answer that cites
   a source anyway, or isn't relevant to the question, is replaced with
   the fixed "no sources" reply. `ALLOW_GENERAL_KNOWLEDGE=false` gives
-  that reply without the general-knowledge answer.
+  that reply without the general-knowledge answer. With the temporary
+  debug switch `RAG_ENABLED=false` nothing is retrieved and every answer
+  starts with "Document search is temporarily disabled; this is general
+  information, not a cited source." instead; the citation check still
+  applies, and with no embedding model the answer's relevance isn't
+  scored.
 - **Failed turns:** a turn that ends without an answer (a provider error
   or limit, a timeout, a step limit) gets a sentence naming the cause
   instead of a generic failure, and is stored with
@@ -615,8 +624,9 @@ reporting a problem. A server error (`5xx`) keeps its `code` but its
 `message` is always the generic "An unexpected error occurred. Please try
 again later." with no `details`; the cause is logged server-side under the
 same request ID. The exceptions are the planning errors written for
-clients: `503` `PLANNING_UNAVAILABLE` (with `details.retry_after_seconds`
-and `Retry-After`) and `504` `PLANNING_TIMEOUT` keep their messages.
+clients: `503` `PLANNING_UNAVAILABLE` and `PLANNING_LOCAL_MODEL_UNAVAILABLE`
+(with `details.retry_after_seconds` and `Retry-After`), `504`
+`PLANNING_TIMEOUT` and `503` `RAG_DISABLED` keep their messages.
 
 ---
 
@@ -731,7 +741,7 @@ facts already saved from earlier messages in it.
 | `429`  | Request rate limit or daily token quota exceeded |
 | `500`  | Internal server error (generic message; quote `error.request_id`) |
 | `502`  | LLM provider error             |
-| `503`  | Planning unavailable: every planner provider failed (`PLANNING_UNAVAILABLE`); retry after the `Retry-After` header |
+| `503`  | Planning unavailable: every planner provider failed (`PLANNING_UNAVAILABLE`), or, with the temporary `ROUTING_LLM_PROVIDER=local`, the local planning model did (`PLANNING_LOCAL_MODEL_UNAVAILABLE`); retry after the `Retry-After` header. `RAG_DISABLED` ("Document search is temporarily disabled.") is reserved for a feature that needs embeddings while `RAG_ENABLED=false`; no route returns it today |
 | `504`  | LLM provider timeout, or planning didn't finish in time (`PLANNING_TIMEOUT`) |
 
 ---
