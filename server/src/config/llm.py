@@ -32,7 +32,21 @@ class LLMSettings(BaseAppSettings):
     # a CPU host, measured with scripts/bench_planner.py on 2026-09-30
     # (~20 s per plan, p95 38 s); a cold model load (~80 s) is what the
     # startup warm-up and LLM_LOCAL_KEEP_ALIVE avoid.
-    PLANNER_TIMEOUT_S: float = Field(default=45.0, gt=0)
+    # 8 s, not 45 s. A warm CPU plan was ~20 s (p95 38 s, 2026-09-30),
+    # which sat outside the agent clock and left the turn with no time
+    # to answer. Groq returns a plan in about a second; a local call
+    # that has not connected or answered by 8 s fails over.
+    PLANNER_TIMEOUT_S: float = Field(default=8.0, gt=0)
+    # How long to wait for the local model's TCP connection before the
+    # call fails (so the planner fails over at once when Ollama is down).
+    # Independent of PLANNER_TIMEOUT_S, which bounds the generate call.
+    LLM_LOCAL_CONNECT_TIMEOUT_S: float = Field(default=3.0, gt=0)
+    # After this many consecutive local planner failures (timeout or
+    # error), the planner skips the local model and asks the failover
+    # provider directly until PLANNER_CIRCUIT_OPEN_S has passed; the
+    # next plan then tries the local model again.
+    PLANNER_CIRCUIT_FAILURES: int = Field(default=2, gt=0)
+    PLANNER_CIRCUIT_OPEN_S: float = Field(default=300.0, gt=0)
     # Provider the planner fails over to when the local model times out or
     # errors: "groq" (the default), or "" for no failover (a local timeout
     # is then 504 PLANNING_TIMEOUT, a local error 503 PLANNING_UNAVAILABLE).
@@ -74,7 +88,39 @@ class LLMSettings(BaseAppSettings):
     web_research_max_concurrency: int = 10
     web_research_fetch_timeout_seconds: int = 10
     web_research_max_chars_per_page: int = 2000
-    rag_min_rerank_score: float = 0.3
+    # Cross-encoder relevance probability (0-1) below which a retrieved
+    # chunk is not returned as evidence. 0.0 (off) because every floor
+    # measured regresses the retrieval gate on golden set v2 (2026-12-04,
+    # cap 8, full chunks): 0.05 -> 81.67% pass / MRR 0.644, 0.3 -> 70.00% /
+    # 0.567, against 90.00% / 0.662 with none. bge-reranker-base is not
+    # calibrated on this corpus (7 of 60 answerable queries score < 0.3),
+    # and it scores "article 21" at 0.996 against the Handlooms Act's
+    # "articles", so a floor can't detect that miss either; the evidence
+    # coverage judge does (agentic/evaluation/evidence_coverage.py).
+    rag_min_rerank_score: float = 0.0
+    # Cross-encoder candidates after RRF, and characters of each chunk
+    # sent to it. Golden set v2 (2026-12-04): 20 full chunks (before)
+    # 90.00% / MRR 0.671, search p50 12.6 s under load; 8 x 400 chars
+    # 90.00% / MRR 0.647, p50 1.8 s. Isolated predict(): 20 full chunks
+    # 10.5 s, 8 x 400 chars 1.2 s (CPU, 4 torch threads).
+    rag_rerank_candidates: int = 8
+    rag_rerank_passage_chars: int = 400
+    # Consecutive retrieval/search steps that find nothing above
+    # rag_min_rerank_score before the agent stops searching and answers.
+    NO_EVIDENCE_TOOL_STEPS: int = Field(default=2, gt=0)
+    # When the library has no matching chunk, answer from general
+    # knowledge with an explicit label instead of saying only that the
+    # library doesn't contain it. The answer still goes through the
+    # evaluator. False selects the library-only reply.
+    ALLOW_GENERAL_KNOWLEDGE: bool = True
+    # Per-search timeout (capped by the request deadline) and a breaker
+    # that skips SearXNG for SEARXNG_CIRCUIT_OPEN_S after this many
+    # consecutive failures (errors, timeouts, all engines unresponsive).
+    SEARXNG_TIMEOUT_S: float = Field(default=4.0, gt=0)
+    SEARXNG_CIRCUIT_FAILURES: int = Field(default=3, gt=0)
+    SEARXNG_CIRCUIT_OPEN_S: float = Field(default=60.0, gt=0)
+    # JSON overlay of config.model_budget.default_model_budgets.
+    LLM_MODEL_BUDGETS: str = ""
     # RRF (Reciprocal Rank Fusion) smoothing constant for hybrid
     # retrieval merge — distinct from rag_min_rerank_score above.
     rag_rrf_k: int = 60

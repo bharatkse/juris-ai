@@ -32,6 +32,7 @@ def build_llm_resolver(*, settings: Settings) -> LLMResolver:
                 base_url=settings.llm.LLM_LOCAL_BASE_URL,
                 model=settings.llm.LLM_LOCAL_MODEL,
                 keep_alive=settings.llm.LLM_LOCAL_KEEP_ALIVE,
+                connect_timeout_seconds=settings.llm.LLM_LOCAL_CONNECT_TIMEOUT_S,
             ),
         },
         default_provider=LLMProviderEnum.GROQ,

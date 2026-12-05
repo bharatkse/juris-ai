@@ -138,7 +138,7 @@ async def _chat(
             raise VectorStoreError("keyword index unavailable")
         return [_statute_result(0.4)]
 
-    async def rerank(self, *, query, candidates, top_k):
+    async def rerank(self, *, query, candidates, top_k, min_relevance=0.0):
         components.calls.append("rerank")
         if "rerank" in components.down:
             raise RerankError("cross-encoder unavailable")

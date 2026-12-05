@@ -84,7 +84,7 @@ class _Reranker:
         self.fails = fails
         self.candidates: list[str] = []
 
-    async def rerank(self, *, query, candidates, top_k):
+    async def rerank(self, *, query, candidates, top_k, min_relevance=0.0):
         if self.fails:
             raise RuntimeError("reranker model unavailable")
         self.candidates = [result.chunk.id for result in candidates]

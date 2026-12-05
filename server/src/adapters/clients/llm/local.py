@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx
 from ollama import AsyncClient, ResponseError
 
 from adapters.clients.helper import map_exception
@@ -52,9 +53,20 @@ class LocalLLMClient(LLMClient):
         base_url: str | None,
         model: str,
         keep_alive: str | None = None,
+        connect_timeout_seconds: float | None = None,
     ) -> None:
+        # Only the TCP connect is bounded here (settings.llm.
+        # LLM_LOCAL_CONNECT_TIMEOUT_S): an unreachable Ollama fails in
+        # seconds so the planner fails over to Groq at once. The generate
+        # call itself is bounded by its caller (PLANNER_TIMEOUT_S, the
+        # request deadline), since a CPU plan can legitimately take ~20 s.
         self._client = AsyncClient(
             host=base_url,
+            timeout=(
+                httpx.Timeout(None, connect=connect_timeout_seconds)
+                if connect_timeout_seconds is not None
+                else None
+            ),
         )
         self._model = model
         self._think = False

@@ -6,6 +6,7 @@ Defines the interface implemented by all LLM providers.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
@@ -16,8 +17,9 @@ from pydantic import BaseModel, ValidationError
 
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
+from core.deadline import remaining_seconds
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMStreamChunkDTO
-from core.exceptions.client import ClientInvalidResponseError
+from core.exceptions.client import ClientInvalidResponseError, ClientTimeoutError
 from core.usage import check_request_token_quota, record_llm_usage
 
 log = get_logger(__name__)
@@ -115,7 +117,7 @@ class LLMClient(ABC):
         response: LLMResponseDTO | None = None
 
         try:
-            response = await self._generate(
+            response = await self._generate_within_deadline(
                 request=request,
             )
 
@@ -140,6 +142,20 @@ class LLMClient(ABC):
             # The request's total, for the user's token quota
             # (core.usage; read by AIOrchestrator).
             if response is not None and response.usage is not None:
+                # What the provider counted against its per-request cap:
+                # the prompt plus the completion it was allowed to use.
+                log.info(
+                    "LLM call tokens.",
+                    extra={
+                        "operation": "llm_call_tokens",
+                        "provider": response.provider,
+                        "model": response.model,
+                        "prompt_tokens": response.usage.prompt_tokens,
+                        "completion_tokens": response.usage.completion_tokens,
+                        "max_tokens": request.inference.max_output_tokens,
+                        "duration_ms": round((time.perf_counter() - start) * 1000),
+                    },
+                )
                 record_llm_usage(
                     provider=response.provider,
                     model=response.model,
@@ -147,6 +163,32 @@ class LLMClient(ABC):
                     completion_tokens=response.usage.completion_tokens,
                     total_tokens=response.usage.total_tokens,
                 )
+
+    async def _generate_within_deadline(
+        self,
+        *,
+        request: LLMRequestDTO,
+    ) -> LLMResponseDTO:
+        """
+        Run _generate(), cancelling it when the turn deadline is already set.
+
+        Provider SDKs retry on their own (Groq sleeps through a 429).
+        That sleep is inside this call, so a deadline_within() around
+        the caller does not stop it, and the lifecycle then drops the
+        late decision. wait_for cancels the sleep when the clock is up.
+        """
+
+        remaining = remaining_seconds()
+        if remaining is None:
+            return await self._generate(request=request)
+
+        try:
+            return await asyncio.wait_for(
+                self._generate(request=request),
+                timeout=max(remaining, 0.0),
+            )
+        except TimeoutError as exc:
+            raise ClientTimeoutError() from exc
 
     @abstractmethod
     async def _generate(

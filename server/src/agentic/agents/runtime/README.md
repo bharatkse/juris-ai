@@ -100,7 +100,27 @@ Before the first `reason()`, `AgentExecutionNode` calls
 `AgentContinuationService.seed_evidence()`: a policy-checked `retriever`
 call for the user's latest question, added to `reasoning_context` next to
 any parsed attachments. A replaced answer surfaces as
-`answer_verified=False` in the response metadata.
+`answer_verified=False` in the response metadata. The seed also sets
+`handle.evidence_coverage`: `miss` when nothing was found or the
+coverage judge says the passages don't address the question (the
+passages are then not recorded as evidence; `LIBRARY_MISS_NOTE` is added
+as a runtime note). The agent still reasons; on a miss `_gate_final`
+gates its FINAL as general knowledge (`_gate_general_knowledge_final()`:
+`GENERAL_KNOWLEDGE_LABEL` prefixed, no citation marks, relevance at
+least `min_relevance`) or replaces it with `NO_SOURCES_ANSWER_MESSAGE`
+(NO_EVIDENCE), without a corrective retrieval. After
+`NO_EVIDENCE_TOOL_STEPS` consecutive empty searches the loop calls
+`answer_without_library()`: one draft (`handle.draft_general_knowledge()`,
+same step, iteration and clock budgets) gated the same way and accepted
+with `handle.accept_final()` (lifecycle COMPLETED).
+
+Terminal states (COMPLETED, PARTIAL, FAILED, CANCELLED) are mutually
+exclusive and idempotent (`AgentTerminator`); the only change allowed
+after one is the answer gate relabelling a PARTIAL reason with
+QUALITY_GATE_EXHAUSTED or NO_EVIDENCE. An accepted FINAL calls
+`complete()`. Every `TerminationReason` has a user-facing sentence
+(`TERMINATION_MESSAGES`); a FAILED_LLM names the cause (provider limit,
+rate limit, timeout, outage) via `llm_failure_message()`.
 
 `reason()` runs `_reason()` inside `deadline_within()` (`core/deadline.py`)
 set to the turn's remaining `max_execution_time_seconds`; the graph

@@ -3,12 +3,15 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
+from adapters.observability.tracing import span
 from agentic.agents.runtime.lifecycle.guard import BudgetCheckResult, BudgetGuard
 from agentic.agents.runtime.lifecycle.loop_breaker import LoopBreaker
 from agentic.agents.runtime.lifecycle.state import AgentState
 from agentic.agents.runtime.lifecycle.termination import (
+    AgentExecutionStatus,
     AgentTerminator,
     TerminationReason,
+    message_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -282,6 +285,11 @@ class AgentLifecycle:
             state=self._state,
         )
 
+    def cancel(self) -> None:
+        """Mark this execution cancelled. A no-op once it is already terminal."""
+        self._terminator.cancel(state=self._state)
+        self._ensure_terminal_message(TerminationReason.CANCELLED)
+
     def fail(self, reason: TerminationReason) -> None:
         """
         Mark this execution as failed.
@@ -302,6 +310,7 @@ class AgentLifecycle:
             state=self._state,
             reason=reason,
         )
+        self._ensure_terminal_message(reason)
 
     def user_input_required(self) -> None:
         """Mark this execution as waiting for required user input."""
@@ -323,14 +332,40 @@ class AgentLifecycle:
                 "A denied budget check must contain a termination reason.",
             )
 
+        previous = self._state.status
         self._terminator.partial(
             state=self._state,
             reason=reason,
         )
+        self._ensure_terminal_message(reason)
 
-        logger.warning(
-            "Agent execution terminated partially: reason=%s.",
-            reason,
-        )
+        with span(
+            "agent.lifecycle.transition",
+            attributes={
+                "lifecycle.from": previous.value,
+                "lifecycle.to": self._state.status.value,
+                "lifecycle.termination_reason": reason.value,
+            },
+        ):
+            logger.warning(
+                "Agent lifecycle transition.",
+                extra={
+                    "operation": "agent_lifecycle_transition",
+                    "lifecycle_from": previous.value,
+                    "lifecycle_status": self._state.status.value,
+                    "termination_reason": reason.value,
+                },
+            )
 
         return BudgetCheckResult.deny(reason)
+
+    def _ensure_terminal_message(self, reason: TerminationReason) -> None:
+        """Give a terminal turn a specific sentence when nothing else was stored."""
+
+        if self._state.status is AgentExecutionStatus.RUNNING:
+            return
+        if self._state.partial_response:
+            return
+        if reason is TerminationReason.COMPLETED:
+            return
+        self.set_partial_response(message_for(reason))

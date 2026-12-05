@@ -32,17 +32,19 @@ Qwen3's native 32K window -- see the comment there for why.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 import tiktoken
 
 from adapters.clients.llm.local import QWEN3_NUM_CTX
 from adapters.observability.logger import get_logger
+from config.model_budget import ModelTokenBudget, budget_for
 from core.dto.message import MessageDTO
 from core.dto.tool import RetrievedContentDTO
-from core.enums import GroqModelEnum, LLMMODELEnum
+from core.enums import GroqModelEnum, LLMMODELEnum, MessageRoleEnum
 
 logger = get_logger(__name__)
 
@@ -86,6 +88,31 @@ DEFAULT_RESERVED_OUTPUT_TOKENS = 2_048
 # formatting overhead (role markers, separators) that raw content
 # token-counting doesn't capture.
 FIXED_SAFETY_MARGIN_TOKENS = 256
+
+# Set for the single tighter retry after a provider 413. None: the
+# model's configured cap.
+request_cap_override: ContextVar[int | None] = ContextVar(
+    "llm_request_cap_override",
+    default=None,
+)
+
+_installed_budgets: dict[str, ModelTokenBudget] = {}
+
+
+def install_model_budgets(budgets: Mapping[str, ModelTokenBudget]) -> None:
+    """Process-lifetime overlay from settings (wiring). Empty clears it."""
+
+    _installed_budgets.clear()
+    _installed_budgets.update(budgets)
+
+
+def limits_for(model: str) -> ModelTokenBudget:
+    """Installed budget for ``model``, else the config default."""
+
+    installed = _installed_budgets.get(model)
+    if installed is not None:
+        return installed
+    return budget_for(model)
 
 
 @lru_cache(maxsize=1)
@@ -135,10 +162,36 @@ class TruncationReport:
     context_items_dropped: int
     available_tokens: int
     used_tokens: int
+    segments: tuple[tuple[str, int], ...] = ()
+    request_cap: int = 0
+    context_window: int = 0
 
     @property
     def truncated(self) -> bool:
         return self.history_messages_dropped > 0 or self.context_items_dropped > 0
+
+
+def _is_user_message(message: MessageDTO) -> bool:
+    role = message.role
+    return (
+        role is MessageRoleEnum.USER or getattr(role, "value", None) == MessageRoleEnum.USER.value
+    )
+
+
+def _compress_evidence(item: RetrievedContentDTO) -> RetrievedContentDTO:
+    """Keep the identity of a chunk and a short excerpt of its text."""
+
+    ident = (
+        item.metadata.get("chunk_id")
+        or item.metadata.get("knowledge_source_id")
+        or item.source_name
+    )
+    excerpt = item.content[:180]
+    compressed: RetrievedContentDTO = replace(
+        item,
+        content=f"id={ident} source={item.source_name} excerpt={excerpt}",
+    )
+    return compressed
 
 
 def fit_to_budget(
@@ -148,52 +201,85 @@ def fit_to_budget(
     context: Sequence[RetrievedContentDTO],
     model: str,
     reserved_output_tokens: int = DEFAULT_RESERVED_OUTPUT_TOKENS,
+    segments: Mapping[str, str] | None = None,
 ) -> tuple[list[MessageDTO], list[RetrievedContentDTO], TruncationReport]:
     """
-    Trim ``history`` and ``context`` to fit the model's real context
-    window, never touching ``system_prompt``.
+    Trim ``history`` and ``context`` to fit the tighter of the model's
+    context window and its per-request token cap, never touching
+    ``system_prompt`` or the latest user message.
 
-    Drop order when over budget: oldest history first (history is
-    assumed chronologically ordered, oldest first -- callers must not
-    pass it pre-reversed), then lowest-scored retrieved context items,
-    until what remains fits. System instructions are never truncated;
-    if the system prompt alone doesn't fit the window (a configuration
-    error, not a runtime condition to silently paper over), everything
-    else is dropped and a critical log is emitted rather than cutting
-    the system prompt.
+    Drop order when over budget: oldest history first (except that
+    latest user message), then compress retrieved evidence down to an
+    id and a short excerpt, then drop the lowest-scored compressed
+    evidence. ``segments`` is diagnostic only: named pieces of the
+    request (system, tools, history, evidence) logged before trimming.
     """
 
-    window = context_window_for(model)
+    limits = limits_for(model)
+    override = request_cap_override.get()
+    request_cap = limits.max_request_tokens
+    if override is not None:
+        request_cap = min(request_cap, override)
+    window = min(limits.context_window, request_cap)
+    # Everything the provider counts besides the prompt messages: the
+    # requested completion and, for structured calls, the response
+    # schema. BaseAgent passes both; other callers pass the output only.
+    output_reserve = reserved_output_tokens
     system_tokens = estimate_tokens(system_prompt)
-    available = window - reserved_output_tokens - system_tokens - FIXED_SAFETY_MARGIN_TOKENS
+    available = window - output_reserve - system_tokens - FIXED_SAFETY_MARGIN_TOKENS
+
+    named = dict(segments or {})
+    if "system" not in named:
+        named["system"] = system_prompt
+    segment_tokens = tuple((name, estimate_tokens(text)) for name, text in named.items() if text)
+    history_tokens = sum(estimate_tokens(message.content) for message in history)
+    evidence_tokens = sum(estimate_tokens(item.content) for item in context)
+    breakdown = segment_tokens + (
+        ("history", history_tokens),
+        ("evidence", evidence_tokens),
+    )
+    logger.debug(
+        "Prompt token segments.",
+        extra={
+            "operation": "prompt_token_segments",
+            "model": model,
+            "request_cap": request_cap,
+            "context_window": limits.context_window,
+            "budget_tokens": window,
+            "reserved_output_tokens": output_reserve,
+            "segments": dict(breakdown),
+        },
+    )
+
+    protected = next((message for message in reversed(history) if _is_user_message(message)), None)
 
     if available <= 0:
         logger.critical(
-            "System prompt (+reserved output) alone exceeds the model "
-            "context window: model=%s window=%d system_tokens=%d "
-            "reserved_output_tokens=%d. Dropping all history/context "
-            "for this request rather than truncating system "
-            "instructions.",
+            "System prompt (+reserved output) alone exceeds the request "
+            "budget: model=%s budget=%d system_tokens=%d "
+            "reserved_output_tokens=%d request_cap=%d.",
             model,
             window,
             system_tokens,
-            reserved_output_tokens,
+            output_reserve,
+            request_cap,
         )
+        kept_user = [protected] if protected is not None else []
         return (
-            [],
+            kept_user,
             [],
             TruncationReport(
-                history_messages_dropped=len(history),
+                history_messages_dropped=len(history) - len(kept_user),
                 context_items_dropped=len(context),
                 available_tokens=max(available, 0),
-                used_tokens=0,
+                used_tokens=sum(estimate_tokens(message.content) for message in kept_user),
+                segments=breakdown,
+                request_cap=request_cap,
+                context_window=limits.context_window,
             ),
         )
 
     kept_history = list(history)
-    # Drop lowest-scored context first: sort ascending by score (None
-    # treated as lowest -- an un-scored item has no basis to prefer
-    # keeping it over a scored one), pop from the front of that view.
     kept_context = sorted(
         context,
         key=lambda item: (item.score if item.score is not None else float("-inf")),
@@ -207,37 +293,56 @@ def fit_to_budget(
     history_dropped = 0
     context_dropped = 0
 
-    while _current_tokens() > available and kept_history:
-        kept_history.pop(0)
+    while _current_tokens() > available:
+        drop_at = next(
+            (index for index, message in enumerate(kept_history) if message is not protected),
+            None,
+        )
+        if drop_at is None:
+            break
+        kept_history.pop(drop_at)
         history_dropped += 1
+
+    if _current_tokens() > available and kept_context:
+        kept_context = [_compress_evidence(item) for item in kept_context]
 
     while _current_tokens() > available and kept_context:
         kept_context.pop(0)
         context_dropped += 1
 
-    # Restore original (retrieval-rank) order for whatever context
-    # survived -- the sort above was only to pick a drop order.
     if context_dropped:
         surviving = {id(item) for item in kept_context}
-        kept_context = [item for item in context if id(item) in surviving]
+        # Compression replaced the objects, so identity no longer
+        # matches the originals. Keep the compressed survivors in
+        # their current (lowest-score-first) order; the dropped ones
+        # are already gone.
+        kept_context = [item for item in kept_context if id(item) in surviving]
 
     report = TruncationReport(
         history_messages_dropped=history_dropped,
         context_items_dropped=context_dropped,
         available_tokens=available,
         used_tokens=_current_tokens(),
+        segments=breakdown,
+        request_cap=request_cap,
+        context_window=limits.context_window,
     )
 
-    if report.truncated:
-        logger.warning(
-            "Prompt truncated to fit token budget: model=%s window=%d "
-            "available=%d used=%d history_dropped=%d context_dropped=%d.",
-            model,
-            window,
-            available,
-            report.used_tokens,
-            history_dropped,
-            context_dropped,
+    if report.truncated or report.used_tokens + system_tokens > request_cap:
+        logger.info(
+            "Prompt fitted to the request cap.",
+            extra={
+                "operation": "prompt_token_budget",
+                "model": model,
+                "request_cap": request_cap,
+                "budget_tokens": window,
+                "available_tokens": available,
+                "used_tokens": report.used_tokens,
+                "system_tokens": system_tokens,
+                "history_dropped": history_dropped,
+                "context_dropped": context_dropped,
+                "segments": dict(breakdown),
+            },
         )
 
     return kept_history, kept_context, report
