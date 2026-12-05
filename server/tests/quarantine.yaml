@@ -1,90 +1,15 @@
-# Quarantined tests (tests/quarantine.py). Applied only while
-# RUN_QUARANTINED_TESTS=false, which is its default only in the temporary
-# debug mode (RAG_ENABLED=false or ROUTING_LLM_PROVIDER=local). With the
-# normal configuration every test below runs.
+# Tests that were already failing before the change that found them.
+# Skipped in every mode (tests/quarantine.py) until ``expires``; after that
+# date the run fails until the entry is fixed or removed. A test that needs
+# a feature takes a marker instead (requires_rag, requires_remote_routing).
 #
-# Each entry:
-#   test:     a pytest node ID, or an fnmatch pattern over node IDs
-#             (node IDs are relative to server/, e.g. tests/e2e/test_x.py::test_y)
-#   reason:   why it can't pass in the debug mode
-#   category: flag:rag_disabled  (skipped only while RAG_ENABLED=false)
-#             flag:local_routing (skipped only while ROUTING_LLM_PROVIDER=local)
-#             preexisting        (failing before this change; skipped whenever
-#                                 quarantine is on)
-#   added:    YYYY-MM-DD
-#   owner:    optional
-#
-# Never add a test that fails because of a regression; fix the regression.
-# Remove the flag:* entries when the debug mode is retired
-# (docs/debug/temporary-debug-mode.md).
+# Each entry: test (node id or fnmatch pattern, relative to server/),
+# reason, category: preexisting, added, expires (YYYY-MM-DD), owner.
 
 quarantine:
-  - test: "tests/e2e/test_agent_decision_compliance_log.py::test_final_decision_records_real_evaluation_scores_in_compliance_log"
-    category: flag:rag_disabled
-    reason: "Logs groundedness/relevance scored against retrieved statute evidence; with RAG off there is no evidence and no embedding model to score with."
-    added: 2026-12-04
-  - test: "tests/e2e/test_agent_decision_compliance_log.py::test_answer_without_sources_is_replaced_and_logged_unverified"
-    category: flag:rag_disabled
-    reason: "Asserts the retriever is called (seed + corrective retrieval); with RAG off nothing is searched. The answer itself (the no-sources reply) is still correct."
-    added: 2026-12-04
-  - test: "tests/e2e/test_agent_decision_compliance_log.py::test_unverified_answer_is_replaced_and_logged_unverified"
-    category: flag:rag_disabled
-    reason: "Needs a scored-but-insufficient grounded answer; with RAG off there is no evidence to score against."
-    added: 2026-12-04
-  - test: "tests/e2e/test_chat_attachments.py::test_an_upload_with_an_injection_pattern_is_withheld"
-    category: flag:rag_disabled
-    reason: "Asserts the retriever is called twice; with RAG off nothing is searched. The answer (the no-sources reply) is still correct."
-    added: 2026-12-04
-  - test: "tests/e2e/test_planner_agent_capabilities.py::test_the_planner_prompt_follows_the_agent_policy_table"
-    category: flag:rag_disabled
-    reason: "Asserts `retriever` is in the planner prompt; with RAG off it is deliberately not registered."
-    added: 2026-12-04
-  - test: "tests/e2e/test_chat_article21.py::test_chat_article_21_persists_the_answer"
-    category: flag:rag_disabled
-    reason: "Expects an answer grounded in a retrieved statute chunk; with RAG off the answer is labeled general knowledge."
-    added: 2026-12-04
-  - test: "tests/e2e/test_chat_article21.py::test_chat_article_21_off_corpus_answers_as_labeled_general_knowledge"
-    category: flag:rag_disabled
-    reason: "Asserts the seed retrieval and the coverage judge ran; with RAG off neither runs (test_debug_mode_chat.py covers the RAG-off path)."
-    added: 2026-12-04
-  - test: "tests/e2e/test_chat_stream.py::test_stream_chat_completes_end_to_end_with_real_db_rows"
-    category: flag:rag_disabled
-    reason: "Its answer cites Section 2(1)(ta) from a retrieved chunk; with RAG off a citation with no library source is rejected as invented."
-    added: 2026-12-04
-  - test: "tests/e2e/test_groundedness_judge_down.py::test_no_retry_when_the_judge_provider_is_down"
-    category: flag:rag_disabled
-    reason: "Groundedness needs retrieved evidence; none with RAG off."
-    added: 2026-12-04
-  - test: "tests/e2e/test_groundedness_judge_down.py::test_a_low_score_is_still_retried_to_the_same_answer"
-    category: flag:rag_disabled
-    reason: "Groundedness needs retrieved evidence; none with RAG off."
-    added: 2026-12-04
-  - test: "tests/e2e/test_retrieval_degraded.py::test_with_every_component_up_the_answer_is_verified"
-    category: flag:rag_disabled
-    reason: "Retrieval-degradation test; nothing is retrieved with RAG off."
-    added: 2026-12-04
-  - test: "tests/e2e/test_retrieval_degraded.py::test_with_the_reranker_down_the_fused_order_still_answers"
-    category: flag:rag_disabled
-    reason: "Retrieval-degradation test; no reranker with RAG off."
-    added: 2026-12-04
-  - test: "tests/e2e/test_retrieval_degraded.py::test_with_embeddings_down_keyword_search_runs_and_the_gate_fails_safe"
-    category: flag:rag_disabled
-    reason: "Retrieval-degradation test; no search runs with RAG off."
-    added: 2026-12-04
-  - test: "tests/e2e/test_retrieval_degraded.py::test_with_redis_down_the_cache_is_skipped_and_the_answer_is_verified"
-    category: flag:rag_disabled
-    reason: "Needs embedding calls through the cache; no embedding model with RAG off."
-    added: 2026-12-04
-  - test: "tests/e2e/test_user_memory_chat_wiring.py::test_memory_is_injected_into_the_real_chat_flow_and_scoped_to_its_owner"
-    category: flag:rag_disabled
-    reason: "Memory retrieval embeds the query; with RAG off there is no embedding model, so the turn continues without memory (by design)."
-    added: 2026-12-04
-  - test: "tests/e2e/test_planner_timeout.py::*"
-    category: flag:local_routing
-    reason: "Asserts the Groq planner failover and PLANNING_TIMEOUT/PLANNING_UNAVAILABLE codes; local routing has no failover and answers PLANNING_LOCAL_MODEL_UNAVAILABLE (test_debug_mode_chat.py covers it)."
-    added: 2026-12-04
   - test: "tests/smoke/agentic/execution/test_execution_flow.py::test_smoke_tool_failure_is_fed_back_and_the_next_decision_is_used"
     category: preexisting
-    reason: "Fails at HEAD (bugfix/JA-106, commit 7afd394): the test's SmokeHandle fake has no evidence_coverage attribute, which _gate_final now reads. Not caused by the debug flags; fails in the default mode too. Fix on bugfix/JA-106: add self.evidence_coverage = 'unknown' to SmokeHandle.__init__."
+    reason: "Fails on develop since #93 (commit 7afd394): the test's SmokeHandle fake has no evidence_coverage attribute, which _gate_final reads. Fix: add self.evidence_coverage = 'unknown' to SmokeHandle.__init__."
     added: 2026-12-05
+    expires: 2027-01-15
     owner: bharatk

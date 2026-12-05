@@ -1,8 +1,0 @@
-# Temporary debug mode (config/debug.py): the API with server/debug-local.profile
-# added after server/.env, so its flags win. Used only by
-# `make server-run-debug`; `make server-run` starts the API without it.
-services:
-  api:
-    env_file:
-      - ../../server/.env
-      - ../../server/debug-local.profile

@@ -321,22 +321,26 @@ docker-ps: ## Show application containers
 docker-exec-app: ## Open shell in application container
 	@$(SERVER_COMPOSE) exec $(API_SERVICE) bash
 
-# Temporary debug mode (server/src/config/debug.py, docs/debug/temporary-debug-mode.md).
-# Both recreate only the API container; nothing else in the stack is touched.
-# server-run-debug adds server/debug-local.profile (RAG off, local routing)
-# after server/.env; server-run starts the API from server/.env alone, which
-# is also how the debug mode is reverted.
-DEBUG_PROFILE         := server/debug-local.profile
-SERVER_DEBUG_COMPOSE  := $(SERVER_COMPOSE) -f docker/server/docker-compose.debug-local.yml
+# Feature profiles (docs/configuration/features.md): bootstrap values for
+# RAG_ENABLED, ROUTING_LLM_PROVIDER and the other runtime settings, from
+# server/profiles/<name>.profile added after server/.env. Both targets
+# recreate only the API container. Runtime changes go through the admin
+# settings API and need no restart.
+PROFILE_DIR := server/profiles
 
-.PHONY: server-run server-run-debug
+.PHONY: server-run server-run-profile
 
-server-run: ## (Re)start the API with server/.env only (normal mode; reverts server-run-debug)
+server-run: ## (Re)start the API with server/.env only
 	@$(SERVER_COMPOSE) up -d --force-recreate --no-deps $(API_SERVICE)
 
-server-run-debug: ## (Re)start the API with the temporary debug profile (RAG off, local routing)
-	@$(SERVER_DEBUG_COMPOSE) up -d --force-recreate --no-deps $(API_SERVICE)
-	@echo "TEMPORARY debug mode: $$(grep -v '^#' $(DEBUG_PROFILE) | xargs). Revert: make server-run"
+server-run-profile: ## (Re)start the API with a feature profile [PROFILE=<name> in server/profiles/]
+ifndef PROFILE
+	$(error Usage: make server-run-profile PROFILE=<name> (one of: $(notdir $(basename $(wildcard $(PROFILE_DIR)/*.profile)))))
+endif
+	@test -f $(PROFILE_DIR)/$(PROFILE).profile || { echo "No profile $(PROFILE_DIR)/$(PROFILE).profile"; exit 1; }
+	@SERVER_PROFILE_FILE=$(PROJECT_ROOT)/$(PROFILE_DIR)/$(PROFILE).profile \
+		$(SERVER_COMPOSE) -f docker/server/docker-compose.profile.yml up -d --force-recreate --no-deps $(API_SERVICE)
+	@echo "API started with profile $(PROFILE): $$(grep -v '^#' $(PROFILE_DIR)/$(PROFILE).profile | xargs)"
 
 # ============================================================================
 # Docker - Observability Infrastructure
@@ -681,7 +685,7 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 # ============================================================================
 
 .PHONY: test test-root test-unit test-integration test-smoke test-e2e \
-        test-cov test-failed test-path test-watch test-debug-mode
+        test-cov test-failed test-path test-watch test-rag-off
 
 # Tests run on the host, but server/.env names Postgres and Redis by their
 # compose hostnames (DB_HOST=postgres, REDIS_HOST=redis), which only resolve
@@ -772,13 +776,11 @@ test-cov: ## Run unit tests with coverage [TARGET=<path>]
 test-failed: ## Re-run previously failed tests
 	@$(IN_SERVER) $(PYTEST) --lf -v
 
-# Unit + e2e with the debug profile's flags. RUN_QUARANTINED_TESTS defaults to
-# false in that mode, so tests/quarantine.yaml applies; the run ends with
-# "N tests quarantined (by category: ...)". The default targets above run
-# with the normal flags and quarantine off.
-test-debug-mode: ## Unit + e2e tests with the debug profile and the quarantine on [TARGET=<path>]
-	@$(IN_SERVER) env $$(grep -v '^#' $(PROJECT_ROOT)/$(DEBUG_PROFILE) | xargs) \
-		$(PYTEST) $(if $(TARGET),$(TARGET),tests/unit tests/e2e) -v
+# Unit + e2e + smoke with RAG off: the second leg of the CI matrix. Tests
+# marked requires_rag are skipped with "requires RAG_ENABLED=true"; any other
+# test that reaches retrieval, embeddings or the reranker fails.
+test-rag-off: ## Unit, e2e and smoke tests with RAG_ENABLED=false [TARGET=<path>]
+	@$(IN_SERVER) RAG_ENABLED=false $(PYTEST) $(if $(TARGET),$(TARGET),tests/unit tests/e2e tests/smoke) -v
 
 test-path: ## Run any test path [TARGET=<path>]
 ifndef TARGET

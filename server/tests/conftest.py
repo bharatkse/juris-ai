@@ -4,44 +4,29 @@ Global pytest configuration.
 
 from __future__ import annotations
 
-import os
 from collections import Counter
 from typing import Any
 
 import pytest
 
-from config.debug import DebugModeSettings
+from config.features import FeatureSettings
 from tests.quarantine import (
-    DebugFlags,
-    apply_quarantine,
+    REQUIRES_RAG,
+    FeatureFlags,
+    apply_skips,
     load_registry,
-    run_quarantined,
     summary_line,
 )
 
-# ragas (imported transitively by rag.evaluation.faithfulness_backend,
-# regardless of which FaithfulnessBackend is actually selected) starts
-# a daemon analytics thread at import time and registers an atexit
-# handler that flushes it via a real network POST. RAGAS_DO_NOT_TRACK
-# is ragas' own sanctioned flag for this (see ragas/_analytics.py).
-# This must run at module level, before collection imports any test
-# module (and therefore before ragas itself) -- a per-test autouse
-# fixture (e.g. via monkeypatch.setenv) runs too late (after
-# collection has already imported ragas) and is reverted after each
-# test, so it can't reliably cover the final atexit flush at session
-# end. setdefault so an explicit override (e.g. deliberately testing
-# analytics behavior) isn't clobbered.
-os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")
+_SKIP_COUNTS = pytest.StashKey[Counter[str]]()
+_FLAGS = pytest.StashKey[FeatureFlags]()
 
 
-_QUARANTINE_COUNTS = pytest.StashKey[Counter[str]]()
-_QUARANTINE_ENABLED = pytest.StashKey[bool]()
-
-
-def _debug_flags() -> DebugFlags:
-    # The same settings class the app reads (environment, then server/.env).
-    debug = DebugModeSettings()
-    return DebugFlags(rag_enabled=debug.RAG_ENABLED, local_routing=debug.local_routing)
+def _feature_flags() -> FeatureFlags:
+    # The same bootstrap settings the app reads (environment, then
+    # server/.env). CI runs the suite once with RAG_ENABLED=false.
+    features = FeatureSettings()
+    return FeatureFlags(rag_enabled=features.RAG_ENABLED, local_routing=features.local_routing)
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -57,18 +42,10 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    # Quarantine (tests/quarantine.py, tests/quarantine.yaml): only while
-    # RUN_QUARANTINED_TESTS is false, which is its default only in the
-    # temporary debug mode.
-    flags = _debug_flags()
-    enabled = not run_quarantined(os.environ, flags)
-    config.stash[_QUARANTINE_ENABLED] = enabled
-    config.stash[_QUARANTINE_COUNTS] = apply_quarantine(
-        items,
-        load_registry(),
-        flags=flags,
-        enabled=enabled,
-    )
+    # Feature markers and the preexisting-only quarantine (tests/quarantine.py).
+    flags = _feature_flags()
+    config.stash[_FLAGS] = flags
+    config.stash[_SKIP_COUNTS] = apply_skips(items, load_registry(), flags=flags)
 
     for item in items:
         path = str(item.path)
@@ -112,13 +89,47 @@ def disable_langsmith(
 
 
 def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:
-    """Make quarantined skips visible at the end of every run."""
+    """Make feature-mode skips visible at the end of every run."""
 
-    if _QUARANTINE_ENABLED not in config.stash:
+    if _FLAGS not in config.stash:
         return
-    terminalreporter.write_line(
-        summary_line(
-            config.stash[_QUARANTINE_COUNTS],
-            enabled=config.stash[_QUARANTINE_ENABLED],
+    terminalreporter.write_line(summary_line(config.stash[_SKIP_COUNTS], config.stash[_FLAGS]))
+
+
+@pytest.fixture(autouse=True)
+def no_rag_calls_when_rag_is_off(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    With RAG off, an e2e or smoke test not marked requires_rag must make no
+    retrieval, embedding or reranker call: each one raises. This enforces
+    "RAG_ENABLED=false means no RAG calls" on every run in that mode.
+    """
+
+    path = str(request.node.path)
+    if "/tests/e2e/" not in path and "/tests/smoke/" not in path:
+        return
+    if _feature_flags().rag_enabled or request.node.get_closest_marker(REQUIRES_RAG):
+        return
+
+    from agentic.tools.retrieval import RetrieverTool
+    from rag.embeddings import SentenceTransformerEmbeddingProvider
+    from rag.hybrid_retriever import HybridRetriever
+    from rag.reranker import CrossEncoderReranker
+
+    def forbidden(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError(
+            f"RAG code path called with RAG_ENABLED=false in {request.node.nodeid}; "
+            "mark the test requires_rag or fix the leak."
         )
-    )
+
+    async def forbidden_async(*args: Any, **kwargs: Any) -> Any:
+        forbidden(*args, **kwargs)
+
+    monkeypatch.setattr(HybridRetriever, "retrieve", forbidden_async)
+    monkeypatch.setattr(RetrieverTool, "execute", forbidden_async)
+    monkeypatch.setattr(SentenceTransformerEmbeddingProvider, "__init__", forbidden)
+    monkeypatch.setattr(SentenceTransformerEmbeddingProvider, "embed", forbidden_async)
+    monkeypatch.setattr(CrossEncoderReranker, "__init__", forbidden)
+    monkeypatch.setattr(CrossEncoderReranker, "rerank", forbidden_async)

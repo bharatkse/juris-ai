@@ -47,7 +47,7 @@ from rag.pgvector_store import PgVectorStore
 from rag.reranker import CrossEncoderReranker
 from tests.e2e.conftest import STATUTE_EVIDENCE_TEXT
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.requires_rag]
 
 CHAT_MESSAGE = "What does section 2(1)(ta) of the IT Act 2000 define?"
 

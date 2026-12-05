@@ -9,7 +9,7 @@ from adapters.persistence.sqlalchemy.models.knowledge_embedding import (
 )
 from adapters.persistence.sqlalchemy.session import session_factory
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
+pytestmark = [pytest.mark.asyncio(loop_scope="session"), pytest.mark.requires_rag]
 
 
 class TestRAGIngestion:
