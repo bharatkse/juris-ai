@@ -37,7 +37,7 @@ from agentic.orchestration.schemas.response import (
     Source,
     Usage,
 )
-from agentic.orchestration.timing import TurnTimer
+from agentic.orchestration.timing import RuntimeMode, TurnTimer
 from core.deadline import deadline_within
 from core.dto.agent import AgentContextDTO, AgentResponseDTO
 from core.dto.agent_action import AgentActionRequestDTO, AgentActionResponseDTO
@@ -376,8 +376,12 @@ class AIOrchestrator:
         compliance_log: StandaloneComplianceLogWriter,
         guardrail_max_regenerate_attempts: int = 1,
         request_timeout_seconds: float | None = None,
+        runtime_mode: RuntimeMode | None = None,
     ) -> None:
         self._planner = planner
+        # Temporary debug switches in effect, for the per-turn log line
+        # and span (wired from settings.debug in wiring/composition.py).
+        self._runtime_mode = runtime_mode or RuntimeMode()
         self._executor = executor
         self._validator = validator
         self._aggregator = aggregator
@@ -731,7 +735,7 @@ class AIOrchestrator:
             },
         )
 
-        timer = TurnTimer()
+        timer = TurnTimer(self._runtime_mode)
 
         with span(
             "juris_agentic.orchestration",
@@ -1280,7 +1284,7 @@ class AIOrchestrator:
             },
         )
 
-        timer = TurnTimer()
+        timer = TurnTimer(self._runtime_mode)
 
         with span(
             "juris_agentic.orchestration_stream",

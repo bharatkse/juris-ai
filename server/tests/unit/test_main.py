@@ -228,7 +228,9 @@ async def test_lifespan(
         timeout_seconds=main.MEMORY_EXTRACTION_SHUTDOWN_TIMEOUT_SECONDS,
     )
 
-    assert mock_log.info.call_count == 4
+    # Starting, runtime mode (log_runtime_mode), started, orchestrator
+    # initialized, shutting down.
+    assert mock_log.info.call_count == 5
 
     mock_from_conn_string.assert_called_once_with(
         main.settings.langgraph_database_url,

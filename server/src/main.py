@@ -163,6 +163,36 @@ def log_deprecated_settings() -> None:
         )
 
 
+def log_runtime_mode() -> None:
+    """
+    Log the debug switches in effect (config/debug.py), and one warning
+    per temporary switch that is off its default. Runs once per process,
+    at startup; an invalid combination never gets here (Settings fails
+    to load).
+    """
+
+    debug = settings.debug
+
+    logger.info(
+        "Runtime mode: RAG_ENABLED=%s ROUTING_LLM_PROVIDER=%s "
+        "LOCAL_ROUTING_FALLBACK_TO_REMOTE=%s.",
+        debug.RAG_ENABLED,
+        debug.ROUTING_LLM_PROVIDER,
+        debug.LOCAL_ROUTING_FALLBACK_TO_REMOTE,
+        extra={
+            "operation": "startup",
+            "rag_enabled": debug.RAG_ENABLED,
+            "routing_provider": debug.ROUTING_LLM_PROVIDER,
+            "local_routing_fallback_to_remote": debug.LOCAL_ROUTING_FALLBACK_TO_REMOTE,
+            "local_model": settings.llm.LLM_LOCAL_MODEL,
+            "local_base_url": settings.llm.LLM_LOCAL_BASE_URL,
+        },
+    )
+
+    for warning in debug.temporary_flags:
+        logger.warning(warning, extra={"operation": "startup", "temporary_flag": True})
+
+
 async def startup() -> None:
     """
     Perform application startup tasks.
@@ -180,6 +210,7 @@ async def startup() -> None:
     )
 
     log_deprecated_settings()
+    log_runtime_mode()
 
     initialize_storage()
     initialize_observability()

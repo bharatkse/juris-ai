@@ -15,6 +15,7 @@ from agentic.execution.aggregation.response import ResponseAggregator
 from agentic.execution.config import ExecutionTimeoutPolicy
 from agentic.execution.validation.response import ResponseValidator
 from agentic.orchestration.orchestrator import AIOrchestrator
+from agentic.orchestration.timing import RuntimeMode
 from application.authorization.approval_lifecycle.verifier import ApprovalRecordVerifier
 from application.services.compliance_log import StandaloneComplianceLogWriter
 from config.settings import get_settings
@@ -103,4 +104,8 @@ def create_ai_orchestrator(
         # The whole request (planning included) gets the graph's time
         # budget; the graph runs in what is left (review R18).
         request_timeout_seconds=ExecutionTimeoutPolicy().timeout_seconds,
+        runtime_mode=RuntimeMode(
+            routing_provider=settings.debug.ROUTING_LLM_PROVIDER,
+            rag_enabled=settings.debug.RAG_ENABLED,
+        ),
     )

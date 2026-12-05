@@ -17,6 +17,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 
 from adapters.observability.logger import get_logger
@@ -27,10 +28,23 @@ log = get_logger(__name__)
 PHASES = ("authorize", "plan", "execute", "validate", "aggregate", "guardrails")
 
 
+@dataclass(frozen=True, slots=True)
+class RuntimeMode:
+    """
+    The temporary debug switches in effect (config/debug.py), reported on
+    every turn's timing line and span so a debug-mode turn is never
+    mistaken for a normal one. The defaults are the normal mode.
+    """
+
+    routing_provider: str = "default"
+    rag_enabled: bool = True
+
+
 class TurnTimer:
     """Milliseconds per phase for one turn."""
 
-    def __init__(self) -> None:
+    def __init__(self, mode: RuntimeMode | None = None) -> None:
+        self._mode = mode or RuntimeMode()
         self._started = time.perf_counter()
         self._phases: dict[str, float] = {}
         self._deadline_left_at_start = remaining_seconds()
@@ -59,13 +73,19 @@ class TurnTimer:
             current_span.set_attribute(f"turn.{name}_ms", value)
         current_span.set_attribute("turn.total_ms", total)
         current_span.set_attribute("turn.outcome", outcome)
+        current_span.set_attribute("turn.routing_provider", self._mode.routing_provider)
+        current_span.set_attribute("turn.rag_enabled", self._mode.rag_enabled)
 
         log.info(
-            "Turn timing: total=%dms %s outcome=%s.",
+            "Turn timing: total=%dms %s outcome=%s routing_provider=%s rag_enabled=%s.",
             total,
             " ".join(f"{name}={value}ms" for name, value in phases.items()),
             outcome,
+            self._mode.routing_provider,
+            self._mode.rag_enabled,
             extra={
+                "routing_provider": self._mode.routing_provider,
+                "rag_enabled": self._mode.rag_enabled,
                 "operation": "turn_timing",
                 "request_id": request_id,
                 "total_ms": total,
