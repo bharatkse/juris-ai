@@ -11,7 +11,17 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from api.v1.endpoints import approval, auth, chat, conversations, health, memory, users
+from api.v1.endpoints import (
+    approval,
+    auth,
+    capabilities,
+    chat,
+    conversations,
+    health,
+    memory,
+    system_settings,
+    users,
+)
 
 api_router = APIRouter(prefix="/api/v1")
 
@@ -24,3 +34,5 @@ api_router.include_router(conversations.router)
 api_router.include_router(chat.router)
 api_router.include_router(memory.router)
 api_router.include_router(approval.router)
+api_router.include_router(capabilities.router)
+api_router.include_router(system_settings.router)

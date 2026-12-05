@@ -27,6 +27,7 @@ from core.dto.authorization import (
     AuthorizationResultDTO,
 )
 from core.dto.capability import CapabilityAnalysisDTO
+from core.enums import ActionTypeEnum
 from core.exceptions.authorization import AuthorizationError
 
 if TYPE_CHECKING:
@@ -69,6 +70,16 @@ class AuthorizationService:
         # pattern as DatabaseAgentPolicyProvider (agentic/policy/
         # agent_policy.py) and the library/case-law tools.
         self._session_factory = session_factory
+
+    async def has_permission(
+        self,
+        *,
+        user_id: str,
+        permission: ActionTypeEnum,
+    ) -> bool:
+        """Whether the user's DB role grants ``permission`` (e.g. manage_settings)."""
+
+        return await self._rbac.has_permission(user_id=user_id, permission=permission)
 
     # ------------------------------------------------------------------
     # Request-level authorization

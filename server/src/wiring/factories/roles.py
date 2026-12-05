@@ -13,6 +13,9 @@ seed_default_agent_policies(), which rewrites its rows on every startup.)
   tool call that runs only after the same user approves that exact
   message; RBAC is the coarse gate, not the safety boundary.
 - reader: research only; requests classified SEND are refused.
+- admin: member's permissions plus manage_settings (the runtime settings
+  admin API and UI). Nobody gets it by default: an operator sets
+  users.role = 'admin' (docs/configuration/features.md).
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from core.enums import ActionTypeEnum
 
 logger = get_logger(__name__)
 
+ADMIN_ROLE = "admin"
+
 _RESEARCH = [
     ActionTypeEnum.READ.value,
     ActionTypeEnum.ANALYZE.value,
@@ -34,6 +39,7 @@ _RESEARCH = [
 DEFAULT_ROLES: dict[str, list[str]] = {
     DEFAULT_USER_ROLE: [*_RESEARCH, ActionTypeEnum.SEND.value],
     "reader": list(_RESEARCH),
+    ADMIN_ROLE: [*_RESEARCH, ActionTypeEnum.SEND.value, ActionTypeEnum.MANAGE_SETTINGS.value],
 }
 
 
