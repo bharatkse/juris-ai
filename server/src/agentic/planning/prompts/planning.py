@@ -4,10 +4,12 @@ Planning prompt builder.
 
 from __future__ import annotations
 
+from agentic.agents.prompts.token_budget import fit_to_budget, limits_for
 from agentic.agents.prompts.user_memory import render_user_memory_block
 from agentic.planning.prompts.agent_capabilities import render_agent_capabilities
 from agentic.planning.validator import DEFAULT_MAX_PLAN_STEPS
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
+from core.dto.message import MessageDTO
 from core.dto.planning import PlanningRequestDTO
 from core.enums import MessageRoleEnum
 
@@ -31,7 +33,13 @@ class PlanningPromptBuilder(
         self,
         *,
         max_steps: int = DEFAULT_MAX_PLAN_STEPS,
+        budget_model: str | None = None,
     ) -> None:
+        # With a model (ROUTING_LLM_PROVIDER=local), the history is trimmed
+        # oldest first so the whole request fits that model's token budget
+        # (config/model_budget.py); the system blocks and the request itself
+        # are never trimmed. None: no trimming, the default routing as before.
+        self._budget_model = budget_model
         # The same limit ExecutionPlanValidator enforces, so the model
         # plans within it instead of having its plan refused.
         self._system_prompt = (
@@ -58,6 +66,10 @@ class PlanningPromptBuilder(
 
         capabilities_block = render_agent_capabilities(request.agent_capabilities)
         memory_block = render_user_memory_block(request.user_memory)
+        history = self._fit_history(
+            request=request,
+            fixed="\n\n".join((self._system_prompt, capabilities_block or "", memory_block or "")),
+        )
 
         return LLMRequestDTO(
             messages=(
@@ -93,7 +105,7 @@ class PlanningPromptBuilder(
                         role=message.role,
                         content=message.content,
                     )
-                    for message in request.history
+                    for message in history
                 ),
                 LLMMessageDTO(
                     role=MessageRoleEnum.USER,
@@ -101,3 +113,25 @@ class PlanningPromptBuilder(
                 ),
             ),
         )
+
+    def _fit_history(
+        self,
+        *,
+        request: PlanningRequestDTO,
+        fixed: str,
+    ) -> tuple[MessageDTO, ...]:
+        history = tuple(
+            MessageDTO(role=message.role, content=message.content) for message in request.history
+        )
+        if self._budget_model is None or not history:
+            return history
+
+        kept, _, _ = fit_to_budget(
+            system_prompt=f"{fixed}\n\nUser request:\n{request.message}",
+            history=history,
+            context=(),
+            model=self._budget_model,
+            reserved_output_tokens=limits_for(self._budget_model).max_output_tokens,
+            segments={"planner_system": fixed, "planner_request": request.message},
+        )
+        return tuple(kept)

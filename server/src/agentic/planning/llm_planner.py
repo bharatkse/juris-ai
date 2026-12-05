@@ -20,8 +20,12 @@ from core.deadline import deadline_within, remaining_seconds
 from core.dto.clients.llm import LLMRequestDTO
 from core.dto.inference import InferencePolicy, LLMTask
 from core.dto.planning import ExecutionPlanDTO, ExecutionStepDTO, PlanningRequestDTO
-from core.exceptions.client import ClientError
-from core.exceptions.planning import PlanningTimeoutError, PlanningUnavailableError
+from core.exceptions.client import ClientError, ClientInvalidResponseError, ClientTimeoutError
+from core.exceptions.planning import (
+    LocalRoutingUnavailableError,
+    PlanningTimeoutError,
+    PlanningUnavailableError,
+)
 from core.models.planning import ExecutionPlanResponseSchema
 
 log = get_logger(__name__)
@@ -67,6 +71,8 @@ class LLMPlanGenerator:
         circuit_failures: int | None = None,
         circuit_open_seconds: float = 300.0,
         clock: Callable[[], float] = time.monotonic,
+        local_only_base_url: str | None = None,
+        local_only: bool = False,
     ) -> None:
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be greater than zero.")
@@ -83,6 +89,13 @@ class LLMPlanGenerator:
         self._circuit_open_until = 0.0
 
         self._llm = llm_client
+        # ROUTING_LLM_PROVIDER=local without LOCAL_ROUTING_FALLBACK_TO_REMOTE
+        # (a temporary debug mode, config/debug.py): a failed local call is
+        # LocalRoutingUnavailableError, logged with the model's base URL.
+        if local_only and fallback_llm_client is not None:
+            raise ValueError("local_only planning takes no fallback_llm_client.")
+        self._local_only = local_only
+        self._local_only_base_url = local_only_base_url
         # Asked once when the primary (local) call times out or fails
         # (settings.llm.PLANNER_FAILOVER_PROVIDER); None: no failover.
         self._fallback_llm = fallback_llm_client
@@ -195,6 +208,8 @@ class LLMPlanGenerator:
         except (TimeoutError, ClientError) as exc:
             self._record_primary_failure()
             if self._fallback_llm is None:
+                if self._local_only:
+                    raise self._local_routing_unavailable(exc, timeout) from exc
                 if isinstance(exc, TimeoutError):
                     log.warning(
                         "Planner LLM call timed out.",
@@ -217,6 +232,35 @@ class LLMPlanGenerator:
 
         self._primary_failures = 0
         return response
+
+    def _local_routing_unavailable(
+        self,
+        exc: BaseException,
+        timeout: float,
+    ) -> LocalRoutingUnavailableError:
+        reason = (
+            "timeout"
+            if isinstance(exc, TimeoutError | ClientTimeoutError)
+            else "invalid_response"
+            if isinstance(exc, ClientInvalidResponseError)
+            else "unavailable"
+        )
+        log.error(
+            "Local routing model unavailable; no remote fallback (ROUTING_LLM_PROVIDER=local).",
+            extra={
+                "operation": "generate_plan",
+                "routing_provider": "local",
+                "reason": reason,
+                "error_type": type(exc).__name__,
+                "base_url": self._local_only_base_url,
+                "model": self._llm.model,
+                "timeout_seconds": round(timeout, 1),
+            },
+        )
+        return LocalRoutingUnavailableError(
+            reason=reason,
+            retry_after_seconds=self._unavailable_retry_after_seconds,
+        )
 
     def _circuit_open(self) -> bool:
         return self._circuit_failures is not None and self._clock() < self._circuit_open_until

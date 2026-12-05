@@ -16,6 +16,7 @@ No business logic belongs in this module.
 
 from __future__ import annotations
 
+from adapters.clients.llm.base import LLMClient
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.planning.capabilities import AgentCapabilityCatalog
 from agentic.planning.llm_planner import LLMPlanGenerator
@@ -24,9 +25,22 @@ from agentic.planning.prompts.planning import PlanningPromptBuilder
 from agentic.planning.templates import PlanTemplateRegistry
 from agentic.planning.validator import ExecutionPlanValidator
 from agentic.policy.agent_policy import DatabaseAgentPolicyProvider
-from config.settings import get_settings
+from config.settings import Settings, get_settings
 from core.enums import LLMProviderEnum
 from wiring.containers import ClientContainer, RegistryContainer
+
+
+def _local_only_routing(settings: Settings) -> bool:
+    debug = settings.debug
+    return debug.local_routing and not debug.LOCAL_ROUTING_FALLBACK_TO_REMOTE
+
+
+def _planner_fallback(*, clients: ClientContainer, settings: Settings) -> LLMClient | None:
+    """The planner's failover client, or None for none."""
+
+    if _local_only_routing(settings) or not settings.llm.PLANNER_FAILOVER_PROVIDER:
+        return None
+    return clients.llm_resolver.get(LLMProviderEnum(settings.llm.PLANNER_FAILOVER_PROVIDER))
 
 
 def create_planner(
@@ -55,13 +69,18 @@ def create_planner(
             # share (review R18, measured 2026-09-30). Groq is the failover
             # when the local model is down, slow past PLANNER_TIMEOUT_S, or
             # errors; PLANNER_FAILOVER_PROVIDER="" turns that off.
+            # ROUTING_LLM_PROVIDER=local (temporary debug mode) keeps planning
+            # on the local model alone unless LOCAL_ROUTING_FALLBACK_TO_REMOTE.
             llm_client=clients.llm_resolver.get(LLMProviderEnum.LOCAL),
-            fallback_llm_client=(
-                clients.llm_resolver.get(LLMProviderEnum(settings.llm.PLANNER_FAILOVER_PROVIDER))
-                if settings.llm.PLANNER_FAILOVER_PROVIDER
-                else None
+            fallback_llm_client=_planner_fallback(clients=clients, settings=settings),
+            local_only=_local_only_routing(settings),
+            local_only_base_url=settings.llm.LLM_LOCAL_BASE_URL,
+            prompt_builder=PlanningPromptBuilder(
+                max_steps=max_steps,
+                budget_model=(
+                    settings.llm.LLM_LOCAL_MODEL if settings.debug.local_routing else None
+                ),
             ),
-            prompt_builder=PlanningPromptBuilder(max_steps=max_steps),
             capability_catalog=capability_catalog,
             timeout_seconds=settings.llm.PLANNER_TIMEOUT_S,
             circuit_failures=settings.llm.PLANNER_CIRCUIT_FAILURES,

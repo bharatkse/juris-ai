@@ -7,6 +7,7 @@ through Ollama.
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -40,6 +41,16 @@ log = get_logger(__name__)
 # 2048. agentic/agents/prompts/token_budget.py's MODEL_CONTEXT_WINDOWS
 # imports this same constant so the two can never drift apart.
 QWEN3_NUM_CTX = 32_768
+
+# Qwen3 can still emit a reasoning block with think=False (older Ollama
+# builds ignore the flag); it is never part of the answer or the JSON.
+_THINK_BLOCK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
+
+
+def strip_think(content: str) -> str:
+    """content without Qwen3 <think>...</think> blocks."""
+
+    return _THINK_BLOCK.sub("", content).strip()
 
 
 class LocalLLMClient(LLMClient):
@@ -197,9 +208,9 @@ class LocalLLMClient(LLMClient):
                 ),
             ) from exc
 
-        content = response.message.content
+        content = strip_think(response.message.content or "")
 
-        if not content or not content.strip():
+        if not content:
             log.error(
                 "Provider '%s' returned an empty completion.",
                 self.provider,
