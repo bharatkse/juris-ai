@@ -11,6 +11,7 @@ from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.clients.resolver import LLMResolver
 from adapters.observability.logger import get_logger
 from core.enums import LLMProviderEnum
+from rag.disabled import DisabledEmbeddingProvider
 from wiring.containers import ClientContainer
 from wiring.factories.cache import build_cache
 from wiring.factories.llm_resolver import build_llm_resolver
@@ -20,6 +21,8 @@ from wiring.factories.search import build_content_fetcher, build_searxng_client
 
 if TYPE_CHECKING:
     from config.settings import Settings
+    from rag.hybrid_retriever import HybridRetriever
+    from rag.protocols.embedding_provider import EmbeddingProviderProtocol
 
 log = get_logger(__name__)
 
@@ -31,7 +34,17 @@ def create_clients(*, settings: Settings) -> ClientContainer:
     # and build_faithfulness_backend() (judge memoization, wired in
     # factories/executor.py) -- see wiring/factories/cache.py.
     cache = build_cache(settings=settings)
-    rag_pipeline = build_rag_pipeline(settings=settings, cache=cache)
+
+    # The one RAG_ENABLED guard (config/debug.py): with RAG off, no
+    # embedding or reranker model is loaded, hybrid_retriever is None
+    # (so register_tools() registers no "retriever") and embeddings
+    # raise RagDisabledError.
+    hybrid_retriever: HybridRetriever | None = None
+    embedding_provider: EmbeddingProviderProtocol = DisabledEmbeddingProvider()
+    if settings.debug.RAG_ENABLED:
+        rag_pipeline = build_rag_pipeline(settings=settings, cache=cache)
+        hybrid_retriever = rag_pipeline.hybrid_retriever
+        embedding_provider = rag_pipeline.embedding_provider
 
     return ClientContainer(
         llm_resolver=llm_resolver,
@@ -40,8 +53,8 @@ def create_clients(*, settings: Settings) -> ClientContainer:
         content_fetcher=build_content_fetcher(settings=settings),
         # Loads the embedding + reranker models exactly once, here,
         # at process startup.
-        hybrid_retriever=rag_pipeline.hybrid_retriever,
-        embedding_provider=rag_pipeline.embedding_provider,
+        hybrid_retriever=hybrid_retriever,
+        embedding_provider=embedding_provider,
         cache=cache,
     )
 

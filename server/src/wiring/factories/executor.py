@@ -103,6 +103,7 @@ def create_executor(
     # Both agents (legal, contract) answer legal questions, which must be
     # grounded in retrieved sources (A1). enforce_citations stays False
     # until the citation thresholds can be calibrated (K14).
+    library_available = clients.hybrid_retriever is not None
     answer_quality_policy = AnswerQualityPolicy(
         require_evidence=True,
         allow_general_knowledge=settings.llm.ALLOW_GENERAL_KNOWLEDGE,
@@ -127,13 +128,20 @@ def create_executor(
         # scores can't tell an off-corpus question from a covered one
         # on this corpus (see agentic/evaluation/evidence_coverage.py).
         # Same cached, temperature-0 judge as the answer gate.
-        evidence_coverage_judge=EvidenceCoverageJudge(
-            judge=build_llm_judge(
-                settings=settings,
-                cache=clients.cache,
-                llm_resolver=clients.llm_resolver,
-            ),
+        evidence_coverage_judge=(
+            EvidenceCoverageJudge(
+                judge=build_llm_judge(
+                    settings=settings,
+                    cache=clients.cache,
+                    llm_resolver=clients.llm_resolver,
+                ),
+            )
+            if library_available
+            else None
         ),
+        # RAG_ENABLED=false (clients.py): no library, and no embedding
+        # model to score answers with.
+        library_available=library_available,
     )
 
     # A delegated agent's turn runs on the same runtime as a plan step:

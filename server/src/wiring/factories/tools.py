@@ -45,7 +45,14 @@ def register_tools(
     library_lookup = LibraryLookupTool(session_factory=session_factory)
     parser = ParserTool()
 
-    retriever = RetrieverTool(hybrid_retriever=clients.hybrid_retriever)
+    # No retriever with RAG_ENABLED=false (clients.hybrid_retriever is
+    # None): ToolRegistry.describe() then leaves it out of the planner's
+    # and every agent's tool list, so the model never sees its schema.
+    retriever = (
+        RetrieverTool(hybrid_retriever=clients.hybrid_retriever)
+        if clients.hybrid_retriever is not None
+        else None
+    )
 
     web_research = WebResearchTool(
         searxng_client=clients.searxng_client,
@@ -73,7 +80,7 @@ def register_tools(
     for tool in (
         library_lookup,
         parser,
-        retriever,
+        *((retriever,) if retriever is not None else ()),
         web_research,
         case_law_search,
         email,

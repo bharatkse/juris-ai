@@ -33,10 +33,14 @@ class ClientContainer:
     content_fetcher: ContentFetcher
     # Built once at startup (factories/rag.py) — holds the loaded
     # embedding + reranker models. Never reconstruct this per-request.
-    hybrid_retriever: HybridRetriever
+    # None with RAG_ENABLED=false (temporary debug mode): nothing is
+    # loaded and no "retriever" tool is registered.
+    hybrid_retriever: HybridRetriever | None
     # Same underlying instance as hybrid_retriever's — exposed directly
     # for consumers (e.g. the agentic answer evaluator) that need raw
-    # text similarity rather than retrieval.
+    # text similarity rather than retrieval. With RAG_ENABLED=false, a
+    # DisabledEmbeddingProvider (rag/disabled.py) that raises
+    # RagDisabledError.
     embedding_provider: EmbeddingProviderProtocol
     # Shared LLM-judge/embedding memoization cache (wiring/factories/
     # cache.py) — one instance for the whole process, threaded into

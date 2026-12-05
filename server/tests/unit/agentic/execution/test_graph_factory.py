@@ -90,6 +90,7 @@ def test_create_builds_agent_node_and_compiles_graph() -> None:
         compliance_log=factory._compliance_log,
         no_evidence_tool_steps=2,
         evidence_coverage_judge=None,
+        library_available=True,
     )
 
     node_cls.assert_called_once_with(
