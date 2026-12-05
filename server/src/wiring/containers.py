@@ -21,8 +21,8 @@ if TYPE_CHECKING:
     from agentic.registry.protocols import AgentRegistryProtocol, ToolRegistryProtocol
     from agentic.tools.search_engine.content_fetch import ContentFetcher
     from application.authorization.service import AuthorizationService
-    from rag.hybrid_retriever import HybridRetriever
     from rag.protocols.embedding_provider import EmbeddingProviderProtocol
+    from wiring.rag_runtime import LazyHybridRetriever, RagRuntime
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,22 +31,18 @@ class ClientContainer:
     mcp_registry: MCPServerRegistry
     searxng_client: SearxngClient
     content_fetcher: ContentFetcher
-    # Built once at startup (factories/rag.py) — holds the loaded
-    # embedding + reranker models. Never reconstruct this per-request.
-    # None with RAG_ENABLED=false (temporary debug mode): nothing is
-    # loaded and no "retriever" tool is registered.
-    hybrid_retriever: HybridRetriever | None
-    # Same underlying instance as hybrid_retriever's — exposed directly
-    # for consumers (e.g. the agentic answer evaluator) that need raw
-    # text similarity rather than retrieval. With RAG_ENABLED=false, a
-    # DisabledEmbeddingProvider (rag/disabled.py) that raises
-    # RagDisabledError.
+    # Follows rag.enabled (wiring/rag_runtime.py): builds the pipeline on
+    # first use, refuses while RAG is off. Never reconstruct per request.
+    hybrid_retriever: LazyHybridRetriever
+    # The same pipeline's embedding provider, for consumers that need raw
+    # text similarity (the answer evaluator, user memory).
     embedding_provider: EmbeddingProviderProtocol
     # Shared LLM-judge/embedding memoization cache (wiring/factories/
     # cache.py) — one instance for the whole process, threaded into
     # build_rag_pipeline() (already applied to embedding_provider
     # above) and build_faithfulness_backend() (factories/executor.py).
     cache: AbstractCache
+    rag_runtime: RagRuntime
 
 
 @dataclass(frozen=True, slots=True)

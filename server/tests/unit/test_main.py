@@ -166,7 +166,16 @@ async def test_lifespan(
 
     app = FastAPI()
 
-    with patch.object(main, "warm_up_local_llm", AsyncMock()) as warm_up:
+    runtime_settings = MagicMock()
+    runtime_settings.start = AsyncMock()
+    runtime_settings.stop = AsyncMock()
+    runtime_settings.snapshot = AsyncMock()
+
+    with (
+        patch.object(main, "warm_up_local_llm", AsyncMock()) as warm_up,
+        patch.object(main, "RuntimeSettingsService", return_value=runtime_settings) as settings_cls,
+        patch.object(main, "log_feature_configuration") as log_features,
+    ):
         async with main.lifespan(app):
             # The scheduler is already on app.state DURING the yielded
             # lifetime, not only after -- built once here, not per request.
@@ -207,12 +216,24 @@ async def test_lifespan(
 
     # The orchestrator and user memory share one ClientContainer, so the
     # embedding model is loaded once.
-    mock_create_clients.assert_called_once_with(settings=main.settings)
+    # Runtime settings load first and decide whether the RAG models load;
+    # each turn takes its own snapshot.
+    settings_cls.assert_called_once()
+    runtime_settings.start.assert_awaited_once_with()
+    log_features.assert_called_once_with(runtime_settings.current.return_value)
+    mock_create_clients.assert_called_once_with(
+        settings=main.settings, runtime_config=runtime_settings.current.return_value
+    )
+    runtime_settings.on_change.assert_called_once_with(clients.rag_runtime.on_settings_change)
+    assert app.state.runtime_settings is runtime_settings
+    assert app.state.rag_runtime is clients.rag_runtime
 
     mock_create_ai_orchestrator.assert_called_once_with(
         checkpointer=checkpointer,
         clients=mock_create_clients.return_value,
+        runtime_config=runtime_settings.snapshot,
     )
+    runtime_settings.stop.assert_awaited_once_with()
 
     assert app.state.ai_orchestrator is mock_create_ai_orchestrator.return_value
     assert app.state.embedding_provider is mock_create_clients.return_value.embedding_provider
@@ -228,9 +249,9 @@ async def test_lifespan(
         timeout_seconds=main.MEMORY_EXTRACTION_SHUTDOWN_TIMEOUT_SECONDS,
     )
 
-    # Starting, runtime mode (log_runtime_mode), started, orchestrator
-    # initialized, shutting down.
-    assert mock_log.info.call_count == 5
+    # Starting, started, orchestrator initialized, shutting down (the
+    # feature-configuration line is log_feature_configuration, patched).
+    assert mock_log.info.call_count == 4
 
     mock_from_conn_string.assert_called_once_with(
         main.settings.langgraph_database_url,

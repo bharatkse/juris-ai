@@ -1,10 +1,11 @@
 """
-RAG_ENABLED=false (temporary debug mode): AgentContinuationService built
-with library_available=False. There is no seed retrieval, every question
-is a library miss, and with no embedding model an answer whose relevance
-can't be scored is accepted marked verified=False rather than replaced.
-The invented-citation check still applies. With the default
-(library_available=True) an unscored answer is still rejected.
+RAG off (AgentContinuationService(library_available=False), rag.enabled in
+the runtime settings): no seed retrieval, every question is a library miss,
+and the evidence-scoring checks (embedding relevance, groundedness,
+corrective retrieval) are skipped by design: the evaluator is not called.
+The invented-citation check still applies, and so does the no-sources rule
+when there is no evidence at all. With RAG on, an answer the gate can't
+score is still rejected, as before.
 """
 
 from __future__ import annotations
@@ -88,7 +89,7 @@ async def test_without_a_library_the_seed_searches_nothing_and_marks_a_miss(
 
 
 @pytest.mark.asyncio
-async def test_without_a_library_an_unscored_general_knowledge_answer_is_accepted_unverified(
+async def test_without_a_library_a_general_knowledge_answer_is_accepted_without_scoring(
     execution: AgentExecution,  # noqa: F811
     llm_client: AsyncMock,  # noqa: F811
 ) -> None:
@@ -109,8 +110,9 @@ async def test_without_a_library_an_unscored_general_knowledge_answer_is_accepte
     assert GK_BODY in answer
     summary = result.evaluation_summary
     assert summary.answer_basis == "general_knowledge"
-    assert summary.verified is False
+    assert summary.verified is True
     assert summary.relevance is None
+    continuation._answer_evaluator.evaluate.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -136,7 +138,7 @@ async def test_without_a_library_a_general_knowledge_answer_that_cites_is_still_
 @pytest.mark.parametrize(
     ("library_available", "accepted"),
     [(False, True), (True, False)],
-    ids=["rag_off_accepts_unverified", "rag_on_rejects_as_before"],
+    ids=["rag_off_accepts_tool_evidence_unscored", "rag_on_rejects_as_before"],
 )
 async def test_an_unscored_answer_with_evidence(
     library_available: bool,
@@ -162,8 +164,10 @@ async def test_an_unscored_answer_with_evidence(
 
     if accepted:
         assert gated is None
-        assert summary.verified is False
+        assert summary.verified is True
+        assert summary.answer_basis == "tool_evidence"
         assert summary.relevance is None
+        continuation._answer_evaluator.evaluate.assert_not_awaited()
     else:
         assert gated is not None
         assert handle.lifecycle.state.partial_response == UNVERIFIED_ANSWER_MESSAGE

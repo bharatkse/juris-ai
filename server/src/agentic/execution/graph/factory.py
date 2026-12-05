@@ -4,6 +4,7 @@ LangGraph execution graph factory.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -61,7 +62,7 @@ class ExecutionGraphFactory:
         compliance_log: StandaloneComplianceLogWriter,
         no_evidence_tool_steps: int = 2,
         evidence_coverage_judge: EvidenceCoverageJudge | None = None,
-        library_available: bool = True,
+        library_available: bool | Callable[[], bool] = True,
     ) -> None:
         self._builder = builder
         self._agent_registry = agent_registry

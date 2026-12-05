@@ -31,9 +31,9 @@ PHASES = ("authorize", "plan", "execute", "validate", "aggregate", "guardrails")
 @dataclass(frozen=True, slots=True)
 class RuntimeMode:
     """
-    The temporary debug switches in effect (config/debug.py), reported on
-    every turn's timing line and span so a debug-mode turn is never
-    mistaken for a normal one. The defaults are the normal mode.
+    The feature configuration in effect (config/features.py), reported on
+    every turn's timing line and span so a turn can be read in the mode
+    it ran in. The defaults are the configuration's defaults.
     """
 
     routing_provider: str = "default"

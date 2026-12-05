@@ -29,12 +29,17 @@ from agentic.policy.tool_permission import ToolPermissionGuard
 from agentic.tools.library.parser import ParserTool
 from agentic.tools.runtime.invocation import ToolExecutionService
 from core.exceptions.client import ClientInvalidResponseError
+from core.runtime_config import current_runtime_config
 from wiring.containers import ClientContainer, RegistryContainer
 from wiring.factories.evaluation import build_faithfulness_backend, build_llm_judge
 
 if TYPE_CHECKING:
     from application.services.compliance_log import StandaloneComplianceLogWriter
     from config.settings import Settings
+
+
+def _library_available() -> bool:
+    return current_runtime_config().rag_enabled
 
 
 def build_retry_classifier() -> RetryClassifier:
@@ -103,7 +108,6 @@ def create_executor(
     # Both agents (legal, contract) answer legal questions, which must be
     # grounded in retrieved sources (A1). enforce_citations stays False
     # until the citation thresholds can be calibrated (K14).
-    library_available = clients.hybrid_retriever is not None
     answer_quality_policy = AnswerQualityPolicy(
         require_evidence=True,
         allow_general_knowledge=settings.llm.ALLOW_GENERAL_KNOWLEDGE,
@@ -128,20 +132,16 @@ def create_executor(
         # scores can't tell an off-corpus question from a covered one
         # on this corpus (see agentic/evaluation/evidence_coverage.py).
         # Same cached, temperature-0 judge as the answer gate.
-        evidence_coverage_judge=(
-            EvidenceCoverageJudge(
-                judge=build_llm_judge(
-                    settings=settings,
-                    cache=clients.cache,
-                    llm_resolver=clients.llm_resolver,
-                ),
-            )
-            if library_available
-            else None
+        evidence_coverage_judge=EvidenceCoverageJudge(
+            judge=build_llm_judge(
+                settings=settings,
+                cache=clients.cache,
+                llm_resolver=clients.llm_resolver,
+            ),
         ),
-        # RAG_ENABLED=false (clients.py): no library, and no embedding
-        # model to score answers with.
-        library_available=library_available,
+        # rag.enabled, read per turn (core.runtime_config): off means no
+        # library, no seed retrieval, no evidence scoring.
+        library_available=_library_available,
     )
 
     # A delegated agent's turn runs on the same runtime as a plan step:

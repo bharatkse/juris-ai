@@ -8,7 +8,9 @@ through Ollama.
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -53,6 +55,24 @@ def strip_think(content: str) -> str:
     return _THINK_BLOCK.sub("", content).strip()
 
 
+@dataclass(frozen=True, slots=True)
+class LocalLLMOptions:
+    """
+    Everything a call to Ollama is made with. One object, shared by the
+    warm-up and every real call, so the warm-up loads the model exactly as
+    the first real call needs it (same num_ctx: no reload). Wiring builds
+    it per call from the runtime settings (llm.local.*).
+    """
+
+    base_url: str | None
+    model: str
+    timeout_s: float | None = None
+    connect_timeout_s: float | None = None
+    num_ctx: int = QWEN3_NUM_CTX
+    keep_alive: str | None = None
+    think: bool = False
+
+
 class LocalLLMClient(LLMClient):
     """
     Local LLM implementation using Ollama.
@@ -65,26 +85,20 @@ class LocalLLMClient(LLMClient):
         model: str,
         keep_alive: str | None = None,
         connect_timeout_seconds: float | None = None,
+        options: Callable[[], LocalLLMOptions] | None = None,
     ) -> None:
-        # Only the TCP connect is bounded here (settings.llm.
-        # LLM_LOCAL_CONNECT_TIMEOUT_S): an unreachable Ollama fails in
-        # seconds so the planner fails over to Groq at once. The generate
-        # call itself is bounded by its caller (PLANNER_TIMEOUT_S, the
-        # request deadline), since a CPU plan can legitimately take ~20 s.
-        self._client = AsyncClient(
-            host=base_url,
-            timeout=(
-                httpx.Timeout(None, connect=connect_timeout_seconds)
-                if connect_timeout_seconds is not None
-                else None
-            ),
+        # Fixed options (tests, scripts) unless ``options`` is given, which
+        # is read on every call (runtime settings): a new base URL, model,
+        # timeout or context size applies to the next request.
+        fixed = LocalLLMOptions(
+            base_url=base_url,
+            model=model,
+            connect_timeout_s=connect_timeout_seconds,
+            keep_alive=keep_alive,
         )
-        self._model = model
-        self._think = False
-        # Ollama's keep_alive: how long the model stays loaded after each
-        # call (settings.llm.LLM_LOCAL_KEEP_ALIVE). None leaves Ollama's
-        # own default.
-        self._keep_alive = keep_alive
+        self._options_fn: Callable[[], LocalLLMOptions] = options or (lambda: fixed)
+        # One ollama AsyncClient per (base URL, timeouts), made on first use.
+        self._clients: dict[tuple[str | None, float | None, float | None], AsyncClient] = {}
 
         log.info(
             "Initialized local LLM client with Ollama. " "Base URL: '%s', model: '%s'.",
@@ -92,22 +106,56 @@ class LocalLLMClient(LLMClient):
             model,
         )
 
+    def options(self) -> LocalLLMOptions:
+        return self._options_fn()
+
+    @property
+    def _client(self) -> AsyncClient:
+        """The ollama client for the current options."""
+
+        return self._client_for(self.options())
+
+    def _client_for(self, options: LocalLLMOptions) -> AsyncClient:
+        key = (options.base_url, options.timeout_s, options.connect_timeout_s)
+        client = self._clients.get(key)
+        if client is None:
+            # The TCP connect is bounded separately (LLM_LOCAL_CONNECT_TIMEOUT_S),
+            # so an unreachable Ollama fails in seconds; the whole call by
+            # llm.local.timeout_s, and usually sooner by its caller
+            # (planner.timeout_s, the request deadline).
+            timeout = (
+                httpx.Timeout(options.timeout_s, connect=options.connect_timeout_s)
+                if options.timeout_s is not None or options.connect_timeout_s is not None
+                else None
+            )
+            client = AsyncClient(host=options.base_url, timeout=timeout)
+            self._clients[key] = client
+        return client
+
+    def _request_options(self, options: LocalLLMOptions) -> dict[str, Any]:
+        return {"num_ctx": options.num_ctx}
+
     async def warm_up(self) -> None:
         """
         Load the model now: a generate call with an empty prompt only
         loads it (Ollama's documented preload), and keep_alive holds it.
         """
 
-        await self._client.generate(
-            model=self._model,
+        options = self.options()
+        await self._client_for(options).generate(
+            model=options.model,
             prompt="",
-            keep_alive=self._keep_alive,
+            keep_alive=options.keep_alive,
+            # Same num_ctx as real calls: loading at Ollama's default
+            # context and then at ours made the first real call reload.
+            options=self._request_options(options),
         )
 
     async def aclose(self) -> None:
         # ollama's AsyncClient wraps an httpx.AsyncClient it never closes
         # on its own.
-        await self._client._client.aclose()
+        for client in self._clients.values():
+            await client._client.aclose()
 
     @property
     def provider(
@@ -119,7 +167,7 @@ class LocalLLMClient(LLMClient):
     def model(
         self,
     ) -> str:
-        return self._model
+        return self.options().model
 
     async def _generate(
         self,
@@ -138,23 +186,24 @@ class LocalLLMClient(LLMClient):
             self.model,
         )
 
+        local = self.options()
         inference = request.inference
-        model = inference.model or self._model
+        model = inference.model or local.model
 
         request_kwargs: dict[str, Any] = {
             "model": model,
             "messages": self._to_messages(
                 request.messages,
             ),
-            "think": self._think,
+            "think": local.think,
         }
 
-        if self._keep_alive is not None:
-            request_kwargs["keep_alive"] = self._keep_alive
+        if local.keep_alive is not None:
+            request_kwargs["keep_alive"] = local.keep_alive
 
         options: dict[str, Any] = {
             "temperature": inference.temperature,
-            "num_ctx": QWEN3_NUM_CTX,
+            **self._request_options(local),
         }
 
         if inference.top_p is not None:
@@ -183,7 +232,7 @@ class LocalLLMClient(LLMClient):
         )
 
         try:
-            response = await self._client.chat(
+            response = await self._client_for(local).chat(
                 **request_kwargs,
             )
 
@@ -262,8 +311,9 @@ class LocalLLMClient(LLMClient):
             self.model,
         )
 
+        local = self.options()
         inference = request.inference
-        model = inference.model or self._model
+        model = inference.model or local.model
 
         request_kwargs: dict[str, Any] = {
             "model": model,
@@ -271,15 +321,15 @@ class LocalLLMClient(LLMClient):
                 request.messages,
             ),
             "stream": True,
-            "think": self._think,
+            "think": local.think,
         }
 
-        if self._keep_alive is not None:
-            request_kwargs["keep_alive"] = self._keep_alive
+        if local.keep_alive is not None:
+            request_kwargs["keep_alive"] = local.keep_alive
 
         options: dict[str, Any] = {
             "temperature": inference.temperature,
-            "num_ctx": QWEN3_NUM_CTX,
+            **self._request_options(local),
         }
 
         if inference.top_p is not None:
@@ -295,7 +345,7 @@ class LocalLLMClient(LLMClient):
             request_kwargs["format"] = self._format(request)
 
         try:
-            stream = await self._client.chat(
+            stream = await self._client_for(local).chat(
                 **request_kwargs,
             )
 
@@ -403,3 +453,43 @@ class LocalLLMClient(LLMClient):
             return response_format
 
         return schema
+
+
+@dataclass(frozen=True, slots=True)
+class OllamaProbeResult:
+    """Outcome of probe_ollama(): never raises, the error is in ``error``."""
+
+    reachable: bool
+    model_available: bool
+    latency_ms: int | None
+    error: str | None = None
+
+
+async def probe_ollama(*, base_url: str, model: str, timeout_seconds: float) -> OllamaProbeResult:
+    """
+    Check an Ollama server answers and has ``model`` pulled: one GET
+    /api/tags, timed. Used by the admin "test connection" action; saves
+    nothing and loads no model.
+    """
+
+    started = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            response = await client.get(f"{base_url.rstrip('/')}/api/tags")
+            response.raise_for_status()
+            names = {item.get("name") for item in response.json().get("models", [])}
+    except (httpx.HTTPError, ValueError) as exc:
+        return OllamaProbeResult(
+            reachable=False,
+            model_available=False,
+            latency_ms=None,
+            error=f"{type(exc).__name__}: {exc}"[:300],
+        )
+    latency = round((time.perf_counter() - started) * 1000)
+    available = model in names or f"{model}:latest" in names
+    return OllamaProbeResult(
+        reachable=True,
+        model_available=available,
+        latency_ms=latency,
+        error=None if available else f"Model {model!r} is not pulled on this server.",
+    )

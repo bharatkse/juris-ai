@@ -26,6 +26,7 @@ hash only -- never the text.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -59,6 +60,7 @@ from core.enums import (
 )
 from core.exceptions.database import DatabaseError
 from core.exceptions.httpx import NotFoundError, UserNotFoundError
+from core.exceptions.rag import RagDisabledError
 from core.exceptions.user_memory import (
     InvalidUserMemoryContentError,
     UserMemoryLimitExceededError,
@@ -140,8 +142,13 @@ class UserMemoryService(BaseService):
         conversation_repository: ConversationRepository,
         embedding_provider: EmbeddingProviderProtocol,
         compliance_log: ComplianceLogService,
+        rag_available: Callable[[], bool] = lambda: True,
     ) -> None:
         super().__init__(session)
+        # Memory search needs embeddings, which exist only while
+        # rag.enabled (runtime settings): off, memory can't be turned on
+        # (RagDisabledError, 409) and nothing is read into prompts.
+        self._rag_available = rag_available
         self._repository = repository
         self._user_repository = user_repository
         self._conversation_repository = conversation_repository
@@ -213,6 +220,11 @@ class UserMemoryService(BaseService):
 
         if bool(user.memory_enabled) == enabled:
             return user
+
+        if enabled and not self._rag_available():
+            raise RagDisabledError(
+                "Saved memory needs document search, which isn't enabled in this deployment."
+            )
 
         try:
             user.memory_enabled = enabled
@@ -829,7 +841,7 @@ class UserMemoryService(BaseService):
         failure cannot leave the caller's transaction aborted.
         """
 
-        if not query.strip():
+        if not query.strip() or not self._rag_available():
             return ()
 
         try:

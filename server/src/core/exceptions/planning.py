@@ -108,7 +108,7 @@ class PlanningUnavailableError(PlanningError):
 
 class LocalRoutingUnavailableError(PlanningUnavailableError):
     """
-    Raised with ROUTING_LLM_PROVIDER=local (a temporary debug mode) when
+    Raised with ROUTING_LLM_PROVIDER=local (config/features.py) when
     the local planning model is unreachable, errors, or doesn't answer in
     time, and LOCAL_ROUTING_FALLBACK_TO_REMOTE is off, so no other
     provider is asked. Nothing has been executed. ``reason`` is

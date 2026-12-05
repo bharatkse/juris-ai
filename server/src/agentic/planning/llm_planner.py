@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from langsmith import traceable
 
@@ -42,6 +42,23 @@ DEFAULT_MIN_FALLBACK_SECONDS = 5.0
 DEFAULT_UNAVAILABLE_RETRY_AFTER_SECONDS = 30
 
 
+@dataclass(frozen=True, slots=True)
+class PlannerRouting:
+    """
+    How one plan is made (runtime settings, read per request by wiring):
+    local_only -- no failover, failures are LocalRoutingUnavailableError;
+    use_fallback -- ask the failover client when the local call fails;
+    timeout_seconds -- the local call's limit (planner.timeout_s);
+    budget_model -- fit the prompt to this model's budget (local routing).
+    """
+
+    local_only: bool
+    use_fallback: bool
+    timeout_seconds: float
+    budget_model: str | None = None
+    base_url: str | None = None
+
+
 class LLMPlanGenerator:
     """
     Generates execution plans using a language model.
@@ -73,6 +90,7 @@ class LLMPlanGenerator:
         clock: Callable[[], float] = time.monotonic,
         local_only_base_url: str | None = None,
         local_only: bool = False,
+        routing: Callable[[], PlannerRouting] | None = None,
     ) -> None:
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be greater than zero.")
@@ -90,11 +108,14 @@ class LLMPlanGenerator:
 
         self._llm = llm_client
         # ROUTING_LLM_PROVIDER=local without LOCAL_ROUTING_FALLBACK_TO_REMOTE
-        # (a temporary debug mode, config/debug.py): a failed local call is
+        # (config/features.py): a failed local call is
         # LocalRoutingUnavailableError, logged with the model's base URL.
         if local_only and fallback_llm_client is not None:
             raise ValueError("local_only planning takes no fallback_llm_client.")
         self._local_only = local_only
+        # Per-request routing (routing.provider and friends, wiring/factories/
+        # planner.py). None: the fixed constructor values.
+        self._routing_fn = routing
         self._local_only_base_url = local_only_base_url
         # Asked once when the primary (local) call times out or fails
         # (settings.llm.PLANNER_FAILOVER_PROVIDER); None: no failover.
@@ -145,8 +166,11 @@ class LLMPlanGenerator:
             agent_capabilities=await self._capability_catalog.describe(),
         )
 
-        llm_request = self._prompt_builder.build(
-            request=request,
+        routing = self._routing()
+        llm_request = (
+            self._prompt_builder.build(request=request, budget_model=routing.budget_model)
+            if self._routing_fn is not None
+            else self._prompt_builder.build(request=request)
         )
 
         inference = self._inference_policy.resolve(
@@ -158,15 +182,26 @@ class LLMPlanGenerator:
         )
         llm_request = replace(llm_request, inference=inference)
 
-        response = await self._generate_within_timeout(llm_request)
+        response = await self._generate_within_timeout(llm_request, routing)
 
         return self._to_execution_plan(
             response=response,
         )
 
+    def _routing(self) -> PlannerRouting:
+        if self._routing_fn is not None:
+            return self._routing_fn()
+        return PlannerRouting(
+            local_only=self._local_only,
+            use_fallback=self._fallback_llm is not None,
+            timeout_seconds=self._timeout_seconds,
+            base_url=self._local_only_base_url,
+        )
+
     async def _generate_within_timeout(
         self,
         llm_request: LLMRequestDTO,
+        routing: PlannerRouting,
     ) -> ExecutionPlanResponseSchema:
         """
         The planner's LLM call, bounded by the planner timeout or the
@@ -185,9 +220,10 @@ class LLMPlanGenerator:
         failover client: a timeout is 504, a client error 503.
         """
 
-        timeout = self._bounded(self._timeout_seconds)
+        timeout = self._bounded(routing.timeout_seconds)
+        fallback = self._fallback_llm if routing.use_fallback and not routing.local_only else None
 
-        if self._fallback_llm is not None and self._circuit_open():
+        if fallback is not None and self._circuit_open():
             log.info(
                 "Planner skips the local model: its circuit is open.",
                 extra={
@@ -196,8 +232,9 @@ class LLMPlanGenerator:
                 },
             )
             return await self._generate_on_fallback(
-                self._fallback_llm,
+                fallback,
                 llm_request,
+                routing=routing,
                 reason="circuit_open",
                 primary_timeout=0.0,
                 primary_timed_out=False,
@@ -207,9 +244,9 @@ class LLMPlanGenerator:
             response = await self._generate_bounded(self._llm, llm_request, timeout)
         except (TimeoutError, ClientError) as exc:
             self._record_primary_failure()
-            if self._fallback_llm is None:
-                if self._local_only:
-                    raise self._local_routing_unavailable(exc, timeout) from exc
+            if fallback is None:
+                if routing.local_only:
+                    raise self._local_routing_unavailable(exc, timeout, routing) from exc
                 if isinstance(exc, TimeoutError):
                     log.warning(
                         "Planner LLM call timed out.",
@@ -223,8 +260,9 @@ class LLMPlanGenerator:
                 ) from exc
 
             return await self._generate_on_fallback(
-                self._fallback_llm,
+                fallback,
                 llm_request,
+                routing=routing,
                 reason=type(exc).__name__,
                 primary_timeout=timeout,
                 primary_timed_out=isinstance(exc, TimeoutError),
@@ -237,6 +275,7 @@ class LLMPlanGenerator:
         self,
         exc: BaseException,
         timeout: float,
+        routing: PlannerRouting,
     ) -> LocalRoutingUnavailableError:
         reason = (
             "timeout"
@@ -252,7 +291,7 @@ class LLMPlanGenerator:
                 "routing_provider": "local",
                 "reason": reason,
                 "error_type": type(exc).__name__,
-                "base_url": self._local_only_base_url,
+                "base_url": routing.base_url,
                 "model": self._llm.model,
                 "timeout_seconds": round(timeout, 1),
             },
@@ -285,6 +324,7 @@ class LLMPlanGenerator:
         fallback: LLMClient,
         llm_request: LLMRequestDTO,
         *,
+        routing: PlannerRouting,
         reason: str,
         primary_timeout: float,
         primary_timed_out: bool,
@@ -292,7 +332,7 @@ class LLMPlanGenerator:
         """The failover half of _generate_within_timeout()."""
 
         primary = self._llm.provider
-        budget = self._bounded(self._timeout_seconds, request_deadline_only=True)
+        budget = self._bounded(routing.timeout_seconds, request_deadline_only=True)
 
         if budget < self._min_fallback_seconds:
             metrics.record_llm_failover(

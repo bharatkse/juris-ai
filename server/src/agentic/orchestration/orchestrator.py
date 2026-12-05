@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import AsyncGenerator, Iterator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, aclosing, nullcontext
 from typing import TYPE_CHECKING
 
@@ -46,6 +46,11 @@ from core.dto.conversation import ConversationDTO
 from core.dto.message import MessageDTO
 from core.enums import ExecutionStatusEnum, MessageRoleEnum
 from core.exceptions.planning import PlanTooLargeError
+from core.runtime_config import (
+    RuntimeConfig,
+    current_runtime_config,
+    runtime_config_scope,
+)
 from core.usage import UsageMeter, usage_scope
 
 if TYPE_CHECKING:
@@ -376,12 +381,15 @@ class AIOrchestrator:
         compliance_log: StandaloneComplianceLogWriter,
         guardrail_max_regenerate_attempts: int = 1,
         request_timeout_seconds: float | None = None,
-        runtime_mode: RuntimeMode | None = None,
+        runtime_config: Callable[[], Awaitable[RuntimeConfig]] | None = None,
     ) -> None:
         self._planner = planner
-        # Temporary debug switches in effect, for the per-turn log line
-        # and span (wired from settings.debug in wiring/composition.py).
-        self._runtime_mode = runtime_mode or RuntimeMode()
+        # Where each turn's runtime settings snapshot comes from
+        # (RuntimeSettingsService.snapshot, wired in wiring/composition.py).
+        # The snapshot is pinned for the whole turn (core.runtime_config), so
+        # a setting changed mid-turn applies from the next turn on. None:
+        # core.runtime_config's current values (tests).
+        self._runtime_config = runtime_config
         self._executor = executor
         self._validator = validator
         self._aggregator = aggregator
@@ -394,6 +402,11 @@ class AIOrchestrator:
         # (review R18). The graph gets what is left (ExecutionSession).
         # None: no request deadline, only the graph's own timeout.
         self._request_timeout_seconds = request_timeout_seconds
+
+    async def _turn_config(self) -> RuntimeConfig:
+        if self._runtime_config is not None:
+            return await self._runtime_config()
+        return current_runtime_config()
 
     def request_deadline(self) -> AbstractContextManager[None]:
         """
@@ -451,7 +464,7 @@ class AIOrchestrator:
         response's usage is every LLM call the resumed turn made.
         """
 
-        with usage_scope() as meter:
+        with usage_scope() as meter, runtime_config_scope(await self._turn_config()):
             response = await self._resume(
                 thread_id=thread_id,
                 user_id=user_id,
@@ -476,7 +489,12 @@ class AIOrchestrator:
         guardrail judge.
         """
 
-        with usage_scope(estimate_tokens=estimate_tokens) as meter, self._request_deadline():
+        config = await self._turn_config()
+        with (
+            usage_scope(estimate_tokens=estimate_tokens) as meter,
+            self._request_deadline(),
+            runtime_config_scope(config),
+        ):
             try:
                 response = await self._handle(
                     request=request,
@@ -503,7 +521,12 @@ class AIOrchestrator:
         handle().
         """
 
-        with usage_scope(estimate_tokens=estimate_tokens) as meter, self._request_deadline():
+        config = await self._turn_config()
+        with (
+            usage_scope(estimate_tokens=estimate_tokens) as meter,
+            self._request_deadline(),
+            runtime_config_scope(config),
+        ):
             try:
                 # aclosing: when this generator stops early (a refusal),
                 # _stream() is closed here, in this context, so its
@@ -735,7 +758,7 @@ class AIOrchestrator:
             },
         )
 
-        timer = TurnTimer(self._runtime_mode)
+        timer = TurnTimer(_turn_mode())
 
         with span(
             "juris_agentic.orchestration",
@@ -1284,7 +1307,7 @@ class AIOrchestrator:
             },
         )
 
-        timer = TurnTimer(self._runtime_mode)
+        timer = TurnTimer(_turn_mode())
 
         with span(
             "juris_agentic.orchestration_stream",
@@ -1719,3 +1742,10 @@ class AIOrchestrator:
             messages=tuple(messages),
             user_memory=request.user_memory,
         )
+
+
+def _turn_mode() -> RuntimeMode:
+    """The turn's mode for its timing line and span, from its pinned settings."""
+
+    config = current_runtime_config()
+    return RuntimeMode(routing_provider=config.routing_provider, rag_enabled=config.rag_enabled)

@@ -4,6 +4,7 @@ AI orchestrator composition.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -15,7 +16,6 @@ from agentic.execution.aggregation.response import ResponseAggregator
 from agentic.execution.config import ExecutionTimeoutPolicy
 from agentic.execution.validation.response import ResponseValidator
 from agentic.orchestration.orchestrator import AIOrchestrator
-from agentic.orchestration.timing import RuntimeMode
 from application.authorization.approval_lifecycle.verifier import ApprovalRecordVerifier
 from application.services.compliance_log import StandaloneComplianceLogWriter
 from config.settings import get_settings
@@ -29,6 +29,7 @@ from wiring.factories.registries import create_registries
 from wiring.factories.tools import register_tools
 
 if TYPE_CHECKING:
+    from core.runtime_config import RuntimeConfig
     from wiring.containers import ClientContainer
 
 
@@ -36,6 +37,7 @@ def create_ai_orchestrator(
     *,
     checkpointer: BaseCheckpointSaver,
     clients: ClientContainer | None = None,
+    runtime_config: Callable[[], Awaitable[RuntimeConfig]] | None = None,
 ) -> AIOrchestrator:
     """
     Create the AI orchestrator with its runtime dependencies.
@@ -104,8 +106,5 @@ def create_ai_orchestrator(
         # The whole request (planning included) gets the graph's time
         # budget; the graph runs in what is left (review R18).
         request_timeout_seconds=ExecutionTimeoutPolicy().timeout_seconds,
-        runtime_mode=RuntimeMode(
-            routing_provider=settings.debug.ROUTING_LLM_PROVIDER,
-            rag_enabled=settings.debug.RAG_ENABLED,
-        ),
+        runtime_config=runtime_config,
     )
