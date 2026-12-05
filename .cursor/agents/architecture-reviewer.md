@@ -1,6 +1,6 @@
 ---
 name: architecture-reviewer
-description: Read-only layering and single-source-of-truth review for Juris-AI (wiring, imports, naming). Use when reviewing PRs or diffs that cross server/src layers.
+description: Read-only layering and single-source-of-truth review for Juris-AI (wiring, imports, naming). Use when reviewing PRs or diffs that cross servers/src layers.
 model: inherit
 readonly: true
 ---

@@ -2,7 +2,7 @@
 
 ## 1. Symptom
 
-`POST /api/v1/chat` and `POST /api/v1/chat/stream` (router `server/src/api/v1/endpoints/chat.py`, prefix `/chat`, mounted at `/api/v1`).
+`POST /api/v1/chat` and `POST /api/v1/chat/stream` (router `servers/src/api/v1/endpoints/chat.py`, prefix `/chat`, mounted at `/api/v1`).
 
 Input:
 
@@ -35,13 +35,13 @@ Prometheus on that process: `juris_ai_agent_decisions_total{decision_type="tool_
 
 **Primary.** A tool decision that the model already returned is thrown away when the turn clock expires inside `begin_decision`, and nothing turns that partial stop into an answer.
 
-`AgentExecutionHandle._execute_reasoning_attempt` (`server/src/agentic/agents/runtime/execution.py`) checks the clock in `begin_step` / `begin_iteration` *before* `_reason()`, then calls `begin_decision()` *after* the provider returns. `begin_decision` (`lifecycle.py`) calls `check_time()` first. At elapsed 136.387s that denies with `TerminationReason.PARTIAL_TIMEOUT` and returns before `_handle_decision`, so the `TOOL_CALL` never gets an `AgentActionRequestDTO`.
+`AgentExecutionHandle._execute_reasoning_attempt` (`servers/src/agentic/agents/runtime/execution.py`) checks the clock in `begin_step` / `begin_iteration` *before* `_reason()`, then calls `begin_decision()` *after* the provider returns. `begin_decision` (`lifecycle.py`) calls `check_time()` first. At elapsed 136.387s that denies with `TerminationReason.PARTIAL_TIMEOUT` and returns before `_handle_decision`, so the `TOOL_CALL` never gets an `AgentActionRequestDTO`.
 
 `record_agent_decision` runs before `begin_decision`, which is why the tool-call counter moved and there is still no action.
 
 `AgentContinuationService.execute` (`continuation.py`) then saw a `TOOL_CALL` with `action is None` and returned. `AgentExecutionNode._to_graph_update` (`execution/graph/nodes.py`) only writes an `AgentResponseDTO` for `FINAL` and `NEED_INPUT`. `AIOrchestrator._stream` (`orchestrator.py`, the "without a FINAL response" log) substitutes `_EXECUTION_FAILED_MESSAGE`.
 
-The repro `server/tests/repro/test_chat_article21.py` forces `started_at` 10000s in the past inside `_reason` and asserts the timeout sentence is what the graph update carries. Before the fix, `partial_response` was `""`.
+The repro `servers/tests/repro/test_chat_article21.py` forces `started_at` 10000s in the past inside `_reason` and asserts the timeout sentence is what the graph update carries. Before the fix, `partial_response` was `""`.
 
 **Why the clock was already over (secondary, same request).** The agent clock starts in `AgentExecution.start` (`execution.py`, `datetime.now(UTC)`), which is before `seed_evidence`. From session start `05:59:24.971` to the last Groq call `06:01:20.789` is ~116s of a 120s budget. In that window the log shows three sentence-transformers `Batches` runs of 35.7s, 34.6s and 29.1s (cross-encoder rerank, off the event loop via `asyncio.to_thread`), a SearXNG fetch that saved 0/5 pages, and four Groq decision calls. The last call started with about 4s left. `deadline_within(turn_remaining)` was set around `_reason`, but `GroqClient._generate` does not pass that clock into the SDK, so the 19s 429 sleep ran anyway and the 200 came back at 136s.
 

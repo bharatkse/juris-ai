@@ -131,7 +131,7 @@ anything that rewrites or publishes history stays with a human. `git mv`,
 as do `gh pr create` (it can push the branch itself) and `gh pr merge`.
 
 `make db-query` is safe to auto-allow only because
-`server/scripts/bash/db_query.sh` validates the SQL first: `BEGIN READ WRITE`
+`servers/scripts/bash/db_query.sh` validates the SQL first: `BEGIN READ WRITE`
 would otherwise reopen writes, and psql's `\!` runs a shell as root in the
 Postgres container (both reproduced). See the script's header.
 To let Claude commit on your machine only, add `allow` rules in
@@ -151,7 +151,7 @@ write files; tighten if that ever matters.
 checks table with deltas against the previous run
 (`.git/claude-phase-baseline.json`; logs in `.git/claude-phase-logs/`) and
 the changed files, flagging the docs that must change with code if
-`server/src` changed and they didn't. Claude then fills in the "actually
+`servers/src` changed and they didn't. Claude then fills in the "actually
 wrong vs. assumed" table and the sign-off list, and ends with
 `report-staged-changes.py --report`.
 

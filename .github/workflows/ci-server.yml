@@ -114,7 +114,7 @@ jobs:
     uses: ./.github/workflows/code-quality.yaml
     with:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
-      working-directory: server
+      working-directory: servers
 
   # ============================================================================
   # Type Check
@@ -126,7 +126,7 @@ jobs:
     uses: ./.github/workflows/type-check.yaml
     with:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
-      working-directory: server
+      working-directory: servers
 
   # ============================================================================
   # Backend Tests
@@ -140,7 +140,7 @@ jobs:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
       app-environment: ${{ needs.ci-setup.outputs.app-environment }}
       searnxg-base-url: ${{ needs.ci-setup.outputs.searnxg-base-url }}
-      working-directory: server
+      working-directory: servers
     secrets: inherit
 
   # ===========================================================================
@@ -168,7 +168,7 @@ jobs:
     uses: ./.github/workflows/integration-tests.yaml
     with:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
-      working-directory: server
+      working-directory: servers
     secrets: inherit
 
   # ===========================================================================
@@ -697,7 +697,7 @@ jobs:
       # (vX.Y.Z already tagged): `version` would find nothing to release and
       # write nothing, so `changelog` regenerates the file from the tags.
       - name: Generate changelog (workspace only)
-        working-directory: server
+        working-directory: servers
         env:
           TAG_EXISTS: ${{ steps.existing.outputs.tag }}
         run: |

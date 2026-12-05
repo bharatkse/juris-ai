@@ -1,19 +1,19 @@
 ---
 description: Runtime behavior flags (RAG, routing, local LLM) live in system_settings via RuntimeSettingsService.
-globs: server/src/**/*.py,server/tests/**/*.py,clients/web/src/features/**/*.{ts,tsx}
+globs: servers/src/**/*.py,servers/tests/**/*.py,clients/web/src/features/**/*.{ts,tsx}
 alwaysApply: false
 ---
 
 # Runtime settings
 
 - Runtime behavior flags live in the `system_settings` table, resolved by
-  `RuntimeSettingsService` (`server/src/wiring/runtime_settings.py`): database
+  `RuntimeSettingsService` (`servers/src/wiring/runtime_settings.py`): database
   value, then env var, then code default; `RUNTIME_SETTINGS_LOCKED` pins keys
   to env.
 - Feature code never reads env or the database for these. It reads the turn's
   pinned `core.runtime_config.current_runtime_config()`, or a callable wiring
   injected that does. New flags go through the registry
-  (`server/src/config/runtime_settings.py`): type, validation, cross-key rules,
+  (`servers/src/config/runtime_settings.py`): type, validation, cross-key rules,
   `requires_restart`.
 - RAG is configurable via `rag.enabled`. Every RAG-dependent code path goes
   through the guards in `wiring/` (`RagRuntime`, the tool registry's
@@ -21,7 +21,7 @@ alwaysApply: false
   scattered `if` checks.
 - Tests that need RAG carry `@pytest.mark.requires_rag`; tests that need the
   remote planner failover carry `@pytest.mark.requires_remote_routing`. CI runs
-  both RAG modes. Don't add tests to `server/tests/quarantine.yaml` for a mode.
+  both RAG modes. Don't add tests to `servers/tests/quarantine.yaml` for a mode.
 - Web: gate RAG-dependent UI on `useCapabilities()`
   (`clients/web/src/features/capabilities/queries.ts`), never on a client flag.
 - Docs: `docs/configuration/features.md`.

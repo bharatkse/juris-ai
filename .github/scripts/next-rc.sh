@@ -3,7 +3,7 @@
 # "0.2.0-rc.3", or nothing when no release is pending (only docs/chore/...
 # since the last release).
 #
-# semantic-release (server/pyproject.toml, develop = prerelease branch)
+# semantic-release (servers/pyproject.toml, develop = prerelease branch)
 # decides WHETHER a release is pending and its base version X.Y.Z. The rc
 # number is always one more than the highest existing vX.Y.Z-rc.* git tag,
 # so every develop build of a pending release gets its own rc. (semantic-
@@ -19,7 +19,7 @@ set -euo pipefail
 repo_root=$(git rev-parse --show-toplevel)
 git -C "$repo_root" checkout -q -B develop
 
-next=$(cd "$repo_root/server" && semantic-release version --print 2>/dev/null)
+next=$(cd "$repo_root/servers" && semantic-release version --print 2>/dev/null)
 
 if [[ -z "$next" ]]; then
   echo "semantic-release could not compute a version" >&2

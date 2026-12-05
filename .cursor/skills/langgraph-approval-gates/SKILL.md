@@ -9,7 +9,7 @@ There is no `dry_run()` API. The gate is: validate â†’ `interrupt(plain dict)` â
 
 ## When to pause
 
-Only members of `GATED_TOOLS` in `server/src/agentic/tools/constants.py` (today `email_send`, `slack_post`). Read tools stay ungated. Approval policy: `ApprovalLifecyclePolicy` requires `ActionTypeEnum.SEND`.
+Only members of `GATED_TOOLS` in `servers/src/agentic/tools/constants.py` (today `email_send`, `slack_post`). Read tools stay ungated. Approval policy: `ApprovalLifecyclePolicy` requires `ActionTypeEnum.SEND`.
 
 ## Implementation checklist
 

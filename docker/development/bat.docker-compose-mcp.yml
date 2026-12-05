@@ -6,7 +6,7 @@ services:
   # -----------------------------------------------------
   documents-server:
     build:
-      context: ../../server
+      context: ../../servers
       dockerfile: ../docker/server/Dockerfile
 
     container_name: juris_ai_documents_server
@@ -18,10 +18,10 @@ services:
       - "8001:8001"
 
     env_file:
-      - ../../server/.env
+      - ../../servers/.env
 
     volumes:
-      - ../../server/src:/juris_ai/src
+      - ../../servers/src:/juris_ai/src
 
     healthcheck:
       test:
@@ -46,7 +46,7 @@ services:
   # -----------------------------------------------------
   legal-search-server:
     build:
-      context: ../../server
+      context: ../../servers
       dockerfile: ../docker/server/Dockerfile
 
     container_name: juris_ai_legal_search_server
@@ -58,10 +58,10 @@ services:
       - "8002:8002"
 
     env_file:
-      - ../../server/.env
+      - ../../servers/.env
 
     volumes:
-      - ../../server/src:/juris_ai/src
+      - ../../servers/src:/juris_ai/src
 
     healthcheck:
       test:
@@ -90,7 +90,7 @@ services:
   # -----------------------------------------------------
   rag-server:
     build:
-      context: ../../server
+      context: ../../servers
       dockerfile: ../docker/server/Dockerfile.rag
 
     container_name: juris_ai_rag_server
@@ -102,7 +102,7 @@ services:
       - "8003:8003"
 
     env_file:
-      - ../../server/.env
+      - ../../servers/.env
 
     # Do not hard-code the database host. The server may use either
     # the local PostgreSQL dependency (postgres) or an external database.
@@ -110,7 +110,7 @@ services:
       DB_HOST: ${DB_HOST:-postgres}
 
     volumes:
-      - ../../server/src:/juris_ai/src
+      - ../../servers/src:/juris_ai/src
 
     healthcheck:
       test:
