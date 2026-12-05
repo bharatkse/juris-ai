@@ -6,7 +6,7 @@ name: PR Title
 # title it can't parse before merge, not after a missing/wrong release.
 #
 # Allowed types are exactly semantic-release's conventional parser types
-# (server/pyproject.toml [tool.semantic_release], parser defaults):
+# (servers/pyproject.toml [tool.semantic_release], parser defaults):
 #   feat -> minor; fix, perf -> patch; the rest -> no release.
 # `type!:` or a "BREAKING CHANGE:" footer marks a breaking change.
 #

@@ -1,6 +1,6 @@
 ---
 description: Hybrid RAG (vector+keyword RRF+rerank), TextChunker IndiaCode footnotes, retrieval scoping.
-globs: server/src/rag/**/*.py
+globs: servers/src/rag/**/*.py
 alwaysApply: false
 ---
 

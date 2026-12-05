@@ -14,7 +14,7 @@ services:
     restart: unless-stopped
 
     env_file:
-      - ../../server/.env
+      - ../../servers/.env
 
     command:
       - "--config=/etc/otelcol-contrib/config.yaml"
@@ -58,7 +58,7 @@ services:
       - "9090:9090"
 
     env_file:
-      - ../../server/.env
+      - ../../servers/.env
 
     volumes:
       # Source-controlled configuration

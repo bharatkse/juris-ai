@@ -6,7 +6,7 @@ There is **no** dedicated footnote unit test today (`tests/unit/rag/ingestion/te
 
 ## Steps
 
-1. PDFs (in order): `$ARGUMENTS` if given, else `sample_data/acts/*.pdf` and `server/tests/datasets/rag/raw_datasets/*.pdf`.
+1. PDFs (in order): `$ARGUMENTS` if given, else `sample_data/acts/*.pdf` and `servers/tests/datasets/rag/raw_datasets/*.pdf`.
 2. Drive the same pipeline as ingest: `FileParser` → sanitizer → validator → `TextChunker.chunk()` (`ingestion/pipeline.py` order). Prefer importing those types; do not reimplement split logic.
 3. Report, with example chunk ids / first 200 chars:
    - Footnote **leakage**: lines matching `Subs.`, `Ins.`, `Omitted`/`omitted`, `Cl.`, `Sch.`, `Notifn.`, `ibid`, `AIR`, `w.e.f.` that are **not** omitted-section headers (`^\s*\d+[A-Za-z]?\.\s*\[`).

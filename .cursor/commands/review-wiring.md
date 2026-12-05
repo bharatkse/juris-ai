@@ -1,6 +1,6 @@
 # Review wiring and dead paths
 
-Find features that exist in code but are never composed, plus sibling-module asymmetries. Scope: $ARGUMENTS (default: whole `server/src/`).
+Find features that exist in code but are never composed, plus sibling-module asymmetries. Scope: $ARGUMENTS (default: whole `servers/src/`).
 
 ## Method
 
