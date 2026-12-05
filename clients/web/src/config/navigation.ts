@@ -23,6 +23,7 @@ import {
   Search,
   Settings,
   ShieldAlert,
+  SlidersHorizontal,
   ShieldCheck,
   SquarePen,
   Sun,
@@ -57,6 +58,7 @@ export const ICONS = {
   notifications: Bell,
   help: CircleHelp,
   admin: ShieldAlert,
+  system: SlidersHorizontal,
   signOut: LogOut,
   rename: Pencil,
   moveToProject: FolderInput,
@@ -134,7 +136,8 @@ export interface SettingsNavItem {
     | "permissions"
     | "privacy"
     | "usage"
-    | "api-keys";
+    | "api-keys"
+    | "system";
   href: string;
   label: string;
   icon: IconName;
@@ -185,6 +188,12 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
     label: "API keys",
     icon: "apiKeys",
   },
+  {
+    id: "system",
+    href: "/settings/system",
+    label: "System",
+    icon: "system",
+  },
 ] as const;
 
 export function visibleSettingsNav(
@@ -192,6 +201,9 @@ export function visibleSettingsNav(
 ): SettingsNavItem[] {
   return SETTINGS_NAV.filter((item) => {
     if (item.id === "permissions") return capabilities.permissions;
+    // Runtime settings: only for users whose role grants manage_settings
+    // (from GET /capabilities).
+    if (item.id === "system") return capabilities.manageSettings === true;
     return true;
   });
 }

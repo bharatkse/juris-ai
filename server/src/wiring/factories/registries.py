@@ -15,8 +15,19 @@ from __future__ import annotations
 
 from agentic.registry.agent import AgentRegistry
 from agentic.registry.tool import ToolRegistry
+from core.runtime_config import current_runtime_config
 from wiring.containers import RegistryContainer
 
 
 def create_registries() -> RegistryContainer:
-    return RegistryContainer(agent_registry=AgentRegistry(), tool_registry=ToolRegistry())
+    # The retriever is visible only while rag.enabled (runtime settings,
+    # read per turn): the RAG guard for the planner, agent prompts and
+    # tool execution.
+    return RegistryContainer(
+        agent_registry=AgentRegistry(),
+        tool_registry=ToolRegistry(available=_tool_available),
+    )
+
+
+def _tool_available(name: str) -> bool:
+    return name != "retriever" or current_runtime_config().rag_enabled

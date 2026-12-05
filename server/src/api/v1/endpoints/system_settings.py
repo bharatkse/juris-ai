@@ -1,0 +1,92 @@
+"""
+Runtime settings admin API (system_settings). Admin only: the caller's DB
+role must grant manage_settings (require_settings_admin). Every write is
+validated, version-checked and audited by SystemSettingsService.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+
+from fastapi import APIRouter, Depends, Query
+
+from adapters.persistence.sqlalchemy.models.user import User
+from api.dependencies.system_settings import get_system_settings_service, require_settings_admin
+from api.schemas.system_settings import (
+    SystemSettingResponse,
+    TestLocalLLMRequest,
+    TestLocalLLMResponse,
+    UpdateSystemSettingRequest,
+)
+from api.utilities.api_response import ApiResponse
+from application.context.request import get_request_context
+from application.services.system_settings import SettingView, SystemSettingsService
+
+router = APIRouter(
+    prefix="/admin/settings",
+    tags=["Admin settings"],
+)
+
+
+def _response(view: SettingView) -> SystemSettingResponse:
+    return SystemSettingResponse.model_validate({**asdict(view), "choices": list(view.choices)})
+
+
+@router.get("", summary="List runtime settings")
+async def list_settings(
+    _admin: User = Depends(require_settings_admin),
+    service: SystemSettingsService = Depends(get_system_settings_service),
+) -> ApiResponse:
+    return ApiResponse(data=[_response(view) for view in service.list()])
+
+
+@router.post("/test-local-llm", summary="Check the local LLM is reachable (saves nothing)")
+async def test_local_llm(
+    request: TestLocalLLMRequest,
+    _admin: User = Depends(require_settings_admin),
+    service: SystemSettingsService = Depends(get_system_settings_service),
+) -> ApiResponse:
+    result = await service.test_local_llm(base_url=request.base_url, model=request.model)
+    return ApiResponse(data=TestLocalLLMResponse.model_validate(asdict(result)))
+
+
+@router.get("/{key}", summary="Get one runtime setting")
+async def get_setting(
+    key: str,
+    _admin: User = Depends(require_settings_admin),
+    service: SystemSettingsService = Depends(get_system_settings_service),
+) -> ApiResponse:
+    return ApiResponse(data=_response(service.get(key)))
+
+
+@router.patch("/{key}", summary="Change a runtime setting")
+async def update_setting(
+    key: str,
+    request: UpdateSystemSettingRequest,
+    admin: User = Depends(require_settings_admin),
+    service: SystemSettingsService = Depends(get_system_settings_service),
+) -> ApiResponse:
+    view = await service.update(
+        key=key,
+        value=request.value,
+        expected_version=request.version,
+        user_id=admin.id,
+        request_id=get_request_context().request_id,
+    )
+    return ApiResponse(data=_response(view))
+
+
+@router.delete("/{key}", summary="Reset a runtime setting to its env/default value")
+async def reset_setting(
+    key: str,
+    version: int = Query(ge=0, description="The version last read."),
+    admin: User = Depends(require_settings_admin),
+    service: SystemSettingsService = Depends(get_system_settings_service),
+) -> ApiResponse:
+    view = await service.reset(
+        key=key,
+        expected_version=version,
+        user_id=admin.id,
+        request_id=get_request_context().request_id,
+    )
+    return ApiResponse(data=_response(view))

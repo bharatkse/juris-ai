@@ -116,6 +116,7 @@ def _plan(*, message: str) -> ExecutionPlanDTO:
     )
 
 
+@pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_stream_chat_completes_end_to_end_with_real_db_rows(
     e2e_client: AsyncClient,

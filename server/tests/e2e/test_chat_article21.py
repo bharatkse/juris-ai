@@ -51,6 +51,7 @@ def _plan() -> ExecutionPlanDTO:
     )
 
 
+@pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_chat_article_21_persists_the_answer(
     e2e_client: AsyncClient,
@@ -105,6 +106,7 @@ GENERAL_KNOWLEDGE = (
 )
 
 
+@pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_chat_article_21_off_corpus_answers_as_labeled_general_knowledge(
     e2e_client: AsyncClient,

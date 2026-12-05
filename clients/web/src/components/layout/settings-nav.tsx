@@ -12,11 +12,16 @@ import {
   visibleSettingsNav,
 } from "@/config/navigation";
 import { defaultCapabilities } from "@/features/auth/capabilities";
+import { useCapabilities } from "@/features/capabilities/queries";
 
 export function SettingsNav() {
   const pathname = usePathname();
   const router = useRouter();
-  const items = visibleSettingsNav(defaultCapabilities());
+  const server = useCapabilities();
+  const items = visibleSettingsNav({
+    ...defaultCapabilities(),
+    manageSettings: server.data?.can_manage_settings ?? false,
+  });
 
   return (
     <aside className="flex w-full shrink-0 flex-col border-b border-border bg-sidebar md:h-dvh md:w-60 md:border-b-0 md:border-r md:border-sidebar-border">

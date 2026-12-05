@@ -97,6 +97,7 @@ async def _agent_decision_payloads(*, user_id: str, since: datetime) -> list[dic
     return [row.payload for row in rows]
 
 
+@pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_final_decision_records_real_evaluation_scores_in_compliance_log(
     e2e_client: AsyncClient,
@@ -184,6 +185,7 @@ def general_knowledge_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(get_settings().llm, "ALLOW_GENERAL_KNOWLEDGE", False)
 
 
+@pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_answer_without_sources_is_replaced_and_logged_unverified(
     general_knowledge_off: None,
@@ -248,6 +250,7 @@ async def test_answer_without_sources_is_replaced_and_logged_unverified(
     assert payloads[0]["answer_verified"] is False
 
 
+@pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_unverified_answer_is_replaced_and_logged_unverified(
     e2e_client: AsyncClient,

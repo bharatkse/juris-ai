@@ -13,6 +13,7 @@ import { DeviceHint } from "@/components/ui/device-hint";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { useCapabilities } from "@/features/capabilities/queries";
 import { Textarea } from "@/components/ui/textarea";
 import { COPY } from "@/constants/copy";
 import {
@@ -32,6 +33,8 @@ import { cn } from "@/lib/utils";
 export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
   const router = useRouter();
   const settings = useMemorySettings();
+  const capabilities = useCapabilities();
+  const memoryAvailable = capabilities.data?.memory ?? true;
   const updateSettings = useUpdateMemorySettings();
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<MemorySort>("updated");
@@ -96,7 +99,9 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
         <div>
           <p className="text-sm font-medium">Use memory in conversations</p>
           <p className="text-sm text-muted-foreground">
-            Turning this off deletes every saved memory on the server.
+            {memoryAvailable
+              ? "Turning this off deletes every saved memory on the server."
+              : "Memory needs document search, which isn't enabled in this deployment."}
           </p>
         </div>
         {settings.isPending ? (
@@ -104,6 +109,9 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
         ) : (
           <Switch
             checked={Boolean(settings.data?.enabled)}
+            // Memory needs document search; it can't be turned on while the
+            // deployment runs without it (it can still be turned off).
+            disabled={!memoryAvailable && !settings.data?.enabled}
             label="Use memory in conversations"
             onCheckedChange={(checked) => {
               if (!checked) setConfirmOff(true);

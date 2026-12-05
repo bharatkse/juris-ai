@@ -31,6 +31,7 @@ from core.constants import (
     ERROR_PLAN_GENERATION,
     ERROR_PLAN_VALIDATION,
     ERROR_PLANNING,
+    ERROR_PLANNING_LOCAL_MODEL_UNAVAILABLE,
     ERROR_PLANNING_TIMEOUT,
     ERROR_PLANNING_UNAVAILABLE,
     HTTP_503_SERVICE_UNAVAILABLE,
@@ -101,6 +102,33 @@ class PlanningUnavailableError(PlanningError):
             "Planning is unavailable right now. "
             f"Please try again in {retry_after_seconds} seconds.",
             details={"retry_after_seconds": retry_after_seconds},
+            headers={"Retry-After": str(retry_after_seconds)},
+        )
+
+
+class LocalRoutingUnavailableError(PlanningUnavailableError):
+    """
+    Raised with ROUTING_LLM_PROVIDER=local (config/features.py) when
+    the local planning model is unreachable, errors, or doesn't answer in
+    time, and LOCAL_ROUTING_FALLBACK_TO_REMOTE is off, so no other
+    provider is asked. Nothing has been executed. ``reason`` is
+    "timeout" or "unavailable".
+    """
+
+    error_code = ERROR_PLANNING_LOCAL_MODEL_UNAVAILABLE
+
+    def __init__(self, *, reason: str, retry_after_seconds: int) -> None:
+        self.reason = reason
+        self.retry_after_seconds = retry_after_seconds
+
+        # PlanningError's constructor, not PlanningUnavailableError's: same
+        # status, Retry-After and handling, its own message.
+        PlanningError.__init__(
+            self,
+            "The local routing model is unavailable"
+            + (" (it did not answer in time)" if reason == "timeout" else "")
+            + f". Please try again in {retry_after_seconds} seconds.",
+            details={"retry_after_seconds": retry_after_seconds, "reason": reason},
             headers={"Retry-After": str(retry_after_seconds)},
         )
 

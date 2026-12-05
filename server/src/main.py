@@ -17,6 +17,7 @@ from redis.exceptions import RedisError
 
 from adapters.observability.logger import get_logger, setup_logging
 from adapters.observability.telemetry import configure_telemetry, shutdown_telemetry
+from adapters.persistence.sqlalchemy.session import session_factory
 from api.exception_handlers import register_exception_handlers
 from api.middleware.request_context import RequestContextMiddleware
 from api.utilities.api_response import ApiResponse
@@ -24,12 +25,14 @@ from api.v1.routers import api_router
 from config.settings import get_settings
 from core.constants import API_DESCRIPTION, API_TITLE
 from core.enums import CacheBackendEnum
+from core.runtime_config import RuntimeConfig
 from core.utils.file_system import ensure_dir
 from wiring.composition import create_ai_orchestrator
 from wiring.factories.agent_policies import seed_default_agent_policies
 from wiring.factories.clients import close_clients, create_clients, warm_up_local_llm
 from wiring.factories.roles import seed_default_roles
 from wiring.factories.user_memory import create_memory_extraction_scheduler
+from wiring.runtime_settings import RuntimeSettingsService, listen_dsn_for
 
 logger = get_logger(__name__)
 
@@ -163,6 +166,30 @@ def log_deprecated_settings() -> None:
         )
 
 
+def log_feature_configuration(config: RuntimeConfig) -> None:
+    """
+    Log the runtime configuration in effect at startup (system_settings
+    over env over defaults, config/runtime_settings.py). Later changes are
+    logged by RuntimeSettingsService when they apply.
+    """
+
+    logger.info(
+        "Feature configuration: rag_enabled=%s routing_provider=%s "
+        "local_routing_fallback_to_remote=%s.",
+        config.rag_enabled,
+        config.routing_provider,
+        config.routing_local_fallback_to_remote,
+        extra={
+            "operation": "startup",
+            "rag_enabled": config.rag_enabled,
+            "routing_provider": config.routing_provider,
+            "local_routing_fallback_to_remote": config.routing_local_fallback_to_remote,
+            "local_model": config.local_model,
+            "local_base_url": config.local_base_url,
+        },
+    )
+
+
 async def startup() -> None:
     """
     Perform application startup tasks.
@@ -219,10 +246,24 @@ async def lifespan(
         ) as checkpointer:
             await checkpointer.setup()
 
+            # Runtime settings (system_settings over env over defaults)
+            # first: they decide whether the RAG models load now.
+            runtime_settings = RuntimeSettingsService(
+                settings=settings,
+                session_factory=session_factory,
+                ttl_seconds=settings.features.RUNTIME_SETTINGS_TTL_S,
+                listen_dsn=listen_dsn_for(settings),
+            )
+            await runtime_settings.start()
+            app.state.runtime_settings = runtime_settings
+            log_feature_configuration(runtime_settings.current())
+
             # Built once and shared: the orchestrator and user memory
             # must use the same process-lifetime embedding model, not
             # two loaded copies (see wiring/factories/rag.py).
-            clients = create_clients(settings=settings)
+            clients = create_clients(settings=settings, runtime_config=runtime_settings.current())
+            runtime_settings.on_change(clients.rag_runtime.on_settings_change)
+            app.state.rag_runtime = clients.rag_runtime
 
             # In the background: startup doesn't wait for a model load
             # (~80 s cold on a CPU host), and a failure only logs.
@@ -233,6 +274,7 @@ async def lifespan(
             app.state.ai_orchestrator = create_ai_orchestrator(
                 checkpointer=checkpointer,
                 clients=clients,
+                runtime_config=runtime_settings.snapshot,
             )
 
             logger.info(
@@ -261,6 +303,7 @@ async def lifespan(
                     await local_llm_warm_up
                 # After the extraction runs that may still use them.
                 await close_clients(clients)
+                await runtime_settings.stop()
 
     finally:
         await shutdown()

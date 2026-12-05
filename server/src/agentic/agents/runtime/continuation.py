@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -140,6 +141,13 @@ NO_SOURCES_ANSWER_MESSAGE = (
 GENERAL_KNOWLEDGE_LABEL = (
     "Not found in the indexed library; this is general information, not a cited source."
 )
+# The label with RAG_ENABLED=false (config/features.py): the library
+# was not searched, so "not found" would be untrue.
+LIBRARY_DISABLED_LABEL = (
+    "Document search isn't enabled in this deployment; this answer is general "
+    "information, not a cited source."
+)
+_LABELS = (GENERAL_KNOWLEDGE_LABEL, LIBRARY_DISABLED_LABEL)
 
 _SEARCH_TOOLS = frozenset({"retriever", "web_research"})
 
@@ -153,6 +161,17 @@ LIBRARY_MISS_NOTE = (
     "sources, documents or section text you have not been shown; the "
     "answer will be labeled as general information. If you can't answer "
     "reliably, say so."
+)
+
+# LIBRARY_MISS_NOTE's counterpart with RAG_ENABLED=false: nothing was
+# searched, and there is no library tool to call.
+LIBRARY_DISABLED_NOTE = (
+    "Document search isn't enabled in this deployment, so there is no indexed "
+    "library to search for this question. If the question asks for well-established "
+    "legal information, answer it directly from general knowledge with a "
+    "FINAL decision, without citing sources, documents or section text you "
+    "have not been shown; the answer will be labeled as general information. "
+    "If you can't answer reliably, say so."
 )
 
 # Marks of a cited source in a general-knowledge answer: bracketed
@@ -180,9 +199,11 @@ def _cites_sources(text: str) -> bool:
 
 
 def _strip_label(text: str) -> str:
-    """The draft without GENERAL_KNOWLEDGE_LABEL, wherever the model put it."""
+    """The draft without either general-knowledge label, wherever the model put it."""
 
-    return text.replace(GENERAL_KNOWLEDGE_LABEL, "").strip()
+    for label in _LABELS:
+        text = text.replace(label, "")
+    return text.strip()
 
 
 # RetrieverTool's own default; the seed is a normal first retrieval, not
@@ -237,6 +258,7 @@ class AgentContinuationService:
         compliance_log: StandaloneComplianceLogWriter,
         no_evidence_tool_steps: int = 2,
         evidence_coverage_judge: EvidenceCoverageJudge | None = None,
+        library_available: bool | Callable[[], bool] = True,
     ) -> None:
         if no_evidence_tool_steps < 1:
             raise ValueError("no_evidence_tool_steps must be at least 1.")
@@ -248,6 +270,18 @@ class AgentContinuationService:
         self._compliance_log = compliance_log
         self._no_evidence_tool_steps = no_evidence_tool_steps
         self._evidence_coverage_judge = evidence_coverage_judge
+        # False with RAG_ENABLED=false (config/features.py, wired in
+        # wiring/factories/executor.py): there is no indexed library and no
+        # embedding model. Every question is then a library miss from the
+        # start (no seed retrieval, no coverage judge), and an answer whose
+        # relevance can't be scored is accepted marked verified=False
+        # instead of replaced with "couldn't verify"; the citation check
+        # on general-knowledge answers still applies.
+        # A callable is read per turn (wiring: rag.enabled from the turn's
+        # runtime config); a bool is fixed (tests).
+        self._library_available_fn: Callable[[], bool] = (
+            library_available if callable(library_available) else (lambda: library_available)
+        )
 
     async def execute(
         self,
@@ -949,6 +983,22 @@ class AgentContinuationService:
                 answer=answer,
             )
 
+        if not self._library_available_fn():
+            # RAG_ENABLED=false: the evidence-scoring checks (embedding
+            # similarity, groundedness, corrective retrieval) are skipped
+            # by design -- there is no library or embedding model. With no
+            # evidence at all and evidence required (an upload withheld,
+            # general knowledge not allowed), the no-sources reply still
+            # applies. An answer built from tool or upload evidence is
+            # accepted as such.
+            if not evidence and self._answer_quality_policy.require_evidence:
+                return self._reject_no_sources(handle=handle)
+            return None, AnswerEvaluationSummary(
+                groundedness=None,
+                relevance=None,
+                answer_basis="tool_evidence",
+            )
+
         evaluation = await self._answer_evaluator.evaluate(
             question=self._request_question(handle.request),
             answer=answer,
@@ -1200,6 +1250,10 @@ class AgentContinuationService:
         content = (tool_result.content or "").strip()
         return not content or content in NON_EVIDENCE_CONTENT
 
+    @property
+    def _general_knowledge_label(self) -> str:
+        return GENERAL_KNOWLEDGE_LABEL if self._library_available_fn() else LIBRARY_DISABLED_LABEL
+
     def library_miss(self, handle: AgentExecutionHandle) -> bool:
         """Whether seed_evidence found nothing that addresses the question."""
 
@@ -1223,7 +1277,11 @@ class AgentContinuationService:
         if not self._general_knowledge_allowed(handle):
             return
         handle.extend_reasoning_context(
-            context=(runtime_feedback(LIBRARY_MISS_NOTE),),
+            context=(
+                runtime_feedback(
+                    LIBRARY_MISS_NOTE if self._library_available_fn() else LIBRARY_DISABLED_NOTE
+                ),
+            ),
         )
 
     async def answer_without_library(
@@ -1249,7 +1307,7 @@ class AgentContinuationService:
         question = self._request_question(handle.request)
         draft = await handle.draft_general_knowledge(
             question=question,
-            label=GENERAL_KNOWLEDGE_LABEL,
+            label=self._general_knowledge_label,
         )
 
         if draft is None:
@@ -1261,12 +1319,12 @@ class AgentContinuationService:
             )
 
         body = _strip_label(draft)
-        relevance = await self._gate_general_knowledge(question=question, body=body)
+        summary = await self._gate_general_knowledge(question=question, body=body)
 
-        if relevance is None:
+        if summary is None:
             return self._no_sources(handle=handle, tool_results=tool_results)
 
-        answer = f"{GENERAL_KNOWLEDGE_LABEL}\n\n{body}"
+        answer = f"{self._general_knowledge_label}\n\n{body}"
         result = handle.accept_final(
             answer=answer,
             reason="indexed library has no evidence for this question",
@@ -1274,22 +1332,24 @@ class AgentContinuationService:
         return AgentContinuationResult(
             result=result,
             tool_results=tool_results,
-            evaluation_summary=AnswerEvaluationSummary(
-                groundedness=None,
-                relevance=relevance,
-                verified=True,
-                answer_basis="general_knowledge",
-            ),
+            evaluation_summary=summary,
         )
 
-    async def _gate_general_knowledge(self, *, question: str, body: str) -> float | None:
+    async def _gate_general_knowledge(
+        self,
+        *,
+        question: str,
+        body: str,
+    ) -> AnswerEvaluationSummary | None:
         """
-        The relevance of an accepted general-knowledge answer, or None.
+        The summary of an accepted general-knowledge answer, or None.
 
         Rejected when it cites anything (there is no library source to
         cite, so any citation is invented), when relevance can't be
         scored, or when it is below the policy's min_relevance. There
-        is no evidence, so groundedness is not applicable.
+        is no evidence, so groundedness is not applicable. With
+        RAG_ENABLED=false (library_available=False) relevance is not
+        scored, by design (no embedding model); the citation check stays.
         """
 
         if not body.strip() or _cites_sources(body):
@@ -1298,6 +1358,16 @@ class AgentContinuationService:
                 extra={"operation": "gate_general_knowledge", "reason": "citation"},
             )
             return None
+
+        if not self._library_available_fn():
+            # RAG_ENABLED=false: no embedding model to score relevance
+            # with, by design. The invented-citation check above still
+            # applies.
+            return AnswerEvaluationSummary(
+                groundedness=None,
+                relevance=None,
+                answer_basis="general_knowledge",
+            )
 
         evaluation = await self._answer_evaluator.evaluate(
             question=question,
@@ -1320,7 +1390,12 @@ class AgentContinuationService:
             )
             return None
 
-        return evaluation.relevance
+        return AnswerEvaluationSummary(
+            groundedness=None,
+            relevance=evaluation.relevance,
+            verified=True,
+            answer_basis="general_knowledge",
+        )
 
     async def _gate_general_knowledge_final(
         self,
@@ -1332,24 +1407,19 @@ class AgentContinuationService:
         """_gate_final's branch for a FINAL on a library miss."""
 
         body = _strip_label(answer)
-        relevance = await self._gate_general_knowledge(
+        summary = await self._gate_general_knowledge(
             question=self._request_question(handle.request),
             body=body,
         )
 
-        if relevance is None:
+        if summary is None:
             return self._reject_no_sources(handle=handle)
 
-        labeled = f"{GENERAL_KNOWLEDGE_LABEL}\n\n{body}"
+        labeled = f"{self._general_knowledge_label}\n\n{body}"
         if decision is not None:
             decision.final_response = labeled
         handle.lifecycle.set_partial_response(labeled)
-        return None, AnswerEvaluationSummary(
-            groundedness=None,
-            relevance=relevance,
-            verified=True,
-            answer_basis="general_knowledge",
-        )
+        return None, summary
 
     @staticmethod
     def _reject_no_sources(
@@ -1403,6 +1473,12 @@ class AgentContinuationService:
         then goes through _gate_final's general-knowledge branch instead
         of a corrective retrieval that would find nothing again.
         """
+
+        if not self._library_available_fn():
+            # RAG_ENABLED=false: nothing to search, so the question is a
+            # library miss before any tool call or budget is spent.
+            self._mark_library_miss(handle)
+            return
 
         context = await self._retrieve_evidence(
             handle=handle,

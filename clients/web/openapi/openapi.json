@@ -5,7 +5,11 @@
     "version": "1.0.0",
     "description": "Snapshot of FastAPI /api/v1 for the web client. Regenerate from a running API when the backend OpenAPI dump is available; until then this file is the checked-in contract."
   },
-  "servers": [{ "url": "/api/v1" }],
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
   "paths": {
     "/health": {
       "get": {
@@ -17,7 +21,9 @@
             "description": "Healthy",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/HealthEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/HealthEnvelope"
+                }
               }
             }
           }
@@ -33,7 +39,9 @@
           "required": true,
           "content": {
             "application/x-www-form-urlencoded": {
-              "schema": { "$ref": "#/components/schemas/LoginForm" }
+              "schema": {
+                "$ref": "#/components/schemas/LoginForm"
+              }
             }
           }
         },
@@ -42,7 +50,9 @@
             "description": "Tokens (unwrapped)",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/TokenPayload" }
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPayload"
+                }
               }
             }
           }
@@ -56,11 +66,17 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/LogoutRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/LogoutRequest"
+              }
             }
           }
         },
-        "responses": { "200": { "description": "Logged out" } }
+        "responses": {
+          "200": {
+            "description": "Logged out"
+          }
+        }
       }
     },
     "/auth/access-token": {
@@ -72,7 +88,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/RefreshRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
             }
           }
         },
@@ -81,7 +99,9 @@
             "description": "Tokens",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/TokenPayload" }
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPayload"
+                }
               }
             }
           }
@@ -97,7 +117,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/RegisterNewUserRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/RegisterNewUserRequest"
+              }
             }
           }
         },
@@ -106,7 +128,9 @@
             "description": "Created",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/UserEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/UserEnvelope"
+                }
               }
             }
           }
@@ -122,7 +146,9 @@
             "name": "user_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -130,7 +156,9 @@
             "description": "User",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/UserEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/UserEnvelope"
+                }
               }
             }
           }
@@ -144,13 +172,17 @@
             "name": "user_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/UpdateUserProfileRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserProfileRequest"
+              }
             }
           }
         },
@@ -159,7 +191,9 @@
             "description": "User",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/UserEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/UserEnvelope"
+                }
               }
             }
           }
@@ -174,12 +208,18 @@
           {
             "name": "offset",
             "in": "query",
-            "schema": { "type": "integer", "default": 0 }
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
           },
           {
             "name": "limit",
             "in": "query",
-            "schema": { "type": "integer", "default": 20 }
+            "schema": {
+              "type": "integer",
+              "default": 20
+            }
           }
         ],
         "responses": {
@@ -187,7 +227,9 @@
             "description": "Page",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ConversationListEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationListEnvelope"
+                }
               }
             }
           }
@@ -199,7 +241,9 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/CreateConversationRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/CreateConversationRequest"
+              }
             }
           }
         },
@@ -208,7 +252,9 @@
             "description": "Created",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ConversationEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationEnvelope"
+                }
               }
             }
           }
@@ -224,7 +270,9 @@
             "name": "conversation_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -232,7 +280,9 @@
             "description": "Conversation",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ConversationEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationEnvelope"
+                }
               }
             }
           }
@@ -246,10 +296,16 @@
             "name": "conversation_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
-        "responses": { "204": { "description": "Archived" } }
+        "responses": {
+          "204": {
+            "description": "Archived"
+          }
+        }
       }
     },
     "/conversations/{conversation_id}/messages": {
@@ -261,17 +317,25 @@
             "name": "conversation_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "name": "offset",
             "in": "query",
-            "schema": { "type": "integer", "default": 0 }
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
           },
           {
             "name": "limit",
             "in": "query",
-            "schema": { "type": "integer", "default": 20 }
+            "schema": {
+              "type": "integer",
+              "default": 20
+            }
           }
         ],
         "responses": {
@@ -297,14 +361,18 @@
             "name": "conversation_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/UpdateConversationMemoryRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConversationMemoryRequest"
+              }
             }
           }
         },
@@ -313,7 +381,9 @@
             "description": "Conversation",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ConversationEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationEnvelope"
+                }
               }
             }
           }
@@ -327,7 +397,9 @@
         "requestBody": {
           "content": {
             "multipart/form-data": {
-              "schema": { "$ref": "#/components/schemas/ChatForm" }
+              "schema": {
+                "$ref": "#/components/schemas/ChatForm"
+              }
             }
           }
         },
@@ -336,7 +408,9 @@
             "description": "Chat",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ChatEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEnvelope"
+                }
               }
             }
           }
@@ -350,14 +424,22 @@
         "requestBody": {
           "content": {
             "multipart/form-data": {
-              "schema": { "$ref": "#/components/schemas/ChatForm" }
+              "schema": {
+                "$ref": "#/components/schemas/ChatForm"
+              }
             }
           }
         },
         "responses": {
           "200": {
             "description": "SSE",
-            "content": { "text/event-stream": { "schema": { "type": "string" } } }
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -371,7 +453,9 @@
             "description": "Settings",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/MemorySettingsEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/MemorySettingsEnvelope"
+                }
               }
             }
           }
@@ -384,7 +468,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/UpdateMemorySettingsRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemorySettingsRequest"
+              }
             }
           }
         },
@@ -393,7 +479,9 @@
             "description": "Settings",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/MemorySettingsEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/MemorySettingsEnvelope"
+                }
               }
             }
           }
@@ -408,12 +496,18 @@
           {
             "name": "offset",
             "in": "query",
-            "schema": { "type": "integer", "default": 0 }
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
           },
           {
             "name": "limit",
             "in": "query",
-            "schema": { "type": "integer", "default": 20 }
+            "schema": {
+              "type": "integer",
+              "default": 20
+            }
           }
         ],
         "responses": {
@@ -421,7 +515,9 @@
             "description": "Page",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/MemoryListEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryListEnvelope"
+                }
               }
             }
           }
@@ -437,7 +533,9 @@
             "name": "memory_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -445,7 +543,9 @@
             "description": "Item",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/MemoryItemEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryItemEnvelope"
+                }
               }
             }
           }
@@ -459,10 +559,16 @@
             "name": "memory_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
-        "responses": { "204": { "description": "Deleted" } }
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
       }
     },
     "/approvals/{approval_id}": {
@@ -474,14 +580,18 @@
             "name": "approval_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/ApprovalDecisionRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalDecisionRequest"
+              }
             }
           }
         },
@@ -490,7 +600,9 @@
             "description": "Decision",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ApprovalEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalEnvelope"
+                }
               }
             }
           }
@@ -506,12 +618,17 @@
             "name": "approval_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "name": "force",
             "in": "query",
-            "schema": { "type": "boolean", "default": false }
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -519,7 +636,172 @@
             "description": "Resume",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ApprovalEnvelope" }
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/capabilities": {
+      "get": {
+        "operationId": "getCapabilities",
+        "tags": ["Capabilities"],
+        "responses": {
+          "200": {
+            "description": "Deployment capabilities for the current user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilitiesEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/settings": {
+      "get": {
+        "operationId": "listSystemSettings",
+        "tags": ["Admin settings"],
+        "responses": {
+          "200": {
+            "description": "Runtime settings (admin only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemSettingListEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/settings/test-local-llm": {
+      "post": {
+        "operationId": "testLocalLlm",
+        "tags": ["Admin settings"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestLocalLLMRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Probe result; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestLocalLLMEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/settings/{key}": {
+      "get": {
+        "operationId": "getSystemSetting",
+        "tags": ["Admin settings"],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runtime setting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemSettingEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateSystemSetting",
+        "tags": ["Admin settings"],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSystemSettingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated runtime setting (409 on a stale version)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemSettingEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "resetSystemSetting",
+        "tags": ["Admin settings"],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The setting back on its env/default value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemSettingEnvelope"
+                }
               }
             }
           }
@@ -529,83 +811,162 @@
   },
   "components": {
     "securitySchemes": {
-      "bearerAuth": { "type": "http", "scheme": "bearer" }
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
     },
     "schemas": {
       "Pagination": {
         "type": "object",
         "required": ["offset", "limit", "total", "has_more"],
         "properties": {
-          "offset": { "type": "integer" },
-          "limit": { "type": "integer" },
-          "total": { "type": "integer" },
-          "has_more": { "type": "boolean" }
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "has_more": {
+            "type": "boolean"
+          }
         }
       },
       "LoginForm": {
         "type": "object",
         "required": ["username", "password"],
         "properties": {
-          "username": { "type": "string" },
-          "password": { "type": "string" }
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
         }
       },
       "LogoutRequest": {
         "type": "object",
-        "properties": { "refresh_token": { "type": "string" } }
+        "properties": {
+          "refresh_token": {
+            "type": "string"
+          }
+        }
       },
       "RefreshRequest": {
         "type": "object",
         "required": ["refresh_token"],
-        "properties": { "refresh_token": { "type": "string" } }
+        "properties": {
+          "refresh_token": {
+            "type": "string"
+          }
+        }
       },
       "TokenPayload": {
         "type": "object",
         "required": ["access_token"],
         "properties": {
-          "access_token": { "type": "string" },
-          "token_type": { "type": "string" },
-          "expires_in": { "type": "number" },
-          "refresh_token": { "type": "string", "nullable": true },
-          "refresh_expires_in": { "type": "number", "nullable": true }
+          "access_token": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "number"
+          },
+          "refresh_token": {
+            "type": "string",
+            "nullable": true
+          },
+          "refresh_expires_in": {
+            "type": "number",
+            "nullable": true
+          }
         }
       },
       "UserResponse": {
         "type": "object",
         "required": ["id", "email", "created_at", "updated_at"],
         "properties": {
-          "id": { "type": "string" },
-          "email": { "type": "string" },
-          "first_name": { "type": "string", "nullable": true },
-          "last_name": { "type": "string", "nullable": true },
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "first_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "last_name": {
+            "type": "string",
+            "nullable": true
+          },
           "gender": {
             "type": "string",
             "nullable": true,
             "enum": ["male", "female", "other"]
           },
-          "phone_number": { "type": "string", "nullable": true },
-          "date_of_birth": { "type": "string", "nullable": true },
-          "created_at": { "type": "string", "format": "date-time" },
-          "updated_at": { "type": "string", "format": "date-time" }
+          "phone_number": {
+            "type": "string",
+            "nullable": true
+          },
+          "date_of_birth": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "RegisterNewUserRequest": {
         "type": "object",
         "required": ["email", "password"],
         "properties": {
-          "email": { "type": "string" },
-          "password": { "type": "string" },
-          "first_name": { "type": "string", "nullable": true },
-          "last_name": { "type": "string", "nullable": true }
+          "email": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "first_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "last_name": {
+            "type": "string",
+            "nullable": true
+          }
         }
       },
       "UpdateUserProfileRequest": {
         "type": "object",
         "properties": {
-          "first_name": { "type": "string", "nullable": true },
-          "last_name": { "type": "string", "nullable": true },
-          "phone_number": { "type": "string", "nullable": true },
-          "date_of_birth": { "type": "string", "nullable": true },
+          "first_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "last_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone_number": {
+            "type": "string",
+            "nullable": true
+          },
+          "date_of_birth": {
+            "type": "string",
+            "nullable": true
+          },
           "gender": {
             "type": "string",
             "nullable": true,
@@ -615,7 +976,12 @@
       },
       "CreateConversationRequest": {
         "type": "object",
-        "properties": { "title": { "type": "string", "nullable": true } }
+        "properties": {
+          "title": {
+            "type": "string",
+            "nullable": true
+          }
+        }
       },
       "ConversationResponse": {
         "type": "object",
@@ -629,130 +995,243 @@
           "updated_at"
         ],
         "properties": {
-          "id": { "type": "string" },
-          "user_id": { "type": "string" },
-          "title": { "type": "string" },
-          "is_active": { "type": "boolean" },
-          "memory_disabled": { "type": "boolean" },
-          "created_at": { "type": "string", "format": "date-time" },
-          "updated_at": { "type": "string", "format": "date-time" }
+          "id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "memory_disabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "UpdateConversationMemoryRequest": {
         "type": "object",
         "required": ["memory_disabled"],
-        "properties": { "memory_disabled": { "type": "boolean" } }
+        "properties": {
+          "memory_disabled": {
+            "type": "boolean"
+          }
+        }
       },
       "Citation": {
         "type": "object",
         "required": ["title", "source"],
         "properties": {
-          "title": { "type": "string" },
-          "source": { "type": "string" },
-          "reference": { "type": "string", "nullable": true },
-          "page": { "type": "integer", "nullable": true },
-          "snippet": { "type": "string", "nullable": true }
+          "title": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "page": {
+            "type": "integer",
+            "nullable": true
+          },
+          "snippet": {
+            "type": "string",
+            "nullable": true
+          }
         }
       },
       "Source": {
         "type": "object",
         "required": ["title"],
         "properties": {
-          "title": { "type": "string" },
-          "uri": { "type": "string", "nullable": true },
-          "type": { "type": "string", "nullable": true }
+          "title": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "nullable": true
+          }
         }
       },
       "ConversationMessageResponse": {
         "type": "object",
-        "required": [
-          "id",
-          "conversation_id",
-          "role",
-          "content",
-          "created_at"
-        ],
+        "required": ["id", "conversation_id", "role", "content", "created_at"],
         "properties": {
-          "id": { "type": "string" },
-          "conversation_id": { "type": "string" },
-          "parent_event_id": { "type": "string", "nullable": true },
+          "id": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "parent_event_id": {
+            "type": "string",
+            "nullable": true
+          },
           "role": {
             "type": "string",
             "enum": ["user", "assistant", "system", "tool"]
           },
-          "content": { "type": "string" },
-          "metadata": { "type": "object", "additionalProperties": true },
+          "content": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
           "citations": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/Citation" }
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            }
           },
           "sources": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/Source" }
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            }
           },
-          "created_at": { "type": "string", "format": "date-time" }
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "ChatForm": {
         "type": "object",
         "required": ["conversation_id", "message"],
         "properties": {
-          "conversation_id": { "type": "string" },
-          "message": { "type": "string" },
-          "files": { "type": "array", "items": { "type": "string", "format": "binary" } }
+          "conversation_id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary"
+            }
+          }
         }
       },
       "Usage": {
         "type": "object",
         "required": ["prompt_tokens", "completion_tokens", "total_tokens"],
         "properties": {
-          "provider": { "type": "string", "nullable": true },
-          "model": { "type": "string", "nullable": true },
-          "prompt_tokens": { "type": "integer" },
-          "completion_tokens": { "type": "integer" },
-          "total_tokens": { "type": "integer" },
-          "latency_ms": { "type": "number", "nullable": true }
+          "provider": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "prompt_tokens": {
+            "type": "integer"
+          },
+          "completion_tokens": {
+            "type": "integer"
+          },
+          "total_tokens": {
+            "type": "integer"
+          },
+          "latency_ms": {
+            "type": "number",
+            "nullable": true
+          }
         }
       },
       "AIResponse": {
         "type": "object",
         "required": ["content", "citations", "sources", "usage", "metadata"],
         "properties": {
-          "content": { "type": "string" },
+          "content": {
+            "type": "string"
+          },
           "citations": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/Citation" }
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            }
           },
           "sources": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/Source" }
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            }
           },
-          "usage": { "$ref": "#/components/schemas/Usage" },
-          "metadata": { "type": "object", "additionalProperties": true }
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
         }
       },
       "ChatResponse": {
         "type": "object",
-        "required": ["conversation_id", "response", "user_event", "assistant_event"],
+        "required": [
+          "conversation_id",
+          "response",
+          "user_event",
+          "assistant_event"
+        ],
         "properties": {
-          "conversation_id": { "type": "string" },
-          "response": { "$ref": "#/components/schemas/AIResponse" },
-          "user_event": { "$ref": "#/components/schemas/ConversationMessageResponse" },
-          "assistant_event": { "$ref": "#/components/schemas/ConversationMessageResponse" }
+          "conversation_id": {
+            "type": "string"
+          },
+          "response": {
+            "$ref": "#/components/schemas/AIResponse"
+          },
+          "user_event": {
+            "$ref": "#/components/schemas/ConversationMessageResponse"
+          },
+          "assistant_event": {
+            "$ref": "#/components/schemas/ConversationMessageResponse"
+          }
         }
       },
       "MemorySettingsResponse": {
         "type": "object",
         "required": ["enabled"],
         "properties": {
-          "enabled": { "type": "boolean" },
-          "consent_updated_at": { "type": "string", "format": "date-time", "nullable": true }
+          "enabled": {
+            "type": "boolean"
+          },
+          "consent_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
         }
       },
       "UpdateMemorySettingsRequest": {
         "type": "object",
         "required": ["enabled"],
-        "properties": { "enabled": { "type": "boolean" } }
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
       },
       "MemoryItemResponse": {
         "type": "object",
@@ -766,15 +1245,38 @@
           "created_at"
         ],
         "properties": {
-          "id": { "type": "string" },
-          "kind": { "type": "string" },
-          "content": { "type": "string" },
-          "status": { "type": "string" },
-          "confidence": { "type": "number" },
-          "source_conversation_id": { "type": "string", "nullable": true },
-          "last_used_at": { "type": "string", "format": "date-time" },
-          "expires_at": { "type": "string", "format": "date-time", "nullable": true },
-          "created_at": { "type": "string", "format": "date-time" }
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "number"
+          },
+          "source_conversation_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "ApprovalDecision": {
@@ -789,9 +1291,18 @@
         "type": "object",
         "required": ["decision"],
         "properties": {
-          "decision": { "$ref": "#/components/schemas/ApprovalDecision" },
-          "edited_payload": { "type": "object", "additionalProperties": true, "nullable": true },
-          "decision_reason": { "type": "string", "nullable": true }
+          "decision": {
+            "$ref": "#/components/schemas/ApprovalDecision"
+          },
+          "edited_payload": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true
+          },
+          "decision_reason": {
+            "type": "string",
+            "nullable": true
+          }
         }
       },
       "ApprovalResponse": {
@@ -805,50 +1316,89 @@
           "expires_at"
         ],
         "properties": {
-          "approval_id": { "type": "string" },
-          "agent_action_id": { "type": "string" },
-          "requested_by": { "type": "string" },
-          "status": { "$ref": "#/components/schemas/ApprovalStatus" },
-          "created_at": { "type": "string", "format": "date-time" },
-          "expires_at": { "type": "string", "format": "date-time" },
-          "resume_status": { "type": "string", "nullable": true }
+          "approval_id": {
+            "type": "string"
+          },
+          "agent_action_id": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApprovalStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resume_status": {
+            "type": "string",
+            "nullable": true
+          }
         }
       },
       "HealthData": {
         "type": "object",
         "properties": {
-          "status": { "type": "string" },
-          "service": { "type": "string" },
-          "version": { "type": "string" },
-          "environment": { "type": "string" }
+          "status": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          }
         }
       },
       "UserEnvelope": {
         "type": "object",
         "properties": {
-          "success": { "type": "boolean" },
-          "data": { "$ref": "#/components/schemas/UserResponse" }
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/UserResponse"
+          }
         }
       },
       "ConversationEnvelope": {
         "type": "object",
         "properties": {
-          "success": { "type": "boolean" },
-          "data": { "$ref": "#/components/schemas/ConversationResponse" }
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ConversationResponse"
+          }
         }
       },
       "ConversationListEnvelope": {
         "type": "object",
         "properties": {
-          "success": { "type": "boolean" },
+          "success": {
+            "type": "boolean"
+          },
           "data": {
             "type": "object",
             "properties": {
               "items": {
                 "type": "array",
-                "items": { "$ref": "#/components/schemas/ConversationResponse" }
+                "items": {
+                  "$ref": "#/components/schemas/ConversationResponse"
+                }
               },
-              "pagination": { "$ref": "#/components/schemas/Pagination" }
+              "pagination": {
+                "$ref": "#/components/schemas/Pagination"
+              }
             }
           }
         }
@@ -856,15 +1406,21 @@
       "ConversationMessageListEnvelope": {
         "type": "object",
         "properties": {
-          "success": { "type": "boolean" },
+          "success": {
+            "type": "boolean"
+          },
           "data": {
             "type": "object",
             "properties": {
               "items": {
                 "type": "array",
-                "items": { "$ref": "#/components/schemas/ConversationMessageResponse" }
+                "items": {
+                  "$ref": "#/components/schemas/ConversationMessageResponse"
+                }
               },
-              "pagination": { "$ref": "#/components/schemas/Pagination" }
+              "pagination": {
+                "$ref": "#/components/schemas/Pagination"
+              }
             }
           }
         }
@@ -872,29 +1428,43 @@
       "ChatEnvelope": {
         "type": "object",
         "properties": {
-          "success": { "type": "boolean" },
-          "data": { "$ref": "#/components/schemas/ChatResponse" }
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ChatResponse"
+          }
         }
       },
       "MemorySettingsEnvelope": {
         "type": "object",
         "properties": {
-          "success": { "type": "boolean" },
-          "data": { "$ref": "#/components/schemas/MemorySettingsResponse" }
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MemorySettingsResponse"
+          }
         }
       },
       "MemoryListEnvelope": {
         "type": "object",
         "properties": {
-          "success": { "type": "boolean" },
+          "success": {
+            "type": "boolean"
+          },
           "data": {
             "type": "object",
             "properties": {
               "items": {
                 "type": "array",
-                "items": { "$ref": "#/components/schemas/MemoryItemResponse" }
+                "items": {
+                  "$ref": "#/components/schemas/MemoryItemResponse"
+                }
               },
-              "pagination": { "$ref": "#/components/schemas/Pagination" }
+              "pagination": {
+                "$ref": "#/components/schemas/Pagination"
+              }
             }
           }
         }
@@ -902,25 +1472,260 @@
       "MemoryItemEnvelope": {
         "type": "object",
         "properties": {
-          "success": { "type": "boolean" },
-          "data": { "$ref": "#/components/schemas/MemoryItemResponse" }
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MemoryItemResponse"
+          }
         }
       },
       "ApprovalEnvelope": {
         "type": "object",
         "properties": {
-          "success": { "type": "boolean" },
-          "data": { "$ref": "#/components/schemas/ApprovalResponse" }
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ApprovalResponse"
+          }
         }
       },
       "HealthEnvelope": {
         "type": "object",
         "properties": {
-          "success": { "type": "boolean" },
-          "data": { "$ref": "#/components/schemas/HealthData" }
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/HealthData"
+          }
+        }
+      },
+      "CapabilitiesResponse": {
+        "type": "object",
+        "required": [
+          "rag",
+          "routing_provider",
+          "answer_provider",
+          "memory",
+          "can_manage_settings"
+        ],
+        "properties": {
+          "rag": {
+            "type": "string",
+            "enum": ["enabled", "initializing", "unavailable", "disabled"]
+          },
+          "routing_provider": {
+            "type": "string",
+            "enum": ["default", "local"]
+          },
+          "answer_provider": {
+            "type": "string",
+            "enum": ["default"]
+          },
+          "memory": {
+            "type": "boolean"
+          },
+          "can_manage_settings": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CapabilitiesEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/CapabilitiesResponse"
+          }
+        }
+      },
+      "SystemSettingValue": {
+        "description": "A setting's value: boolean, number, string or null, per value_type.",
+        "nullable": true,
+        "oneOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "SystemSettingResponse": {
+        "type": "object",
+        "required": [
+          "key",
+          "value",
+          "default_value",
+          "value_type",
+          "description",
+          "source",
+          "requires_restart",
+          "locked",
+          "version",
+          "is_secret",
+          "choices"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/SystemSettingValue"
+          },
+          "default_value": {
+            "$ref": "#/components/schemas/SystemSettingValue"
+          },
+          "value_type": {
+            "type": "string",
+            "enum": [
+              "bool",
+              "int",
+              "float",
+              "string",
+              "url",
+              "enum",
+              "duration"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": ["db", "env", "default"]
+          },
+          "requires_restart": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "is_secret": {
+            "type": "boolean"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minimum": {
+            "type": "number",
+            "nullable": true
+          },
+          "maximum": {
+            "type": "number",
+            "nullable": true
+          },
+          "updated_by": {
+            "type": "string",
+            "nullable": true
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "SystemSettingEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/SystemSettingResponse"
+          }
+        }
+      },
+      "SystemSettingListEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemSettingResponse"
+            }
+          }
+        }
+      },
+      "UpdateSystemSettingRequest": {
+        "type": "object",
+        "required": ["value", "version"],
+        "properties": {
+          "value": {
+            "$ref": "#/components/schemas/SystemSettingValue"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "TestLocalLLMRequest": {
+        "type": "object",
+        "properties": {
+          "base_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "TestLocalLLMResponse": {
+        "type": "object",
+        "required": ["reachable", "model_available", "latency_ms", "error"],
+        "properties": {
+          "reachable": {
+            "type": "boolean"
+          },
+          "model_available": {
+            "type": "boolean"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "TestLocalLLMEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/TestLocalLLMResponse"
+          }
         }
       }
     }
   },
-  "security": [{ "bearerAuth": [] }]
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ]
 }

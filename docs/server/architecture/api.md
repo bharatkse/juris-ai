@@ -337,7 +337,12 @@ Requires a bearer token. Both endpoints take `multipart/form-data`.
   header (`PLANNER_UNAVAILABLE_RETRY_AFTER_S`, default 30 s; also in
   `error.details.retry_after_seconds`). On `/chat/stream` either is a
   final `error` event. Nothing is run. Planning time counts toward the
-  request's overall time budget. After `PLANNER_CIRCUIT_FAILURES`
+  request's overall time budget. With the runtime setting
+  `routing.provider=local` there is no failover (unless
+  `routing.local_fallback_to_remote`): a local call that
+  fails, times out or returns unusable output is `503`
+  `PLANNING_LOCAL_MODEL_UNAVAILABLE` (`details.reason`: `timeout`,
+  `unavailable` or `invalid_response`; `Retry-After` as above). After `PLANNER_CIRCUIT_FAILURES`
   (default 2) local failures in a row, plans skip the local model for
   `PLANNER_CIRCUIT_OPEN_S` (default 300 s) and go straight to the
   failover provider.
@@ -349,7 +354,14 @@ Requires a bearer token. Both endpoints take `multipart/form-data`.
   (`metadata.answer_basis` is `general_knowledge`). An answer that cites
   a source anyway, or isn't relevant to the question, is replaced with
   the fixed "no sources" reply. `ALLOW_GENERAL_KNOWLEDGE=false` gives
-  that reply without the general-knowledge answer.
+  that reply without the general-knowledge answer. With the runtime
+  setting `rag.enabled=false` nothing is retrieved and an answer starts
+  with "Document search isn't enabled in this deployment; this answer is
+  general information, not a cited source." instead; the evidence scoring
+  is skipped by design, and the invented-citation check still applies
+  (`metadata.answer_basis` is `general_knowledge`, or `tool_evidence` for
+  an answer built from uploads or tool results). See
+  [`docs/configuration/features.md`](../../configuration/features.md).
 - **Failed turns:** a turn that ends without an answer (a provider error
   or limit, a timeout, a step limit) gets a sentence naming the cause
   instead of a generic failure, and is stored with
@@ -439,6 +451,10 @@ full design, consent, and retention model.
 |  `GET`   | `/memory/items`         | List saved memories (paginated)    |
 |  `GET`   | `/memory/items/{memory_id}` | Retrieve a saved memory        |
 | `DELETE` | `/memory/items/{memory_id}` | Delete a saved memory          |
+
+With `rag.enabled=false`, saved memory needs embeddings that aren't
+loaded: `PUT /memory/settings` with `enabled: true` is `409`
+`RAG_DISABLED`; listing and deleting existing memories still work.
 
 #### Memory ID Format
 
@@ -615,8 +631,45 @@ reporting a problem. A server error (`5xx`) keeps its `code` but its
 `message` is always the generic "An unexpected error occurred. Please try
 again later." with no `details`; the cause is logged server-side under the
 same request ID. The exceptions are the planning errors written for
-clients: `503` `PLANNING_UNAVAILABLE` (with `details.retry_after_seconds`
-and `Retry-After`) and `504` `PLANNING_TIMEOUT` keep their messages.
+clients: `503` `PLANNING_UNAVAILABLE` and `PLANNING_LOCAL_MODEL_UNAVAILABLE`
+(with `details.retry_after_seconds` and `Retry-After`), `504`
+`PLANNING_TIMEOUT` and `503` `RAG_UNAVAILABLE` keep their messages.
+
+### Capabilities
+
+What this deployment can do for the signed-in user, so a client can hide
+features that aren't available instead of showing errors. Read-only, no
+secrets.
+
+| Method | Endpoint        | Description |
+| :----: | --------------- | ----------- |
+| `GET`  | `/capabilities` | `{rag, routing_provider, answer_provider, memory, can_manage_settings}` |
+
+`rag` is `enabled`, `initializing` (switched on, models still loading),
+`unavailable` (switched on, models failed to load) or `disabled`.
+`answer_provider` is always `default`.
+
+### Admin settings
+
+Runtime settings (`system_settings`), changed without a restart. Admin
+only: the caller's role must grant `manage_settings` (`403` otherwise,
+`401` without a token). Keys, types, precedence and behaviour:
+[`docs/configuration/features.md`](../../configuration/features.md).
+
+|  Method  | Endpoint                               | Description |
+| :------: | -------------------------------------- | ----------- |
+|  `GET`   | `/admin/settings`                      | Every setting: effective `value`, `default_value`, `source` (`db`/`env`/`default`), `requires_restart`, `locked`, `version` |
+|  `GET`   | `/admin/settings/{key}`                | One setting |
+| `PATCH`  | `/admin/settings/{key}`                | Body `{"value": ..., "version": <last read, 0 if unset>}` |
+| `DELETE` | `/admin/settings/{key}?version=<n>`    | Reset to the env/default value |
+|  `POST`  | `/admin/settings/test-local-llm`       | Body `{"base_url"?, "model"?}`: is Ollama reachable and the model pulled; returns `latency_ms`; saves nothing |
+
+Errors: `404` `SETTINGS_KEY_NOT_FOUND` (unknown key), `422`
+`SETTINGS_INVALID_VALUE` (bad value or cross-key rule; nothing changes,
+`details.key` names the key), `409` `SETTINGS_VERSION_CONFLICT` (stale
+`version`) or `SETTINGS_KEY_LOCKED` (pinned by `RUNTIME_SETTINGS_LOCKED`),
+`429` `SETTINGS_RATE_LIMITED` (more than 20 writes a minute). Every write
+is audited (`system_settings_audit`) with the request id.
 
 ---
 
@@ -724,14 +777,14 @@ facts already saved from earlier messages in it.
 | `401`  | Missing, invalid or expired bearer token (every endpoint that requires one) |
 | `403`  | Authenticated but not permitted (inactive account, or deciding another user's approval) |
 | `404`  | Resource not found             |
-| `409`  | Conflict with the resource's current state (e.g. an approval already decided) |
+| `409`  | Conflict with the resource's current state (e.g. an approval already decided, a stale settings `version`), or a feature that needs RAG while `rag.enabled=false` (`RAG_DISABLED`) |
 | `410`  | Resource no longer available (e.g. an expired approval) |
 | `413`  | An uploaded file is over the size limit (`UPLOAD_TOO_LARGE`), or the request would use more tokens than one request may (`REQUEST_TOKEN_QUOTA_EXCEEDED`) |
 | `422`  | Request validation failed, too many files uploaded (`TOO_MANY_UPLOADS`), or a file of an unsupported type (`UPLOAD_UNSUPPORTED_TYPE`) |
 | `429`  | Request rate limit or daily token quota exceeded |
 | `500`  | Internal server error (generic message; quote `error.request_id`) |
 | `502`  | LLM provider error             |
-| `503`  | Planning unavailable: every planner provider failed (`PLANNING_UNAVAILABLE`); retry after the `Retry-After` header |
+| `503`  | Planning unavailable: every planner provider failed (`PLANNING_UNAVAILABLE`), or, with `routing.provider=local`, the local planning model did (`PLANNING_LOCAL_MODEL_UNAVAILABLE`); retry after the `Retry-After` header. `RAG_UNAVAILABLE`: RAG is on but its models failed to load |
 | `504`  | LLM provider timeout, or planning didn't finish in time (`PLANNING_TIMEOUT`) |
 
 ---

@@ -11,6 +11,7 @@ from core.dto.authorization import (
     ApplicationAuthorizationRequestDTO,
     AuthorizationRequestDTO,
 )
+from core.enums import ActionTypeEnum
 
 
 class RBACService(RBACResolverProtocol):
@@ -36,6 +37,21 @@ class RBACService(RBACResolverProtocol):
     ) -> None:
         self._policy = policy
         self._role_permissions = role_permissions
+
+    async def has_permission(
+        self,
+        *,
+        user_id: str,
+        permission: ActionTypeEnum,
+    ) -> bool:
+        """
+        Whether the user's role grants ``permission`` (fails closed, like
+        every lookup through the role provider). Used for user-level
+        permissions such as manage_settings, with no LLM in the path.
+        """
+
+        granted = await self._role_permissions.permissions_for(user_id=user_id)
+        return permission in granted
 
     async def check_intent(
         self,

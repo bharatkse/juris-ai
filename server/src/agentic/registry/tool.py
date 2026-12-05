@@ -6,7 +6,7 @@ Maintains the mapping between tool names and registered tool instances.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any, final
 
 from agentic.registry.protocols import ToolRegistryProtocol
@@ -26,7 +26,15 @@ class ToolRegistry(ToolRegistryProtocol):
 
     def __init__(
         self,
+        *,
+        available: Callable[[str], bool] | None = None,
     ) -> None:
+        # Which registered tools the current request may see (wiring decides
+        # from the runtime settings, e.g. "retriever" only with rag.enabled).
+        # An unavailable tool is left out of describe() and is not
+        # resolvable, so neither the planner, an agent's prompt nor an
+        # execution can reach it. None: every registered tool.
+        self._available = available or (lambda _name: True)
         self._tools: dict[
             str,
             Tool,
@@ -68,6 +76,8 @@ class ToolRegistry(ToolRegistryProtocol):
         """
 
         try:
+            if not self._available(key):
+                raise KeyError(key)
             return self._tools[key]
         except KeyError as exc:
             raise ToolNotFoundError(
@@ -83,7 +93,7 @@ class ToolRegistry(ToolRegistryProtocol):
         Return whether a tool is registered.
         """
 
-        return key in self._tools
+        return key in self._tools and self._available(key)
 
     def describe(
         self,
@@ -104,7 +114,7 @@ class ToolRegistry(ToolRegistryProtocol):
         for name in sorted(set(names)):
             tool = self._tools.get(name)
 
-            if tool is None or tool.params_model is None:
+            if tool is None or tool.params_model is None or not self._available(name):
                 continue
 
             specs.append(

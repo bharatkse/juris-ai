@@ -59,6 +59,14 @@ class LLMSettings(BaseAppSettings):
     # keep_alive; its own default is 5m). Sent on every local call and by
     # the startup warm-up, so the planner rarely meets a cold load.
     LLM_LOCAL_KEEP_ALIVE: str = "30m"
+    # Most seconds one Ollama request may take end to end (the caller's
+    # own limits, e.g. PLANNER_TIMEOUT_S, usually cut it sooner).
+    LLM_LOCAL_TIMEOUT_S: float = Field(default=300.0, gt=0)
+    # Context window Ollama loads the model with (num_ctx). The warm-up and
+    # every call send the same value, so the first call doesn't reload.
+    LLM_LOCAL_NUM_CTX: int = Field(default=32_768, ge=2_048)
+    # Qwen3 thinking mode; off (any <think> block is stripped anyway).
+    LLM_LOCAL_THINK: bool = False
     LLM_LOCAL_MODEL: str = LLMMODELEnum.QWEN3_8B
 
     # Send a structured request's narrower response_schema to Groq (for

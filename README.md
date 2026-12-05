@@ -87,6 +87,26 @@ Describes what the code actually does — not a legal privacy policy. If you dep
 | Retention                 | No automatic deletion — conversations/events persist in Postgres until you remove them                                                                                                                                                                                                                                                                                                                                                  |
 | Cross-conversation memory | Off by default (opt-in). When a user turns it on, short preference/profile facts they state are saved and reused in later conversations, sent to the LLM provider on every request that injects them; turning it off deletes them immediately. Unlike conversation history, saved memories DO expire automatically (sliding retention window). See [`docs/server/architecture/user-memory.md`](docs/server/architecture/user-memory.md) |
 
+## Feature configuration
+
+RAG and where the planner's model runs are runtime settings: both modes of
+each are supported, and an admin switches them on a running server (Settings
+→ System, or the admin settings API), no restart. With nothing configured
+the behaviour is the original one (RAG on, local planner with Groq
+failover). Details, precedence, the behaviour matrix and the runbook:
+[`docs/configuration/features.md`](docs/configuration/features.md).
+
+| Setting | Env bootstrap | Default | Effect |
+| ------- | ------------- | ------- | ------ |
+| `rag.enabled` | `RAG_ENABLED` | `true` | `false`: no retrieval, reranker or embedding model; answers are labeled general information |
+| `routing.provider` | `ROUTING_LLM_PROVIDER` | `default` | `local`: planning on the local Ollama model only; `503 PLANNING_LOCAL_MODEL_UNAVAILABLE` if it fails |
+| `routing.local_fallback_to_remote` | `LOCAL_ROUTING_FALLBACK_TO_REMOTE` | `false` | `true`: local routing may fall back to the remote planner |
+| `llm.local.*`, `planner.timeout_s`, `rag.*` | see the doc | | applied on the next request |
+
+- Values stored in the database win over env vars, which win over code defaults; `RUNTIME_SETTINGS_LOCKED` pins keys to their env value.
+- `GET /api/v1/capabilities` tells the web client what this deployment can do; RAG-dependent UI is hidden when RAG is off.
+- `make server-run-profile PROFILE=rag-off-local-routing` starts the API with an example profile's bootstrap values; `make test-rag-off` runs the test suite in the RAG-off configuration (CI runs both).
+
 ## Verification
 
 | Area               | Status                                                                                                              |
