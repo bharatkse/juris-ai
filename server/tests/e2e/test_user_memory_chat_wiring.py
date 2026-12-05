@@ -53,6 +53,11 @@ from core.dto.planning import ExecutionPlanDTO, ExecutionStepDTO
 from core.enums import AgentTypeEnum, ExecutionModeEnum, IntentEnum, UserMemoryKindEnum
 from main import app as fastapi_app
 
+# Saved memory needs embeddings, which exist only with RAG on; the RAG-off
+# behaviour (turning memory on is 409 RAG_DISABLED) is in
+# test_feature_modes_chat.py.
+pytestmark = pytest.mark.requires_rag
+
 MEMORY_DIMENSION = 384
 MEMORY_MODEL = "chat-wiring-test-model"
 PROFILE_TEXT = "Practises before the Delhi High Court"

@@ -29,12 +29,17 @@ from agentic.policy.tool_permission import ToolPermissionGuard
 from agentic.tools.library.parser import ParserTool
 from agentic.tools.runtime.invocation import ToolExecutionService
 from core.exceptions.client import ClientInvalidResponseError
+from core.runtime_config import current_runtime_config
 from wiring.containers import ClientContainer, RegistryContainer
 from wiring.factories.evaluation import build_faithfulness_backend, build_llm_judge
 
 if TYPE_CHECKING:
     from application.services.compliance_log import StandaloneComplianceLogWriter
     from config.settings import Settings
+
+
+def _library_available() -> bool:
+    return current_runtime_config().rag_enabled
 
 
 def build_retry_classifier() -> RetryClassifier:
@@ -134,6 +139,9 @@ def create_executor(
                 llm_resolver=clients.llm_resolver,
             ),
         ),
+        # rag.enabled, read per turn (core.runtime_config): off means no
+        # library, no seed retrieval, no evidence scoring.
+        library_available=_library_available,
     )
 
     # A delegated agent's turn runs on the same runtime as a plan step:

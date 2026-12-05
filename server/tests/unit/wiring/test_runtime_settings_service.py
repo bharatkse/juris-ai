@@ -1,0 +1,315 @@
+"""
+RuntimeSettingsService (wiring/runtime_settings.py) and the admin
+SystemSettingsService (application/services/system_settings.py), on the
+unit-test SQLite database: TTL cache and invalidation, last-known-good when
+the database can't be read, versioned writes, audit rows, locked keys,
+secret masking, and the write rate limit.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from unittest.mock import patch
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from adapters.persistence.sqlalchemy.models.system_setting import SystemSetting, SystemSettingAudit
+from application.services.system_settings import SystemSettingsService, WriteRateLimiter
+from config import AppSettings, LLMSettings, Settings
+from config.features import FeatureSettings
+from config.runtime_settings import REGISTRY
+from core.enums import EnvironmentEnum
+from core.exceptions.settings import (
+    SettingLockedError,
+    SettingValidationError,
+    SettingVersionConflictError,
+    SettingWriteRateLimitedError,
+)
+from wiring.runtime_settings import RuntimeSettingsService
+
+
+def _settings(locked: str = "") -> Settings:
+    return Settings(
+        app=AppSettings(ENVIRONMENT=EnvironmentEnum.TESTING),
+        llm=LLMSettings(PLANNER_FAILOVER_PROVIDER="groq", LLM_LOCAL_BASE_URL="http://ollama:11434"),
+        features=FeatureSettings(
+            RAG_ENABLED=True,
+            ROUTING_LLM_PROVIDER="default",
+            LOCAL_ROUTING_FALLBACK_TO_REMOTE=False,
+            RUNTIME_SETTINGS_LOCKED=locked,
+        ),
+    )
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest_asyncio.fixture
+async def factory(engine: AsyncEngine) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    yield maker
+    async with maker() as session:
+        await session.execute(delete(SystemSettingAudit))
+        await session.execute(delete(SystemSetting))
+        await session.commit()
+
+
+async def _service(factory, *, clock=None, locked: str = "") -> RuntimeSettingsService:
+    service = RuntimeSettingsService(
+        settings=_settings(locked),
+        session_factory=factory,
+        ttl_seconds=30,
+        clock=clock or _Clock(),
+    )
+    await service.refresh()
+    return service
+
+
+async def _store(factory, key: str, value: object, version: int = 1) -> None:
+    async with factory() as session:
+        session.add(SystemSetting(key=key, value=value, value_type="bool", version=version))
+        await session.commit()
+
+
+# --- RuntimeSettingsService -----------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_an_empty_table_is_the_bootstrap_configuration(factory) -> None:
+    service = await _service(factory)
+
+    assert service.current().rag_enabled is True
+    assert service.current().routing_provider == "default"
+    assert service.effective()["rag.enabled"].version == 0
+
+
+@pytest.mark.asyncio
+async def test_the_cache_is_served_until_the_ttl_then_re_read(factory) -> None:
+    clock = _Clock()
+    service = await _service(factory, clock=clock)
+    await _store(factory, "rag.enabled", False)
+
+    assert (await service.snapshot()).rag_enabled is True  # cached
+
+    clock.now += 30
+    assert (await service.snapshot()).rag_enabled is False
+    assert service.effective()["rag.enabled"].source == "db"
+
+
+@pytest.mark.asyncio
+async def test_invalidate_forces_the_next_snapshot_to_re_read(factory) -> None:
+    service = await _service(factory)
+    await _store(factory, "rag.enabled", False)
+
+    service.invalidate()
+
+    assert (await service.snapshot()).rag_enabled is False
+
+
+@pytest.mark.asyncio
+async def test_a_database_outage_keeps_the_last_known_good_values(factory) -> None:
+    service = await _service(factory)
+    await _store(factory, "rag.enabled", False)
+    await service.refresh()
+    assert service.current().rag_enabled is False
+
+    def broken():
+        raise OSError("database down")
+
+    service._session_factory = broken
+    service.invalidate()
+    with patch("wiring.runtime_settings.log") as log:
+        config = await service.snapshot()
+
+    assert config.rag_enabled is False
+    log.warning.assert_called_once()
+    assert "last-known-good" in log.warning.call_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_inconsistent_stored_rows_keep_the_previous_values(factory) -> None:
+    service = await _service(factory)
+    # Written around the API: fallback without local routing.
+    await _store(factory, "routing.local_fallback_to_remote", True)
+
+    with patch("wiring.runtime_settings.log") as log:
+        await service.refresh()
+
+    assert service.current().routing_local_fallback_to_remote is False
+    log.error.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_listeners_hear_about_a_changed_config(factory) -> None:
+    service = await _service(factory)
+    seen = []
+    service.on_change(lambda old, new: seen.append((old.rag_enabled, new.rag_enabled)))
+    await _store(factory, "rag.enabled", False)
+
+    await service.refresh()
+    await service.refresh()  # no change, no call
+
+    assert seen == [(True, False)]
+
+
+# --- SystemSettingsService (admin writes) --------------------------------------------
+
+
+async def _admin(factory, runtime, limiter=None) -> tuple[SystemSettingsService, AsyncSession]:
+    session = factory()
+    return (
+        SystemSettingsService(
+            session,
+            runtime=runtime,
+            limiter=limiter or WriteRateLimiter(limit=100, window_seconds=60),
+        ),
+        session,
+    )
+
+
+async def _audit(factory) -> list[SystemSettingAudit]:
+    async with factory() as session:
+        return list(
+            (
+                await session.execute(
+                    select(SystemSettingAudit).order_by(SystemSettingAudit.changed_at)
+                )
+            ).scalars()
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_write_stores_audits_and_applies_at_once(factory) -> None:
+    runtime = await _service(factory)
+    admin, session = await _admin(factory, runtime)
+
+    view = await admin.update(
+        key="rag.enabled", value=False, expected_version=0, user_id="usr_a", request_id="req-1"
+    )
+    await session.close()
+
+    assert (view.value, view.source, view.version) == (False, "db", 1)
+    assert runtime.current().rag_enabled is False
+    [audit] = await _audit(factory)
+    assert (audit.key, audit.old_value, audit.new_value, audit.changed_by, audit.request_id) == (
+        "rag.enabled",
+        None,
+        False,
+        "usr_a",
+        "req-1",
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_stale_version_is_a_conflict_and_changes_nothing(factory) -> None:
+    runtime = await _service(factory)
+    admin, session = await _admin(factory, runtime)
+    await admin.update(
+        key="rag.enabled", value=False, expected_version=0, user_id="usr_a", request_id=None
+    )
+
+    with pytest.raises(SettingVersionConflictError) as raised:
+        await admin.update(
+            key="rag.enabled", value=True, expected_version=0, user_id="usr_b", request_id=None
+        )
+    await session.close()
+
+    assert raised.value.status_code == 409
+    assert raised.value.error_code == "SETTINGS_VERSION_CONFLICT"
+    assert runtime.current().rag_enabled is False
+    assert len(await _audit(factory)) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_combination_is_422_and_stores_nothing(factory) -> None:
+    runtime = await _service(factory)
+    admin, session = await _admin(factory, runtime)
+
+    with pytest.raises(SettingValidationError, match="routing.provider=local"):
+        await admin.update(
+            key="routing.local_fallback_to_remote",
+            value=True,
+            expected_version=0,
+            user_id="u",
+            request_id=None,
+        )
+    await session.close()
+
+    assert runtime.effective()["routing.local_fallback_to_remote"].source != "db"
+    assert await _audit(factory) == []
+
+
+@pytest.mark.asyncio
+async def test_a_locked_key_can_not_be_written_or_reset(factory) -> None:
+    runtime = await _service(factory, locked="rag.enabled")
+    admin, session = await _admin(factory, runtime)
+
+    with pytest.raises(SettingLockedError):
+        await admin.update(
+            key="rag.enabled", value=False, expected_version=0, user_id="u", request_id=None
+        )
+    with pytest.raises(SettingLockedError):
+        await admin.reset(key="rag.enabled", expected_version=0, user_id="u", request_id=None)
+    await session.close()
+
+    assert runtime.effective()["rag.enabled"].locked is True
+
+
+@pytest.mark.asyncio
+async def test_a_reset_returns_to_the_bootstrap_value_and_is_audited(factory) -> None:
+    runtime = await _service(factory)
+    admin, session = await _admin(factory, runtime)
+    await admin.update(
+        key="planner.timeout_s", value=90, expected_version=0, user_id="u", request_id=None
+    )
+
+    view = await admin.reset(
+        key="planner.timeout_s", expected_version=1, user_id="u", request_id="req-2"
+    )
+    await session.close()
+
+    assert view.source != "db"
+    assert view.value == runtime.settings.llm.PLANNER_TIMEOUT_S
+    reset = (await _audit(factory))[-1]
+    assert (reset.old_value, reset.new_value, reset.request_id) == (90.0, None, "req-2")
+
+
+@pytest.mark.asyncio
+async def test_secret_values_are_masked_in_views_and_audit_rows(factory, monkeypatch) -> None:
+    monkeypatch.setitem(
+        REGISTRY, "llm.local.model", replace(REGISTRY["llm.local.model"], is_secret=True)
+    )
+    runtime = await _service(factory)
+    admin, session = await _admin(factory, runtime)
+
+    view = await admin.update(
+        key="llm.local.model", value="qwen3:4b", expected_version=0, user_id="u", request_id=None
+    )
+    await session.close()
+
+    assert view.value == "********"
+    [audit] = await _audit(factory)
+    assert audit.new_value == "********"
+    assert runtime.current().local_model == "qwen3:4b"  # the real value is used
+
+
+def test_the_write_rate_limit() -> None:
+    limiter = WriteRateLimiter(limit=2, window_seconds=60)
+    limiter.check("u", now=0)
+    limiter.check("u", now=1)
+
+    with pytest.raises(SettingWriteRateLimitedError) as raised:
+        limiter.check("u", now=2)
+
+    assert raised.value.status_code == 429
+    limiter.check("other", now=2)
+    limiter.check("u", now=61)

@@ -22,6 +22,7 @@ from application.services.compliance_log import ComplianceLogService
 from application.services.user_memory import UserMemoryService
 from application.services.user_memory_extraction import MemoryExtractionScheduler
 from rag.protocols.embedding_provider import EmbeddingProviderProtocol
+from wiring.factories.user_memory import rag_enabled
 
 
 def get_embedding_provider(
@@ -99,5 +100,6 @@ def get_user_memory_service(
         user_repository=user_repository,
         conversation_repository=conversation_repository,
         embedding_provider=embedding_provider,
+        rag_available=rag_enabled,
         compliance_log=compliance_log,
     )

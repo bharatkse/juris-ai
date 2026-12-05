@@ -14,6 +14,7 @@ from application.services.user_memory_extraction import (
     MemoryExtractionScheduler,
     UserMemoryExtractor,
 )
+from core.runtime_config import current_runtime_config
 
 if TYPE_CHECKING:
     from agentic.guardrails.schemas import PIIDetection
@@ -61,6 +62,12 @@ class LazyPresidioPIIDetector:
         )
 
 
+def rag_enabled() -> bool:
+    """rag.enabled from the runtime settings: memory needs embeddings."""
+
+    return current_runtime_config().rag_enabled
+
+
 def create_memory_extraction_scheduler(
     *,
     settings: Settings,
@@ -81,6 +88,7 @@ def create_memory_extraction_scheduler(
             session_factory=session_factory,
             embedding_provider=clients.embedding_provider,
             llm_client_factory=clients.llm_resolver.get,
+            rag_available=rag_enabled,
             guard=MemoryContentGuard(
                 pii_detector=LazyPresidioPIIDetector(
                     spacy_model=settings.guardrails.GUARDRAIL_SPACY_MODEL,

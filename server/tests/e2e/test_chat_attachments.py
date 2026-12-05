@@ -117,6 +117,7 @@ def _evidence_message(prompt: list[str]) -> str:
     return evidence
 
 
+@pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_an_uploaded_pdf_reaches_the_agents_prompt_and_grounds_the_answer(
     e2e_client: AsyncClient,
@@ -143,6 +144,7 @@ async def test_an_uploaded_pdf_reaches_the_agents_prompt_and_grounds_the_answer(
     assert hermetic_llm.groundedness_calls == 1
 
 
+@pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_an_upload_with_an_injection_pattern_is_withheld(
     e2e_client: AsyncClient,

@@ -310,7 +310,9 @@ class AnswerEvaluationSummary:
     # the library had nothing on the question, and the answer was
     # accepted from the model's general knowledge with an explicit label,
     # after a relevance and invented-citation check (continuation's
-    # answer_without_library).
+    # answer_without_library); with RAG_ENABLED=false the relevance check
+    # is skipped by design. "tool_evidence" (RAG_ENABLED=false only): built
+    # from tool or upload results, accepted without evidence scoring.
     answer_basis: str = "library"
 
 

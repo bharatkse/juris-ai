@@ -40,6 +40,11 @@ from application.services.user_memory import UserMemoryService, expiry_from, has
 from core.enums import ComplianceEventTypeEnum, UserMemoryKindEnum
 from rag.models import EmbeddingMetadata
 
+# Saved memory needs embeddings, which exist only with RAG on; the RAG-off
+# behaviour (turning memory on is 409 RAG_DISABLED) is in
+# test_feature_modes_chat.py.
+pytestmark = pytest.mark.requires_rag
+
 MODEL = "api-test-model"
 DIMENSION = 384
 VECTOR = [1.0] + [0.0] * (DIMENSION - 1)

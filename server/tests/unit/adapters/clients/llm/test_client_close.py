@@ -26,10 +26,12 @@ async def test_the_groq_client_closes_its_http_client() -> None:
 
 async def test_the_local_client_closes_its_http_client() -> None:
     client = LocalLLMClient(base_url="http://localhost:11434", model="m")
+    # Ollama clients are made on first use (one per base URL and timeouts).
+    opened = client._client
 
     await client.aclose()
 
-    assert client._client._client.is_closed
+    assert opened._client.is_closed
 
 
 async def test_the_resolver_closes_every_client_it_holds() -> None:
@@ -62,7 +64,10 @@ async def test_the_local_client_warms_its_model_up_and_keeps_it_loaded() -> None
     await client.warm_up()
 
     # An empty prompt only loads the model (Ollama's documented preload).
-    client._client.generate.assert_awaited_once_with(model="m", prompt="", keep_alive="30m")
+    # The same num_ctx as real calls, so the first real call doesn't reload.
+    client._client.generate.assert_awaited_once_with(
+        model="m", prompt="", keep_alive="30m", options={"num_ctx": 32768}
+    )
 
 
 async def test_the_local_client_asks_every_call_to_keep_the_model_loaded() -> None:

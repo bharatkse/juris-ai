@@ -21,7 +21,7 @@ from pydantic import Field
 from adapters.observability.logger import get_logger
 from agentic.tools.base import Tool, ToolParams
 from core.exceptions.rag import RetrievalUnavailableError
-from rag.hybrid_retriever import HybridRetriever
+from rag.protocols.retriever import RetrieverProtocol
 
 log = get_logger(__name__)
 
@@ -59,7 +59,7 @@ class RetrieverTool(Tool):
 
     params_model = RetrieverParams
 
-    def __init__(self, *, hybrid_retriever: HybridRetriever) -> None:
+    def __init__(self, *, hybrid_retriever: RetrieverProtocol) -> None:
         self._retriever = hybrid_retriever
 
     async def execute(self, *, query: str, top_k: int = 5) -> str:

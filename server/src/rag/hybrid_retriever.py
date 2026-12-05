@@ -47,7 +47,7 @@ It does NOT:
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Literal
 
 from adapters.observability.logger import get_logger
@@ -101,6 +101,7 @@ class HybridRetriever:
         rrf_k: int = DEFAULT_RRF_K,
         rerank_candidates: int | None = None,
         min_rerank_score: float = 0.0,
+        rerank_settings: Callable[[], tuple[int | None, float]] | None = None,
     ) -> None:
         """
         Initialize the hybrid retriever.
@@ -131,6 +132,12 @@ class HybridRetriever:
                 below this are not returned (settings.llm.
                 rag_min_rerank_score). Not applied to the fused-order
                 fallback, whose scores are not relevance.
+
+            rerank_settings:
+                Read on every search instead of the two values above:
+                (rerank_candidates, min_rerank_score) from the runtime
+                settings (rag.rerank_max_candidates, rag.min_rerank_score),
+                so a change applies to the next search.
         """
 
         if rrf_k <= 0:
@@ -148,6 +155,7 @@ class HybridRetriever:
         self._rrf_k = rrf_k
         self._rerank_candidates = rerank_candidates
         self._min_rerank_score = min_rerank_score
+        self._rerank_settings = rerank_settings
 
     async def retrieve(
         self,
@@ -337,9 +345,14 @@ class HybridRetriever:
             )
             return [], mode
 
+        max_candidates, min_rerank_score = (
+            self._rerank_settings()
+            if self._rerank_settings is not None
+            else (self._rerank_candidates, self._min_rerank_score)
+        )
         candidate_cap = fusion_candidates
-        if self._rerank_candidates is not None:
-            candidate_cap = min(candidate_cap, max(self._rerank_candidates, top_k))
+        if max_candidates is not None:
+            candidate_cap = min(candidate_cap, max(max_candidates, top_k))
         rerank_candidates = [result for result, _ in fused[:candidate_cap]]
 
         try:
@@ -347,7 +360,7 @@ class HybridRetriever:
                 query=query,
                 candidates=rerank_candidates,
                 top_k=top_k,
-                min_relevance=self._min_rerank_score,
+                min_relevance=min_rerank_score,
             )
         except asyncio.CancelledError:
             raise

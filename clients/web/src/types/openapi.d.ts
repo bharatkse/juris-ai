@@ -276,6 +276,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listSystemSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/settings/test-local-llm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["testLocalLlm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/settings/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSystemSetting"];
+        put?: never;
+        post?: never;
+        delete: operations["resetSystemSetting"];
+        options?: never;
+        head?: never;
+        patch: operations["updateSystemSetting"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -501,6 +565,68 @@ export interface components {
         HealthEnvelope: {
             success?: boolean;
             data?: components["schemas"]["HealthData"];
+        };
+        CapabilitiesResponse: {
+            /** @enum {string} */
+            rag: "enabled" | "initializing" | "unavailable" | "disabled";
+            /** @enum {string} */
+            routing_provider: "default" | "local";
+            /** @enum {string} */
+            answer_provider: "default";
+            memory: boolean;
+            can_manage_settings: boolean;
+        };
+        CapabilitiesEnvelope: {
+            success?: boolean;
+            data?: components["schemas"]["CapabilitiesResponse"];
+        };
+        /** @description A setting's value: boolean, number, string or null, per value_type. */
+        SystemSettingValue: (boolean | number | string) | null;
+        SystemSettingResponse: {
+            key: string;
+            value: components["schemas"]["SystemSettingValue"];
+            default_value: components["schemas"]["SystemSettingValue"];
+            /** @enum {string} */
+            value_type: "bool" | "int" | "float" | "string" | "url" | "enum" | "duration";
+            description: string;
+            /** @enum {string} */
+            source: "db" | "env" | "default";
+            requires_restart: boolean;
+            locked: boolean;
+            version: number;
+            is_secret: boolean;
+            choices: string[];
+            minimum?: number | null;
+            maximum?: number | null;
+            updated_by?: string | null;
+            /** Format: date-time */
+            updated_at?: string | null;
+        };
+        SystemSettingEnvelope: {
+            success?: boolean;
+            data?: components["schemas"]["SystemSettingResponse"];
+        };
+        SystemSettingListEnvelope: {
+            success?: boolean;
+            data?: components["schemas"]["SystemSettingResponse"][];
+        };
+        UpdateSystemSettingRequest: {
+            value: components["schemas"]["SystemSettingValue"];
+            version: number;
+        };
+        TestLocalLLMRequest: {
+            base_url?: string | null;
+            model?: string | null;
+        };
+        TestLocalLLMResponse: {
+            reachable: boolean;
+            model_available: boolean;
+            latency_ms: number | null;
+            error: string | null;
+        };
+        TestLocalLLMEnvelope: {
+            success?: boolean;
+            data?: components["schemas"]["TestLocalLLMResponse"];
         };
     };
     responses: never;
@@ -1016,6 +1142,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalEnvelope"];
+                };
+            };
+        };
+    };
+    getCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deployment capabilities for the current user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilitiesEnvelope"];
+                };
+            };
+        };
+    };
+    listSystemSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Runtime settings (admin only) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemSettingListEnvelope"];
+                };
+            };
+        };
+    };
+    testLocalLlm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestLocalLLMRequest"];
+            };
+        };
+        responses: {
+            /** @description Probe result; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestLocalLLMEnvelope"];
+                };
+            };
+        };
+    };
+    getSystemSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Runtime setting */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemSettingEnvelope"];
+                };
+            };
+        };
+    };
+    resetSystemSetting: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setting back on its env/default value */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemSettingEnvelope"];
+                };
+            };
+        };
+    };
+    updateSystemSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSystemSettingRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated runtime setting (409 on a stale version) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemSettingEnvelope"];
                 };
             };
         };

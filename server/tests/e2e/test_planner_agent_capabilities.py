@@ -95,6 +95,7 @@ def _agent_section(prompt: str, agent: str) -> str:
     return prompt[start : end if end != -1 else None]
 
 
+@pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_the_planner_prompt_follows_the_agent_policy_table(
     e2e_client: AsyncClient,

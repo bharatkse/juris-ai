@@ -16,17 +16,46 @@ No business logic belongs in this module.
 
 from __future__ import annotations
 
+from adapters.clients.llm.base import LLMClient
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.planning.capabilities import AgentCapabilityCatalog
-from agentic.planning.llm_planner import LLMPlanGenerator
+from agentic.planning.llm_planner import LLMPlanGenerator, PlannerRouting
 from agentic.planning.planner import ExecutionPlanner
 from agentic.planning.prompts.planning import PlanningPromptBuilder
 from agentic.planning.templates import PlanTemplateRegistry
 from agentic.planning.validator import ExecutionPlanValidator
 from agentic.policy.agent_policy import DatabaseAgentPolicyProvider
-from config.settings import get_settings
+from config.settings import Settings, get_settings
 from core.enums import LLMProviderEnum
+from core.runtime_config import current_runtime_config
 from wiring.containers import ClientContainer, RegistryContainer
+
+
+def _routing() -> PlannerRouting:
+    """
+    The planner's mode for this request, from the runtime settings
+    (routing.provider, routing.local_fallback_to_remote, planner.timeout_s,
+    llm.local.*). Local routing has no failover unless the fallback is on,
+    and fits its prompt to the local model's budget.
+    """
+
+    config = current_runtime_config()
+    local_only = config.local_routing and not config.routing_local_fallback_to_remote
+    return PlannerRouting(
+        local_only=local_only,
+        use_fallback=not local_only,
+        timeout_seconds=config.planner_timeout_s,
+        budget_model=config.local_model if config.local_routing else None,
+        base_url=config.local_base_url,
+    )
+
+
+def _failover_client(*, clients: ClientContainer, settings: Settings) -> LLMClient | None:
+    """PLANNER_FAILOVER_PROVIDER's client, or None when failover is off (bootstrap)."""
+
+    if not settings.llm.PLANNER_FAILOVER_PROVIDER:
+        return None
+    return clients.llm_resolver.get(LLMProviderEnum(settings.llm.PLANNER_FAILOVER_PROVIDER))
 
 
 def create_planner(
@@ -55,12 +84,12 @@ def create_planner(
             # share (review R18, measured 2026-09-30). Groq is the failover
             # when the local model is down, slow past PLANNER_TIMEOUT_S, or
             # errors; PLANNER_FAILOVER_PROVIDER="" turns that off.
+            # routing.provider=local (runtime settings) keeps planning on the
+            # local model alone unless routing.local_fallback_to_remote;
+            # read per request (_routing).
             llm_client=clients.llm_resolver.get(LLMProviderEnum.LOCAL),
-            fallback_llm_client=(
-                clients.llm_resolver.get(LLMProviderEnum(settings.llm.PLANNER_FAILOVER_PROVIDER))
-                if settings.llm.PLANNER_FAILOVER_PROVIDER
-                else None
-            ),
+            fallback_llm_client=_failover_client(clients=clients, settings=settings),
+            routing=_routing,
             prompt_builder=PlanningPromptBuilder(max_steps=max_steps),
             capability_catalog=capability_catalog,
             timeout_seconds=settings.llm.PLANNER_TIMEOUT_S,

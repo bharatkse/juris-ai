@@ -286,7 +286,11 @@ class UserMemoryExtractor:
         llm_client_factory: Callable[[], LLMClient],
         guard: MemoryContentGuard,
         inference_policy: InferencePolicy | None = None,
+        rag_available: Callable[[], bool] = lambda: True,
     ) -> None:
+        # Memory needs embeddings, which exist only while rag.enabled
+        # (runtime settings). Off: extraction is skipped, not attempted.
+        self._rag_available = rag_available
         self._session_factory = session_factory
         self._embedding_provider = embedding_provider
         self._llm_client_factory = llm_client_factory
@@ -304,6 +308,9 @@ class UserMemoryExtractor:
 
         Never raises: the caller is a detached background task.
         """
+
+        if not self._rag_available():
+            return ExtractionOutcome(status="skipped_rag_disabled")
 
         try:
             return await self._run(

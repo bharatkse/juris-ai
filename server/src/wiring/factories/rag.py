@@ -25,6 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.runtime_config import current_runtime_config
 from rag.caching_embedding_provider import CachingEmbeddingProvider
 from rag.embeddings import SentenceTransformerEmbeddingProvider
 from rag.hybrid_retriever import HybridRetriever
@@ -54,6 +55,11 @@ class RAGPipeline:
     # agentic answer evaluator) can reuse this same process-lifetime
     # instance instead of loading a second copy of the model.
     embedding_provider: EmbeddingProviderProtocol
+
+
+def _rerank_settings() -> tuple[int | None, float]:
+    config = current_runtime_config()
+    return config.rag_rerank_max_candidates, config.rag_min_rerank_score
 
 
 def build_reranker(*, settings: Settings) -> CrossEncoderReranker:
@@ -89,6 +95,8 @@ def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeli
         rrf_k=settings.llm.rag_rrf_k,
         rerank_candidates=settings.llm.rag_rerank_candidates,
         min_rerank_score=settings.llm.rag_min_rerank_score,
+        # Runtime settings, read per search (config/runtime_settings.py).
+        rerank_settings=_rerank_settings,
     )
 
     rag_indexer = RAGIndexer(

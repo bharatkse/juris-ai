@@ -42,8 +42,23 @@ env:
   NO_RERANK_MIN_MRR: "0.55"
 
 jobs:
+  # The retrieval eval gates measure RAG, so they run only in the
+  # RAG_ENABLED=true configuration. The RAG_ENABLED=false configuration is
+  # covered by the test matrix (requires_rag tests skip there); this job
+  # records that the gates were skipped on purpose for it.
+  rag-golden-eval-rag-off:
+    name: Golden Dataset Retrieval Evaluation (RAG_ENABLED=false, skipped)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Skip the eval gates (no retrieval with RAG off)
+        run: |
+          echo "## RAG golden-dataset evaluation: RAG_ENABLED=false" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Skipped: the pass-rate and MRR gates measure retrieval, which this configuration does not run." >> "$GITHUB_STEP_SUMMARY"
+
   rag-golden-eval:
-    name: Golden Dataset Retrieval Evaluation
+    name: Golden Dataset Retrieval Evaluation (RAG_ENABLED=true)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
 

@@ -20,6 +20,7 @@ LLMPlanGenerator run; timeouts are shortened on the running app.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
 
 import pytest
@@ -37,6 +38,8 @@ from core.models.planning import ExecutionPlanResponseSchema, ExecutionStepRespo
 from main import app as fastapi_app
 from tests.e2e.hitl_helpers import final_decision
 
+pytestmark = pytest.mark.requires_remote_routing
+
 REAL_GENERATE = LLMClient.generate
 TIMEOUT = 0.5
 # No template matches this, so the LLM planner runs.
@@ -51,13 +54,26 @@ def _llm_planner():
     return fastapi_app.state.ai_orchestrator._planner._llm_planner
 
 
+def _set_planner_timeout(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    """
+    The planner's local-call limit is the planner.timeout_s runtime setting,
+    read per request through its routing; override it there.
+    """
+
+    planner = _llm_planner()
+    routing = planner._routing_fn
+    monkeypatch.setattr(
+        planner, "_routing_fn", lambda: dataclasses.replace(routing(), timeout_seconds=seconds)
+    )
+
+
 @pytest.fixture
 def hung_planner(e2e_client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """A hung local model, with failover off."""
 
     monkeypatch.setattr(LLMClient, "generate", REAL_GENERATE)
     monkeypatch.setattr(LocalLLMClient, "_generate", _hang)
-    monkeypatch.setattr(_llm_planner(), "_timeout_seconds", TIMEOUT)
+    _set_planner_timeout(monkeypatch, TIMEOUT)
     monkeypatch.setattr(_llm_planner(), "_fallback_llm", None)
 
 
@@ -71,7 +87,7 @@ def groq_calls(e2e_client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> list
 
     assert _llm_planner()._fallback_llm is not None, "failover should be on by default"
     monkeypatch.setattr(LLMClient, "generate", REAL_GENERATE)
-    monkeypatch.setattr(_llm_planner(), "_timeout_seconds", TIMEOUT)
+    _set_planner_timeout(monkeypatch, TIMEOUT)
     return []
 
 

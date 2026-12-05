@@ -1,0 +1,213 @@
+# Feature configuration: RAG, routing and the local LLM
+
+Retrieval-augmented answers (RAG) and where the planner's model runs are
+runtime settings. Both modes of each are supported, production-valid
+configurations, and an admin can switch them on a running server, without a
+redeploy or a restart. The defaults, with nothing configured, are the
+behaviour the system had before these settings existed: RAG on, planning on
+the local model first with Groq as its failover.
+
+## Where a value comes from
+
+Each setting is resolved in this order:
+
+1. **Database**: the `system_settings` table, written through the admin
+   settings API or the System settings page.
+2. **Environment**: the env var named in the table below (`server/.env`, a
+   [feature profile](#feature-profiles), or the container environment).
+3. **Code default.**
+
+An empty `system_settings` table therefore means "use env/defaults", and no
+rows are seeded. A key listed in `RUNTIME_SETTINGS_LOCKED` (comma-separated,
+e.g. `RUNTIME_SETTINGS_LOCKED=rag.enabled,routing.provider`) ignores the
+database entirely and can't be changed through the API (409
+`SETTINGS_KEY_LOCKED`): use it in a locked-down deployment where the
+environment must be the only source.
+
+The registry of keys, their types and validation is
+`server/src/config/runtime_settings.py`; unknown keys are rejected (404
+`SETTINGS_KEY_NOT_FOUND`).
+
+## Settings
+
+| Key | Env var | Type | Default | Applies | Validation |
+|---|---|---|---|---|---|
+| `rag.enabled` | `RAG_ENABLED` | bool | `true` | next turn | needs `ALLOW_GENERAL_KNOWLEDGE=true` to be `false` |
+| `rag.preload` | `RAG_PRELOAD` | bool | `true` | **restart** | -- |
+| `rag.min_rerank_score` | `rag_min_rerank_score` | float | `0.0` | next search | 0 to 1 |
+| `rag.rerank_max_candidates` | `rag_rerank_candidates` | int | `8` | next search | 1 to 100 |
+| `routing.provider` | `ROUTING_LLM_PROVIDER` | `default` \| `local` | `default` | next request | `local` needs `llm.local.base_url` and `llm.local.model` |
+| `routing.local_fallback_to_remote` | `LOCAL_ROUTING_FALLBACK_TO_REMOTE` | bool | `false` | next request | only with `routing.provider=local`, and needs `PLANNER_FAILOVER_PROVIDER` |
+| `llm.local.base_url` | `LLM_LOCAL_BASE_URL` | URL | none | next call | http(s) URL with a host |
+| `llm.local.model` | `LLM_LOCAL_MODEL` | string | `qwen3:8b` | next call | non-empty |
+| `llm.local.timeout_s` | `LLM_LOCAL_TIMEOUT_S` | float | `300` | next call | 1 to 600 |
+| `llm.local.num_ctx` | `LLM_LOCAL_NUM_CTX` | int | `32768` | next call (reloads the model) | 2048 to 131072 |
+| `llm.local.keep_alive` | `LLM_LOCAL_KEEP_ALIVE` | duration | `30m` | next call | e.g. `30m`, `1h`, `90s` |
+| `llm.local.think` | `LLM_LOCAL_THINK` | bool | `false` | next call | -- |
+| `planner.timeout_s` | `PLANNER_TIMEOUT_S` | float | `8` | next request | 1 to 300 |
+
+Every write is validated against the whole configuration it would produce;
+a write that breaks a cross-key rule is refused with 422
+`SETTINGS_INVALID_VALUE` and nothing changes. Values are at most 2 KB.
+Secret keys (none of the initial keys is secret; the mechanism is there for
+later ones) are masked in API responses, logs and audit rows.
+
+**Answer provider**: agent answers always use the default provider (Groq,
+with the optional `LLM_LOCAL=ollama` failover). There is no per-role
+provider selection in the LLM layer, so `answer.provider` was not added;
+`GET /capabilities` reports `answer_provider: "default"`.
+
+## Behaviour by mode
+
+| | `rag.enabled=true` (default) | `rag.enabled=false` |
+|---|---|---|
+| Embedding and reranker models | loaded at startup (`rag.preload`), or on first use | not loaded (already-loaded models stay in memory until restart) |
+| `retriever` tool | offered to the planner and agents | not registered for the turn: neither the planner nor any agent prompt sees it |
+| Seed retrieval, coverage judge | run before the first reasoning call | skipped |
+| Answer checks | embedding relevance, groundedness judge, corrective retrieval, invented-citation check | invented-citation check only; evidence scoring is skipped by design |
+| Answer label (no library evidence) | "Not found in the indexed library; this is general information, not a cited source." | "Document search isn't enabled in this deployment; this answer is general information, not a cited source." |
+| Stored `answer_basis` | `library` or `general_knowledge` | `general_knowledge`, or `tool_evidence` for an answer built from tool or upload results |
+| Citations panel (web) | shown | hidden |
+| Uploaded files | parsed and used as evidence | parsed and used as evidence (parsing is not RAG) |
+| Saved memory | read into prompts, extracted after turns | not read, not extracted; turning it on is 409 `RAG_DISABLED` |
+
+| | `routing.provider=default` (default) | `routing.provider=local` |
+|---|---|---|
+| Planner model | local model first, then `PLANNER_FAILOVER_PROVIDER` | local model only |
+| Local model down or too slow | plan made by the failover provider | 503 `PLANNING_LOCAL_MODEL_UNAVAILABLE` with `Retry-After`, logged with the base URL and model; no Groq call unless `routing.local_fallback_to_remote` |
+| Planner prompt | as is | history fitted to the local model's token budget |
+
+The label text lives in one constant each
+(`agentic/agents/runtime/continuation.py`: `GENERAL_KNOWLEDGE_LABEL`,
+`LIBRARY_DISABLED_LABEL`); clients that localize should key on
+`answer_basis`, not the text.
+
+### Features that depend on RAG, and their typed responses
+
+| Feature | With RAG off |
+|---|---|
+| Library-backed chat answers | labeled general-knowledge answer (200), no citations |
+| Turning saved memory on (`PUT /memory/settings`) | 409 `RAG_DISABLED` "Saved memory needs document search, which isn't enabled in this deployment." |
+| Memory lookup during a chat turn, extraction after it | skipped silently (memory needs embeddings) |
+| Anything else that asks for embeddings | 409 `RAG_DISABLED` |
+| RAG switched on but its models failed to load | 503 `RAG_UNAVAILABLE`; the setting stays on and the next request tries again |
+
+409 rather than 503 for `RAG_DISABLED`: it is the deployment's
+configuration, so retrying won't help. Listing and deleting existing
+memories keep working.
+
+## Switching without a restart
+
+- **Per turn, not mid-turn.** Each chat turn pins one snapshot of the
+  settings when it starts (`core/runtime_config.py`); a change applies from
+  the next turn, and a turn already running finishes in the mode it began.
+- **RAG off**: new turns don't see the retriever and make no retrieval,
+  embedding or reranker calls. Loaded models stay in memory (unloading
+  and reloading about 10 s of model on each toggle is not worth the memory).
+- **RAG on**: the models are built on first use, off the event loop, behind
+  a lock; with `rag.preload` the build starts as soon as the change is seen.
+  Until it finishes `GET /capabilities` reports `rag: "initializing"`, and a
+  failed build reports `unavailable`.
+- **Local LLM settings**: the Ollama client reads them on every call; the
+  startup warm-up uses the same options object, so the first real call loads
+  nothing new.
+- **`rag.preload`** is the only key that needs a restart (it only affects
+  startup); the API and the UI say so.
+
+### Multiple workers
+
+Each API worker caches the settings (`RUNTIME_SETTINGS_TTL_S`, default 30 s)
+and listens on the Postgres channel `system_settings_changed`. A write
+commits the value, its audit row and a `NOTIFY` together, so every worker
+re-reads on its next turn; if a worker's LISTEN connection is down, the TTL
+bounds how long it can serve the old value. If the database can't be read,
+a worker keeps serving the last values it read and logs a warning; a config
+read never fails a request. Stored rows that don't combine into a valid
+configuration (written around the API) are ignored with an error log, and
+the previous values stay in effect.
+
+## Changing settings
+
+**UI**: Settings → System (admins only). Each row shows its source
+(Database / Environment / Default), Locked and Restart-required notes, and
+a Reset to default action; turning RAG off or changing routing asks first.
+
+**API** (admin only; the caller's role must grant `manage_settings`):
+
+```bash
+GET    /api/v1/admin/settings                         # every key, effective value, source, version
+GET    /api/v1/admin/settings/{key}
+PATCH  /api/v1/admin/settings/{key}   {"value": false, "version": 0}
+DELETE /api/v1/admin/settings/{key}?version=1         # back to env/default
+POST   /api/v1/admin/settings/test-local-llm  {"base_url": null, "model": null}
+GET    /api/v1/capabilities                           # any signed-in user
+```
+
+`version` is the version last read (0 when the key has no stored value); a
+stale one is 409 `SETTINGS_VERSION_CONFLICT`. Writes are limited to 20 per
+admin per minute (429 `SETTINGS_RATE_LIMITED`, per worker). Every write
+appends a row to `system_settings_audit` (key, old and new value, who,
+when, request id) and logs one `system_setting_write` line.
+
+**Admins**: the `admin` role (research, send, `manage_settings`) is seeded
+if missing; nobody has it by default. Grant it with:
+
+```sql
+update users set role = 'admin' where email = 'you@example.com';
+```
+
+**SQL** (when the API is unavailable): delete the row to fall back to
+env/default, then let the workers' TTL or a restart pick it up:
+
+```sql
+delete from system_settings where key = 'routing.provider';
+```
+
+## Feature profiles
+
+A profile is a flags-only file of bootstrap values
+(`server/profiles/<name>.profile`), added after `server/.env` by the
+example override `docker/server/docker-compose.profile.yml`:
+
+```bash
+make server-run-profile PROFILE=rag-off-local-routing   # RAG off, local routing
+make server-run                                         # server/.env only
+```
+
+Database values still win over a profile unless the key is locked.
+
+## Operations
+
+- **Memory and CPU with RAG off**: no `BAAI/bge-small-en-v1.5` embedding
+  model and no `bge-reranker-base` cross-encoder are loaded (about 10 s of
+  load and their resident memory saved at startup), and no CPU goes to
+  reranking (about 1.2 s per search on this project's CPU host).
+- **Local routing on a CPU host**: `qwen3:8b` takes 25-130 s per plan;
+  raise `planner.timeout_s` accordingly, or use a GPU host.
+
+### Runbook
+
+- **RAG on, but the models failed to load** (`rag: "unavailable"`, 503
+  `RAG_UNAVAILABLE`): check the API log for `RAG models failed to load`
+  (disk, memory, model download). The next request retries the build; to
+  stop retrying, set `rag.enabled=false`.
+- **Ollama unreachable** (503 `PLANNING_LOCAL_MODEL_UNAVAILABLE`): use
+  "Test connection" on the System page, or
+  `POST /api/v1/admin/settings/test-local-llm`. Fix `llm.local.base_url` /
+  `llm.local.model`, or switch `routing.provider` back to `default`.
+- **A bad setting locked me out** (e.g. the UI fails): reset the key in SQL
+  (above). To make the environment authoritative while you investigate,
+  restart with `RUNTIME_SETTINGS_LOCKED=<key>`.
+
+## Tests
+
+Both RAG modes run in CI (`pra-backend.yaml`, `integration-tests.yaml`
+matrix `rag_enabled: [true, false]`; locally `make test-rag-off`). A test
+that needs RAG carries `@pytest.mark.requires_rag` and is skipped with
+"requires RAG_ENABLED=true" in the other leg; one that needs the remote
+planner failover carries `@pytest.mark.requires_remote_routing`. With RAG
+off, any other e2e or smoke test that reaches retrieval, embeddings or the
+reranker fails (`no_rag_calls_when_rag_is_off`, `server/tests/conftest.py`).
+The retrieval eval gates (`rag-eval.yaml`) run only with RAG on; the RAG-off
+job records the skip. `server/tests/quarantine.yaml` holds only tests that
+were already failing, each with an expiry date after which the run fails.

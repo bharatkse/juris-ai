@@ -35,8 +35,15 @@ defaults:
 
 jobs:
   integration-tests:
-    name: Smoke + E2E Tests
+    name: Smoke + E2E Tests (RAG_ENABLED=${{ matrix.rag_enabled }})
     runs-on: ubuntu-24.04
+    # Both RAG modes are supported configurations (docs/configuration/
+    # features.md): every test runs in each. Tests that need RAG are marked
+    # requires_rag and skipped in the RAG_ENABLED=false leg.
+    strategy:
+      fail-fast: false
+      matrix:
+        rag_enabled: ["true", "false"]
     timeout-minutes: 45
 
     permissions:
@@ -70,6 +77,7 @@ jobs:
 
     env:
       ENVIRONMENT: development
+      RAG_ENABLED: ${{ matrix.rag_enabled }}
       DB_HOST: localhost
       DB_PORT: 5432
       DB_USER: juris_ai_user
@@ -178,7 +186,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: integration-test-results
+          name: integration-test-results-rag-${{ matrix.rag_enabled }}
           path: |
             ${{ inputs.working-directory }}/smoke-results.xml
             ${{ inputs.working-directory }}/e2e-results.xml

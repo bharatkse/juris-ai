@@ -45,6 +45,8 @@ def register_tools(
     library_lookup = LibraryLookupTool(session_factory=session_factory)
     parser = ParserTool()
 
+    # Always registered; ToolRegistry hides it while rag.enabled is off
+    # (wiring/factories/registries.py), so the model never sees its schema.
     retriever = RetrieverTool(hybrid_retriever=clients.hybrid_retriever)
 
     web_research = WebResearchTool(

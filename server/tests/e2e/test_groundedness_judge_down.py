@@ -85,6 +85,7 @@ async def _chat(e2e_client: AsyncClient, *, conversation_id: str, headers: dict)
     return response, reasoning_calls
 
 
+@pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_no_retry_when_the_judge_provider_is_down(
     e2e_client: AsyncClient,
@@ -107,6 +108,7 @@ async def test_no_retry_when_the_judge_provider_is_down(
     assert len(statute_evidence) == 1
 
 
+@pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_a_low_score_is_still_retried_to_the_same_answer(
     e2e_client: AsyncClient,

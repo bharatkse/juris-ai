@@ -13,6 +13,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { ApprovalCard } from "@/features/approvals/components/approval-card";
 import { AssistantMarkdown } from "@/features/chat/components/assistant-markdown";
+import { ragAvailable, useCapabilities } from "@/features/capabilities/queries";
 import { CitationChip } from "@/features/citations/components/citation-chip";
 import { Button } from "@/components/ui/button";
 import { formatFileSize } from "@/features/chat/files";
@@ -226,7 +227,12 @@ function AssistantMessage({
   ) => Promise<void>;
   onApprovalResume?: (approvalId: string, force?: boolean) => Promise<void>;
 }) {
-  const citations = details?.citations ?? event.metadata.citations ?? [];
+  // With RAG off for this deployment there is no library to cite: the
+  // citations panel is hidden (GET /capabilities), not shown empty.
+  const capabilities = useCapabilities();
+  const citations = ragAvailable(capabilities.data)
+    ? (details?.citations ?? event.metadata.citations ?? [])
+    : [];
   const sources = details?.sources ?? event.metadata.sources ?? [];
   const usage = details?.usage ?? event.metadata.usage;
   const agents = event.metadata.agents ?? [];

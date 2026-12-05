@@ -11,12 +11,13 @@ from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.clients.resolver import LLMResolver
 from adapters.observability.logger import get_logger
 from core.enums import LLMProviderEnum
+from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer
 from wiring.factories.cache import build_cache
 from wiring.factories.llm_resolver import build_llm_resolver
 from wiring.factories.mcp import build_mcp_registry
-from wiring.factories.rag import build_rag_pipeline
 from wiring.factories.search import build_content_fetcher, build_searxng_client
+from wiring.rag_runtime import LazyHybridRetriever, RagRuntime, SwitchableEmbeddingProvider
 
 if TYPE_CHECKING:
     from config.settings import Settings
@@ -24,25 +25,42 @@ if TYPE_CHECKING:
 log = get_logger(__name__)
 
 
-def create_clients(*, settings: Settings) -> ClientContainer:
+def create_clients(
+    *,
+    settings: Settings,
+    runtime_config: RuntimeConfig | None = None,
+) -> ClientContainer:
+    """
+    ``runtime_config``: the effective runtime settings at startup
+    (RuntimeSettingsService), which decide whether the RAG models are
+    loaded now. Omitted: core.runtime_config's current values.
+    """
+
+    config = runtime_config or current_runtime_config()
     llm_resolver: LLMResolver = build_llm_resolver(settings=settings)
     mcp_registry: MCPServerRegistry = build_mcp_registry(settings=settings)
     # Built once, shared by build_rag_pipeline() (embedding memoization)
     # and build_faithfulness_backend() (judge memoization, wired in
     # factories/executor.py) -- see wiring/factories/cache.py.
     cache = build_cache(settings=settings)
-    rag_pipeline = build_rag_pipeline(settings=settings, cache=cache)
+
+    # The RAG guard point (rag.enabled, wiring/rag_runtime.py). RAG on at
+    # startup with RAG_PRELOAD (the defaults): the embedding and reranker
+    # models load here, once, as before runtime settings. RAG off: nothing
+    # is loaded until rag.enabled is switched on.
+    rag_runtime = RagRuntime(settings=settings, cache=cache)
+    if config.rag_enabled and settings.features.RAG_PRELOAD:
+        rag_runtime.build_at_startup()
 
     return ClientContainer(
         llm_resolver=llm_resolver,
         mcp_registry=mcp_registry,
         searxng_client=build_searxng_client(settings=settings),
         content_fetcher=build_content_fetcher(settings=settings),
-        # Loads the embedding + reranker models exactly once, here,
-        # at process startup.
-        hybrid_retriever=rag_pipeline.hybrid_retriever,
-        embedding_provider=rag_pipeline.embedding_provider,
+        hybrid_retriever=LazyHybridRetriever(rag_runtime),
+        embedding_provider=SwitchableEmbeddingProvider(rag_runtime),
         cache=cache,
+        rag_runtime=rag_runtime,
     )
 
 

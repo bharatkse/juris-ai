@@ -6,7 +6,7 @@ import pytest
 
 from rag.embeddings import SentenceTransformerEmbeddingProvider
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
+pytestmark = [pytest.mark.asyncio(loop_scope="session"), pytest.mark.requires_rag]
 
 
 class TestRAGVectorRetrieval:
