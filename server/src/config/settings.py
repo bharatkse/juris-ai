@@ -9,6 +9,7 @@ from config.agent_policy import AgentPolicySettings
 from config.base import AppSettings, BaseAppSettings
 from config.compliance import ComplianceSettings
 from config.database import DatabaseSettings
+from config.debug import DebugModeSettings
 from config.guardrails import GuardrailSettings
 from config.llm import LLMSettings
 from config.logging import LoggingSettings
@@ -29,6 +30,7 @@ class Settings(BaseAppSettings):
     agent_policy: AgentPolicySettings = Field(default_factory=AgentPolicySettings)
     guardrails: GuardrailSettings = Field(default_factory=GuardrailSettings)
     compliance: ComplianceSettings = Field(default_factory=ComplianceSettings)
+    debug: DebugModeSettings = Field(default_factory=DebugModeSettings)
 
     # --------------------------------------------------------------------------
     # Backward Compatibility Proxies
@@ -52,6 +54,26 @@ class Settings(BaseAppSettings):
     # --------------------------------------------------------------------------
     # Global Cross-Sectional Validator
     # --------------------------------------------------------------------------
+    @model_validator(mode="after")
+    def validate_debug_flags(self) -> Settings:
+        """
+        Fail fast on a debug-flag combination that can't work
+        (config/debug.py). Checked in every environment, tests included.
+        """
+
+        debug = self.debug
+        if debug.LOCAL_ROUTING_FALLBACK_TO_REMOTE and not self.llm.PLANNER_FAILOVER_PROVIDER:
+            raise ValueError(
+                "LOCAL_ROUTING_FALLBACK_TO_REMOTE=true needs PLANNER_FAILOVER_PROVIDER "
+                "(the remote provider to fall back to); it is empty."
+            )
+        if not debug.RAG_ENABLED and not self.llm.ALLOW_GENERAL_KNOWLEDGE:
+            raise ValueError(
+                "RAG_ENABLED=false needs ALLOW_GENERAL_KNOWLEDGE=true: with no library "
+                "to search, every answer would be the no-sources reply."
+            )
+        return self
+
     @model_validator(mode="after")
     def validate_environment_consistency(self) -> Settings:
         if self.app.is_testing:
