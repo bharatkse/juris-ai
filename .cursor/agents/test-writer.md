@@ -8,7 +8,7 @@ Write tests only, matching existing files in the same package.
 
 Rules:
 
-- Paths: `servers/tests/unit|smoke|e2e/...`. Markers come from path. Run `make test-unit TARGET=...` (or smoke/e2e), never ad-hoc pytest unless asked.
+- Paths: `servers/backend/tests/unit|smoke|e2e/...`. Markers come from path. Run `make test-unit TARGET=...` (or smoke/e2e), never ad-hoc pytest unless asked.
 - Unit: no real DB/network/LLM. Use fixtures in `tests/unit/fixtures/` and builders in `tests/builders/`.
 - RAG/chunker/HITL: prefer real PDF text or `raw_datasets/`; HITL e2e uses real checkpointer and patches LLM/MCP as in `tests/e2e/hitl_helpers.py`.
 - e2e: do not add live LLM calls; `hermetic_llm` must remain.

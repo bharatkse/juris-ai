@@ -36,19 +36,21 @@ First run builds the image locally (a few minutes) — this will switch to a fas
 | Tier                                   | What                                                                                                                                                      | Best for                                                       |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | **1 — `setup.sh`** (Quick Start above) | Auto-generates secrets, prompts only for `GROQ_API_KEY`, waits for a real health check                                                                    | Just want it running                                           |
-| **2 — Manual configuration**           | `cp servers/env.example servers/.env`, fill in every value yourself, then start the stacks with `./setup.sh --install` (compose files live under `docker/`) | Full control over configuration, or scripting your own install |
+| **2 — Manual configuration**           | `cp servers/backend/env.example servers/backend/.env`, fill in every value yourself, then start the stacks with `./setup.sh --install` (compose files live under `docker/`) | Full control over configuration, or scripting your own install |
 
 Developer setup (running from source, tests) or a cloud deploy (Terraform/AWS SAM)? See [`docs/server/`](docs/server/).
 
 ## Architecture
 
-Under the hood, a multi-agent system plans, researches, and reasons before answering, with a privacy and safety review stage (harmful-content check, PII redaction) on generated responses; a response the review can't clear, including when the safety check itself can't complete, is regenerated once and otherwise replaced with a fixed refusal. Full technical breakdown: [`docs/server/architecture/overview.md`](docs/server/architecture/overview.md); per-component workflows live in `server/src/agentic/*/README.md` and `server/src/rag/README.md`.
+Under the hood, a multi-agent system plans, researches, and reasons before answering, with a privacy and safety review stage (harmful-content check, PII redaction) on generated responses; a response the review can't clear, including when the safety check itself can't complete, is regenerated once and otherwise replaced with a fixed refusal. Full technical breakdown: [`docs/server/architecture/overview.md`](docs/server/architecture/overview.md); per-component workflows live in `servers/backend/src/agentic/*/README.md` and `servers/backend/src/rag/README.md`.
 
 ## Repository Map
 
 ```text
 juris-ai/
-├── servers/            # FastAPI backend -- source, tests, Poetry project
+├── servers/
+│   ├── backend/        # FastAPI backend -- source, tests, Poetry project
+│   └── tools/          # Standalone dev/test tools (sandbox MCP server)
 ├── clients/
 │   └── web/           # Next.js web app (auth, chat, citations, settings)
 ├── docker/
@@ -68,7 +70,7 @@ juris-ai/
 ├── tests/              # Repo-level tests (Claude Code hooks) -- `make test-root`
 ├── setup.sh           # Installer and stack lifecycle (install/reinstall/cleanup/uninstall)
 └── Makefile           # Build, test, lint, migrate, deploy -- run `make help` from here
-                       # Configuration template: servers/env.example
+                       # Configuration template: servers/backend/env.example
 ```
 
 The web workspace sidebar has New chat, Search, Library, and Projects navigation, an always-visible collapsible Pinned section, and a limited then expandable Chats and tasks history (Yesterday and Previous 7 days headers; today and older items have no label). Only the history list scrolls, and the profile block stays pinned. New chat is lazy: it opens an empty draft and creates a conversation only on the first message. Projects is a single row to `/projects`. Library cards can show a thumbnail when the API provides one; otherwise see [docs/api-requests/library-thumbnails.md](docs/api-requests/library-thumbnails.md). Sidebar behavior is specified in [`docs/design/sidebar-spec.md`](docs/design/sidebar-spec.md); the web client guide is [`clients/web/README.md`](clients/web/README.md).
@@ -83,7 +85,7 @@ Describes what the code actually does — not a legal privacy policy. If you dep
 | Web search                | **SearXNG** (self-hosted, `docker/development/`), which forwards queries to Google/Bing/Yahoo — only when the web-research tool runs. A Brave client exists but isn't wired in                                                                                                                                                                                                                                                          |
 | Tracing                   | **LangSmith** — off by default; can include conversation content if enabled                                                                                                                                                                                                                                                                                                                                                             |
 | PII redaction             | Presidio-based, on generated output only; custom `IN_PAN`/`IN_AADHAAR` recognizers                                                                                                                                                                                                                                                                                                                                                      |
-| Local data                | Legal corpus is local public-domain PDFs (`sample_data/acts/`; the test/eval copy is `servers/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra                                                                                                                                                                                                                                                              |
+| Local data                | Legal corpus is local public-domain PDFs (`sample_data/acts/`; the test/eval copy is `servers/backend/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra                                                                                                                                                                                                                                                              |
 | Retention                 | No automatic deletion — conversations/events persist in Postgres until you remove them                                                                                                                                                                                                                                                                                                                                                  |
 | Cross-conversation memory | Off by default (opt-in). When a user turns it on, short preference/profile facts they state are saved and reused in later conversations, sent to the LLM provider on every request that injects them; turning it off deletes them immediately. Unlike conversation history, saved memories DO expire automatically (sliding retention window). See [`docs/server/architecture/user-memory.md`](docs/server/architecture/user-memory.md) |
 
@@ -117,13 +119,13 @@ failover). Details, precedence, the behaviour matrix and the runbook:
 
 ## Contributing
 
-- Backend: see [`servers/CONTRIBUTING.md`](servers/CONTRIBUTING.md).
+- Backend: see [`servers/backend/CONTRIBUTING.md`](servers/backend/CONTRIBUTING.md).
 - Clients: see [`clients/CONTRIBUTING.md`](clients/CONTRIBUTING.md).
 
 ## Community
 
 - Found a bug or want a feature? Open a [GitHub Issue](https://github.com/bharatkse/juris-ai/issues).
-- Want to contribute code? See [`servers/CONTRIBUTING.md`](servers/CONTRIBUTING.md) or [`clients/CONTRIBUTING.md`](clients/CONTRIBUTING.md), then open a pull request.
+- Want to contribute code? See [`servers/backend/CONTRIBUTING.md`](servers/backend/CONTRIBUTING.md) or [`clients/CONTRIBUTING.md`](clients/CONTRIBUTING.md), then open a pull request.
 
 Nothing beyond GitHub exists yet — no Discord, Slack, or mailing list.
 

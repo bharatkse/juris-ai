@@ -4,7 +4,7 @@ The **Makefile is the primary entry point** for testing, code quality, database 
 
 **Installing, starting, stopping, reinstalling and removing the Docker stacks is done by [`setup.sh`](../../setup.sh) at the repo root, not by `make`.** Run it, like every `make` command in this guide, from the repo root — e.g. `./setup.sh --install --mode dev`; `./setup.sh --help` lists every option. The sections below say which commands are `make` and which are `setup.sh`.
 
-The `Makefile` lives at the repo root (next to `setup.sh`) and runs the Python tooling — Poetry, Alembic, pytest, Ruff, SAM, and the `servers/scripts/` helpers — inside `servers/` for you. `TARGET=` paths in the test targets are therefore relative to `servers/` (for example `tests/unit/application/services/test_user.py`).
+The `Makefile` lives at the repo root (next to `setup.sh`) and runs the Python tooling — Poetry, Alembic, pytest, Ruff, SAM, and the `servers/backend/scripts/` helpers — inside `servers/backend/` for you. `TARGET=` paths in the test targets are therefore relative to `servers/backend/` (for example `tests/unit/application/services/test_user.py`).
 
 You generally should not need to run raw Docker, Poetry, Alembic, SAM, or AWS CLI commands for normal development.
 
@@ -29,8 +29,8 @@ This guide covers **workflow** (commands, environments, troubleshooting). For **
 | [`docs/server/architecture/overview.md`](architecture/overview.md) | Intended/target design, with inline "Implementation note" callouts describing how the code realizes it |
 | [`docs/server/architecture/api.md`](architecture/api.md) | REST API surface reference |
 | [`docs/server/architecture/user-memory.md`](architecture/user-memory.md) | Cross-conversation user memory: consent/retention model, write/read path design, deliberate behaviours |
-| [`servers/src/agentic/README.md`](../../servers/src/agentic/README.md) | Current, real behavior of planning/orchestration/execution/agents/tools — read this to debug a live agent request |
-| [`servers/src/rag/README.md`](../../servers/src/rag/README.md) | Current, real behavior of ingestion/indexing/retrieval/evaluation — read this to debug a retrieval-quality issue |
+| [`servers/backend/src/agentic/README.md`](../../servers/backend/src/agentic/README.md) | Current, real behavior of planning/orchestration/execution/agents/tools — read this to debug a live agent request |
+| [`servers/backend/src/rag/README.md`](../../servers/backend/src/rag/README.md) | Current, real behavior of ingestion/indexing/retrieval/evaluation — read this to debug a retrieval-quality issue |
 
 When `overview.md` and a module README disagree, the module README
 wins — it documents what the code does today, not what it was
@@ -130,7 +130,7 @@ make bootstrap
 This executes:
 
 ```text
-servers/scripts/bash/bootstrap.sh
+servers/backend/scripts/bash/bootstrap.sh
 ```
 
 and prepares the development environment.
@@ -151,7 +151,7 @@ make poetry-check
 
 # 5. Configure Environment Variables
 
-Juris-AI uses `servers/.env` for local configuration.
+Juris-AI uses `servers/backend/.env` for local configuration.
 
 Typical external services include:
 
@@ -161,7 +161,7 @@ Typical external services include:
 - PostgreSQL
 - OpenTelemetry
 
-Do not commit `servers/.env`.
+Do not commit `servers/backend/.env`.
 
 Use `.env.example` as the safe template.
 
@@ -604,7 +604,7 @@ make test-e2e
 Smoke and E2E tests need the Postgres and Redis containers running
 (`./setup.sh --install --dependency postgres --dependency redis`). They run
 on the host, so `make` points them at `localhost` (the containers' published
-ports) instead of the compose hostnames in `servers/.env` (`postgres`,
+ports) instead of the compose hostnames in `servers/backend/.env` (`postgres`,
 `redis`, `ollama`, `otel-collector`), which only resolve inside the compose
 network: `DB_HOST`, `REDIS_HOST`, `LLM_LOCAL_BASE_URL` and
 `OTEL_EXPORTER_OTLP_ENDPOINT` are all overridden (`TEST_ENV` in the
@@ -668,7 +668,7 @@ make type-check
 ```
 
 Check the layer-boundary import contracts (import-linter, configured under
-`[tool.importlinter]` in `servers/pyproject.toml`: `core` imports no other
+`[tool.importlinter]` in `servers/backend/pyproject.toml`: `core` imports no other
 layer, and `api.v1` routes don't import `agentic` directly):
 
 ```bash
@@ -689,8 +689,8 @@ make install-hooks
 # pre-commit install --hook-type pre-commit --hook-type pre-push
 ```
 
-The pre-push hook runs `make type-check` (mypy over `servers/src` and
-`servers/scripts`, the same command CI runs), so a push with type errors is
+The pre-push hook runs `make type-check` (mypy over `servers/backend/src` and
+`servers/backend/scripts`, the same command CI runs), so a push with type errors is
 refused. For an emergency push, `git push --no-verify` skips it; CI still
 runs the same check.
 
@@ -833,7 +833,7 @@ in `.env`, default `qwen3:8b`) is already present. Only wired into
 explicit setup flows like this one and `make dev`/`make
 restart-hard`, never into a plain `docker compose up`, so a routine
 restart never blocks on a multi-GB download. `setup.sh` starts Ollama
-but does not pull the model. See `servers/scripts/bash/pull_ollama_models.sh`.
+but does not pull the model. See `servers/backend/scripts/bash/pull_ollama_models.sh`.
 
 ## Step 5 — Apply database migrations
 

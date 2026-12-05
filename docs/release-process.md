@@ -62,7 +62,7 @@ rc.
 
 ### Smoke and e2e tests on develop
 
-Merges to `develop` also run `servers/tests/smoke` and `servers/tests/e2e`
+Merges to `develop` also run `servers/backend/tests/smoke` and `servers/backend/tests/e2e`
 ([`integration-tests.yaml`](../.github/workflows/integration-tests.yaml))
 against service containers matching the local stack: `pgvector/pgvector:pg16`
 with the restricted app role created by the same SQL as
@@ -81,7 +81,7 @@ merge produces the next rc.
 ### Release candidate numbers
 
 [python-semantic-release](https://python-semantic-release.readthedocs.io/)
-(config: `[tool.semantic_release]` in `servers/pyproject.toml`) reads the
+(config: `[tool.semantic_release]` in `servers/backend/pyproject.toml`) reads the
 Conventional Commits since the last release and decides **whether a release
 is pending, and its version**:
 

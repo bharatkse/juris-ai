@@ -2,11 +2,11 @@
 
 Name / behavior: $ARGUMENTS
 
-Follow `servers/src/agentic/tools/CLAUDE.md` and `.cursor/rules/agents-and-tools.mdc`. Do not invent a `dry_run()` method.
+Follow `servers/backend/src/agentic/tools/CLAUDE.md` and `.cursor/rules/agents-and-tools.mdc`. Do not invent a `dry_run()` method.
 
 ## Steps
 
-1. Add `servers/src/agentic/tools/<area>/<name>.py`:
+1. Add `servers/backend/src/agentic/tools/<area>/<name>.py`:
    - Subclass `Tool`; `name`, `description`, `params_model: ClassVar[type[ToolParams]]` (`extra="forbid"`, `frozen=True`, bounded `Field`s).
    - `__init__` takes only process-lifetime deps (`session_factory`, clients, `ApprovalTokenVerifier`). No `AsyncSession`, no ACL set.
    - `async def execute(self, *, ...) -> str`. Read `get_request_context()` here. Open DB with `async with self._session_factory()`.

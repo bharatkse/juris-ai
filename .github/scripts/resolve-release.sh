@@ -25,7 +25,7 @@ rc_tag=$(git -C "$repo_root" tag --points-at "$source_sha" --list 'v*-rc.*' | so
 
 # What semantic-release would release from this commit on main.
 git -C "$repo_root" checkout -q -B main "$source_sha"
-next=$(cd "$repo_root/servers" && semantic-release version --print 2>/dev/null)
+next=$(cd "$repo_root/servers/backend" && semantic-release version --print 2>/dev/null)
 # The last full release REACHABLE from this commit. Not semantic-release's
 # --print-last-released: that reports the newest version tag anywhere in
 # the repo, rc tags on later commits included, which made "nothing new

@@ -84,8 +84,8 @@ export SLACK_TEST_BOT_TOKEN=xoxb-...        # Bot User OAuth Token
 export SLACK_TEST_CHANNEL_ID=C0123456789    # channel details, bottom of the About panel
 ```
 
-or add the same two lines, without `export`, to `servers/.env`. That file is
-gitignored. An exported variable wins over `servers/.env`.
+or add the same two lines, without `export`, to `servers/backend/.env`. That file is
+gitignored. An exported variable wins over `servers/backend/.env`.
 
 **Never commit the token**, and don't paste it into issues, pull requests or chat.
 
@@ -117,13 +117,13 @@ never printed, only its first and last characters.
 Start (or restart) the sandbox so it picks up the token, then run the suite:
 
 ```bash
-docker compose --env-file servers/.env \
+docker compose --env-file servers/backend/.env \
   -f docker/development/docker-compose-messaging-test.yml \
   --profile messaging-test up -d --build
 make test-live-messaging    # expect 10 passed
 ```
 
-`--env-file servers/.env` lets the sandbox read the token from `servers/.env`. An
+`--env-file servers/backend/.env` lets the sandbox read the token from `servers/backend/.env`. An
 exported `SLACK_TEST_BOT_TOKEN` takes precedence.
 
 ## 10. Troubleshooting
@@ -134,7 +134,7 @@ exported `SLACK_TEST_BOT_TOKEN` takes precedence.
 | `missing_scope` | A scope was added after the app was installed | Reinstall the app (**Install App** → **Reinstall to Workspace**) |
 | `not_in_channel` | The bot wasn't invited | Run `/invite @juris-ai-test-bot` in the channel |
 | `channel_not_found` | Wrong ID, or a private channel | Use a public channel and re-check the ID (starts with `C`) |
-| Slack tests skipped | The variables aren't set in the shell running the tests (or in `servers/.env`) | Export them in the same shell, or add them to `servers/.env` |
+| Slack tests skipped | The variables aren't set in the shell running the tests (or in `servers/backend/.env`) | Export them in the same shell, or add them to `servers/backend/.env` |
 | Slack tests fail with "Slack is not configured" | The sandbox container started before the token was set | Restart it with the `up -d --build` command in step 9 |
 
 ## 11. Cleanup and security

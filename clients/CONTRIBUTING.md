@@ -2,7 +2,7 @@
 
 Each client lives in its own subdirectory here (e.g. `clients/web/`), with:
 
-- Its own dependency management, isolated from `servers/`'s Poetry
+- Its own dependency management, isolated from `servers/backend/`'s Poetry
   environment.
 - Its own Dockerfile under [`docker/clients/web/`](../docker/clients/web/)
   (Compose context is still `clients/web`); Compose lives under

@@ -13,7 +13,7 @@ services:
     restart: unless-stopped
 
     env_file:
-      - ../../servers/.env
+      - ../../servers/backend/.env
 
     environment:
       POSTGRES_USER: ${DB_USER:-juris}

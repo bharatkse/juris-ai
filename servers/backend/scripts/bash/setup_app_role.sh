@@ -32,7 +32,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-juris_ai_postgres}"
 
 # shellcheck source=/dev/null
-source "$REPO_ROOT/../docker/dependencies/init/postgres/_create_app_role.lib"
+source "$REPO_ROOT/../../docker/dependencies/init/postgres/_create_app_role.lib"
 
 if [[ ! -f "$REPO_ROOT/.env" ]]; then
     echo "error: $REPO_ROOT/.env not found. Copy env.example to .env and fill it in first." >&2

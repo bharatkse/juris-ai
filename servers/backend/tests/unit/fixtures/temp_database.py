@@ -1,7 +1,7 @@
 """
 A per-run SQLite database for the unit tests.
 
-Imported by servers/conftest.py before any application module, so it must
+Imported by servers/backend/conftest.py before any application module, so it must
 not import application code itself.
 """
 
