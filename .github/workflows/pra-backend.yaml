@@ -46,7 +46,10 @@ defaults:
 
 jobs:
   unit-tests:
-    name: Backend Unit Tests with Coverage (RAG_ENABLED=${{ matrix.rag_enabled }})
+    # Not the required check: the matrix legs' names carry the mode. The
+    # "Backend Unit Tests with Coverage" job below is the one the develop
+    # and main rulesets require.
+    name: Unit Tests (RAG_ENABLED=${{ matrix.rag_enabled }})
     runs-on: ubuntu-24.04
     # Both RAG modes are supported configurations (docs/configuration/
     # features.md): every test runs in each. Tests that need RAG are marked
@@ -128,3 +131,29 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: true
           verbose: true
+
+  # The required status check. The develop and main rulesets require
+  # "Backend Unit Tests / Backend Unit Tests with Coverage" by name; the
+  # matrix legs above report under per-mode names, so this job gives the
+  # ruleset a check that passes only when every leg passed. Without it a
+  # PR waits forever on "Expected -- waiting for status to be reported".
+  # Rename this job only together with the rulesets' required checks.
+  unit-tests-gate:
+    name: Backend Unit Tests with Coverage
+    needs: unit-tests
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions: {}
+
+    steps:
+      - name: Require every RAG mode to pass
+        env:
+          RESULT: ${{ needs.unit-tests.result }}
+        run: |
+          echo "Unit tests across RAG modes: ${RESULT}"
+          if [ "${RESULT}" != "success" ]; then
+            echo "::error::Backend unit tests did not pass in every RAG mode (${RESULT})."
+            exit 1
+          fi
