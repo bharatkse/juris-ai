@@ -13,6 +13,7 @@ from .knowledge_embedding import KnowledgeEmbedding
 from .knowledge_sources import KnowledgeSource
 from .library import Library
 from .role import PermissionModel, RoleModel
+from .system_setting import SystemSetting, SystemSettingAudit
 from .usage_record import UsageRecord
 from .usage_request_record import UsageRequestRecord
 from .user import User
@@ -35,4 +36,6 @@ __all__ = [
     "PermissionModel",
     "ComplianceLog",
     "UserMemory",
+    "SystemSetting",
+    "SystemSettingAudit",
 ]

@@ -1,0 +1,328 @@
+"""
+Runtime settings registry: every behaviour setting that can be changed
+without a redeploy, through the system_settings table.
+
+For each key: its type and validation, where its bootstrap value comes
+from (an env-backed field of Settings, whose code default applies when
+the env var isn't set), whether a change needs a restart, and its scope.
+Unknown keys are rejected. Precedence: database value, then env var,
+then code default; a key listed in RUNTIME_SETTINGS_LOCKED ignores the
+database and can't be written.
+
+Only wiring/runtime_settings.py (RuntimeSettingsService) and the admin
+settings service read or write these; feature code reads the resulting
+core.runtime_config.RuntimeConfig.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import urlparse
+
+from core.exceptions.settings import SettingNotFoundError, SettingValidationError
+from core.runtime_config import RuntimeConfig
+
+if TYPE_CHECKING:
+    from config.settings import Settings
+
+ValueType = Literal["bool", "int", "float", "string", "url", "enum", "duration"]
+Source = Literal["db", "env", "default"]
+
+# Ollama keep_alive: a duration ("30m", "1h", "90s") or a number of seconds.
+_DURATION = re.compile(r"^-?\d+(\.\d+)?(ms|s|m|h)?$")
+# Largest JSON value a write may carry (bytes of its repr).
+MAX_VALUE_CHARS = 2048
+
+
+@dataclass(frozen=True, slots=True)
+class SettingSpec:
+    key: str
+    value_type: ValueType
+    description: str
+    # The Settings section and field holding the env/code-default value.
+    section: str
+    field: str
+    # The RuntimeConfig attribute this key sets.
+    config_attr: str
+    requires_restart: bool = False
+    choices: tuple[str, ...] = ()
+    minimum: float | None = None
+    maximum: float | None = None
+    nullable: bool = False
+    is_secret: bool = False
+    scope: Literal["global"] = "global"
+
+    def bootstrap(self, settings: Settings) -> tuple[Any, Source]:
+        """The env value if the env var is set, else the code default."""
+
+        section = getattr(settings, self.section)
+        value = getattr(section, self.field)
+        source: Source = "env" if self.field in section.model_fields_set else "default"
+        return value, source
+
+    def validate(self, value: Any) -> Any:
+        """``value`` coerced to this key's type, or SettingValidationError."""
+
+        if value is None:
+            if self.nullable:
+                return None
+            return self._fail("must not be empty")
+        if len(repr(value)) > MAX_VALUE_CHARS:
+            return self._fail(f"is longer than {MAX_VALUE_CHARS} characters")
+
+        if self.value_type == "bool":
+            if not isinstance(value, bool):
+                return self._fail("must be true or false")
+            return value
+        if self.value_type in ("int", "float"):
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                return self._fail("must be a number")
+            if self.value_type == "int" and not float(value).is_integer():
+                return self._fail("must be a whole number")
+            number = int(value) if self.value_type == "int" else float(value)
+            if self.minimum is not None and number < self.minimum:
+                return self._fail(f"must be at least {self.minimum:g}")
+            if self.maximum is not None and number > self.maximum:
+                return self._fail(f"must be at most {self.maximum:g}")
+            return number
+        if not isinstance(value, str) or not value.strip():
+            return self._fail("must be a non-empty string")
+        text = value.strip()
+        if self.value_type == "enum" and text not in self.choices:
+            return self._fail(f"must be one of {', '.join(self.choices)}")
+        if self.value_type == "url":
+            parsed = urlparse(text)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                return self._fail("must be an http(s) URL with a host")
+        if self.value_type == "duration" and not _DURATION.match(text):
+            return self._fail('must be a duration like "30m", "1h" or "90s"')
+        return text
+
+    def _fail(self, reason: str) -> Any:
+        raise SettingValidationError(key=self.key, message=f"{self.key} {reason}.")
+
+
+REGISTRY: dict[str, SettingSpec] = {
+    spec.key: spec
+    for spec in (
+        SettingSpec(
+            key="rag.enabled",
+            value_type="bool",
+            description="Use retrieval over the indexed library (RAG). Off: answers are labeled general information.",
+            section="features",
+            field="RAG_ENABLED",
+            config_attr="rag_enabled",
+        ),
+        SettingSpec(
+            key="rag.preload",
+            value_type="bool",
+            description="Load the embedding and reranker models at startup when RAG is on.",
+            section="features",
+            field="RAG_PRELOAD",
+            config_attr="",
+            requires_restart=True,
+        ),
+        SettingSpec(
+            key="rag.min_rerank_score",
+            value_type="float",
+            description="Cross-encoder probability below which a retrieved passage is dropped.",
+            section="llm",
+            field="rag_min_rerank_score",
+            config_attr="rag_min_rerank_score",
+            minimum=0.0,
+            maximum=1.0,
+        ),
+        SettingSpec(
+            key="rag.rerank_max_candidates",
+            value_type="int",
+            description="Most fused candidates the cross-encoder scores per search.",
+            section="llm",
+            field="rag_rerank_candidates",
+            config_attr="rag_rerank_max_candidates",
+            minimum=1,
+            maximum=100,
+        ),
+        SettingSpec(
+            key="routing.provider",
+            value_type="enum",
+            description="Planner LLM: default (local first, then the failover provider) or local only.",
+            section="features",
+            field="ROUTING_LLM_PROVIDER",
+            config_attr="routing_provider",
+            choices=("default", "local"),
+        ),
+        SettingSpec(
+            key="routing.local_fallback_to_remote",
+            value_type="bool",
+            description="With local routing, fall back to the remote planner instead of failing.",
+            section="features",
+            field="LOCAL_ROUTING_FALLBACK_TO_REMOTE",
+            config_attr="routing_local_fallback_to_remote",
+        ),
+        SettingSpec(
+            key="llm.local.base_url",
+            value_type="url",
+            description="Ollama base URL.",
+            section="llm",
+            field="LLM_LOCAL_BASE_URL",
+            config_attr="local_base_url",
+            nullable=True,
+        ),
+        SettingSpec(
+            key="llm.local.model",
+            value_type="string",
+            description="Ollama model name.",
+            section="llm",
+            field="LLM_LOCAL_MODEL",
+            config_attr="local_model",
+        ),
+        SettingSpec(
+            key="llm.local.timeout_s",
+            value_type="float",
+            description="Most seconds one Ollama request may take.",
+            section="llm",
+            field="LLM_LOCAL_TIMEOUT_S",
+            config_attr="local_timeout_s",
+            minimum=1,
+            maximum=600,
+        ),
+        SettingSpec(
+            key="llm.local.num_ctx",
+            value_type="int",
+            description="Context window Ollama loads the model with (also used by the warm-up).",
+            section="llm",
+            field="LLM_LOCAL_NUM_CTX",
+            config_attr="local_num_ctx",
+            minimum=2048,
+            maximum=131072,
+        ),
+        SettingSpec(
+            key="llm.local.keep_alive",
+            value_type="duration",
+            description="How long Ollama keeps the model loaded after a call.",
+            section="llm",
+            field="LLM_LOCAL_KEEP_ALIVE",
+            config_attr="local_keep_alive",
+        ),
+        SettingSpec(
+            key="llm.local.think",
+            value_type="bool",
+            description="Qwen3 thinking mode for the local model.",
+            section="llm",
+            field="LLM_LOCAL_THINK",
+            config_attr="local_think",
+        ),
+        SettingSpec(
+            key="planner.timeout_s",
+            value_type="float",
+            description="Most seconds the planner's local-model call may take.",
+            section="llm",
+            field="PLANNER_TIMEOUT_S",
+            config_attr="planner_timeout_s",
+            minimum=1,
+            maximum=300,
+        ),
+    )
+}
+
+
+def spec_for(key: str) -> SettingSpec:
+    spec = REGISTRY.get(key)
+    if spec is None:
+        raise SettingNotFoundError(key=key)
+    return spec
+
+
+@dataclass(frozen=True, slots=True)
+class EffectiveSetting:
+    spec: SettingSpec
+    value: Any
+    source: Source
+    locked: bool
+    version: int = 0
+    updated_by: str | None = None
+    updated_at: Any = None
+    bootstrap_value: Any = field(default=None, compare=False)
+
+
+def resolve(
+    *,
+    settings: Settings,
+    db_values: Mapping[str, Any],
+    locked: frozenset[str],
+) -> dict[str, EffectiveSetting]:
+    """
+    Effective value and source per key: the database value unless the key
+    is locked or the stored value no longer validates (then env/default).
+    """
+
+    resolved: dict[str, EffectiveSetting] = {}
+    for key, spec in REGISTRY.items():
+        bootstrap_value, source = spec.bootstrap(settings)
+        value = bootstrap_value
+        if key in db_values and key not in locked:
+            try:
+                value = spec.validate(db_values[key])
+                source = "db"
+            except SettingValidationError:
+                value = bootstrap_value
+        resolved[key] = EffectiveSetting(
+            spec=spec,
+            value=value,
+            source=source,
+            locked=key in locked,
+            bootstrap_value=bootstrap_value,
+        )
+    return resolved
+
+
+def validate_combination(values: Mapping[str, Any], *, settings: Settings) -> None:
+    """
+    Cross-key rules on a full set of effective values. Raises
+    SettingValidationError naming the key that breaks the rule.
+    """
+
+    if values["routing.local_fallback_to_remote"] and values["routing.provider"] != "local":
+        raise SettingValidationError(
+            key="routing.local_fallback_to_remote",
+            message="routing.local_fallback_to_remote is only valid with routing.provider=local.",
+        )
+    if values["routing.local_fallback_to_remote"] and not settings.llm.PLANNER_FAILOVER_PROVIDER:
+        raise SettingValidationError(
+            key="routing.local_fallback_to_remote",
+            message="routing.local_fallback_to_remote needs PLANNER_FAILOVER_PROVIDER to be set.",
+        )
+    if values["routing.provider"] == "local" and not values["llm.local.base_url"]:
+        raise SettingValidationError(
+            key="routing.provider",
+            message="routing.provider=local needs llm.local.base_url.",
+        )
+    if values["routing.provider"] == "local" and not values["llm.local.model"]:
+        raise SettingValidationError(
+            key="routing.provider",
+            message="routing.provider=local needs llm.local.model.",
+        )
+    if not values["rag.enabled"] and not settings.llm.ALLOW_GENERAL_KNOWLEDGE:
+        raise SettingValidationError(
+            key="rag.enabled",
+            message="rag.enabled=false needs ALLOW_GENERAL_KNOWLEDGE=true.",
+        )
+
+
+def to_runtime_config(values: Mapping[str, Any]) -> RuntimeConfig:
+    """The RuntimeConfig for a full set of effective values."""
+
+    kwargs = {spec.config_attr: values[key] for key, spec in REGISTRY.items() if spec.config_attr}
+    return RuntimeConfig(**kwargs)
+
+
+def mask(spec: SettingSpec, value: Any) -> Any:
+    """What the API, logs and audit table may show of a value."""
+
+    return "********" if spec.is_secret and value is not None else value
+
+
+SnapshotProvider = Callable[[], RuntimeConfig]

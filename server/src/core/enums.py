@@ -285,6 +285,9 @@ class ActionTypeEnum(StrEnum):
     UPDATE = "update"
     DELETE = "delete"
     SEND = "send"
+    # A user permission, not an agent action: change runtime settings
+    # (system_settings, the admin settings API). Granted by the admin role.
+    MANAGE_SETTINGS = "manage_settings"
     SUBMIT = "submit"
     EXTERNAL = "external"
     AGENT_CALL = "agent_call"
