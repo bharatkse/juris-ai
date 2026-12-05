@@ -9,11 +9,11 @@ services:
   # Accessible from host as: localhost:8001
   # Accessible inside the network as: api:8000
   #
-  # Their actual endpoints are configured through server/.env.
+  # Their actual endpoints are configured through servers/.env.
   # -----------------------------------------------------
   api:
     build:
-      context: ../../server
+      context: ../../servers
       dockerfile: ../docker/server/Dockerfile
 
     container_name: juris_ai_api
@@ -23,15 +23,15 @@ services:
       - "${API_PORT:-8001}:8000"
 
     env_file:
-      - ../../server/.env
+      - ../../servers/.env
 
     environment:
       WATCHFILES_FORCE_POLLING: "true"
 
     volumes:
-      - ../../server/src:/juris_ai_server/src
-      - ../../server/.env:/juris_ai_server/.env:ro
-      - ../../server/alembic.ini:/juris_ai_server/alembic.ini:ro
+      - ../../servers/src:/juris_ai_server/src
+      - ../../servers/.env:/juris_ai_server/.env:ro
+      - ../../servers/alembic.ini:/juris_ai_server/alembic.ini:ro
 
     command: >
       poetry run uvicorn
