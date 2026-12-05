@@ -221,12 +221,12 @@ install_poetry() {
 # ============================================================================
 # The virtualenv lives at the repo root (../.venv) so the IDE, Claude hooks and
 # tooling share one environment. Poetry (in-project = true) looks for
-# server/.venv, so that path is a symlink to the root venv.
+# servers/.venv, so that path is a symlink to the root venv.
 link_root_venv() {
   local root_venv="../.venv"
 
   if [[ -d .venv && ! -L .venv ]]; then
-    warn "server/.venv is a real directory; move it aside and re-run to use the root .venv"
+    warn "servers/.venv is a real directory; move it aside and re-run to use the root .venv"
     exit 1
   fi
 
@@ -252,7 +252,7 @@ install_dependencies() {
 # ============================================================================
 # pre-commit
 # ============================================================================
-# The config lives at the repo root (this script runs from server/), so reuse
+# The config lives at the repo root (this script runs from servers/), so reuse
 # the root Makefile target. Installs the pre-commit and pre-push hooks; the
 # pre-push one runs mypy. Re-running is harmless.
 setup_precommit() {

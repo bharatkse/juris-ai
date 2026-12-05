@@ -13,7 +13,7 @@ With --suggest it also prints recommended quotas (suggest_quotas()) and,
 for the current and the suggested values, how many of those past
 requests and user-days would have gone over them.
 
-Usage (from server/, Postgres on the host):
+Usage (from servers/, Postgres on the host):
 
     DB_HOST=localhost PYTHONPATH=src poetry run python \\
         scripts/usage_percentiles.py [--days 7] [--suggest]

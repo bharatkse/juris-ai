@@ -3,7 +3,7 @@ Check the Slack test bot and channel used by the live messaging suite
 (make slack-test-check; docs/slack-test-workspace-setup.md).
 
 Reads SLACK_TEST_BOT_TOKEN and SLACK_TEST_CHANNEL_ID from the environment,
-or else from server/.env, then:
+or else from servers/.env, then:
 1. auth.test: the token works; prints the bot and workspace names.
 2. conversations.info: the channel exists and the bot can see it.
 3. chat.postMessage: posts one message tagged "[juris-ai setup check]".
@@ -66,7 +66,7 @@ def mask_token(token: str) -> str:
 def load_variables(
     *, environ: Mapping[str, str], env_file: Path = ENV_FILE
 ) -> dict[str, str | None]:
-    """The two variables from the environment, else from server/.env."""
+    """The two variables from the environment, else from servers/.env."""
 
     from_file = dotenv_values(env_file) if env_file.is_file() else {}
     return {name: environ.get(name) or from_file.get(name) for name in VARIABLES}
@@ -109,7 +109,7 @@ def run_check(*, env: Mapping[str, str | None], client: httpx.Client, out: Out =
     missing = [name for name in VARIABLES if not env.get(name)]
     if missing:
         out(f"❌ Not set: {', '.join(missing)}.")
-        out(f"   Export them, or add them to server/.env (see {GUIDE}).")
+        out(f"   Export them, or add them to servers/.env (see {GUIDE}).")
         return 1
 
     token = env["SLACK_TEST_BOT_TOKEN"] or ""

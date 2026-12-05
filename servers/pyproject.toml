@@ -388,7 +388,7 @@ build-backend = "poetry.core.masonry.api"
 # -------------------------------------------------
 # Import Linter (layer boundaries; make lint-imports)
 # -------------------------------------------------
-# Static analysis only (grimp), nothing is imported. Run from server/ with
+# Static analysis only (grimp), nothing is imported. Run from servers/ with
 # src/ on PYTHONPATH, like the rest of the tooling.
 [tool.importlinter]
 root_packages = ["core", "adapters", "agentic", "api", "application", "config", "rag", "wiring"]

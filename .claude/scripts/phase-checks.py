@@ -37,8 +37,8 @@ ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # Docs that must change in the same change as the code they describe
 SYNCED_DOCS = [
     "docs/server/architecture/api.md",
-    "server/src/agentic/orchestration/README.md",
-    "server/src/agentic/README.md",
+    "servers/src/agentic/orchestration/README.md",
+    "servers/src/agentic/README.md",
     "README.md",
 ]
 PYTEST_KINDS = ("passed", "failed", "errors", "skipped", "xfailed", "xpassed")
@@ -174,11 +174,11 @@ def main():
         if not group:
             print("- none")
     touched = {path for _, path in rows}
-    code_touched = any(p.startswith("server/src/") for _, p in code)
+    code_touched = any(p.startswith("servers/src/") for _, p in code)
     untouched = [d for d in SYNCED_DOCS if d not in touched]
     if code_touched and untouched:
         print(
-            "\nDoc-sync check: server/src changed but these weren't touched — "
+            "\nDoc-sync check: servers/src changed but these weren't touched — "
             "confirm each is still accurate: " + ", ".join(f"`{d}`" for d in untouched)
         )
 

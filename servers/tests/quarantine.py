@@ -10,7 +10,7 @@ test that needs one says so:
   runs on the local model only ("requires ROUTING_LLM_PROVIDER=default").
 
 The flags come from the same settings the app bootstraps from (env, then
-server/.env); CI runs the suite once per RAG mode.
+servers/.env); CI runs the suite once per RAG mode.
 
 ``tests/quarantine.yaml`` holds only tests that were already failing before
 the change that found them (category ``preexisting``), each with an

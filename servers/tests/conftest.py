@@ -24,7 +24,7 @@ _FLAGS = pytest.StashKey[FeatureFlags]()
 
 def _feature_flags() -> FeatureFlags:
     # The same bootstrap settings the app reads (environment, then
-    # server/.env). CI runs the suite once with RAG_ENABLED=false.
+    # servers/.env). CI runs the suite once with RAG_ENABLED=false.
     features = FeatureSettings()
     return FeatureFlags(rag_enabled=features.RAG_ENABLED, local_routing=features.local_routing)
 

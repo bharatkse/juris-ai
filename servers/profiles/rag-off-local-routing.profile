@@ -3,7 +3,7 @@
 #   make server-run-profile PROFILE=rag-off-local-routing
 # These are bootstrap values: an admin can still change each key at runtime
 # (System settings / admin settings API) unless it is listed in
-# RUNTIME_SETTINGS_LOCKED. Every variable is documented in server/env.example.
+# RUNTIME_SETTINGS_LOCKED. Every variable is documented in servers/env.example.
 RAG_ENABLED=false
 ROUTING_LLM_PROVIDER=local
 LOCAL_ROUTING_FALLBACK_TO_REMOTE=false
