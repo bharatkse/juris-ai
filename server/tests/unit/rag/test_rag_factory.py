@@ -31,12 +31,15 @@ def test_build_rag_pipeline_shares_embedding_and_vector_store(monkeypatch):
     )
     monkeypatch.setattr(
         "wiring.factories.rag.CrossEncoderReranker",
-        lambda: reranker,
+        lambda **_: reranker,
     )
 
     settings = SimpleNamespace(
         llm=SimpleNamespace(
             rag_rrf_k=60,
+            rag_rerank_candidates=8,
+            rag_rerank_passage_chars=400,
+            rag_min_rerank_score=0.3,
             rag_chunk_size=32,
         ),
         security=SimpleNamespace(
@@ -106,6 +109,9 @@ def test_build_rag_pipeline_creates_separate_keyword_store_and_reranker(
     settings = SimpleNamespace(
         llm=SimpleNamespace(
             rag_rrf_k=60,
+            rag_rerank_candidates=8,
+            rag_rerank_passage_chars=400,
+            rag_min_rerank_score=0.3,
             rag_chunk_size=32,
         ),
         security=SimpleNamespace(
@@ -120,7 +126,7 @@ def test_build_rag_pipeline_creates_separate_keyword_store_and_reranker(
     embedding_factory.assert_called_once_with()
     vector_factory.assert_called_once_with()
     keyword_factory.assert_called_once_with()
-    reranker_factory.assert_called_once_with()
+    reranker_factory.assert_called_once_with(passage_chars=400)
 
     caching_provider = pipeline.hybrid_retriever._embedding_provider
 

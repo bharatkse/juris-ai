@@ -61,7 +61,7 @@ class _Store:
 
 
 class _Reranker:
-    async def rerank(self, *, query, candidates, top_k):
+    async def rerank(self, *, query, candidates, top_k, min_relevance=0.0):
         return candidates[:top_k]
 
 
@@ -70,7 +70,11 @@ def fakes(script: ModuleType, monkeypatch: pytest.MonkeyPatch):
     def install(*, embedder_fails: bool) -> None:
         monkeypatch.setattr(script, "DATASET_PATH", DATASET)
         monkeypatch.setattr(
-            script, "Settings", lambda: SimpleNamespace(llm=SimpleNamespace(rag_rrf_k=60))
+            script,
+            "Settings",
+            lambda: SimpleNamespace(
+                llm=SimpleNamespace(rag_rrf_k=60, rag_rerank_candidates=8, rag_min_rerank_score=0.3)
+            ),
         )
         monkeypatch.setattr(script, "build_cache", lambda **_: object())
         monkeypatch.setattr(
@@ -81,7 +85,7 @@ def fakes(script: ModuleType, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(script, "build_faithfulness_backend", lambda **_: None)
         monkeypatch.setattr(script, "PgVectorStore", _Store)
         monkeypatch.setattr(script, "PostgresKeywordStore", _Store)
-        monkeypatch.setattr(script, "CrossEncoderReranker", _Reranker)
+        monkeypatch.setattr(script, "build_reranker", lambda **_: _Reranker())
 
     return install
 

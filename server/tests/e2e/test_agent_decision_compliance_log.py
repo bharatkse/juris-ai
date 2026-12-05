@@ -168,8 +168,25 @@ async def test_final_decision_records_real_evaluation_scores_in_compliance_log(
     assert payload["decision_type"] == "final"
 
 
+@pytest.fixture
+def general_knowledge_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    The library-only policy (ALLOW_GENERAL_KNOWLEDGE=false): an answer
+    without sources gets A1's corrective retrieval and then the fixed
+    "no sources" reply. Must be requested before e2e_client, whose
+    lifespan builds the executor from settings. With general knowledge
+    on, a library miss is gated as labeled general knowledge instead
+    (tests/e2e/test_chat_article21.py).
+    """
+
+    from config.settings import get_settings
+
+    monkeypatch.setattr(get_settings().llm, "ALLOW_GENERAL_KNOWLEDGE", False)
+
+
 @pytest.mark.asyncio
 async def test_answer_without_sources_is_replaced_and_logged_unverified(
+    general_knowledge_off: None,
     e2e_client: AsyncClient,
     registered_user: dict,
     conversation_id: str,

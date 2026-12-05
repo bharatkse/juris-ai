@@ -49,10 +49,9 @@ from rag.evaluation.retrieval_mode import (
 from rag.evaluation.retrieval_runner import RetrievalEvaluationRunner
 from rag.keyword_store import PostgresKeywordStore
 from rag.pgvector_store import PgVectorStore
-from rag.reranker import CrossEncoderReranker
 from wiring.factories.cache import build_cache
 from wiring.factories.evaluation import build_faithfulness_backend
-from wiring.factories.rag import build_rag_pipeline
+from wiring.factories.rag import build_rag_pipeline, build_reranker
 
 DATASET_PATH = Path("tests/datasets/rag/evaluation/legal_retrieval_gold_v2.json")
 TOP_K = 5
@@ -142,8 +141,12 @@ async def main(args: argparse.Namespace) -> int:
         embedding_provider=pipeline.embedding_provider,
         vector_store=PgVectorStore(),
         keyword_store=PostgresKeywordStore(),
-        reranker=CrossEncoderReranker(),
+        reranker=build_reranker(settings=settings),
         rrf_k=settings.llm.rag_rrf_k,
+        # The serving settings (wiring/factories/rag.py), so the gate
+        # measures what users get; override with RAG_* env vars.
+        rerank_candidates=settings.llm.rag_rerank_candidates,
+        min_rerank_score=settings.llm.rag_min_rerank_score,
     )
 
     evaluator = RetrievalEvaluator(

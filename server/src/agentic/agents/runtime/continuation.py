@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -36,17 +37,20 @@ from agentic.agents.runtime.feedback import (
     runtime_feedback,
 )
 from agentic.agents.runtime.lifecycle.termination import (
+    TURN_TIMED_OUT_MESSAGE,
     AgentExecutionStatus,
     TerminationReason,
 )
 from agentic.collaboration.bus import CollaborationBus
 from agentic.decisions.decision import AgentDecisionType
+from agentic.decisions.schemas import AgentDecision
 from agentic.evaluation.answer import (
     AnswerEvaluationResult,
     AnswerEvaluationSummary,
     AnswerEvaluator,
     AnswerQualityPolicy,
 )
+from agentic.evaluation.evidence_coverage import EvidenceCoverageJudge
 from agentic.policy.guard import AgentPolicyGuard
 from agentic.tools.result import ToolResult
 from agentic.tools.retrieval import NON_EVIDENCE_CONTENT
@@ -130,6 +134,57 @@ NO_SOURCES_ANSWER_MESSAGE = (
     "rephrasing the question or naming the specific act or section."
 )
 
+# Prefixed to an answer that is not from the indexed library. The gate
+# accepts it only when this sentence is present and the answer does not
+# invent a library citation.
+GENERAL_KNOWLEDGE_LABEL = (
+    "Not found in the indexed library; this is general information, not a cited source."
+)
+
+_SEARCH_TOOLS = frozenset({"retriever", "web_research"})
+
+# Added to the agent's context when the seed retrieval found nothing that
+# addresses the question (a runtime note: never evidence, never cited).
+LIBRARY_MISS_NOTE = (
+    "The indexed document library was searched for this question and has "
+    "no material on it. Do not search the library again for it. If the "
+    "question asks for well-established legal information, answer it "
+    "directly from general knowledge with a FINAL decision, without citing "
+    "sources, documents or section text you have not been shown; the "
+    "answer will be labeled as general information. If you can't answer "
+    "reliably, say so."
+)
+
+# Marks of a cited source in a general-knowledge answer: bracketed
+# references, a sources list, chunk ids or relevance scores copied from
+# retrieval, or claims to have read the library.
+_CITATION_PATTERN = re.compile(
+    r"\[\s*\d+\s*\]"
+    r"|\[\s*source"
+    r"|\bsources?\s*:"
+    r"|\bkchn_[0-9a-f]+"
+    r"|\(relevance="
+    r"|\baccording to the (?:retrieved|indexed|provided) "
+    r"|\bin the (?:retrieved|indexed) (?:documents?|library|passages?)"
+    # Statute-style pinpoints (section/clause/rule numbers) are library
+    # citations: on a library miss nothing supports them.
+    r"|\b(?:section|sec\.|s\.|clause|rule|regulation)\s*\d+"
+    # A claim about the user's own upload is never general knowledge.
+    r"|\b(?:uploaded|attached)\s+(?:document|file|lease|contract|agreement|pdf)",
+    re.IGNORECASE,
+)
+
+
+def _cites_sources(text: str) -> bool:
+    return _CITATION_PATTERN.search(text) is not None
+
+
+def _strip_label(text: str) -> str:
+    """The draft without GENERAL_KNOWLEDGE_LABEL, wherever the model put it."""
+
+    return text.replace(GENERAL_KNOWLEDGE_LABEL, "").strip()
+
+
 # RetrieverTool's own default; the seed is a normal first retrieval, not
 # a broadened corrective one (CORRECTIVE_RETRIEVAL_TOP_K).
 SEED_RETRIEVAL_TOP_K = 5
@@ -180,13 +235,19 @@ class AgentContinuationService:
         answer_quality_policy: AnswerQualityPolicy,
         agent_policy_guard: AgentPolicyGuard,
         compliance_log: StandaloneComplianceLogWriter,
+        no_evidence_tool_steps: int = 2,
+        evidence_coverage_judge: EvidenceCoverageJudge | None = None,
     ) -> None:
+        if no_evidence_tool_steps < 1:
+            raise ValueError("no_evidence_tool_steps must be at least 1.")
         self._tool_execution_service = tool_execution_service
         self._collaboration_bus = collaboration_bus
         self._answer_evaluator = answer_evaluator
         self._answer_quality_policy = answer_quality_policy
         self._agent_policy_guard = agent_policy_guard
         self._compliance_log = compliance_log
+        self._no_evidence_tool_steps = no_evidence_tool_steps
+        self._evidence_coverage_judge = evidence_coverage_judge
 
     async def execute(
         self,
@@ -201,8 +262,33 @@ class AgentContinuationService:
 
         result = initial_result
         tool_results: list[ToolResult] = []
+        # Consecutive search-tool steps (retriever, web_research) that
+        # found nothing usable. The seed retrieval is not counted: its
+        # miss is decided before the first reasoning call (library_miss).
+        empty_retrievals = 0
 
         while True:
+            # A reasoning call can return after the turn clock has
+            # already expired (begin_decision checks the clock after
+            # the call). The decision is then a TOOL_CALL with no
+            # action, because _handle_decision never ran. Leaving that
+            # as an empty stop makes the orchestrator report a generic
+            # tool failure. A FINAL still goes through _gate_final,
+            # which replaces an unverified answer on its own.
+            if (
+                handle.lifecycle.state.status is not AgentExecutionStatus.RUNNING
+                and handle.lifecycle.state.termination_reason is TerminationReason.PARTIAL_TIMEOUT
+                and (
+                    result.decision is None
+                    or result.decision.decision_type is not AgentDecisionType.FINAL
+                )
+            ):
+                self._answer_if_timed_out(handle)
+                return AgentContinuationResult(
+                    result=handle.terminal_result(),
+                    tool_results=tuple(tool_results),
+                )
+
             decision = result.decision
 
             if decision is None:
@@ -223,6 +309,7 @@ class AgentContinuationService:
                 step_budget = handle.lifecycle.begin_step()
 
                 if not step_budget.allowed:
+                    self._answer_if_timed_out(handle)
                     return AgentContinuationResult(
                         result=handle.terminal_result(),
                         tool_results=tuple(tool_results),
@@ -310,6 +397,28 @@ class AgentContinuationService:
                         tool_results=tuple(tool_results),
                     )
 
+                if self._search_found_nothing(tool_result):
+                    empty_retrievals += 1
+                elif tool_result.tool_name in _SEARCH_TOOLS:
+                    empty_retrievals = 0
+
+                if empty_retrievals >= self._no_evidence_tool_steps:
+                    # Stop searching: more searches of the same library
+                    # won't find what the last ones didn't. Answer once
+                    # (labeled general knowledge, or the no-sources reply).
+                    logger.info(
+                        "No evidence after consecutive searches; answering without the library.",
+                        extra={
+                            "operation": "no_evidence_exit",
+                            "execution_id": handle.request.context.execution_id,
+                            "empty_search_steps": empty_retrievals,
+                        },
+                    )
+                    return await self.answer_without_library(
+                        handle=handle,
+                        tool_results=tuple(tool_results),
+                    )
+
                 result = await handle.reason()
                 continue
 
@@ -325,6 +434,7 @@ class AgentContinuationService:
                 step_budget = handle.lifecycle.begin_step()
 
                 if not step_budget.allowed:
+                    self._answer_if_timed_out(handle)
                     return AgentContinuationResult(
                         result=handle.terminal_result(),
                         tool_results=tuple(tool_results),
@@ -372,6 +482,8 @@ class AgentContinuationService:
                     handle=handle,
                     result=result,
                 )
+                if gated is None:
+                    handle.lifecycle.complete()
                 if gated is not None:
                     if evaluation_summary is not None:
                         # The gate gave up and replaced the answer: stop
@@ -395,6 +507,37 @@ class AgentContinuationService:
                 action=result.action,
                 tool_results=tuple(tool_results),
             )
+
+    @staticmethod
+    def _answer_if_timed_out(handle: AgentExecutionHandle) -> None:
+        """
+        Put a user-facing sentence on a turn the clock ended.
+
+        begin_decision can expire the turn after the model has already
+        answered, and before any partial text was stored. Without this
+        the graph node has nothing to map and the chat falls through to
+        the generic execution-failed string.
+        """
+
+        state = handle.lifecycle.state
+        if state.termination_reason is not TerminationReason.PARTIAL_TIMEOUT:
+            return
+        if state.partial_response:
+            return
+
+        context = handle.request.context
+        logger.warning(
+            "Turn clock expired before a final answer.",
+            extra={
+                "operation": "agent_lifecycle_timeout",
+                "execution_id": context.execution_id,
+                "thread_id": context.thread_id,
+                "request_id": context.request_id,
+                "lifecycle_status": state.status.value,
+                "termination_reason": state.termination_reason.value,
+            },
+        )
+        handle.lifecycle.set_partial_response(TURN_TIMED_OUT_MESSAGE)
 
     def _retry_after_tool_failure(
         self,
@@ -791,6 +934,21 @@ class AgentContinuationService:
 
         evidence = tuple(item.content for item in self._evidence_items(handle))
 
+        if (
+            not evidence
+            and handle.evidence_coverage == "miss"
+            and self._general_knowledge_allowed(handle)
+        ):
+            # The library was searched and has nothing on this question:
+            # a corrective retrieval would find nothing again. Gate the
+            # answer as general knowledge (label, no invented citations,
+            # relevance) instead of replacing it with the no-sources reply.
+            return await self._gate_general_knowledge_final(
+                handle=handle,
+                decision=decision,
+                answer=answer,
+            )
+
         evaluation = await self._answer_evaluator.evaluate(
             question=self._request_question(handle.request),
             answer=answer,
@@ -1035,6 +1193,190 @@ class AgentContinuationService:
 
         return await handle.reason()
 
+    @staticmethod
+    def _search_found_nothing(tool_result: ToolResult) -> bool:
+        if tool_result.tool_name not in _SEARCH_TOOLS:
+            return False
+        content = (tool_result.content or "").strip()
+        return not content or content in NON_EVIDENCE_CONTENT
+
+    def library_miss(self, handle: AgentExecutionHandle) -> bool:
+        """Whether seed_evidence found nothing that addresses the question."""
+
+        return handle.evidence_coverage == "miss"
+
+    def _general_knowledge_allowed(self, handle: AgentExecutionHandle) -> bool:
+        """
+        Whether a library miss may be answered from general knowledge.
+
+        Not for a request with uploaded files: its answer has to come
+        from the document (a withheld or unreadable upload is still not
+        something general knowledge can answer about).
+        """
+
+        return self._answer_quality_policy.allow_general_knowledge and not (
+            handle.request.context.uploaded_files
+        )
+
+    def _mark_library_miss(self, handle: AgentExecutionHandle) -> None:
+        handle.evidence_coverage = "miss"
+        if not self._general_knowledge_allowed(handle):
+            return
+        handle.extend_reasoning_context(
+            context=(runtime_feedback(LIBRARY_MISS_NOTE),),
+        )
+
+    async def answer_without_library(
+        self,
+        *,
+        handle: AgentExecutionHandle,
+        tool_results: tuple[ToolResult, ...] = (),
+    ) -> AgentContinuationResult:
+        """
+        Answer once when the indexed library has nothing on the question.
+
+        With AnswerQualityPolicy.allow_general_knowledge: one draft from
+        the model's general knowledge, prefixed with
+        GENERAL_KNOWLEDGE_LABEL, accepted only if it is relevant to the
+        question and cites nothing (_gate_general_knowledge). Otherwise,
+        or when that gate rejects it, the fixed NO_SOURCES_ANSWER_MESSAGE
+        (NO_EVIDENCE). Never re-enters the tool loop.
+        """
+
+        if not self._general_knowledge_allowed(handle):
+            return self._no_sources(handle=handle, tool_results=tool_results)
+
+        question = self._request_question(handle.request)
+        draft = await handle.draft_general_knowledge(
+            question=question,
+            label=GENERAL_KNOWLEDGE_LABEL,
+        )
+
+        if draft is None:
+            # Budget, clock or provider failure: the lifecycle already
+            # holds the reason and its sentence.
+            return AgentContinuationResult(
+                result=handle.terminal_result(),
+                tool_results=tool_results,
+            )
+
+        body = _strip_label(draft)
+        relevance = await self._gate_general_knowledge(question=question, body=body)
+
+        if relevance is None:
+            return self._no_sources(handle=handle, tool_results=tool_results)
+
+        answer = f"{GENERAL_KNOWLEDGE_LABEL}\n\n{body}"
+        result = handle.accept_final(
+            answer=answer,
+            reason="indexed library has no evidence for this question",
+        )
+        return AgentContinuationResult(
+            result=result,
+            tool_results=tool_results,
+            evaluation_summary=AnswerEvaluationSummary(
+                groundedness=None,
+                relevance=relevance,
+                verified=True,
+                answer_basis="general_knowledge",
+            ),
+        )
+
+    async def _gate_general_knowledge(self, *, question: str, body: str) -> float | None:
+        """
+        The relevance of an accepted general-knowledge answer, or None.
+
+        Rejected when it cites anything (there is no library source to
+        cite, so any citation is invented), when relevance can't be
+        scored, or when it is below the policy's min_relevance. There
+        is no evidence, so groundedness is not applicable.
+        """
+
+        if not body.strip() or _cites_sources(body):
+            logger.warning(
+                "General-knowledge answer rejected: empty or cites a source.",
+                extra={"operation": "gate_general_knowledge", "reason": "citation"},
+            )
+            return None
+
+        evaluation = await self._answer_evaluator.evaluate(
+            question=question,
+            answer=body,
+            evidence=(),
+        )
+
+        if (
+            evaluation.relevance_unavailable
+            or evaluation.relevance < self._answer_quality_policy.min_relevance
+        ):
+            logger.warning(
+                "General-knowledge answer rejected: not relevant enough.",
+                extra={
+                    "operation": "gate_general_knowledge",
+                    "reason": "relevance",
+                    "relevance": evaluation.relevance,
+                    "relevance_unavailable": evaluation.relevance_unavailable,
+                },
+            )
+            return None
+
+        return evaluation.relevance
+
+    async def _gate_general_knowledge_final(
+        self,
+        *,
+        handle: AgentExecutionHandle,
+        decision: AgentDecision | None,
+        answer: str,
+    ) -> tuple[AgentExecutionResult | None, AnswerEvaluationSummary]:
+        """_gate_final's branch for a FINAL on a library miss."""
+
+        body = _strip_label(answer)
+        relevance = await self._gate_general_knowledge(
+            question=self._request_question(handle.request),
+            body=body,
+        )
+
+        if relevance is None:
+            return self._reject_no_sources(handle=handle)
+
+        labeled = f"{GENERAL_KNOWLEDGE_LABEL}\n\n{body}"
+        if decision is not None:
+            decision.final_response = labeled
+        handle.lifecycle.set_partial_response(labeled)
+        return None, AnswerEvaluationSummary(
+            groundedness=None,
+            relevance=relevance,
+            verified=True,
+            answer_basis="general_knowledge",
+        )
+
+    @staticmethod
+    def _reject_no_sources(
+        *,
+        handle: AgentExecutionHandle,
+    ) -> tuple[AgentExecutionResult, AnswerEvaluationSummary]:
+        handle.lifecycle.partial(TerminationReason.NO_EVIDENCE)
+        handle.lifecycle.set_partial_response(NO_SOURCES_ANSWER_MESSAGE)
+        return handle.terminal_result(), AnswerEvaluationSummary(
+            groundedness=None,
+            relevance=None,
+            verified=False,
+        )
+
+    def _no_sources(
+        self,
+        *,
+        handle: AgentExecutionHandle,
+        tool_results: tuple[ToolResult, ...],
+    ) -> AgentContinuationResult:
+        result, summary = self._reject_no_sources(handle=handle)
+        return AgentContinuationResult(
+            result=result,
+            tool_results=tool_results,
+            evaluation_summary=summary,
+        )
+
     async def seed_evidence(
         self,
         *,
@@ -1048,6 +1390,18 @@ class AgentContinuationService:
         Policy-checked and budgeted like any retriever call; does
         nothing when the agent may not use the retriever, the budget is
         spent, or nothing is found. Called by AgentExecutionNode.
+
+        Also decides handle.evidence_coverage: "miss" when the retrieval
+        ran and found nothing above rag_min_rerank_score, or when the
+        coverage judge says the passages don't address the question
+        (they are then not recorded as evidence); "covered" when the
+        judge agrees they do; "unknown" when retrieval couldn't run or
+        the judge couldn't decide (the normal grounded path follows).
+        On a miss the agent still reasons (a greeting, a memory question
+        or a tool request needs no library evidence), with a note that
+        the library was searched and has nothing on the question; a FINAL
+        then goes through _gate_final's general-knowledge branch instead
+        of a corrective retrieval that would find nothing again.
         """
 
         context = await self._retrieve_evidence(
@@ -1055,11 +1409,29 @@ class AgentContinuationService:
             top_k=SEED_RETRIEVAL_TOP_K,
         )
 
-        if context:
-            self._record_reasoning_context(
-                handle=handle,
-                context=context,
+        if context is None:
+            return
+
+        if not context:
+            self._mark_library_miss(handle)
+            return
+
+        covered: bool | None = None
+        if self._evidence_coverage_judge is not None:
+            covered = await self._evidence_coverage_judge.covers(
+                question=self._request_question(handle.request),
+                passages=[item.content for item in context],
             )
+
+        if covered is False:
+            self._mark_library_miss(handle)
+            return
+
+        handle.evidence_coverage = "covered" if covered else "unknown"
+        self._record_reasoning_context(
+            handle=handle,
+            context=context,
+        )
 
     async def _retrieve_evidence(
         self,

@@ -26,6 +26,7 @@ class RerankerProtocol(Protocol):
         query: str,
         candidates: list[RetrievalResult],
         top_k: int,
+        min_relevance: float = 0.0,
     ) -> list[RetrievalResult]:
         """
         Rerank retrieval candidates for the supplied query.
@@ -40,6 +41,8 @@ class RerankerProtocol(Protocol):
 
             top_k:
                 Maximum number of reranked results to return.
+            min_relevance:
+                Drop candidates whose model relevance (0-1) is below this.
 
         Returns:
             Reranked RetrievalResult objects ordered by relevance.

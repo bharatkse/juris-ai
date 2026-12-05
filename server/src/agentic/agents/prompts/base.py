@@ -124,6 +124,12 @@ class BasePromptBuilder(ABC):
             context=context,
             model=model,
             reserved_output_tokens=reserved_output_tokens,
+            segments={
+                "system": system_prompt,
+                "tools": tools_block,
+                "task": task_block,
+                "memory": memory_block,
+            },
         )
 
         if memory_block and report.available_tokens == 0:

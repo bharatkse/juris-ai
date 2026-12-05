@@ -7,6 +7,7 @@ Coordinates the AI request lifecycle.
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import AsyncGenerator, Iterator, Sequence
 from contextlib import AbstractContextManager, aclosing, nullcontext
 from typing import TYPE_CHECKING
@@ -36,6 +37,7 @@ from agentic.orchestration.schemas.response import (
     Source,
     Usage,
 )
+from agentic.orchestration.timing import TurnTimer
 from core.deadline import deadline_within
 from core.dto.agent import AgentContextDTO, AgentResponseDTO
 from core.dto.agent_action import AgentActionRequestDTO, AgentActionResponseDTO
@@ -248,6 +250,13 @@ def _build_guardrail_info(
     )
 
 
+# Termination reasons whose response is a real reply the model may see
+# again in history. Every other reason's text is a fixed stop or failure
+# sentence (TERMINATION_MESSAGES, the quality-gate replacements); None is
+# a step that never set one (older paths), treated as answered.
+_ANSWERED_REASONS = frozenset({None, "completed", "user_input_required"})
+
+
 def _to_response_metadata(
     metadata: AggregationMetadata,
 ) -> ResponseMetadata:
@@ -267,6 +276,8 @@ def _to_response_metadata(
         termination_reason=metadata.termination_reason,
         groundedness=metadata.groundedness,
         relevance=metadata.relevance,
+        answer_basis=metadata.answer_basis,
+        answered=metadata.termination_reason in _ANSWERED_REASONS,
     )
 
 
@@ -720,6 +731,8 @@ class AIOrchestrator:
             },
         )
 
+        timer = TurnTimer()
+
         with span(
             "juris_agentic.orchestration",
             attributes={
@@ -748,10 +761,11 @@ class AIOrchestrator:
                 # 1. Request-level authorization
                 # ---------------------------------------------------------
 
-                await self._authorization.authorize_request(
-                    user_id=request.user_id,
-                    message=request.message,
-                )
+                with timer.phase("authorize"):
+                    await self._authorization.authorize_request(
+                        user_id=request.user_id,
+                        message=request.message,
+                    )
 
                 log.debug(
                     "Request authorization completed.",
@@ -768,9 +782,10 @@ class AIOrchestrator:
                 # ---------------------------------------------------------
 
                 try:
-                    execution_plan = await self._planner.create_plan(
-                        context=orchestration_context,
-                    )
+                    with timer.phase("plan"):
+                        execution_plan = await self._planner.create_plan(
+                            context=orchestration_context,
+                        )
                 except PlanTooLargeError as exc:
                     return _plan_too_large_response(
                         request=request,
@@ -872,13 +887,14 @@ class AIOrchestrator:
                     # 4. Execute reasoning workflow
                     # ---------------------------------------------------------
 
-                    execution_result = await self._executor.execute(
-                        request_id=request.request_id,
-                        conversation=conversation,
-                        plan=execution_plan,
-                        context=attempt_context,
-                        action_workflow_service=action_workflow_service,
-                    )
+                    with timer.phase("execute"):
+                        execution_result = await self._executor.execute(
+                            request_id=request.request_id,
+                            conversation=conversation,
+                            plan=execution_plan,
+                            context=attempt_context,
+                            action_workflow_service=action_workflow_service,
+                        )
 
                     if execution_result.state.status is ExecutionStatusEnum.FAILED:
                         failed_steps = [
@@ -982,11 +998,15 @@ class AIOrchestrator:
                             usage=Usage(),
                             action=_to_action_request(execution_result.action),
                             approval=_to_approval_response(execution_result.approval),
+                            metadata=ResponseMetadata(
+                                answered=_awaiting_approval(execution_result),
+                            ),
                         )
 
-                    await self._validator.validate(
-                        responses=agent_responses,
-                    )
+                    with timer.phase("validate"):
+                        await self._validator.validate(
+                            responses=agent_responses,
+                        )
 
                     log.debug(
                         "Agent responses validated.",
@@ -1004,9 +1024,10 @@ class AIOrchestrator:
                     # This produces the final draft response.
                     # ---------------------------------------------------------
 
-                    aggregation_result = await self._aggregator.aggregate(
-                        responses=agent_responses,
-                    )
+                    with timer.phase("aggregate"):
+                        aggregation_result = await self._aggregator.aggregate(
+                            responses=agent_responses,
+                        )
 
                     log.debug(
                         "Agent responses aggregated.",
@@ -1049,14 +1070,15 @@ class AIOrchestrator:
                         execution_result.action
                     )
 
-                    guardrail_result = await self._guardrails.review(
-                        content=aggregation_result.response.content,
-                        evidence_text=_evidence_text(
-                            agent_responses=agent_responses,
-                            citations=aggregation_result.response.citations,
-                            sources=aggregation_result.response.sources,
-                        ),
-                    )
+                    with timer.phase("guardrails"):
+                        guardrail_result = await self._guardrails.review(
+                            content=aggregation_result.response.content,
+                            evidence_text=_evidence_text(
+                                agent_responses=agent_responses,
+                                citations=aggregation_result.response.citations,
+                                sources=aggregation_result.response.sources,
+                            ),
+                        )
 
                     if guardrail_result.action is not GuardrailActionEnum.NONE:
                         await self._compliance_log.record_guardrail_fired(
@@ -1187,6 +1209,20 @@ class AIOrchestrator:
 
                 raise
 
+            finally:
+                exc_type = sys.exc_info()[0]
+                timer.report(
+                    current_span=current_span,
+                    request_id=str(request.request_id),
+                    outcome=(
+                        "ok"
+                        if exc_type is None
+                        else "closed"
+                        if issubclass(exc_type, GeneratorExit)
+                        else exc_type.__name__
+                    ),
+                )
+
     async def _stream(
         self,
         *,
@@ -1244,6 +1280,8 @@ class AIOrchestrator:
             },
         )
 
+        timer = TurnTimer()
+
         with span(
             "juris_agentic.orchestration_stream",
             attributes={
@@ -1257,15 +1295,17 @@ class AIOrchestrator:
                     request=request,
                 )
 
-                await self._authorization.authorize_request(
-                    user_id=request.user_id,
-                    message=request.message,
-                )
+                with timer.phase("authorize"):
+                    await self._authorization.authorize_request(
+                        user_id=request.user_id,
+                        message=request.message,
+                    )
 
                 try:
-                    execution_plan = await self._planner.create_plan(
-                        context=orchestration_context,
-                    )
+                    with timer.phase("plan"):
+                        execution_plan = await self._planner.create_plan(
+                            context=orchestration_context,
+                        )
                 except PlanTooLargeError as exc:
                     plan_too_large = _plan_too_large_response(
                         request=request,
@@ -1342,13 +1382,14 @@ class AIOrchestrator:
                         )
                     )
 
-                    execution_result = await self._executor.execute(
-                        request_id=request.request_id,
-                        conversation=conversation,
-                        plan=execution_plan,
-                        context=attempt_context,
-                        action_workflow_service=action_workflow_service,
-                    )
+                    with timer.phase("execute"):
+                        execution_result = await self._executor.execute(
+                            request_id=request.request_id,
+                            conversation=conversation,
+                            plan=execution_plan,
+                            context=attempt_context,
+                            action_workflow_service=action_workflow_service,
+                        )
 
                     if execution_result.state.status is ExecutionStatusEnum.FAILED:
                         failed_steps = [
@@ -1409,6 +1450,9 @@ class AIOrchestrator:
                             usage=Usage(),
                             action=_to_action_request(execution_result.action),
                             approval=_to_approval_response(execution_result.approval),
+                            metadata=ResponseMetadata(
+                                answered=_awaiting_approval(execution_result),
+                            ),
                         )
 
                         yield OrchestratorStreamChunk(
@@ -1419,13 +1463,15 @@ class AIOrchestrator:
 
                         return
 
-                    await self._validator.validate(
-                        responses=agent_responses,
-                    )
+                    with timer.phase("validate"):
+                        await self._validator.validate(
+                            responses=agent_responses,
+                        )
 
-                    aggregation_result = await self._aggregator.aggregate(
-                        responses=agent_responses,
-                    )
+                    with timer.phase("aggregate"):
+                        aggregation_result = await self._aggregator.aggregate(
+                            responses=agent_responses,
+                        )
 
                     for agent_response in agent_responses:
                         await self._compliance_log.record_agent_decision(
@@ -1444,14 +1490,15 @@ class AIOrchestrator:
                         execution_result.action
                     )
 
-                    guardrail_result = await self._guardrails.review(
-                        content=aggregation_result.response.content,
-                        evidence_text=_evidence_text(
-                            agent_responses=agent_responses,
-                            citations=aggregation_result.response.citations,
-                            sources=aggregation_result.response.sources,
-                        ),
-                    )
+                    with timer.phase("guardrails"):
+                        guardrail_result = await self._guardrails.review(
+                            content=aggregation_result.response.content,
+                            evidence_text=_evidence_text(
+                                agent_responses=agent_responses,
+                                citations=aggregation_result.response.citations,
+                                sources=aggregation_result.response.sources,
+                            ),
+                        )
 
                     if guardrail_result.action is not GuardrailActionEnum.NONE:
                         await self._compliance_log.record_guardrail_fired(
@@ -1577,6 +1624,20 @@ class AIOrchestrator:
                 )
 
                 raise
+
+            finally:
+                exc_type = sys.exc_info()[0]
+                timer.report(
+                    current_span=current_span,
+                    request_id=str(request.request_id),
+                    outcome=(
+                        "ok"
+                        if exc_type is None
+                        else "closed"
+                        if issubclass(exc_type, GeneratorExit)
+                        else exc_type.__name__
+                    ),
+                )
 
     @staticmethod
     def _extract_agent_responses(

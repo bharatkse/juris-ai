@@ -117,6 +117,14 @@ class ResponseMetadata(BaseModel):
     groundedness: float | None = None
 
     relevance: float | None = None
+    # "library" or "general_knowledge"; None when no answer was gated.
+    answer_basis: str | None = None
+    # False when the turn produced no answer: a provider failure, a
+    # timeout, a budget stop, a quality-gate or no-sources replacement,
+    # or the orchestrator's fallback. Persisted with the assistant event
+    # (event_metadata) so ChatService leaves the turn out of the history
+    # it sends back to the model; older rows without it count as answered.
+    answered: bool = True
 
 
 class ResponsePayload(BaseModel):

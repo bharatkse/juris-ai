@@ -25,6 +25,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from agentic.agents.runtime.continuation import AgentContinuationService
+from agentic.agents.runtime.lifecycle.termination import (
+    AgentExecutionStatus,
+    TerminationReason,
+)
 from agentic.decisions.decision import AgentDecisionType
 from agentic.evaluation.answer import AnswerEvaluationSummary
 from agentic.execution.aggregation.mapper import AgentResponseMapper
@@ -43,6 +47,15 @@ if TYPE_CHECKING:
         AgentExecutionHandle,
         AgentExecutionResult,
     )
+
+
+_UNANSWERED_TERMINAL_STATUSES = frozenset(
+    {
+        AgentExecutionStatus.PARTIAL,
+        AgentExecutionStatus.FAILED,
+        AgentExecutionStatus.CANCELLED,
+    }
+)
 
 
 class AgentExecutionNode:
@@ -206,6 +219,36 @@ class AgentExecutionNode:
                         value=response,
                     ),
                 ]
+
+        # A turn the clock ended never reaches FINAL. The continuation
+        # stored TURN_TIMED_OUT_MESSAGE on the lifecycle; map it so the
+        # orchestrator does not substitute the generic tool-failure text.
+        # The same applies to a provider failure (FAILED_LLM carries a
+        # specific sentence) and every other terminal reason that never
+        # produced a FINAL: each has a message in TERMINATION_MESSAGES.
+        # FAILED_TOOL is left to the orchestrator, which knows whether a
+        # gated send was rejected, failed after approval, or a tool
+        # errored, and answers each with its own sentence.
+        terminal_state = handle.lifecycle.state
+        if (
+            "memory_updates" not in update
+            and terminal_state.status in _UNANSWERED_TERMINAL_STATUSES
+            and terminal_state.termination_reason is not TerminationReason.FAILED_TOOL
+            and isinstance(terminal_state.partial_response, str)
+            and terminal_state.partial_response
+        ):
+            mapper = AgentResponseMapper(agent_name=handle.agent_id)
+            update["memory_updates"] = [
+                ExecutionArtifactUpdate(
+                    key=step.id,
+                    value=mapper.map(
+                        state=handle.lifecycle.state,
+                        execution_id=handle.request.context.execution_id,
+                        context=handle.reasoning_context,
+                        evaluation_summary=evaluation_summary,
+                    ),
+                ),
+            ]
 
         if action is not None:
             update["action"] = action

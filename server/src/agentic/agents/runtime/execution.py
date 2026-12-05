@@ -47,6 +47,12 @@ from agentic.agents.runtime.lifecycle.guard import BudgetGuard
 from agentic.agents.runtime.lifecycle.lifecycle import AgentLifecycle
 from agentic.agents.runtime.lifecycle.state import AgentExecutionStatus, AgentState
 from agentic.agents.runtime.lifecycle.termination import (
+    FAILED_LLM_MESSAGE,
+    PROVIDER_LIMIT_MESSAGE,
+    PROVIDER_RATE_LIMITED_MESSAGE,
+    PROVIDER_TIMEOUT_MESSAGE,
+    PROVIDER_UNAVAILABLE_MESSAGE,
+    TURN_TIMED_OUT_MESSAGE,
     AgentTerminator,
     TerminationReason,
 )
@@ -71,9 +77,37 @@ from core.enums import (
     ActionTypeEnum,
     ExecutionStatusEnum,
 )
-from core.exceptions.client import ClientInvalidResponseError
+from core.exceptions.client import (
+    ClientError,
+    ClientInvalidResponseError,
+    ClientRateLimitError,
+    ClientRequestTooLargeError,
+    ClientTimeoutError,
+)
 
 logger = get_logger(__name__)
+
+
+def llm_failure_message(exc: BaseException) -> str:
+    """
+    The user-facing sentence for a reasoning call that failed.
+
+    A provider limit, a provider outage and a provider timeout need
+    different advice, so FAILED_LLM is not one generic string.
+    """
+
+    if isinstance(exc, ClientRequestTooLargeError):
+        return PROVIDER_LIMIT_MESSAGE
+    if isinstance(exc, ClientRateLimitError):
+        return PROVIDER_RATE_LIMITED_MESSAGE
+    if isinstance(exc, ClientTimeoutError | TimeoutError):
+        return PROVIDER_TIMEOUT_MESSAGE
+    if isinstance(exc, ClientInvalidResponseError):
+        return FAILED_LLM_MESSAGE
+    if isinstance(exc, ClientError):
+        return PROVIDER_UNAVAILABLE_MESSAGE
+    return FAILED_LLM_MESSAGE
+
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
@@ -165,6 +199,11 @@ class AgentExecutionHandle:
         self._attempt_count = 0
         # Every reasoning LLM call, retries and re-asks included (M1).
         self._reasoning_calls = 0
+        # Whether the seed retrieval found evidence that addresses the
+        # question: "unknown" until AgentContinuationService.seed_evidence
+        # decides, then "covered" or "miss" (no evidence, or the coverage
+        # judge said the passages don't address it).
+        self.evidence_coverage: str = "unknown"
         self._last_decision: AgentDecision | None = None
         self._closed = False
         self._reasoning_context = reasoning_context
@@ -296,8 +335,26 @@ class AgentExecutionHandle:
         try:
             return await self._execute_reasoning_attempt()
 
+        except asyncio.CancelledError:
+            self._lifecycle.cancel()
+            raise
+
         except _AgentReasoningFailure as failure:
             exc = failure.cause
+
+            # The provider call was cut off because the turn clock ran
+            # out (LLMClient waits only for remaining_seconds()). That
+            # is a partial timeout, not an LLM failure: failing it
+            # drops the turn into the generic execution-failed string.
+            if isinstance(exc, TimeoutError | ClientTimeoutError) and (
+                not self._lifecycle.check_time().allowed
+            ):
+                self._lifecycle.partial(TerminationReason.PARTIAL_TIMEOUT)
+                if not self.state.partial_response:
+                    self._lifecycle.set_partial_response(TURN_TIMED_OUT_MESSAGE)
+                self._closed = True
+                return self._build_partial_result()
+
             retryable = self._retry_classifier.is_retryable(
                 error=exc,
             )
@@ -372,6 +429,9 @@ class AgentExecutionHandle:
                 exc_info=True,
             )
 
+            if not self.state.partial_response:
+                self._lifecycle.set_partial_response(llm_failure_message(exc))
+
             self._lifecycle.fail(
                 TerminationReason.FAILED_LLM,
             )
@@ -426,6 +486,84 @@ class AgentExecutionHandle:
                 started_at=self._started_at,
                 completed_at=datetime.now(UTC),
             )
+
+    async def draft_general_knowledge(
+        self,
+        *,
+        question: str,
+        label: str,
+    ) -> str | None:
+        """
+        One general-knowledge draft, under the same budgets as reason().
+
+        Uses a step and an iteration and runs within the turn's time
+        left. Returns None when the lifecycle refused it or the call
+        failed; the lifecycle then holds the terminal reason and its
+        user-facing sentence (a timeout is PARTIAL_TIMEOUT, any other
+        failure FAILED_LLM with the provider-specific message).
+        """
+
+        if self._closed or self._lifecycle.state.status is not AgentExecutionStatus.RUNNING:
+            return None
+
+        for check in (self._lifecycle.begin_step, self._lifecycle.begin_iteration):
+            if not check().allowed:
+                self._closed = True
+                return None
+
+        turn_elapsed = (datetime.now(UTC) - self.state.started_at).total_seconds()
+        turn_remaining = self.state.budget.max_execution_time_seconds - turn_elapsed
+
+        self._reasoning_calls += 1
+        try:
+            with deadline_within(max(turn_remaining, 0.0)):
+                return await self._agent.draft_general_knowledge(
+                    question=question,
+                    label=label,
+                )
+        except asyncio.CancelledError:
+            self._lifecycle.cancel()
+            raise
+        except Exception as exc:
+            logger.error(
+                "General-knowledge draft failed.",
+                extra={
+                    "operation": "agent_general_knowledge",
+                    "execution_id": self._request.context.execution_id,
+                    "agent_id": self._agent_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            if isinstance(exc, TimeoutError | ClientTimeoutError) and (
+                not self._lifecycle.check_time().allowed
+            ):
+                self._lifecycle.partial(TerminationReason.PARTIAL_TIMEOUT)
+            else:
+                if not self.state.partial_response:
+                    self._lifecycle.set_partial_response(llm_failure_message(exc))
+                self._lifecycle.fail(TerminationReason.FAILED_LLM)
+            self._closed = True
+            return None
+
+    def accept_final(self, *, answer: str, reason: str) -> AgentExecutionResult:
+        """
+        Record a FINAL the runtime has already gated, and complete.
+
+        For answers produced outside reason() (the general-knowledge
+        path): the decision is recorded like a model FINAL so the graph
+        node maps it, and the lifecycle ends COMPLETED.
+        """
+
+        decision = AgentDecision(
+            decision_type=AgentDecisionType.FINAL,
+            final_response=answer,
+            reason=reason,
+        )
+        self._last_decision = decision
+        result = self._handle_decision(decision=decision)
+        self._lifecycle.complete()
+        self._closed = True
+        return result
 
     def _retry_time_left(self) -> float:
         """
@@ -594,6 +732,7 @@ class AgentExecutionHandle:
             AgentExecutionStatus.COMPLETED,
             AgentExecutionStatus.FAILED,
             AgentExecutionStatus.PARTIAL,
+            AgentExecutionStatus.CANCELLED,
         }:
             self._closed = True
 

@@ -12,6 +12,7 @@ class AgentExecutionStatus(StrEnum):
     COMPLETED = "completed"
     PARTIAL = "partial"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class TerminationReason(StrEnum):
@@ -45,6 +46,75 @@ class TerminationReason(StrEnum):
     FAILED_POLICY = "failed_policy"
 
     USER_INPUT_REQUIRED = "user_input_required"
+    CANCELLED = "cancelled"
+
+
+# Reasons the answer gate applies when it replaces the response with a
+# fixed sentence; they may relabel an existing PARTIAL stop.
+GATE_REPLACEMENT_REASONS = frozenset(
+    {TerminationReason.QUALITY_GATE_EXHAUSTED, TerminationReason.NO_EVIDENCE}
+)
+
+# Shown when the turn clock expires before a FINAL answer is accepted.
+# Fixed text, like the quality-gate messages: the model may have proposed
+# another tool call, but that call is not run once the clock is up.
+TURN_TIMED_OUT_MESSAGE = (
+    "I ran out of time while gathering sources for this question, so I "
+    "can't give a grounded answer. Please try again."
+)
+
+PROVIDER_LIMIT_MESSAGE = (
+    "This request is larger than the model provider allows, so I couldn't "
+    "finish it. Please ask a shorter question or start a new conversation."
+)
+
+PROVIDER_UNAVAILABLE_MESSAGE = (
+    "The model provider is unavailable right now, so I couldn't finish "
+    "this answer. Please try again."
+)
+
+PROVIDER_RATE_LIMITED_MESSAGE = (
+    "The model provider's usage limit was reached, so I couldn't finish this "
+    "answer. Please try again in a minute."
+)
+
+PROVIDER_TIMEOUT_MESSAGE = (
+    "The model provider took too long to respond, so I couldn't finish this "
+    "answer. Please try again."
+)
+
+FAILED_LLM_MESSAGE = "The model couldn't produce an answer for this question. Please try again."
+
+
+TERMINATION_MESSAGES: dict[TerminationReason, str] = {
+    TerminationReason.COMPLETED: "",
+    TerminationReason.PARTIAL_MAX_ITERATIONS: "I stopped because this question took too many steps. Please narrow it and try again.",
+    TerminationReason.PARTIAL_MAX_TOOL_CALLS: "I stopped because I had already used every search this turn allows.",
+    TerminationReason.PARTIAL_MAX_AGENT_HOPS: "I stopped because the question was handed between agents too many times.",
+    TerminationReason.PARTIAL_MAX_TOTAL_STEPS: "I stopped because this turn reached its step limit.",
+    TerminationReason.PARTIAL_MAX_DECISIONS: "I stopped because this turn reached its decision limit.",
+    TerminationReason.PARTIAL_MAX_EVIDENCE_ITEMS: "I stopped because the retrieved material no longer fits in this turn.",
+    TerminationReason.PARTIAL_MAX_CONTEXT_ITEMS: "I stopped because the working context for this turn is full.",
+    TerminationReason.PARTIAL_MAX_TOOL_RESULTS: "I stopped because this turn already has as many tool results as it can keep.",
+    TerminationReason.PARTIAL_TIMEOUT: TURN_TIMED_OUT_MESSAGE,
+    TerminationReason.PARTIAL_REPEATED_ACTION: "I stopped because the same step was repeating without new information.",
+    TerminationReason.PARTIAL_REJECTED_DECISION_LIMIT: "I stopped because several proposed steps were rejected.",
+    TerminationReason.PARTIAL_NO_PROGRESS: "I stopped because further steps were not adding anything new.",
+    TerminationReason.QUALITY_GATE_EXHAUSTED: "I couldn't verify that answer against the sources I found.",
+    TerminationReason.NO_EVIDENCE: "I couldn't find this in the indexed library, so I don't have a sourced answer.",
+    TerminationReason.FAILED_TOOL: "A tool I needed for this answer failed. Please try again.",
+    TerminationReason.FAILED_LLM: FAILED_LLM_MESSAGE,
+    TerminationReason.FAILED_VALIDATION: "I couldn't turn the model's reply into a valid next step. Please try again.",
+    TerminationReason.FAILED_POLICY: "I can't take that step with the access this request has.",
+    TerminationReason.USER_INPUT_REQUIRED: "I need a bit more from you before I can answer.",
+    TerminationReason.CANCELLED: "This answer was cancelled before it finished.",
+}
+
+
+def message_for(reason: TerminationReason) -> str:
+    """The user-facing sentence for one termination reason."""
+
+    return TERMINATION_MESSAGES[reason]
 
 
 class AgentTerminator:
@@ -54,11 +124,17 @@ class AgentTerminator:
     AgentTerminator is stateless and never retains AgentState.
     """
 
+    @staticmethod
+    def _terminal(state: AgentState) -> bool:
+        return state.status is not AgentExecutionStatus.RUNNING
+
     def complete(
         self,
         *,
         state: AgentState,
     ) -> AgentState:
+        if self._terminal(state):
+            return state
         state.status = AgentExecutionStatus.COMPLETED
         state.termination_reason = TerminationReason.COMPLETED
         return state
@@ -69,6 +145,15 @@ class AgentTerminator:
         state: AgentState,
         reason: TerminationReason,
     ) -> AgentState:
+        if self._terminal(state):
+            # Status never changes once terminal. The one exception is
+            # the reason of a PARTIAL stop whose text the answer gate
+            # then replaced (S5/A1): the replacement reason says why the
+            # user sees the fixed sentence, so it wins over the budget
+            # stop that ended the retry.
+            if state.status is AgentExecutionStatus.PARTIAL and reason in GATE_REPLACEMENT_REASONS:
+                state.termination_reason = reason
+            return state
         state.status = AgentExecutionStatus.PARTIAL
         state.termination_reason = reason
         return state
@@ -79,8 +164,21 @@ class AgentTerminator:
         state: AgentState,
         reason: TerminationReason,
     ) -> AgentState:
+        if self._terminal(state):
+            return state
         state.status = AgentExecutionStatus.FAILED
         state.termination_reason = reason
+        return state
+
+    def cancel(
+        self,
+        *,
+        state: AgentState,
+    ) -> AgentState:
+        if self._terminal(state):
+            return state
+        state.status = AgentExecutionStatus.CANCELLED
+        state.termination_reason = TerminationReason.CANCELLED
         return state
 
     def user_input_required(
@@ -88,6 +186,8 @@ class AgentTerminator:
         *,
         state: AgentState,
     ) -> AgentState:
+        if self._terminal(state):
+            return state
         state.status = AgentExecutionStatus.PARTIAL
         state.termination_reason = TerminationReason.USER_INPUT_REQUIRED
         return state

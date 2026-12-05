@@ -13,6 +13,7 @@ from agentic.agents.runtime.delegation import DelegatedAgentRunner
 from agentic.agents.runtime.retry import RetryClassifier
 from agentic.collaboration.bus import CollaborationBus
 from agentic.evaluation.answer import AnswerEvaluator, AnswerQualityPolicy
+from agentic.evaluation.evidence_coverage import EvidenceCoverageJudge
 from agentic.evaluation.similarity import EmbeddingSimilarity
 from agentic.execution.config import (
     ExecutionRetryPolicy,
@@ -29,7 +30,7 @@ from agentic.tools.library.parser import ParserTool
 from agentic.tools.runtime.invocation import ToolExecutionService
 from core.exceptions.client import ClientInvalidResponseError
 from wiring.containers import ClientContainer, RegistryContainer
-from wiring.factories.evaluation import build_faithfulness_backend
+from wiring.factories.evaluation import build_faithfulness_backend, build_llm_judge
 
 if TYPE_CHECKING:
     from application.services.compliance_log import StandaloneComplianceLogWriter
@@ -102,7 +103,10 @@ def create_executor(
     # Both agents (legal, contract) answer legal questions, which must be
     # grounded in retrieved sources (A1). enforce_citations stays False
     # until the citation thresholds can be calibrated (K14).
-    answer_quality_policy = AnswerQualityPolicy(require_evidence=True)
+    answer_quality_policy = AnswerQualityPolicy(
+        require_evidence=True,
+        allow_general_knowledge=settings.llm.ALLOW_GENERAL_KNOWLEDGE,
+    )
 
     graph_factory = ExecutionGraphFactory(
         builder=graph_builder,
@@ -118,6 +122,18 @@ def create_executor(
         answer_quality_policy=answer_quality_policy,
         checkpointer=checkpointer,
         compliance_log=compliance_log,
+        no_evidence_tool_steps=settings.llm.NO_EVIDENCE_TOOL_STEPS,
+        # One judge-model call after the seed retrieval: retrieval
+        # scores can't tell an off-corpus question from a covered one
+        # on this corpus (see agentic/evaluation/evidence_coverage.py).
+        # Same cached, temperature-0 judge as the answer gate.
+        evidence_coverage_judge=EvidenceCoverageJudge(
+            judge=build_llm_judge(
+                settings=settings,
+                cache=clients.cache,
+                llm_resolver=clients.llm_resolver,
+            ),
+        ),
     )
 
     # A delegated agent's turn runs on the same runtime as a plan step:

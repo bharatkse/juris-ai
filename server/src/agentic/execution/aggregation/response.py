@@ -136,10 +136,20 @@ class ResponseAggregator(BaseAggregator):
             None,
         )
 
+        answer_basis = next(
+            (
+                response.metadata.get("answer_basis")
+                for response in responses
+                if response.metadata.get("answer_basis") is not None
+            ),
+            None,
+        )
+
         return AggregationMetadata(
             agents=agents,
             merged_responses=len(responses),
             termination_reason=termination_reason,
             groundedness=groundedness,
             relevance=relevance,
+            answer_basis=answer_basis,
         )

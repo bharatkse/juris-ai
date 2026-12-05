@@ -20,6 +20,7 @@ services up -- `./setup.sh --install --dependency postgres
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
@@ -70,6 +71,11 @@ class LLMStub:
     # Make the stubbed groundedness judge fail the way it does when its
     # provider is down (recorded as an outage, no score).
     groundedness_provider_down: bool = False
+    # The evidence-coverage judge's verdict after the seed retrieval
+    # (agentic/evaluation/evidence_coverage.py): True keeps the grounded
+    # path, False sends the turn to the no-library answer.
+    coverage: bool = True
+    coverage_calls: int = 0
     unexpected_calls: list[str] = field(default_factory=list)
 
 
@@ -98,6 +104,10 @@ def hermetic_llm(monkeypatch: pytest.MonkeyPatch) -> Iterator[LLMStub]:
       ``LLMStub.groundedness_provider_down``. It only runs when there is
       evidence to check an answer against (see the statute_evidence
       fixture).
+    - The evidence-coverage judge (the executor factory's
+      build_llm_judge) is replaced by a stub answering
+      ``LLMStub.coverage``. It only runs when the seed retrieval found
+      something.
     - Any other LLMClient.generate() call (generate_structured() goes
       through it too) is recorded and fails the test at teardown, so a
       new unmocked LLM dependency shows up as exactly that instead of as
@@ -150,6 +160,16 @@ def hermetic_llm(monkeypatch: pytest.MonkeyPatch) -> Iterator[LLMStub]:
         "wiring.factories.executor.build_faithfulness_backend",
         lambda **_kwargs: StubFaithfulnessBackend(),
     )
+
+    def stub_coverage_judge(**_kwargs):
+        async def judge(prompt: str) -> str:
+            stub.coverage_calls += 1
+            assert "<passages>" in prompt, "not an evidence-coverage judge prompt"
+            return json.dumps({"covered": stub.coverage, "reason": "e2e stub"})
+
+        return judge
+
+    monkeypatch.setattr("wiring.factories.executor.build_llm_judge", stub_coverage_judge)
     monkeypatch.setattr(LLMClient, "generate", unexpected_generate)
 
     async def no_warm_up(self: LLMClient) -> None:

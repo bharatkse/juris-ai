@@ -71,6 +71,7 @@ class AgentResponseMapper:
             metadata["groundedness"] = evaluation_summary.groundedness
             metadata["relevance"] = evaluation_summary.relevance
             metadata["answer_verified"] = evaluation_summary.verified
+            metadata["answer_basis"] = evaluation_summary.answer_basis
 
         # Full, untruncated retrieved-evidence text -- the same
         # evidence _gate_final actually evaluated the answer against

@@ -18,7 +18,12 @@ if TYPE_CHECKING:
 
 
 def build_searxng_client(*, settings: Settings) -> SearxngClient:
-    return SearxngClient(base_url=settings.llm.SEARXNG_BASE_URL)
+    return SearxngClient(
+        base_url=settings.llm.SEARXNG_BASE_URL,
+        timeout_seconds=settings.llm.SEARXNG_TIMEOUT_S,
+        circuit_failures=settings.llm.SEARXNG_CIRCUIT_FAILURES,
+        circuit_open_seconds=settings.llm.SEARXNG_CIRCUIT_OPEN_S,
+    )
 
 
 def build_content_fetcher(*, settings: Settings) -> ContentFetcher:

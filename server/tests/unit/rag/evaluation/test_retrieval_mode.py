@@ -80,7 +80,7 @@ class _Reranker:
         self.fails = fails
         self.calls = 0
 
-    async def rerank(self, *, query, candidates, top_k):
+    async def rerank(self, *, query, candidates, top_k, min_relevance=0.0):
         self.calls += 1
         if self.fails:
             raise RuntimeError("reranker model unavailable")

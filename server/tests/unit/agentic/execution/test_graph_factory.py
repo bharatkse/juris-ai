@@ -88,6 +88,8 @@ def test_create_builds_agent_node_and_compiles_graph() -> None:
         answer_quality_policy=answer_quality_policy,
         agent_policy_guard=agent_policy_guard,
         compliance_log=factory._compliance_log,
+        no_evidence_tool_steps=2,
+        evidence_coverage_judge=None,
     )
 
     node_cls.assert_called_once_with(

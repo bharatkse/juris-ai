@@ -5,6 +5,8 @@ LLM-backed execution plan generator.
 from __future__ import annotations
 
 import asyncio
+import time
+from collections.abc import Callable
 from dataclasses import replace
 
 from langsmith import traceable
@@ -62,9 +64,23 @@ class LLMPlanGenerator:
         fallback_llm_client: LLMClient | None = None,
         min_fallback_seconds: float = DEFAULT_MIN_FALLBACK_SECONDS,
         unavailable_retry_after_seconds: int = DEFAULT_UNAVAILABLE_RETRY_AFTER_SECONDS,
+        circuit_failures: int | None = None,
+        circuit_open_seconds: float = 300.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be greater than zero.")
+
+        # Local-model circuit breaker (settings.llm.PLANNER_CIRCUIT_*):
+        # after circuit_failures consecutive primary failures, plans go
+        # straight to the failover client for circuit_open_seconds, so a
+        # down or overloaded Ollama doesn't cost every request
+        # PLANNER_TIMEOUT_S. None: no breaker. Only with a failover client.
+        self._circuit_failures = circuit_failures
+        self._circuit_open_seconds = circuit_open_seconds
+        self._clock = clock
+        self._primary_failures = 0
+        self._circuit_open_until = 0.0
 
         self._llm = llm_client
         # Asked once when the primary (local) call times out or fails
@@ -158,9 +174,26 @@ class LLMPlanGenerator:
 
         timeout = self._bounded(self._timeout_seconds)
 
+        if self._fallback_llm is not None and self._circuit_open():
+            log.info(
+                "Planner skips the local model: its circuit is open.",
+                extra={
+                    "operation": "generate_plan",
+                    "open_for_seconds": round(self._circuit_open_until - self._clock(), 1),
+                },
+            )
+            return await self._generate_on_fallback(
+                self._fallback_llm,
+                llm_request,
+                reason="circuit_open",
+                primary_timeout=0.0,
+                primary_timed_out=False,
+            )
+
         try:
-            return await self._generate_bounded(self._llm, llm_request, timeout)
+            response = await self._generate_bounded(self._llm, llm_request, timeout)
         except (TimeoutError, ClientError) as exc:
+            self._record_primary_failure()
             if self._fallback_llm is None:
                 if isinstance(exc, TimeoutError):
                     log.warning(
@@ -180,6 +213,27 @@ class LLMPlanGenerator:
                 reason=type(exc).__name__,
                 primary_timeout=timeout,
                 primary_timed_out=isinstance(exc, TimeoutError),
+            )
+
+        self._primary_failures = 0
+        return response
+
+    def _circuit_open(self) -> bool:
+        return self._circuit_failures is not None and self._clock() < self._circuit_open_until
+
+    def _record_primary_failure(self) -> None:
+        if self._circuit_failures is None:
+            return
+        self._primary_failures += 1
+        if self._primary_failures >= self._circuit_failures:
+            self._circuit_open_until = self._clock() + self._circuit_open_seconds
+            self._primary_failures = 0
+            log.warning(
+                "Planner local-model circuit opened.",
+                extra={
+                    "operation": "generate_plan",
+                    "open_seconds": self._circuit_open_seconds,
+                },
             )
 
     async def _generate_on_fallback(

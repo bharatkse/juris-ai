@@ -27,7 +27,9 @@ from agentic.agents.prompts.token_budget import (
     FIXED_SAFETY_MARGIN_TOKENS,
     context_window_for,
     estimate_tokens,
+    install_model_budgets,
 )
+from config.model_budget import merge_budget_overrides
 from core.dto.clients.llm import LLMRequestDTO
 from core.dto.inference import InferencePolicy
 from core.enums import LLMProviderEnum
@@ -47,7 +49,15 @@ def register_agents(
     Create and register all runtime agents in the AgentRegistry.
 
     Agent instances themselves remain stateless.
+
+    Per-model token budgets (window, request cap, output reserve) are
+    installed here from LLM_MODEL_BUDGETS over the config defaults, so
+    every prompt the agents build is fitted to the account's real
+    per-request cap (8000 tokens for Groq on-demand), not the model's
+    131072-token window.
     """
+    install_model_budgets(merge_budget_overrides(settings.llm.LLM_MODEL_BUDGETS))
+
     inference_policy = InferencePolicy(
         default_temperature=settings.llm.LLM_TEMPERATURE,
         default_top_p=settings.llm.LLM_TOP_P,

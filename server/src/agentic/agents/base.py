@@ -8,20 +8,32 @@ translation.
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import ClassVar
 
 from adapters.clients.llm.base import LLMClient
+from adapters.observability.logger import get_logger
 from agentic.agents.prompts.base import BasePromptBuilder
-from agentic.agents.prompts.token_budget import DEFAULT_RESERVED_OUTPUT_TOKENS
+from agentic.agents.prompts.token_budget import (
+    DEFAULT_RESERVED_OUTPUT_TOKENS,
+    estimate_tokens,
+    limits_for,
+    request_cap_override,
+)
 from agentic.decisions.schemas import AgentDecision, decision_json_schema
+from core.deadline import remaining_seconds
 from core.dto.agent import (
     AgentMetadataDTO,
     AgentRequestDTO,
 )
-from core.dto.clients.llm import LLMRequestDTO
+from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
 from core.dto.inference import InferencePolicy, LLMTask
 from core.dto.tool import RetrievedContentDTO
+from core.enums import MessageRoleEnum
+from core.exceptions.client import ClientRequestTooLargeError
+
+logger = get_logger(__name__)
 
 
 class BaseAgent:
@@ -79,11 +91,82 @@ class BaseAgent:
         Structured decision inference uses the low-temperature TOOL_CALL
         task profile to make the decision generation deterministic.
         """
+        llm_request = self._decision_request(request=request, context=context)
+
+        try:
+            return await self._llm.generate_structured(
+                request=llm_request,
+                response_model=AgentDecision,
+            )
+        except ClientRequestTooLargeError as exc:
+            # The provider counted more tokens than our estimate allowed
+            # (cl100k is an approximation). Shrink once by the measured
+            # overshoot and retry, if the turn has time for it; a second
+            # 413 is raised as a typed error.
+            left = remaining_seconds()
+            if request_cap_override.get() is not None or (left is not None and left < 2):
+                raise
+            tighter = self._tighter_cap(exc)
+            logger.warning(
+                "Provider rejected the request as too large; retrying once smaller.",
+                extra={
+                    "operation": "agent_request_too_large",
+                    "model": self._llm.model,
+                    "requested_tokens": exc.requested,
+                    "limit_tokens": exc.limit,
+                    "retry_request_cap": tighter,
+                },
+            )
+            token = request_cap_override.set(tighter)
+            try:
+                return await self._llm.generate_structured(
+                    request=self._decision_request(request=request, context=context),
+                    response_model=AgentDecision,
+                )
+            finally:
+                request_cap_override.reset(token)
+
+    def _tighter_cap(self, exc: ClientRequestTooLargeError) -> int:
+        """
+        A request cap below what the provider just rejected.
+
+        With both numbers from the 413 message, scale this model's cap
+        by limit/requested and take 10% more off; without them, 75%.
+        """
+
+        cap = limits_for(self._llm.model).max_request_tokens
+        if exc.requested and exc.limit and exc.requested > 0:
+            scaled = int(cap * (exc.limit / exc.requested) * 0.9)
+        else:
+            scaled = int(cap * 0.75)
+        return max(min(scaled, cap - 256), 1_024)
+
+    def _decision_request(
+        self,
+        *,
+        request: AgentRequestDTO,
+        context: tuple[RetrievedContentDTO, ...],
+    ) -> LLMRequestDTO:
+        """
+        The structured-decision request, fitted to the model's budget.
+
+        The response schema is sent with every structured call and
+        counted by the provider, so its tokens are reserved alongside
+        the output tokens. max_tokens is always sent (the model
+        budget's max_output_tokens when the policy sets none): a
+        provider that counts the requested completion against its
+        per-request cap then counts what was reserved here.
+        """
+
+        limits = limits_for(self._llm.model)
+        schema_tokens = estimate_tokens(json.dumps(AgentDecision.model_json_schema()))
+        output_tokens = min(self._reserved_output_tokens(), limits.max_output_tokens)
+
         llm_request = self._prompt_builder.build(
             request=request,
             context=context,
             model=self._llm.model,
-            reserved_output_tokens=self._reserved_output_tokens(),
+            reserved_output_tokens=output_tokens + schema_tokens,
         )
 
         llm_request = self._apply_inference(
@@ -92,20 +175,62 @@ class BaseAgent:
             structured_output=True,
         )
 
+        if llm_request.inference.max_output_tokens is None:
+            llm_request = replace(
+                llm_request,
+                inference=replace(llm_request.inference, max_output_tokens=output_tokens),
+            )
+
         # The decision schema names only this agent's tools. A provider
         # that decodes against it (Ollama, e.g. on failover) can't produce
         # any other tool; Groq is sent AgentDecision's own schema.
-        llm_request = replace(
+        return replace(
             llm_request,
             response_schema=decision_json_schema(
                 tool_names=[spec.name for spec in request.tool_catalog],
             ),
         )
 
-        return await self._llm.generate_structured(
-            request=llm_request,
-            response_model=AgentDecision,
+    async def draft_general_knowledge(self, *, question: str, label: str) -> str:
+        """
+        One plain answer when the indexed library has nothing to cite.
+
+        Called only by the runtime's no-evidence path; the answer is
+        then gated like any FINAL (relevance, no invented citations).
+        """
+
+        limits = limits_for(self._llm.model)
+        request = LLMRequestDTO(
+            messages=(
+                LLMMessageDTO(
+                    role=MessageRoleEnum.SYSTEM,
+                    content=(
+                        "You are a legal information assistant. The user's question "
+                        "is not covered by the indexed document library, so answer "
+                        "briefly (at most about 200 words) from well-established "
+                        "general knowledge. Begin with this sentence exactly: "
+                        f"{label} Do not cite sources, documents, page numbers, "
+                        "or bracketed references, and do not quote any document "
+                        "verbatim. If you are not confident of the answer, say so."
+                    ),
+                ),
+                LLMMessageDTO(role=MessageRoleEnum.USER, content=question),
+            ),
         )
+        llm_request = self._apply_inference(
+            request=request,
+            task=LLMTask.FACTUAL_ANSWER,
+            structured_output=False,
+        )
+        if llm_request.inference.max_output_tokens is None:
+            llm_request = replace(
+                llm_request,
+                inference=replace(
+                    llm_request.inference, max_output_tokens=limits.max_output_tokens
+                ),
+            )
+        response = await self._llm.generate(request=llm_request)
+        return response.content.strip()
 
     def _reserved_output_tokens(self) -> int:
         """

@@ -56,6 +56,17 @@ class RAGPipeline:
     embedding_provider: EmbeddingProviderProtocol
 
 
+def build_reranker(*, settings: Settings) -> CrossEncoderReranker:
+    """
+    The cross-encoder as configured for serving, shared with the
+    retrieval evaluation so the eval gates measure the same settings.
+    """
+
+    return CrossEncoderReranker(
+        passage_chars=settings.llm.rag_rerank_passage_chars,
+    )
+
+
 def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeline:
     # Built ONCE, shared by both the retriever and the indexer below.
     # Wrapped with the shared cache here, before being handed to
@@ -74,8 +85,10 @@ def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeli
         embedding_provider=embedding_provider,
         vector_store=vector_store,
         keyword_store=PostgresKeywordStore(),
-        reranker=CrossEncoderReranker(),
+        reranker=build_reranker(settings=settings),
         rrf_k=settings.llm.rag_rrf_k,
+        rerank_candidates=settings.llm.rag_rerank_candidates,
+        min_rerank_score=settings.llm.rag_min_rerank_score,
     )
 
     rag_indexer = RAGIndexer(

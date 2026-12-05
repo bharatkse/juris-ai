@@ -99,6 +99,30 @@ class ClientProviderError(ClientError):
     default_message = "The external service returned an unexpected error."
 
 
+class ClientRequestTooLargeError(ClientProviderError):
+    """
+    The provider rejected the request because it exceeds the token cap.
+
+    ``requested`` and ``limit`` are parsed from the provider message when
+    it includes them (Groq 413 TPM). Both stay None when it doesn't.
+    """
+
+    status_code = HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    error_code = "CLIENT_REQUEST_TOO_LARGE"
+    default_message = "The request is larger than the model provider allows."
+
+    def __init__(
+        self,
+        *,
+        requested: int | None = None,
+        limit: int | None = None,
+        message: str | None = None,
+    ) -> None:
+        self.requested = requested
+        self.limit = limit
+        super().__init__(message=message or self.default_message)
+
+
 class ClientServiceUnavailableError(ClientProviderError):
     """
     The external service failed on its side (HTTP 5xx).
