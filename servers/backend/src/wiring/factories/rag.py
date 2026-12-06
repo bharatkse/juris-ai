@@ -38,6 +38,7 @@ from adapters.observability.tracing import span
 from application.services.rag_index_persistence import RAGIndexPersistenceService
 from core.deadline import remaining_seconds
 from core.runtime_config import current_runtime_config
+from wiring.rag_errors import IndexPersistenceErrors
 from wiring.rag_persistence import RetrievalRepositories
 
 if TYPE_CHECKING:
@@ -77,7 +78,8 @@ def build_vector_store() -> PgVectorStore:
     """
 
     return PgVectorStore(
-        index_persistence_service=RAGIndexPersistenceService(),
+        # Its core RAGError reaches the store as the pipeline's RAGError.
+        index_persistence_service=IndexPersistenceErrors(RAGIndexPersistenceService()),
         repository_factory=RetrievalRepositories(),
     )
 

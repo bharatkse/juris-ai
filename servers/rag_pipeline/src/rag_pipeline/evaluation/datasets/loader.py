@@ -20,8 +20,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from core.exceptions.rag import RAGError
-
+from rag_pipeline.errors import RAGError
 from rag_pipeline.evaluation.datasets.golden_dataset import GoldenDataset
 from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
 

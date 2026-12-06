@@ -120,7 +120,12 @@ class LazyHybridRetriever:
     async def retrieve(self, *, query: str, top_k: int, **kwargs: Any) -> list[RetrievalResult]:
         self._runtime.require_enabled()
         pipeline = await self._runtime.ensure_ready()
-        return await pipeline.hybrid_retriever.retrieve(query=query, top_k=top_k, **kwargs)
+        from wiring.rag_errors import backend_rag_errors
+
+        # rag_pipeline's errors become core/exceptions/rag.py's here
+        # (RetrieverTool catches core RetrievalUnavailableError).
+        with backend_rag_errors():
+            return await pipeline.hybrid_retriever.retrieve(query=query, top_k=top_k, **kwargs)
 
 
 class SwitchableEmbeddingProvider:
@@ -146,9 +151,15 @@ class SwitchableEmbeddingProvider:
     async def embed(self, *, texts: list[str]) -> list[list[float]]:
         self._runtime.require_enabled()
         pipeline = await self._runtime.ensure_ready()
-        return await pipeline.embedding_provider.embed(texts=texts)
+        from wiring.rag_errors import backend_rag_errors
+
+        with backend_rag_errors():
+            return await pipeline.embedding_provider.embed(texts=texts)
 
     async def embed_one(self, *, text: str) -> list[float]:
         self._runtime.require_enabled()
         pipeline = await self._runtime.ensure_ready()
-        return await pipeline.embedding_provider.embed_one(text=text)
+        from wiring.rag_errors import backend_rag_errors
+
+        with backend_rag_errors():
+            return await pipeline.embedding_provider.embed_one(text=text)

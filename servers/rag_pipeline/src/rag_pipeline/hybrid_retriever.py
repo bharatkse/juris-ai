@@ -51,8 +51,7 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import Literal
 
-from core.exceptions.rag import RAGError, RetrievalUnavailableError
-
+from rag_pipeline.errors import RAGError, RetrievalUnavailableError
 from rag_pipeline.models import RetrievalResult
 from rag_pipeline.ports import NOOP_METRICS, RetrievalMetrics, SpanFactory, noop_span
 from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol

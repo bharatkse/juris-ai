@@ -1,8 +1,8 @@
 import json
 
 import pytest
-from core.exceptions.rag import RAGError
 
+from rag_pipeline.errors import RAGError
 from rag_pipeline.evaluation.datasets.golden_dataset import GoldenDataset
 from rag_pipeline.evaluation.datasets.loader import GoldenDatasetLoader
 from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase

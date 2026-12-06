@@ -26,8 +26,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
-from core.exceptions.rag import RAGError, RetrievalUnavailableError
-
+from rag_pipeline.errors import RAGError, RetrievalUnavailableError
 from rag_pipeline.hybrid_retriever import HybridRetriever
 
 if TYPE_CHECKING:

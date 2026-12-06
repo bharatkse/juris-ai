@@ -11,8 +11,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from core.exceptions.rag import RerankError
 
+from rag_pipeline.errors import RerankError
 from rag_pipeline.hybrid_retriever import HybridRetriever
 from rag_pipeline.models import RetrievalResult
 from rag_pipeline.reranker import CrossEncoderReranker

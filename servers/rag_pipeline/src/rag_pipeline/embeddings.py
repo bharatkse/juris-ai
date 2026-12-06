@@ -26,8 +26,7 @@ import logging
 import threading
 from typing import Any
 
-from core.exceptions.rag import EmbeddingError
-
+from rag_pipeline.errors import EmbeddingError
 from rag_pipeline.models import EmbeddingMetadata
 from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
 

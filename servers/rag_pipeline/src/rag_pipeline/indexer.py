@@ -44,8 +44,7 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from core.exceptions.rag import RAGError
-
+from rag_pipeline.errors import RAGError
 from rag_pipeline.models import Chunk, IndexedRepresentation
 from rag_pipeline.protocols.indexer import RAGIndexerProtocol
 

@@ -4,28 +4,23 @@ Unit tests: HybridRetriever degrades instead of failing (review R4).
 One failed component leaves a working search: the reranker down → the
 fused order, rescaled to [0, 1]; the embeddings or the vector store down →
 keyword-only; the keyword store down → vector-only. With two components
-down, or no store answering, retrieval is unavailable: RetrievalUnavailableError,
-which RetrieverTool turns into a non-evidence result instead of raising.
+down, or no store answering, retrieval is unavailable: RetrievalUnavailableError.
 
 The mode each search ran in (full, no_rerank, keyword_only, vector_only,
-unavailable) is recorded as a metric and on the span. Every mode's scores
-reach the agent's prompt as "relevance=" and must stay in [0, 1].
+unavailable) is recorded through the metrics port. What the backend's
+RetrieverTool makes of each mode (the non-evidence "unavailable" result,
+relevance kept in [0, 1]) is tested in the backend:
+servers/backend/tests/unit/wiring/test_rag_errors.py.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import re
 
 import pytest
-from agentic.tools.retrieval import (
-    NON_EVIDENCE_CONTENT,
-    RETRIEVAL_UNAVAILABLE_CONTENT,
-    RetrieverTool,
-)
-from core.exceptions.rag import RetrievalUnavailableError
 
+from rag_pipeline.errors import RetrievalUnavailableError
 from rag_pipeline.hybrid_retriever import HybridRetriever
 from rag_pipeline.models import Chunk, RetrievalResult
 
@@ -222,29 +217,3 @@ async def test_cancellation_is_never_turned_into_a_degraded_search() -> None:
 
     with pytest.raises(asyncio.CancelledError):
         await retriever.retrieve(query="Section 66", top_k=3)
-
-
-async def test_the_tool_reports_unavailable_retrieval_as_non_evidence(modes: list[str]) -> None:
-    retriever, _, _ = _retriever(embedding=False, rerank=False)
-
-    content = await RetrieverTool(hybrid_retriever=retriever).execute(query="Section 66")
-
-    assert content == RETRIEVAL_UNAVAILABLE_CONTENT
-    assert content in NON_EVIDENCE_CONTENT
-
-
-@pytest.mark.parametrize(
-    "down",
-    [{}, {"rerank": False}, {"embedding": False}, {"vector": False}, {"keyword": False}],
-    ids=["full", "no_rerank", "embeddings-down", "vector-down", "keyword-down"],
-)
-async def test_relevance_in_the_prompt_stays_in_range_in_every_mode(
-    modes: list[str], down: dict[str, bool]
-) -> None:
-    retriever, _, _ = _retriever(**down)
-
-    content = await RetrieverTool(hybrid_retriever=retriever).execute(query="Section 66", top_k=5)
-
-    relevances = [float(value) for value in re.findall(r"relevance=([0-9.]+)", content)]
-    assert relevances, content
-    assert all(0.0 <= value <= 1.0 for value in relevances), relevances

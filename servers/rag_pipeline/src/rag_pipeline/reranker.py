@@ -37,8 +37,7 @@ import threading
 from collections import OrderedDict
 from typing import Any
 
-from core.exceptions.rag import RerankError
-
+from rag_pipeline.errors import RerankError
 from rag_pipeline.models import RetrievalResult
 from rag_pipeline.ports import RemainingSeconds, no_deadline
 from rag_pipeline.protocols.reranker import RerankerProtocol
@@ -303,7 +302,7 @@ class CrossEncoderReranker(RerankerProtocol):
 
         Uncached pairs are scored in batches of batch_size, each in a
         worker thread; before every batch the request deadline
-        (core.deadline) is checked, and a passed deadline raises
+        (the remaining_seconds port) is checked, and a passed deadline raises
         RerankError, so HybridRetriever falls back to the fused order
         instead of holding the turn for the rest of the batches.
         """

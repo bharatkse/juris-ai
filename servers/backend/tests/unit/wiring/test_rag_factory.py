@@ -11,6 +11,7 @@ from adapters.observability.tracing import span as app_span
 from application.services.rag_index_persistence import RAGIndexPersistenceService
 from core.deadline import remaining_seconds
 from wiring.factories.rag import build_keyword_store, build_rag_pipeline, build_vector_store
+from wiring.rag_errors import IndexPersistenceErrors
 from wiring.rag_persistence import RetrievalRepositories
 
 
@@ -168,7 +169,10 @@ def test_the_stores_get_the_backend_persistence_behind_rag_pipeline_ports():
     keyword_store = build_keyword_store()
 
     assert isinstance(vector_store, PgVectorStore)
-    assert isinstance(vector_store._index_persistence_service, RAGIndexPersistenceService)
+    # Wrapped so a core RAGError reaches the store as the pipeline's
+    # (wiring/rag_errors.py).
+    assert isinstance(vector_store._index_persistence_service, IndexPersistenceErrors)
+    assert isinstance(vector_store._index_persistence_service._service, RAGIndexPersistenceService)
     assert isinstance(vector_store._repository_factory, RetrievalRepositories)
     assert isinstance(keyword_store, PostgresKeywordStore)
     assert isinstance(keyword_store._repository_factory, RetrievalRepositories)

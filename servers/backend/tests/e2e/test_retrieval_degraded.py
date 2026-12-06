@@ -26,6 +26,9 @@ from unittest.mock import patch
 import pytest
 from httpx import AsyncClient
 from rag_pipeline.caching_embedding_provider import CachingEmbeddingProvider
+
+# Faults are injected inside rag_pipeline's components, so they are its errors.
+from rag_pipeline.errors import EmbeddingError, RerankError, VectorStoreError
 from rag_pipeline.keyword_store import PostgresKeywordStore
 from rag_pipeline.models import Chunk, RetrievalResult
 from rag_pipeline.pgvector_store import PgVectorStore
@@ -44,7 +47,6 @@ from agentic.decisions.schemas import AgentDecision
 from agentic.planning.llm_planner import LLMPlanGenerator
 from core.dto.planning import ExecutionPlanDTO, ExecutionStepDTO
 from core.enums import AgentTypeEnum, ExecutionModeEnum, IntentEnum
-from core.exceptions.rag import EmbeddingError, RerankError, VectorStoreError
 from tests.e2e.conftest import STATUTE_EVIDENCE_TEXT
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.requires_rag]

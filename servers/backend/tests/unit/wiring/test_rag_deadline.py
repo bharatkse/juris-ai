@@ -13,10 +13,10 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from rag_pipeline.errors import RerankError
 from rag_pipeline.models import RetrievalResult
 
 from core.deadline import deadline_within, remaining_seconds
-from core.exceptions.rag import RerankError
 from wiring.factories.rag import build_reranker
 
 

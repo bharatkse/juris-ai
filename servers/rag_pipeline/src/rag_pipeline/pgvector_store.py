@@ -33,8 +33,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from core.exceptions.rag import RAGError
-
+from rag_pipeline.errors import RAGError
 from rag_pipeline.models import (
     Chunk,
     EmbeddingRepresentation,

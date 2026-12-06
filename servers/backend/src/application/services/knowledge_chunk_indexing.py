@@ -33,6 +33,7 @@ Flow:
 from __future__ import annotations
 
 from rag_pipeline.chunk_mapper import ChunkMapper
+from rag_pipeline.errors import RAGError as PipelineRAGError
 from rag_pipeline.ingestion.exceptions import IngestionError
 from rag_pipeline.ingestion.models import DocumentSource
 from rag_pipeline.models import IndexedRepresentation
@@ -176,7 +177,9 @@ class KnowledgeIndexingService:
             )
             raise
 
-        except RAGError:
+        # The indexer and the chunk mapper raise rag_pipeline's RAGError
+        # (persistence failures included, see wiring/rag_errors.py).
+        except (PipelineRAGError, RAGError):
             logger.exception(
                 "RAG indexing failed for document.",
                 extra={

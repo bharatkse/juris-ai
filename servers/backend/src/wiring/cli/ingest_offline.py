@@ -69,6 +69,7 @@ from pathlib import Path
 from rag_pipeline.embeddings import (
     SentenceTransformerEmbeddingProvider,
 )
+from rag_pipeline.errors import RAGError as PipelineRAGError
 from rag_pipeline.indexer import RAGIndexer
 from rag_pipeline.ingestion.exceptions import IngestionError
 from rag_pipeline.ingestion.models import DocumentSource
@@ -320,7 +321,9 @@ async def _run(
                 },
             )
 
-        except RAGError:
+        # rag_pipeline's RAGError (indexing) or core's (raised by
+        # KnowledgeIndexingService for an unexpected failure).
+        except (PipelineRAGError, RAGError):
             failed_files += 1
 
             logger.exception(
@@ -380,7 +383,7 @@ def main() -> int:
             ),
         )
 
-    except (ValueError, IngestionError, RAGError) as exc:
+    except (ValueError, IngestionError, PipelineRAGError, RAGError) as exc:
         logger.error(
             "Offline RAG indexing could not start: %s",
             exc,
