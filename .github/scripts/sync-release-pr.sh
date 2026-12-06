@@ -36,7 +36,7 @@ fi
 
 # 2. Anything to sync?
 develop_sha=$(gh api "repos/${repo}/git/ref/heads/develop" --jq .object.sha)
-gh api "repos/${repo}/contents/servers/backend/pyproject.toml?ref=${develop_sha}" --jq .content |
+gh api "repos/${repo}/contents/services/backend/pyproject.toml?ref=${develop_sha}" --jq .content |
   base64 -d > "${work}/develop-pyproject.toml"
 # develop may not have a CHANGELOG.md yet: a 404 compares as an empty file.
 # Any other API failure (auth, rate limit, 5xx) fails the step instead of
@@ -79,7 +79,7 @@ gh pr create --base develop --head "$branch" --title "$title" --body-file - << E
 github-actions (release workflow)
 
 ## Summary of Proposed Changes
-Syncs release v${version} back to develop: \`servers/backend/pyproject.toml\` version and the regenerated \`CHANGELOG.md\`. Release: ${GITHUB_SERVER_URL:-https://github.com}/${repo}/releases/tag/v${version}
+Syncs release v${version} back to develop: \`services/backend/pyproject.toml\` version and the regenerated \`CHANGELOG.md\`. Release: ${GITHUB_SERVER_URL:-https://github.com}/${repo}/releases/tag/v${version}
 
 ## Type of Change
 - [x] Release housekeeping (no code changes)

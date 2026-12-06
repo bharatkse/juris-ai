@@ -51,7 +51,7 @@ runs:
         # stay distinct.
         label=$(printf '%s' "$POETRY_GROUPS" | tr -c 'A-Za-z0-9._-' '-' | tr -s '-' | sed 's/^-//; s/-$//')
         label="${label:-default}"
-        # A project other than servers/backend (e.g. servers/rag_pipeline)
+        # A project other than services/backend (e.g. packages/rag)
         # passes cache-key-suffix so its venv gets its own key; without it
         # the label (and every existing key) is unchanged.
         if [ -n "$CACHE_KEY_SUFFIX" ]; then

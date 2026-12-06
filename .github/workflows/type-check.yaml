@@ -1,8 +1,8 @@
 # Pinned to ubuntu-24.04: python 3.11.9 has no prebuilt build for ubuntu-26.04 yet. Revisit when actions/python-versions adds it.
 name: Type Check
 
-# Runs mypy over servers/backend/src and servers/backend/scripts with the project's full dependency set
-# (servers/rag_pipeline is type-checked on its own in rag-pipeline.yaml)
+# Runs mypy over services/backend/src and services/backend/scripts with the project's full dependency set
+# (packages/rag is type-checked on its own in juris-rag.yaml)
 # (mypy resolves real third-party types, so dev-only installs are not
 # enough). Same command as `make type-check`.
 

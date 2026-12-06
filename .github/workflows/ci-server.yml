@@ -114,7 +114,7 @@ jobs:
     uses: ./.github/workflows/code-quality.yaml
     with:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
-      working-directory: servers/backend
+      working-directory: services/backend
 
   # ============================================================================
   # Type Check
@@ -126,19 +126,19 @@ jobs:
     uses: ./.github/workflows/type-check.yaml
     with:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
-      working-directory: servers/backend
+      working-directory: services/backend
 
   # ============================================================================
-  # RAG pipeline (servers/rag_pipeline: its own venv and lock, no backend)
+  # RAG pipeline (packages/rag: its own venv and lock, no backend)
   # ============================================================================
 
-  rag-pipeline:
+  juris-rag:
     needs: ci-setup
     name: RAG Pipeline
-    uses: ./.github/workflows/rag-pipeline.yaml
+    uses: ./.github/workflows/juris-rag.yaml
     with:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
-      working-directory: servers/rag_pipeline
+      working-directory: packages/rag
 
   # ============================================================================
   # Backend Tests
@@ -152,7 +152,7 @@ jobs:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
       app-environment: ${{ needs.ci-setup.outputs.app-environment }}
       searnxg-base-url: ${{ needs.ci-setup.outputs.searnxg-base-url }}
-      working-directory: servers/backend
+      working-directory: services/backend
     secrets: inherit
 
   # ===========================================================================
@@ -180,7 +180,7 @@ jobs:
     uses: ./.github/workflows/integration-tests.yaml
     with:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
-      working-directory: servers/backend
+      working-directory: services/backend
     secrets: inherit
 
   # ===========================================================================
@@ -323,7 +323,7 @@ jobs:
       - actionlint
       - code-quality
       - type-check
-      - rag-pipeline
+      - juris-rag
       - backend-tests
       - codecov-validation
       - integration-tests
@@ -339,7 +339,7 @@ jobs:
       needs.actionlint.result == 'success' &&
       needs.code-quality.result == 'success' &&
       needs.type-check.result == 'success' &&
-      needs.rag-pipeline.result == 'success' &&
+      needs.juris-rag.result == 'success' &&
       needs.backend-tests.result == 'success' &&
       needs.codecov-validation.result == 'success' &&
       (needs.publish-plan.outputs.push != 'true' ||
@@ -439,7 +439,7 @@ jobs:
       - actionlint
       - code-quality
       - type-check
-      - rag-pipeline
+      - juris-rag
       - backend-tests
       - codecov-validation
     if: >-
@@ -449,7 +449,7 @@ jobs:
       needs.actionlint.result == 'success' &&
       needs.code-quality.result == 'success' &&
       needs.type-check.result == 'success' &&
-      needs.rag-pipeline.result == 'success' &&
+      needs.juris-rag.result == 'success' &&
       needs.backend-tests.result == 'success' &&
       needs.codecov-validation.result == 'success'
     runs-on: ubuntu-24.04
@@ -713,7 +713,7 @@ jobs:
       # (vX.Y.Z already tagged): `version` would find nothing to release and
       # write nothing, so `changelog` regenerates the file from the tags.
       - name: Generate changelog (workspace only)
-        working-directory: servers/backend
+        working-directory: services/backend
         env:
           TAG_EXISTS: ${{ steps.existing.outputs.tag }}
         run: |
