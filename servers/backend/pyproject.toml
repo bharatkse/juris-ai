@@ -182,7 +182,7 @@ langsmith = "^0.10.17"
 [tool.poetry.group.eval.dependencies]
 # Pinned exact: ragas' public API has shifted between minors (0.2 -> 0.4
 # moved the legacy metrics behind ragas.metrics.collections), and
-# rag/evaluation/ragas_*.py imports specific internals
+# agentic/evaluation/judging/ragas_*.py imports specific internals
 # (ragas.llms.base, ragas.dataset_schema). 0.2.x also carried
 # CVE-2025-45691 (arbitrary file read via ImageTextPromptValue), fixed
 # in 0.3.0. The former langchain-community<0.4 pin is gone: it existed

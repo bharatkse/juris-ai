@@ -30,7 +30,7 @@ This guide covers **workflow** (commands, environments, troubleshooting). For **
 | [`docs/server/architecture/api.md`](architecture/api.md) | REST API surface reference |
 | [`docs/server/architecture/user-memory.md`](architecture/user-memory.md) | Cross-conversation user memory: consent/retention model, write/read path design, deliberate behaviours |
 | [`servers/backend/src/agentic/README.md`](../../servers/backend/src/agentic/README.md) | Current, real behavior of planning/orchestration/execution/agents/tools — read this to debug a live agent request |
-| [`servers/backend/src/rag/README.md`](../../servers/backend/src/rag/README.md) | Current, real behavior of ingestion/indexing/retrieval/evaluation — read this to debug a retrieval-quality issue |
+| [`servers/rag_pipeline/README.md`](../../servers/rag_pipeline/README.md) | Current, real behavior of ingestion/indexing/retrieval/evaluation, the package's public API and how the backend wires it — read this to debug a retrieval-quality issue |
 
 When `overview.md` and a module README disagree, the module README
 wins — it documents what the code does today, not what it was

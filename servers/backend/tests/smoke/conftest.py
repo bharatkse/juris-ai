@@ -40,7 +40,7 @@ RAW_DATASETS_DIR = (
 
 # Every knowledge source the smoke tests create starts with this, then a
 # per-run id. The dev eval corpus is ingested from the same files with
-# ksrc_<sha256(path)[:32]> (rag/ingestion/ingest_offline.py); the smoke
+# ksrc_<sha256(path)[:32]> (wiring/cli/ingest_offline.py); the smoke
 # tests used that same scheme, so they re-indexed the dev rows in place
 # and their teardown deleted them.
 SMOKE_SOURCE_PREFIX = "ksrc_smoke_"

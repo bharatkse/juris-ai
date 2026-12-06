@@ -42,7 +42,7 @@ Developer setup (running from source, tests) or a cloud deploy (Terraform/AWS SA
 
 ## Architecture
 
-Under the hood, a multi-agent system plans, researches, and reasons before answering, with a privacy and safety review stage (harmful-content check, PII redaction) on generated responses; a response the review can't clear, including when the safety check itself can't complete, is regenerated once and otherwise replaced with a fixed refusal. Full technical breakdown: [`docs/server/architecture/overview.md`](docs/server/architecture/overview.md); per-component workflows live in `servers/backend/src/agentic/*/README.md` and `servers/backend/src/rag/README.md`.
+Under the hood, a multi-agent system plans, researches, and reasons before answering, with a privacy and safety review stage (harmful-content check, PII redaction) on generated responses; a response the review can't clear, including when the safety check itself can't complete, is regenerated once and otherwise replaced with a fixed refusal. Full technical breakdown: [`docs/server/architecture/overview.md`](docs/server/architecture/overview.md); per-component workflows live in `servers/backend/src/agentic/*/README.md` and `servers/rag_pipeline/README.md`.
 
 ## Repository Map
 
@@ -50,6 +50,7 @@ Under the hood, a multi-agent system plans, researches, and reasons before answe
 juris-ai/
 ├── servers/
 │   ├── backend/        # FastAPI backend -- source, tests, Poetry project
+│   ├── rag_pipeline/   # RAG package: ingestion, embeddings, hybrid retrieval, rerank, evals
 │   └── tools/          # Standalone dev/test tools (sandbox MCP server)
 ├── clients/
 │   └── web/           # Next.js web app (auth, chat, citations, settings)
@@ -85,7 +86,7 @@ Describes what the code actually does — not a legal privacy policy. If you dep
 | Web search                | **SearXNG** (self-hosted, `docker/development/`), which forwards queries to Google/Bing/Yahoo — only when the web-research tool runs. A Brave client exists but isn't wired in                                                                                                                                                                                                                                                          |
 | Tracing                   | **LangSmith** — off by default; can include conversation content if enabled                                                                                                                                                                                                                                                                                                                                                             |
 | PII redaction             | Presidio-based, on generated output only; custom `IN_PAN`/`IN_AADHAAR` recognizers                                                                                                                                                                                                                                                                                                                                                      |
-| Local data                | Legal corpus is local public-domain PDFs (`sample_data/acts/`; the test/eval copy is `servers/backend/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra                                                                                                                                                                                                                                                              |
+| Local data                | Legal corpus is local public-domain PDFs (`sample_data/acts/`; the test/eval copy is `servers/rag_pipeline/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra                                                                                                                                                                                                                                                              |
 | Retention                 | No automatic deletion — conversations/events persist in Postgres until you remove them                                                                                                                                                                                                                                                                                                                                                  |
 | Cross-conversation memory | Off by default (opt-in). When a user turns it on, short preference/profile facts they state are saved and reused in later conversations, sent to the LLM provider on every request that injects them; turning it off deletes them immediately. Unlike conversation history, saved memories DO expire automatically (sliding retention window). See [`docs/server/architecture/user-memory.md`](docs/server/architecture/user-memory.md) |
 

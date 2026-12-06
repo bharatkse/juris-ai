@@ -1,6 +1,6 @@
 ---
 description: OpenTelemetry metrics/spans, LangSmith standalone SDK, LangChain banned on the runtime path.
-globs: servers/backend/src/adapters/observability/**/*.py,servers/backend/src/adapters/clients/llm/**/*.py,servers/backend/src/config/llm.py,servers/backend/src/rag/evaluation/ragas_llm_adapter.py
+globs: servers/backend/src/adapters/observability/**/*.py,servers/backend/src/adapters/clients/llm/**/*.py,servers/backend/src/config/llm.py,servers/backend/src/agentic/evaluation/judging/ragas_llm_adapter.py
 alwaysApply: false
 ---
 
@@ -8,7 +8,7 @@ alwaysApply: false
 
 **LangChain is banned** on the serving path (agents, tools, planner, API). Use LangGraph, Groq/Ollama SDKs, and `langsmith` directly (`adapters/observability/langsmith.py` `configure_langsmith()`). Do not add `langchain` / `langchain_community` runtime deps.
 
-**Exception**: `rag/evaluation/ragas_llm_adapter.py` imports `langchain_core` because ragas 0.4 still does. Keep that adapter eval-only; do not leak those types into `agentic/` or `api/`.
+**Exception**: `agentic/evaluation/judging/ragas_llm_adapter.py` imports `langchain_core` because ragas 0.4 still does. Keep that adapter eval-only; do not leak those types into `agentic/` or `api/`.
 
 OTel: `adapters/observability/telemetry.py`, `metrics.py` (`juris_ai_*` counters/histograms), `tracing.span()`. **TODO: verify** GenAI semantic conventions (`gen_ai.*`) — current spans use app names (`juris-agentic.application`) and custom attributes, not the GenAI spec. Do not log prompts/completions into spans.
 

@@ -1,7 +1,11 @@
 # src/agentic/evaluation/ — Runtime Answer-Quality Gate
 
-Verified against the code on 2026-09-23. Offline RAG evaluation lives in
-`src/rag/evaluation/`; this package scores a live agent's FINAL answer.
+Verified against the code on 2026-09-23. Offline retrieval evaluation lives
+in the RAG package (`servers/rag_pipeline`, `rag_pipeline.evaluation`); this
+package scores a live agent's FINAL answer. The LLM-as-judge answer judging
+it and the guardrails use (`Judge`, `RAGEvaluator`, the faithfulness
+backends, the ragas adapters, `OnlineEvalSampler`) lives here too, in
+`judging/`, because it runs in both RAG modes.
 
 ## Components
 
@@ -9,12 +13,13 @@ Verified against the code on 2026-09-23. Offline RAG evaluation lives in
 |---|---|---|
 | `answer.py` | `AnswerEvaluator` | `evaluate(question, answer, evidence, reference_answer=None, citations=())` runs five scores concurrently (`asyncio.gather`) |
 | `answer.py` | `AnswerQualityPolicy` | Thresholds + `is_sufficient()`; empirically calibrated (see its docstring and `scripts/python/calibrate_answer_quality_thresholds.py`) |
-| `similarity.py` | `EmbeddingSimilarity` | Cosine similarity over the shared embedding provider |
+| `similarity.py` | `EmbeddingSimilarity` | Cosine similarity over the shared embedding provider (`core.embeddings.EmbeddingProviderProtocol`) |
+| `judging/` | `Judge`, `RAGEvaluator`, `FaithfulnessBackend` (`LegacyFaithfulnessBackend`, `RagasFaithfulnessBackend`), `OnlineEvalSampler` | LLM-as-judge scoring, built by `wiring/factories/evaluation.py` |
 
 Wiring: `create_executor()` in `wiring/factories/executor.py`
 (`AnswerQualityPolicy(require_evidence=True)`). Groundedness uses the
 `FaithfulnessBackend` selected by `settings.llm.faithfulness_backend`
-(`legacy` default, or `ragas`) from `rag/evaluation/faithfulness_backend.py`,
+(`legacy` default, or `ragas`) from `judging/faithfulness_backend.py`,
 an LLM-judge call. The other scores are local embedding similarity.
 
 ## Flow (called from `AgentContinuationService._gate_final`)

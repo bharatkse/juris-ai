@@ -1,6 +1,6 @@
 ---
 description: SQLAlchemy async sessions, no metadata columns, Alembic and APP_DB_USER conventions.
-globs: servers/backend/src/adapters/persistence/**/*.py,servers/backend/src/rag/pgvector_store.py,servers/backend/src/rag/keyword_store.py,servers/backend/alembic.ini
+globs: servers/backend/src/adapters/persistence/**/*.py,servers/backend/src/wiring/rag_persistence.py,servers/rag_pipeline/src/rag_pipeline/pgvector_store.py,servers/rag_pipeline/src/rag_pipeline/keyword_store.py,servers/backend/alembic.ini
 alwaysApply: false
 ---
 

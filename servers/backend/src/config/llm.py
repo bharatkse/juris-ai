@@ -135,7 +135,7 @@ class LLMSettings(BaseAppSettings):
     rag_chunk_size: int = 800
     rag_chunk_overlap: int = 100
     # Single switch point between the two FaithfulnessBackend
-    # implementations (see rag/evaluation/faithfulness_backend.py) --
+    # implementations (see agentic/evaluation/judging/faithfulness_backend.py) --
     # "legacy" is the proven hand-rolled judge (RAGEvaluator.faithfulness()),
     # "ragas" is the ragas-library-backed one. Default stays "legacy"
     # until "ragas" is validated; both FaithfulnessMetric and

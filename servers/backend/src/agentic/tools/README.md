@@ -101,7 +101,7 @@ inside the tool output is escaped first, so it stays inside the wrapper.
 ## Untrusted content
 
 `ContentFetcher`, `ParserTool` and `WebResearchTool` screen fetched pages,
-uploaded files and page titles with `rag.ingestion.sanitizer.SecuritySanitizer`
+uploaded files and page titles with `core.security.content_sanitizer.SecuritySanitizer`
 prompt-injection patterns, and replace a match with a "content withheld"
 marker.
 

@@ -1,6 +1,6 @@
 # RAG Ingestion
 
-The `rag/ingestion` package contains the offline document-ingestion
+The `rag_pipeline.ingestion` package contains the offline document-ingestion
 preprocessing flow for Juris-AI.
 
 Its purpose is to transform local legal source documents into validated,
@@ -10,16 +10,16 @@ consumed by embedding and vector-indexing stages.
 ## Directory Structure
 
 ```text
-rag/
+rag_pipeline/
 └── ingestion/
     ├── __init__.py
-    ├── exceptions.py
+    ├── exceptions.py            (re-exports rag_pipeline.errors)
     ├── models.py
     ├── pipeline.py
-    ├── sanitizer.py
     ├── validator.py
-    ├── text_chunker.py
-    ├── ingest_offline.py
+    ├── chunker.py
+    ├── chunking_profile.py
+    ├── resource_context_manager.py
     │
     ├── readers/
     │   ├── __init__.py
@@ -34,11 +34,10 @@ rag/
 
 | Component | Responsibility |
 |---|---|
-| `ingest_offline.py` | Offline ingestion entry point and source-file discovery |
 | `pipeline.py` | Parser → sanitizer → validator → chunker orchestration |
 | `models.py` | `ParsedBlock`, `Chunk`, and related immutable models |
-| `exceptions.py` | Ingestion-specific exception hierarchy |
-| `sanitizer.py` | Unicode cleanup and security/threat detection |
+| `exceptions.py` | Ingestion-specific exceptions (defined in `rag_pipeline/errors.py`) |
+| `resource_context_manager.py` | Scoped cleanup of file handles and parser resources |
 | `validator.py` | Content validation before chunking |
 | `chunker.py` (+ `chunking_profile.py`) | Streaming sentence-aware chunk generation, per profile |
 | `parsers/protocol.py` | Generic parser contract |
@@ -215,7 +214,11 @@ representation where the underlying parser permits streaming.
 
 ## Security Sanitization
 
-`SecuritySanitizer` runs before validation and chunking.
+The sanitizer runs before validation and chunking. It is injected
+(`rag_pipeline.ports.ContentSanitizer`; `IngestionPipeline` has no
+default): the backend passes its `SecuritySanitizer`
+(`servers/backend/src/core/security/content_sanitizer.py`), the same one its
+web and parser tools use.
 
 It performs deterministic text cleanup and scans for security-related
 content, including:
@@ -285,7 +288,7 @@ automatically thread-safe; resource ownership must remain correctly scoped.
 Use the ingestion-specific exception hierarchy from:
 
 ```text
-rag/ingestion/exceptions.py
+rag_pipeline/errors.py   (re-exported by rag_pipeline/ingestion/exceptions.py)
 ```
 
 Unexpected failures should be logged with stack traces and wrapped at the
@@ -297,16 +300,18 @@ tokens, or sensitive snippets.
 
 ## Offline Execution
 
-The Python entry point is:
+The entry point is a backend composition root (it builds the stores with
+the backend's persistence), run from `servers/backend/`:
 
 ```bash
-python -m rag.ingestion.ingest_offline <source-directory>
+PYTHONPATH=src poetry run python -m wiring.cli.ingest_offline <source-directory>
 ```
 
-The preferred shell interface is:
+The preferred shell interface prompts for a path relative to the
+repository root (default `sample_data`), from any working directory:
 
 ```bash
-./scripts/bash/ingest_offline.sh <source-directory>
+servers/backend/scripts/bash/ingest_offline.sh
 ```
 
 The shell script is only a launcher and contains no ingestion business logic.

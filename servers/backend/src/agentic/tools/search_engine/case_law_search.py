@@ -44,7 +44,7 @@ class CaseLawSearchTool(Tool):
     search_contracts() is deliberately NOT ACL-scoped: KnowledgeSource
     (see its own model docstring) is an intentionally unrestricted,
     shared, admin-curated corpus -- populated only by the offline
-    ingestion pipeline (rag/ingestion/ingest_offline.py), never through
+    ingestion pipeline (wiring/cli/ingest_offline.py), never through
     a per-user upload API. It has no per-user ownership column and
     none is implied by its design; unlike Library (real per-user
     uploads, ownership via Conversation.user_id -- see
