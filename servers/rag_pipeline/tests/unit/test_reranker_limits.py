@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from core.deadline import deadline_within
 from core.exceptions.rag import RerankError
 
 from rag_pipeline.hybrid_retriever import HybridRetriever
@@ -121,11 +120,12 @@ async def test_passages_are_truncated_and_scores_cached() -> None:
 
 async def test_rerank_stops_between_batches_when_the_deadline_passes() -> None:
     model = _Model({"a": 0.9})
-    reranker = _reranker(model, batch_size=2)
+    deadline = time.monotonic() + 0.05
+    reranker = _reranker(model, batch_size=2, remaining_seconds=lambda: deadline - time.monotonic())
     model.on_call = lambda: time.sleep(0.06)
     candidates = [_result(str(i), f"a {i}") for i in range(6)]
 
-    with deadline_within(0.05), pytest.raises(RerankError):
+    with pytest.raises(RerankError):
         await reranker.rerank(query="q", candidates=candidates, top_k=3)
 
     assert len(model.calls) == 1, "only the batch already started may run"

@@ -10,7 +10,7 @@ its own (tests, offline tools); the backend always passes the real one.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any, Literal, Protocol
 
@@ -29,6 +29,20 @@ class EmbeddingCache(Protocol):
     async def get(self, key: str) -> Any | None: ...
 
     async def set(self, key: str, value: Any, ttl: int = 3600) -> None: ...
+
+
+# ---------------------------------------------------------------------------
+# Request deadline
+# ---------------------------------------------------------------------------
+
+# Seconds left before the current request's deadline, or None when there is
+# none. The backend passes core.deadline.remaining_seconds (a contextvar
+# set per chat turn); offline callers have no deadline.
+RemainingSeconds = Callable[[], float | None]
+
+
+def no_deadline() -> float | None:
+    return None
 
 
 # ---------------------------------------------------------------------------

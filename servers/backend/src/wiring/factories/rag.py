@@ -35,6 +35,7 @@ from rag_pipeline.reranker import CrossEncoderReranker
 
 from adapters.observability.metrics import metrics
 from adapters.observability.tracing import span
+from core.deadline import remaining_seconds
 from core.runtime_config import current_runtime_config
 
 if TYPE_CHECKING:
@@ -74,6 +75,9 @@ def build_reranker(*, settings: Settings) -> CrossEncoderReranker:
 
     return CrossEncoderReranker(
         passage_chars=settings.llm.rag_rerank_passage_chars,
+        # The chat turn's deadline (core/deadline.py), checked between
+        # batches: rag_pipeline's deadline port.
+        remaining_seconds=remaining_seconds,
     )
 
 

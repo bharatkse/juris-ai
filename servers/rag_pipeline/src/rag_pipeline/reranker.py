@@ -37,10 +37,10 @@ import threading
 from collections import OrderedDict
 from typing import Any
 
-from core.deadline import remaining_seconds
 from core.exceptions.rag import RerankError
 
 from rag_pipeline.models import RetrievalResult
+from rag_pipeline.ports import RemainingSeconds, no_deadline
 from rag_pipeline.protocols.reranker import RerankerProtocol
 
 logger = logging.getLogger(__name__)
@@ -87,6 +87,7 @@ class CrossEncoderReranker(RerankerProtocol):
         passage_chars: int | None = None,
         batch_size: int = DEFAULT_BATCH_SIZE,
         cache_size: int = DEFAULT_CACHE_SIZE,
+        remaining_seconds: RemainingSeconds = no_deadline,
     ) -> None:
         """
         Configure the cross-encoder reranker.
@@ -123,6 +124,11 @@ class CrossEncoderReranker(RerankerProtocol):
             retrieval_weight:
                 Weight assigned to the original retrieval ranking.
                 The remaining weight is assigned to the cross-encoder.
+
+            remaining_seconds:
+                Seconds left before the request's deadline (None: no
+                deadline), checked between batches. The backend passes
+                core.deadline.remaining_seconds.
         """
 
         if not model_name.strip():
@@ -147,6 +153,7 @@ class CrossEncoderReranker(RerankerProtocol):
         self._passage_chars = passage_chars
         self._batch_size = batch_size
         self._cache_size = cache_size
+        self._remaining_seconds = remaining_seconds
         self._scores: OrderedDict[str, float] = OrderedDict()
         self._scores_lock = threading.Lock()
         # Whether predict() already returns probabilities (a Sigmoid
@@ -313,7 +320,7 @@ class CrossEncoderReranker(RerankerProtocol):
         missing = [index for index, score in enumerate(scores) if score is None]
 
         for start in range(0, len(missing), self._batch_size):
-            left = remaining_seconds()
+            left = self._remaining_seconds()
             if left is not None and left <= 0:
                 raise RerankError(
                     message="Reranking stopped: the request deadline has passed.",

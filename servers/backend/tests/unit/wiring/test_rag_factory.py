@@ -6,6 +6,7 @@ from rag_pipeline.indexer import RAGIndexer
 
 from adapters.observability.metrics import metrics as app_metrics
 from adapters.observability.tracing import span as app_span
+from core.deadline import remaining_seconds
 from wiring.factories.rag import build_rag_pipeline
 
 
@@ -135,7 +136,7 @@ def test_build_rag_pipeline_creates_separate_keyword_store_and_reranker(
     embedding_factory.assert_called_once_with()
     vector_factory.assert_called_once_with()
     keyword_factory.assert_called_once_with()
-    reranker_factory.assert_called_once_with(passage_chars=400)
+    reranker_factory.assert_called_once_with(passage_chars=400, remaining_seconds=remaining_seconds)
 
     caching_provider = pipeline.hybrid_retriever._embedding_provider
 
