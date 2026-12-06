@@ -15,6 +15,23 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Any, Literal, Protocol
 
 # ---------------------------------------------------------------------------
+# Cache
+# ---------------------------------------------------------------------------
+
+
+class EmbeddingCache(Protocol):
+    """
+    Key-value cache for embedding vectors (CachingEmbeddingProvider). The
+    backend passes its shared cache (adapters/cache: in-process, or Redis
+    that fails open, so an unreachable cache is a miss, never an error).
+    """
+
+    async def get(self, key: str) -> Any | None: ...
+
+    async def set(self, key: str, value: Any, ttl: int = 3600) -> None: ...
+
+
+# ---------------------------------------------------------------------------
 # Observability
 # ---------------------------------------------------------------------------
 

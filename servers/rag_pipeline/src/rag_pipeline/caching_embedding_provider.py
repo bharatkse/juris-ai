@@ -23,10 +23,8 @@ from __future__ import annotations
 import hashlib
 from typing import cast
 
-from adapters.cache.base import AbstractCache
-
 from rag_pipeline.models import EmbeddingMetadata
-from rag_pipeline.ports import NOOP_METRICS, CacheMetrics
+from rag_pipeline.ports import NOOP_METRICS, CacheMetrics, EmbeddingCache
 from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
 
 _CACHE_KEY_VERSION = "v1"
@@ -34,7 +32,8 @@ _CACHE_KEY_VERSION = "v1"
 
 class CachingEmbeddingProvider:
     """
-    Memoizes embed() per-text against a shared AbstractCache.
+    Memoizes embed() per-text against a shared cache (the EmbeddingCache
+    port; the backend passes its AbstractCache).
 
     embed() checks the cache for every text in the batch, sends only
     the cache misses to the wrapped provider in one batch call (never
@@ -46,7 +45,7 @@ class CachingEmbeddingProvider:
         self,
         *,
         wrapped: EmbeddingProviderProtocol,
-        cache: AbstractCache,
+        cache: EmbeddingCache,
         ttl_seconds: int,
         metrics: CacheMetrics = NOOP_METRICS,
     ) -> None:
