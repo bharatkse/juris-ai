@@ -38,7 +38,8 @@ from adapters.observability.tracing import span
 from application.services.rag_index_persistence import RAGIndexPersistenceService
 from core.deadline import remaining_seconds
 from core.runtime_config import current_runtime_config
-from wiring.rag_errors import IndexPersistenceErrors
+from core.security.content_sanitizer import SecuritySanitizer
+from wiring.rag_errors import IndexPersistenceErrors, SanitizerErrors
 from wiring.rag_persistence import RetrievalRepositories
 
 if TYPE_CHECKING:
@@ -68,6 +69,16 @@ class RAGPipeline:
 def _rerank_settings() -> tuple[int | None, float]:
     config = current_runtime_config()
     return config.rag_rerank_max_candidates, config.rag_min_rerank_score
+
+
+def build_content_sanitizer() -> SanitizerErrors:
+    """
+    The sanitizer RAG ingestion scans each block with: the backend's
+    SecuritySanitizer (core/security/content_sanitizer.py), behind
+    rag_pipeline's ContentSanitizer port.
+    """
+
+    return SanitizerErrors(SecuritySanitizer())
 
 
 def build_vector_store() -> PgVectorStore:

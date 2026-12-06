@@ -17,10 +17,13 @@ error_code from core/exceptions/rag.py, exactly what the same error
 carried when rag was part of the backend; the pipeline error stays
 attached as __cause__.
 
-The other direction: the backend's RAGIndexPersistenceService raises core
-RAGError inside PgVectorStore.upsert(); IndexPersistenceErrors (below)
-turns it into the pipeline's RAGError there, so the pipeline's own
-handling (log "PGVector upsert failed", re-raise) is unchanged.
+The other direction, for backend code the pipeline calls through a port:
+the backend's RAGIndexPersistenceService raises core RAGError inside
+PgVectorStore.upsert(), and its SecuritySanitizer raises core
+SanitizationError inside IngestionPipeline. IndexPersistenceErrors and
+SanitizerErrors (below) turn them into the pipeline's RAGError and
+SanitizationError there, so the pipeline's own handling (log, re-raise as
+an expected failure) is unchanged.
 
 Ingestion (offline: wiring/cli/ingest_offline.py and the application
 services it builds) has no HTTP surface; those callers handle the
@@ -38,6 +41,8 @@ from typing import TYPE_CHECKING
 from rag_pipeline import errors as pipeline_errors
 
 from core.exceptions import rag as backend_errors
+from core.exceptions.security import SanitizationError as BackendSanitizationError
+from core.security.content_sanitizer import SanitizationResult, SecuritySanitizer
 
 if TYPE_CHECKING:
     from rag_pipeline.models import Chunk
@@ -99,3 +104,21 @@ class IndexPersistenceErrors:
             )
         except backend_errors.RAGError as error:
             raise pipeline_errors.RAGError(error.message) from error
+
+
+class SanitizerErrors:
+    """
+    rag_pipeline.ports.ContentSanitizer around the backend's
+    SecuritySanitizer (the one the web and parser tools use): its core
+    SanitizationError reaches IngestionPipeline as the pipeline's
+    SanitizationError (same message), an expected ingestion failure.
+    """
+
+    def __init__(self, sanitizer: SecuritySanitizer) -> None:
+        self._sanitizer = sanitizer
+
+    def sanitize_and_scan(self, text: str) -> SanitizationResult:
+        try:
+            return self._sanitizer.sanitize_and_scan(text)
+        except BackendSanitizationError as error:
+            raise pipeline_errors.SanitizationError(error.message) from error

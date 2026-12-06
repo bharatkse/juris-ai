@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from collections.abc import Sequence
@@ -7,11 +8,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Final
 
-from rag_pipeline.ingestion.exceptions import SanitizationError
+from core.exceptions.security import SanitizationError
 
-from adapters.observability.logger import get_logger
-
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class ThreatLevel(str, Enum):

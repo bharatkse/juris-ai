@@ -95,6 +95,36 @@ RetrievalRepositoryFactory = Callable[[], AbstractAsyncContextManager[RetrievalR
 
 
 # ---------------------------------------------------------------------------
+# Content sanitizer
+# ---------------------------------------------------------------------------
+
+
+class SanitizedText(Protocol):
+    """A sanitizer's verdict on one block of text."""
+
+    @property
+    def clean_text(self) -> str: ...
+
+    @property
+    def is_safe(self) -> bool: ...
+
+    @property
+    def threats(self) -> Sequence[object]: ...
+
+
+class ContentSanitizer(Protocol):
+    """
+    Canonicalizes and security-scans each parsed block before validation
+    and chunking (IngestionPipeline). The backend passes the same
+    SecuritySanitizer its web and parser tools use
+    (core/security/content_sanitizer.py); an unexpected failure must
+    surface as rag_pipeline.errors.SanitizationError.
+    """
+
+    def sanitize_and_scan(self, text: str) -> SanitizedText: ...
+
+
+# ---------------------------------------------------------------------------
 # Cache
 # ---------------------------------------------------------------------------
 

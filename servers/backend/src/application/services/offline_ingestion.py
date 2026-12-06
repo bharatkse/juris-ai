@@ -32,6 +32,7 @@ from rag_pipeline.ingestion.exceptions import IngestionError
 from rag_pipeline.ingestion.models import DocumentSource, IngestionChunk
 from rag_pipeline.ingestion.parsers.file import FileParser
 from rag_pipeline.ingestion.pipeline import IngestionPipeline
+from rag_pipeline.ports import ContentSanitizer
 
 from adapters.observability.logger import get_logger
 
@@ -53,17 +54,31 @@ class OfflineIngestionService:
     def __init__(
         self,
         *,
+        sanitizer: ContentSanitizer | None = None,
         parser: FileParser | None = None,
         pipeline: IngestionPipeline[Path] | None = None,
     ) -> None:
+        """
+        Args:
+            sanitizer:
+                Scans each parsed block (rag_pipeline's ContentSanitizer
+                port; wiring passes the backend's SecuritySanitizer,
+                wiring.factories.rag.build_content_sanitizer). Required
+                unless a ready pipeline is given.
+        """
+
         if pipeline is not None:
             self._pipeline = pipeline
             return
+
+        if sanitizer is None:
+            raise ValueError("sanitizer is required unless a pipeline is given.")
 
         self._parser = parser or FileParser()
 
         self._pipeline = IngestionPipeline(
             parser=self._parser,
+            sanitizer=sanitizer,
         )
 
     def ingest(

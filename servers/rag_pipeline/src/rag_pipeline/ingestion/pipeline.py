@@ -29,13 +29,12 @@ import logging
 from collections.abc import Iterator
 from typing import Generic, TypeVar
 
-from core.security.content_sanitizer import SecuritySanitizer
-
 from rag_pipeline.ingestion.chunker import TextChunker
 from rag_pipeline.ingestion.exceptions import IngestionError
 from rag_pipeline.ingestion.models import IngestionChunk, ParsedBlock
 from rag_pipeline.ingestion.parsers.protocol import ParserProtocol
 from rag_pipeline.ingestion.validator import ContentValidator
+from rag_pipeline.ports import ContentSanitizer
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +71,7 @@ class IngestionPipeline(Generic[SourceT]):
         self,
         *,
         parser: ParserProtocol[SourceT],
-        sanitizer: SecuritySanitizer | None = None,
+        sanitizer: ContentSanitizer,
         validator: ContentValidator | None = None,
         chunker: TextChunker | None = None,
     ) -> None:
@@ -82,7 +81,7 @@ class IngestionPipeline(Generic[SourceT]):
             )
 
         self._parser = parser
-        self._sanitizer = sanitizer or SecuritySanitizer()
+        self._sanitizer = sanitizer
         self._validator = validator or ContentValidator()
         self._chunker = chunker or TextChunker()
 

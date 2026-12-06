@@ -80,7 +80,7 @@ from application.services.knowledge_chunk_indexing import (
     KnowledgeIndexingService,
 )
 from core.exceptions.rag import RAGError
-from wiring.factories.rag import build_vector_store
+from wiring.factories.rag import build_content_sanitizer, build_vector_store
 
 logger = get_logger(__name__)
 
@@ -243,7 +243,7 @@ def _build_indexing_service() -> KnowledgeIndexingService:
         vector_store=vector_store,
     )
 
-    ingestion_service = OfflineIngestionService()
+    ingestion_service = OfflineIngestionService(sanitizer=build_content_sanitizer())
 
     return KnowledgeIndexingService(
         ingestion_service=ingestion_service,
