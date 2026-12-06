@@ -3,24 +3,22 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# The corpus (sample_data/) lives at the repository root, two levels above
+# servers/backend.
+REPO_ROOT="$(cd "${PROJECT_ROOT}/../.." && pwd)"
 
 cd "$PROJECT_ROOT"
 
 export PYTHONPATH="${PROJECT_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
 
-read -r -p "Enter input path [default: sample_data]: " INPUT_PATH
+read -r -p "Enter input path, relative to the repository root [default: sample_data]: " INPUT_PATH
 INPUT_PATH="${INPUT_PATH:-sample_data}"
 
-if [[ ! -d "$INPUT_PATH" ]]; then
-    echo "Error: directory does not exist: $INPUT_PATH" >&2
-    exit 1
-fi
-
-# Resolve relative paths against the project root.
+# Resolve relative paths against the repository root.
 if [[ "$INPUT_PATH" = /* ]]; then
     SOURCE_DIR="$INPUT_PATH"
 else
-    SOURCE_DIR="${PROJECT_ROOT}/${INPUT_PATH}"
+    SOURCE_DIR="${REPO_ROOT}/${INPUT_PATH}"
 fi
 
 if [[ ! -d "$SOURCE_DIR" ]]; then
