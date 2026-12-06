@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from rag_pipeline.evaluation.models.retrieval_report import RetrievalEvaluationReport
+from juris_rag.evaluation.models.retrieval_report import RetrievalEvaluationReport
 
 
 @dataclass(frozen=True, slots=True)

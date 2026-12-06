@@ -113,7 +113,7 @@ def no_rag_calls_when_rag_is_off(
     if _feature_flags().rag_enabled or request.node.get_closest_marker(REQUIRES_RAG):
         return
 
-    from rag_pipeline import (
+    from juris_rag import (
         CrossEncoderReranker,
         HybridRetriever,
         SentenceTransformerEmbeddingProvider,

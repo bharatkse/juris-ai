@@ -20,9 +20,9 @@ import logging
 
 import pytest
 
-from rag_pipeline.errors import RetrievalUnavailableError
-from rag_pipeline.hybrid_retriever import HybridRetriever
-from rag_pipeline.models import Chunk, RetrievalResult
+from juris_rag.errors import RetrievalUnavailableError
+from juris_rag.hybrid_retriever import HybridRetriever
+from juris_rag.models import Chunk, RetrievalResult
 
 
 def _result(chunk_id: str, score: float) -> RetrievalResult:

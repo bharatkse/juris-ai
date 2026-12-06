@@ -4,8 +4,8 @@ import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 
-from rag_pipeline import CrossEncoderReranker, HybridRetriever, SentenceTransformerEmbeddingProvider
-from rag_pipeline.evaluation import (
+from juris_rag import CrossEncoderReranker, HybridRetriever, SentenceTransformerEmbeddingProvider
+from juris_rag.evaluation import (
     EvaluationCase,
     EvaluationResult,
     FaithfulnessMetric,
@@ -68,7 +68,7 @@ async def evaluate_retriever(
         result = await evaluator.evaluate(case=evaluated_case)
         metric_results.append(result)
 
-    from rag_pipeline.evaluation import RetrievalEvaluationReport
+    from juris_rag.evaluation import RetrievalEvaluationReport
 
     report = RetrievalEvaluationReport(results=metric_results)
 

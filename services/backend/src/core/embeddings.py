@@ -4,12 +4,12 @@ The backend's embedding contract.
 Embeddings are used beyond RAG retrieval -- the answer gate's similarity
 check (agentic/evaluation/similarity.py) and user memory -- so the
 backend owns the contract its code depends on, instead of taking it from
-the rag_pipeline package (which RAG_ENABLED=false never imports). Its
+the juris_rag package (which RAG_ENABLED=false never imports). Its
 embedding providers satisfy it structurally (tests/unit/wiring/
 test_rag_contracts.py).
 
 The default model and dimension are the backend's configuration:
-wiring/factories/rag.py passes them to rag_pipeline's
+wiring/factories/rag.py passes them to juris_rag's
 SentenceTransformerEmbeddingProvider, and the switchable provider
 (wiring/rag_runtime.py) reports them before the pipeline is built.
 """
@@ -19,8 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-# BAAI/bge-small-en-v1.5, 384 dimensions. Must equal rag_pipeline's own
-# defaults (rag_pipeline.embeddings.DEFAULT_EMBEDDING_*): the stored
+# BAAI/bge-small-en-v1.5, 384 dimensions. Must equal juris_rag's own
+# defaults (juris_rag.embeddings.DEFAULT_EMBEDDING_*): the stored
 # vectors and their model name are what retrieval filters on.
 DEFAULT_EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 DEFAULT_EMBEDDING_DIMENSION = 384

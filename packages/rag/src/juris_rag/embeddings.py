@@ -4,10 +4,10 @@ Concrete embedding implementations for the RAG data plane.
 This module contains provider implementations only.
 
 Contracts live in:
-    rag_pipeline.protocols.embedding_provider
+    juris_rag.protocols.embedding_provider
 
 Embedding metadata lives in:
-    rag_pipeline.models
+    juris_rag.models
 
 The embedding implementation does not:
     - persist vectors
@@ -26,9 +26,9 @@ import logging
 import threading
 from typing import Any
 
-from rag_pipeline.errors import EmbeddingError
-from rag_pipeline.models import EmbeddingMetadata
-from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
+from juris_rag.errors import EmbeddingError
+from juris_rag.models import EmbeddingMetadata
+from juris_rag.protocols.embedding_provider import EmbeddingProviderProtocol
 
 logger = logging.getLogger(__name__)
 

@@ -2,9 +2,9 @@
 The backend's retrieval contract: what the retriever tool reads.
 
 RetrieverTool (agentic/tools/retrieval.py) is backend code; it reaches
-rag_pipeline's HybridRetriever only through wiring's LazyHybridRetriever,
+juris_rag's HybridRetriever only through wiring's LazyHybridRetriever,
 and reads each result through these structural protocols, which
-rag_pipeline's RetrievalResult and Chunk satisfy (tests/unit/wiring/
+juris_rag's RetrievalResult and Chunk satisfy (tests/unit/wiring/
 test_rag_contracts.py).
 """
 

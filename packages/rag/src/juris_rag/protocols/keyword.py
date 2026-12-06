@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from rag_pipeline.models import RetrievalResult
+from juris_rag.models import RetrievalResult
 
 
 class KeywordStoreProtocol(Protocol):

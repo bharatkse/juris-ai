@@ -12,10 +12,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from rag_pipeline.errors import RerankError
-from rag_pipeline.hybrid_retriever import HybridRetriever
-from rag_pipeline.models import RetrievalResult
-from rag_pipeline.reranker import CrossEncoderReranker
+from juris_rag.errors import RerankError
+from juris_rag.hybrid_retriever import HybridRetriever
+from juris_rag.models import RetrievalResult
+from juris_rag.reranker import CrossEncoderReranker
 
 pytestmark = pytest.mark.asyncio
 

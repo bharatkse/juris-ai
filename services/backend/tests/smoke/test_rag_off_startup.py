@@ -1,10 +1,10 @@
 """
-Smoke test: the real app startup with RAG off never imports rag_pipeline.
+Smoke test: the real app startup with RAG off never imports juris_rag.
 
 main.lifespan() runs as in production (runtime settings from Postgres,
 seeders, the clients, the orchestrator, user memory) with
 RAG_ENABLED=false, in a fresh interpreter (this one may already have
-imported rag_pipeline for other tests). Afterwards neither rag_pipeline
+imported juris_rag for other tests). Afterwards neither juris_rag
 nor sentence-transformers is imported, and no RAG pipeline (embedding or
 reranker model) was built. tests/unit/wiring/test_rag_off_imports.py is
 the service-free version, with a RAG-on control.
@@ -38,7 +38,7 @@ async def start_and_stop() -> dict:
         }
     state["loaded"] = sorted(
         name for name in sys.modules
-        if name.split(".")[0] in ("rag_pipeline", "sentence_transformers")
+        if name.split(".")[0] in ("juris_rag", "sentence_transformers")
     )
     return state
 
@@ -47,7 +47,7 @@ print(json.dumps(asyncio.run(start_and_stop())))
 """
 
 
-def test_startup_with_rag_off_imports_no_rag_pipeline() -> None:
+def test_startup_with_rag_off_imports_no_juris_rag() -> None:
     env = {**os.environ, "PYTHONPATH": str(SERVER / "src"), "RAG_ENABLED": "false"}
     result = subprocess.run(
         [sys.executable, "-c", _SCRIPT],

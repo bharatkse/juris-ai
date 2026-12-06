@@ -51,13 +51,13 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import Literal
 
-from rag_pipeline.errors import RAGError, RetrievalUnavailableError
-from rag_pipeline.models import RetrievalResult
-from rag_pipeline.ports import NOOP_METRICS, RetrievalMetrics, SpanFactory, noop_span
-from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
-from rag_pipeline.protocols.keyword import KeywordStoreProtocol
-from rag_pipeline.protocols.vector import VectorStoreProtocol
-from rag_pipeline.reranker import RerankerProtocol
+from juris_rag.errors import RAGError, RetrievalUnavailableError
+from juris_rag.models import RetrievalResult
+from juris_rag.ports import NOOP_METRICS, RetrievalMetrics, SpanFactory, noop_span
+from juris_rag.protocols.embedding_provider import EmbeddingProviderProtocol
+from juris_rag.protocols.keyword import KeywordStoreProtocol
+from juris_rag.protocols.vector import VectorStoreProtocol
+from juris_rag.reranker import RerankerProtocol
 
 logger = logging.getLogger(__name__)
 

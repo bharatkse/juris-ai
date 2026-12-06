@@ -1,5 +1,5 @@
-from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
-from rag_pipeline.models import Chunk, RetrievalResult
+from juris_rag.evaluation.models.evaluation_case import EvaluationCase
+from juris_rag.models import Chunk, RetrievalResult
 
 
 def _result(

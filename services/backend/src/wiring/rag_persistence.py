@@ -1,14 +1,14 @@
 """
-The backend's side of rag_pipeline's persistence ports.
+The backend's side of juris_rag's persistence ports.
 
-rag_pipeline's PgVectorStore and PostgresKeywordStore hold no SQLAlchemy
-code: they get a RetrievalRepositoryFactory (rag_pipeline.ports) for
+juris_rag's PgVectorStore and PostgresKeywordStore hold no SQLAlchemy
+code: they get a RetrievalRepositoryFactory (juris_rag.ports) for
 queries and a RAGIndexPersistenceProtocol for writes. The models, the
 queries (adapters/persistence/sqlalchemy/repositories/rag_retrieval.py),
 the write service (application/services/rag_index_persistence.py) and the
 Alembic migrations all stay here, in one migration history.
 
-Imports nothing from rag_pipeline: the ports are structural.
+Imports nothing from juris_rag: the ports are structural.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from adapters.persistence.sqlalchemy.session import session_factory as default_s
 
 class RetrievalRepositories:
     """
-    rag_pipeline.ports.RetrievalRepositoryFactory: each call opens one
+    juris_rag.ports.RetrievalRepositoryFactory: each call opens one
     session from the (restricted, app-role) session factory and yields a
     RAGRetrievalRepository bound to it, closing the session afterwards --
     the per-operation session the stores opened themselves before.

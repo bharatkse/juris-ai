@@ -37,7 +37,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import PurePosixPath
 
-from rag_pipeline import Chunk, RAGIndexPersistenceProtocol
+from juris_rag import Chunk, RAGIndexPersistenceProtocol
 
 from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.models.knowledge_sources import KnowledgeSource

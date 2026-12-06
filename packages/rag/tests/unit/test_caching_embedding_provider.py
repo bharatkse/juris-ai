@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from rag_pipeline.caching_embedding_provider import CachingEmbeddingProvider
-from rag_pipeline.models import EmbeddingMetadata
+from juris_rag.caching_embedding_provider import CachingEmbeddingProvider
+from juris_rag.models import EmbeddingMetadata
 
 pytestmark = pytest.mark.asyncio
 

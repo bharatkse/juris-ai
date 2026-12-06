@@ -31,7 +31,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from rag_pipeline.evaluation import (
+from juris_rag.evaluation import (
     EVAL_MODES,
     FaithfulnessMetric,
     GoldenDatasetLoader,

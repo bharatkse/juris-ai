@@ -14,5 +14,5 @@ class SanitizationError(AppError):
     code (500, ERROR_INTERNAL_SERVER_ERROR), exactly what it carried when
     it was RAG ingestion's SanitizationError, before the sanitizer moved
     here from rag/ingestion/sanitizer.py. RAG ingestion gets it as
-    rag_pipeline's own SanitizationError (wiring/rag_errors.py).
+    juris_rag's own SanitizationError (wiring/rag_errors.py).
     """

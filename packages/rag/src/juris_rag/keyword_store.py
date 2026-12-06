@@ -5,10 +5,10 @@ Infrastructure adapter between the RAG keyword-search capability and
 the PostgreSQL full-text-search persistence implementation.
 
 RAG domain models live in:
-    rag_pipeline.models
+    juris_rag.models
 
 Capability contract lives in:
-    rag_pipeline.protocols.keyword
+    juris_rag.protocols.keyword
 
 Persistence and database-specific search logic remain inside the
 persistence repository layer.
@@ -39,14 +39,14 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from rag_pipeline.errors import RAGError
-from rag_pipeline.models import (
+from juris_rag.errors import RAGError
+from juris_rag.models import (
     Chunk,
     EmbeddingRepresentation,
     RetrievalResult,
 )
-from rag_pipeline.ports import RetrievalRepositoryFactory
-from rag_pipeline.protocols.keyword import KeywordStoreProtocol
+from juris_rag.ports import RetrievalRepositoryFactory
+from juris_rag.protocols.keyword import KeywordStoreProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ class PostgresKeywordStore(KeywordStoreProtocol):
         Args:
             repository_factory:
                 Opens one database session per query and yields the
-                retrieval repository bound to it (rag_pipeline.ports).
+                retrieval repository bound to it (juris_rag.ports).
         """
 
         self._repository_factory = repository_factory

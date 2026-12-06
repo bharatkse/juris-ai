@@ -19,11 +19,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from rag_pipeline.evaluation.datasets.golden_dataset import GoldenDataset
-from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
-from rag_pipeline.evaluation.models.retrieval_report import RetrievalEvaluationReport
-from rag_pipeline.evaluation.protocols.retriever import RetrieverProtocol
-from rag_pipeline.evaluation.retrieval_evaluator import RetrievalEvaluator
+from juris_rag.evaluation.datasets.golden_dataset import GoldenDataset
+from juris_rag.evaluation.models.evaluation_case import EvaluationCase
+from juris_rag.evaluation.models.retrieval_report import RetrievalEvaluationReport
+from juris_rag.evaluation.protocols.retriever import RetrieverProtocol
+from juris_rag.evaluation.retrieval_evaluator import RetrievalEvaluator
 
 
 class RetrievalEvaluationRunner:

@@ -1,7 +1,7 @@
 """
 Unit tests: the reranker that wiring builds follows the chat turn's deadline.
 
-rag_pipeline's CrossEncoderReranker takes the deadline as a port
+juris_rag's CrossEncoderReranker takes the deadline as a port
 (remaining_seconds); wiring/factories/rag.py's build_reranker passes
 core.deadline.remaining_seconds, so core.deadline.deadline_within() stops
 reranking between batches exactly as before the extraction.
@@ -13,8 +13,8 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from rag_pipeline import RetrievalResult
-from rag_pipeline.errors import RerankError
+from juris_rag import RetrievalResult
+from juris_rag.errors import RerankError
 
 from core.deadline import deadline_within, remaining_seconds
 from wiring.factories.rag import build_reranker

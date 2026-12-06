@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from rag_pipeline.ingestion.models import ChunkingProfile, ParsedBlock
+from juris_rag.ingestion.models import ChunkingProfile, ParsedBlock
 
 
 @dataclass(frozen=True, slots=True)

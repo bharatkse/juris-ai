@@ -44,13 +44,13 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from rag_pipeline.errors import RAGError
-from rag_pipeline.models import Chunk, IndexedRepresentation
-from rag_pipeline.protocols.indexer import RAGIndexerProtocol
+from juris_rag.errors import RAGError
+from juris_rag.models import Chunk, IndexedRepresentation
+from juris_rag.protocols.indexer import RAGIndexerProtocol
 
 if TYPE_CHECKING:
-    from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
-    from rag_pipeline.protocols.vector import VectorStoreProtocol
+    from juris_rag.protocols.embedding_provider import EmbeddingProviderProtocol
+    from juris_rag.protocols.vector import VectorStoreProtocol
 
 logger = logging.getLogger(__name__)
 

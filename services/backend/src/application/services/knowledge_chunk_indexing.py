@@ -32,15 +32,15 @@ Flow:
 
 from __future__ import annotations
 
-from rag_pipeline import (
+from juris_rag import (
     ChunkMapper,
     DocumentIngestionProtocol,
     DocumentSource,
     IndexedRepresentation,
     RAGIndexerProtocol,
 )
-from rag_pipeline.errors import IngestionError
-from rag_pipeline.errors import RAGError as PipelineRAGError
+from juris_rag.errors import IngestionError
+from juris_rag.errors import RAGError as PipelineRAGError
 
 from adapters.observability.logger import get_logger
 from core.exceptions.rag import RAGError
@@ -179,7 +179,7 @@ class KnowledgeIndexingService:
             )
             raise
 
-        # The indexer and the chunk mapper raise rag_pipeline's RAGError
+        # The indexer and the chunk mapper raise juris_rag's RAGError
         # (persistence failures included, see wiring/rag_errors.py).
         except (PipelineRAGError, RAGError):
             logger.exception(

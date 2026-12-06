@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from rag_pipeline import Chunk, HybridRetriever, RetrievalResult
+from juris_rag import Chunk, HybridRetriever, RetrievalResult
 
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient  # noqa: F401 -- registers the subclass

@@ -1,13 +1,13 @@
 import asyncio
 from pathlib import Path
 
-from rag_pipeline import (
+from juris_rag import (
     PgVectorStore,
     PostgresKeywordStore,
     RetrievalResult,
     SentenceTransformerEmbeddingProvider,
 )
-from rag_pipeline.evaluation import (
+from juris_rag.evaluation import (
     FaithfulnessMetric,
     GoldenDatasetLoader,
     MeanReciprocalRank,

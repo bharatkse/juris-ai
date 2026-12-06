@@ -66,14 +66,14 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from rag_pipeline import (
+from juris_rag import (
     DocumentSource,
     IndexedRepresentation,
     RAGIndexer,
     SentenceTransformerEmbeddingProvider,
 )
-from rag_pipeline.errors import IngestionError
-from rag_pipeline.errors import RAGError as PipelineRAGError
+from juris_rag.errors import IngestionError
+from juris_rag.errors import RAGError as PipelineRAGError
 
 from adapters.observability.logger import get_logger
 from application.services.knowledge_chunk_indexing import (
@@ -326,7 +326,7 @@ async def _run(
                 },
             )
 
-        # rag_pipeline's RAGError (indexing) or core's (raised by
+        # juris_rag's RAGError (indexing) or core's (raised by
         # KnowledgeIndexingService for an unexpected failure).
         except (PipelineRAGError, RAGError):
             failed_files += 1

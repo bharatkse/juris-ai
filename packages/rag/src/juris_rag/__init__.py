@@ -1,19 +1,19 @@
 """
-rag_pipeline: Juris-AI's retrieval-augmented generation pipeline.
+juris_rag: Juris-AI's retrieval-augmented generation pipeline.
 
 Chunking and ingestion of legal documents, embeddings, the pgvector and
 full-text stores, hybrid retrieval (RRF) with cross-encoder reranking,
 and retrieval evaluation. Imports nothing from the backend: what it needs
-from its host is a port (rag_pipeline.ports), which the backend
+from its host is a port (juris_rag.ports), which the backend
 implements and injects from its composition root (servers/backend/src/
 wiring/).
 
 Public API -- what the backend may import:
 
 - this module (the names below);
-- rag_pipeline.errors (the package's error hierarchy);
-- rag_pipeline.ports (the ports the host implements);
-- rag_pipeline.evaluation (retrieval evaluation: datasets, metrics, gates).
+- juris_rag.errors (the package's error hierarchy);
+- juris_rag.ports (the ports the host implements);
+- juris_rag.evaluation (retrieval evaluation: datasets, metrics, gates).
 
 Every other module is internal and may change without notice. Importing
 this module loads no model and imports neither torch nor
@@ -21,32 +21,32 @@ sentence-transformers: the embedding and reranker models are loaded on
 first use.
 """
 
-from rag_pipeline.caching_embedding_provider import CachingEmbeddingProvider
-from rag_pipeline.chunk_mapper import ChunkMapper
-from rag_pipeline.embeddings import (
+from juris_rag.caching_embedding_provider import CachingEmbeddingProvider
+from juris_rag.chunk_mapper import ChunkMapper
+from juris_rag.embeddings import (
     DEFAULT_EMBEDDING_DIMENSION,
     DEFAULT_EMBEDDING_MODEL,
     SentenceTransformerEmbeddingProvider,
 )
-from rag_pipeline.hybrid_retriever import HybridRetriever
-from rag_pipeline.indexer import RAGIndexer
-from rag_pipeline.ingestion.models import DocumentSource, IngestionChunk, ParsedBlock
-from rag_pipeline.ingestion.parsers.file import FileParser
-from rag_pipeline.ingestion.pipeline import IngestionPipeline
-from rag_pipeline.keyword_store import PostgresKeywordStore
-from rag_pipeline.models import (
+from juris_rag.hybrid_retriever import HybridRetriever
+from juris_rag.indexer import RAGIndexer
+from juris_rag.ingestion.models import DocumentSource, IngestionChunk, ParsedBlock
+from juris_rag.ingestion.parsers.file import FileParser
+from juris_rag.ingestion.pipeline import IngestionPipeline
+from juris_rag.keyword_store import PostgresKeywordStore
+from juris_rag.models import (
     Chunk,
     EmbeddingMetadata,
     EmbeddingRepresentation,
     IndexedRepresentation,
     RetrievalResult,
 )
-from rag_pipeline.pgvector_store import PgVectorStore
-from rag_pipeline.protocols.document_ingestion import DocumentIngestionProtocol
-from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
-from rag_pipeline.protocols.index_persistence import RAGIndexPersistenceProtocol
-from rag_pipeline.protocols.indexer import RAGIndexerProtocol
-from rag_pipeline.reranker import CrossEncoderReranker
+from juris_rag.pgvector_store import PgVectorStore
+from juris_rag.protocols.document_ingestion import DocumentIngestionProtocol
+from juris_rag.protocols.embedding_provider import EmbeddingProviderProtocol
+from juris_rag.protocols.index_persistence import RAGIndexPersistenceProtocol
+from juris_rag.protocols.indexer import RAGIndexerProtocol
+from juris_rag.reranker import CrossEncoderReranker
 
 __all__ = [
     "DEFAULT_EMBEDDING_DIMENSION",

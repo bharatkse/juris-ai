@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Protocol
 
-from rag_pipeline.models import Chunk, IndexedRepresentation
+from juris_rag.models import Chunk, IndexedRepresentation
 
 
 class RAGIndexerProtocol(Protocol):

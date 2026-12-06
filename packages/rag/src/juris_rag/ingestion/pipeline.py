@@ -29,12 +29,12 @@ import logging
 from collections.abc import Iterator
 from typing import Generic, TypeVar
 
-from rag_pipeline.ingestion.chunker import TextChunker
-from rag_pipeline.ingestion.exceptions import IngestionError
-from rag_pipeline.ingestion.models import IngestionChunk, ParsedBlock
-from rag_pipeline.ingestion.parsers.protocol import ParserProtocol
-from rag_pipeline.ingestion.validator import ContentValidator
-from rag_pipeline.ports import ContentSanitizer
+from juris_rag.ingestion.chunker import TextChunker
+from juris_rag.ingestion.exceptions import IngestionError
+from juris_rag.ingestion.models import IngestionChunk, ParsedBlock
+from juris_rag.ingestion.parsers.protocol import ParserProtocol
+from juris_rag.ingestion.validator import ContentValidator
+from juris_rag.ports import ContentSanitizer
 
 logger = logging.getLogger(__name__)
 

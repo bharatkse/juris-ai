@@ -1,7 +1,7 @@
 """
-rag_pipeline errors -> backend AppErrors, in one place.
+juris_rag errors -> backend AppErrors, in one place.
 
-rag_pipeline raises its own hierarchy (rag_pipeline.errors). The app
+juris_rag raises its own hierarchy (juris_rag.errors). The app
 reaches the pipeline through two objects only, both in
 wiring/rag_runtime.py, and they translate here:
 
@@ -38,14 +38,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from rag_pipeline import errors as pipeline_errors
+from juris_rag import errors as pipeline_errors
 
 from core.exceptions import rag as backend_errors
 from core.exceptions.security import SanitizationError as BackendSanitizationError
 from core.security.content_sanitizer import SanitizationResult, SecuritySanitizer
 
 if TYPE_CHECKING:
-    from rag_pipeline import Chunk, RAGIndexPersistenceProtocol
+    from juris_rag import Chunk, RAGIndexPersistenceProtocol
 
 # Most specific first.
 _TO_BACKEND: tuple[tuple[type[pipeline_errors.RAGError], type[backend_errors.RAGError]], ...] = (
@@ -63,7 +63,7 @@ def to_backend_error(error: pipeline_errors.RAGError) -> backend_errors.RAGError
     for pipeline_type, backend_type in _TO_BACKEND:
         if isinstance(error, pipeline_type):
             return backend_type(message=error.message)
-    raise TypeError(f"not a rag_pipeline RAGError: {type(error).__name__}")  # pragma: no cover
+    raise TypeError(f"not a juris_rag RAGError: {type(error).__name__}")  # pragma: no cover
 
 
 @contextmanager
@@ -107,7 +107,7 @@ class IndexPersistenceErrors:
 
 class SanitizerErrors:
     """
-    rag_pipeline.ports.ContentSanitizer around the backend's
+    juris_rag.ports.ContentSanitizer around the backend's
     SecuritySanitizer (the one the web and parser tools use): its core
     SanitizationError reaches IngestionPipeline as the pipeline's
     SanitizationError (same message), an expected ingestion failure.

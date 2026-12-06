@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 
 import pytest
-from rag_pipeline import (
+from juris_rag import (
     Chunk,
     EmbeddingRepresentation,
     RetrievalResult,
@@ -439,7 +439,7 @@ class TestHybridRetrieverRRF:
             async def rerank(self, **kwargs):
                 return []
 
-        from rag_pipeline import HybridRetriever
+        from juris_rag import HybridRetriever
 
         return HybridRetriever(
             embedding_provider=StubEmbeddingProvider(),

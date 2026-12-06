@@ -24,9 +24,9 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from rag_pipeline.ingestion.chunking_profile import ChunkingProfileSelector
-from rag_pipeline.ingestion.exceptions import ChunkingError
-from rag_pipeline.ingestion.models import ChunkingProfile, IngestionChunk, ParsedBlock
+from juris_rag.ingestion.chunking_profile import ChunkingProfileSelector
+from juris_rag.ingestion.exceptions import ChunkingError
+from juris_rag.ingestion.models import ChunkingProfile, IngestionChunk, ParsedBlock
 
 logger = logging.getLogger(__name__)
 

@@ -11,7 +11,7 @@ expected_sources vs. retrieved_results): it depends on the semantic
 relationship between the *generated answer* and the *retrieved
 context*, which requires a judge capable of natural-language
 entailment. That judgment is delegated to an injected
-FaithfulnessBackend (rag_pipeline.evaluation.protocols.faithfulness):
+FaithfulnessBackend (juris_rag.evaluation.protocols.faithfulness):
 the backend's answer judging (agentic.evaluation.judging), the same
 definition its OnlineEvalSampler uses, so there is exactly one
 definition of "faithfulness" in play, not two independently drifting
@@ -33,9 +33,9 @@ build_faithfulness_backend, the single switch point for that).
 
 from __future__ import annotations
 
-from rag_pipeline.evaluation.metrics.base import RAGMetric
-from rag_pipeline.evaluation.models import EvaluationCase, MetricResult
-from rag_pipeline.evaluation.protocols.faithfulness import FaithfulnessBackend
+from juris_rag.evaluation.metrics.base import RAGMetric
+from juris_rag.evaluation.models import EvaluationCase, MetricResult
+from juris_rag.evaluation.protocols.faithfulness import FaithfulnessBackend
 
 
 class FaithfulnessMetric(RAGMetric):

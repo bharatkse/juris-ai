@@ -1,15 +1,15 @@
 import pytest
 
-from rag_pipeline.evaluation.datasets.golden_dataset import GoldenDataset
-from rag_pipeline.evaluation.metrics.mrr import MeanReciprocalRank
-from rag_pipeline.evaluation.metrics.precision import PrecisionAtK
-from rag_pipeline.evaluation.metrics.recall import RecallAtK
-from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
-from rag_pipeline.evaluation.models.retrieval_report import RetrievalEvaluationReport
-from rag_pipeline.evaluation.retrieval_evaluator import RetrievalEvaluator
-from rag_pipeline.evaluation.retrieval_runner import RetrievalEvaluationRunner
-from rag_pipeline.hybrid_retriever import HybridRetriever
-from rag_pipeline.models import Chunk, RetrievalResult
+from juris_rag.evaluation.datasets.golden_dataset import GoldenDataset
+from juris_rag.evaluation.metrics.mrr import MeanReciprocalRank
+from juris_rag.evaluation.metrics.precision import PrecisionAtK
+from juris_rag.evaluation.metrics.recall import RecallAtK
+from juris_rag.evaluation.models.evaluation_case import EvaluationCase
+from juris_rag.evaluation.models.retrieval_report import RetrievalEvaluationReport
+from juris_rag.evaluation.retrieval_evaluator import RetrievalEvaluator
+from juris_rag.evaluation.retrieval_runner import RetrievalEvaluationRunner
+from juris_rag.hybrid_retriever import HybridRetriever
+from juris_rag.models import Chunk, RetrievalResult
 
 
 class StubEmbeddingProvider:

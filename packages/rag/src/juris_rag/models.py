@@ -5,7 +5,7 @@ These models represent the data-plane objects shared by ingestion,
 indexing, retrieval, and reranking.
 
 Ingestion-specific models such as ParsedBlock remain under
-rag_pipeline.ingestion.models.
+juris_rag.ingestion.models.
 
 The models in this module do not contain persistence or orchestration
 logic.

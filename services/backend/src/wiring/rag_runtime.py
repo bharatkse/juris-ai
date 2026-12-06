@@ -18,11 +18,11 @@ LazyHybridRetriever and SwitchableEmbeddingProvider stand in for the
 pipeline's objects, so tools and services are built once and still follow
 the setting.
 
-This module is the single guard in front of rag_pipeline: it imports the
+This module is the single guard in front of juris_rag: it imports the
 package (through wiring.factories.rag, in build_rag_pipeline() below, and
 wiring.rag_errors) only when the pipeline is built or used. With
 RAG_ENABLED=false nothing here builds it, so the app never imports
-rag_pipeline, sentence-transformers or a model
+juris_rag, sentence-transformers or a model
 (tests/unit/wiring/test_rag_off_imports.py).
 """
 
@@ -43,7 +43,7 @@ from core.exceptions.rag import RagDisabledError, RagUnavailableError
 from core.runtime_config import RuntimeConfig, current_runtime_config
 
 if TYPE_CHECKING:
-    from rag_pipeline import RetrievalResult
+    from juris_rag import RetrievalResult
 
     from adapters.cache.base import AbstractCache
     from config.settings import Settings
@@ -56,7 +56,7 @@ RagStatus = Literal["enabled", "initializing", "unavailable", "disabled"]
 
 def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeline:
     """
-    Build the pipeline, importing rag_pipeline (and its models' libraries)
+    Build the pipeline, importing juris_rag (and its models' libraries)
     only now: the lazy import behind the rag.enabled guard.
     """
 
@@ -145,7 +145,7 @@ class LazyHybridRetriever:
         pipeline = await self._runtime.ensure_ready()
         from wiring.rag_errors import backend_rag_errors
 
-        # rag_pipeline's errors become core/exceptions/rag.py's here
+        # juris_rag's errors become core/exceptions/rag.py's here
         # (RetrieverTool catches core RetrievalUnavailableError).
         with backend_rag_errors():
             return await pipeline.hybrid_retriever.retrieve(query=query, top_k=top_k, **kwargs)

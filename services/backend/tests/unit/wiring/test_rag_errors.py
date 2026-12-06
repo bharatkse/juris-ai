@@ -1,7 +1,7 @@
 """
-Unit tests: rag_pipeline errors reach the backend as before (wiring/rag_errors.py).
+Unit tests: juris_rag errors reach the backend as before (wiring/rag_errors.py).
 
-rag_pipeline raises its own error hierarchy; the backend translates it in
+juris_rag raises its own error hierarchy; the backend translates it in
 one place, at the two objects through which the app reaches the pipeline.
 Each site that can see a pipeline error is covered here, with the HTTP
 status and typed error code the same error carried before the extraction
@@ -28,8 +28,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from rag_pipeline import Chunk, DocumentSource, HybridRetriever, PgVectorStore, RetrievalResult
-from rag_pipeline import errors as pipeline_errors
+from juris_rag import Chunk, DocumentSource, HybridRetriever, PgVectorStore, RetrievalResult
+from juris_rag import errors as pipeline_errors
 
 from agentic.tools.retrieval import (
     NON_EVIDENCE_CONTENT,

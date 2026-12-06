@@ -6,12 +6,12 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO, TextIO
 
-from rag_pipeline.ingestion.exceptions import (
+from juris_rag.ingestion.exceptions import (
     FileDecodeError,
     FileReadError,
     FileSourceError,
 )
-from rag_pipeline.ingestion.resource_context_manager import ResourceContextManager
+from juris_rag.ingestion.resource_context_manager import ResourceContextManager
 
 logger = logging.getLogger(__name__)
 

@@ -44,7 +44,7 @@ class AnswerQualityPolicy:
     (2026-09-13) against a small labeled set built from the RAG golden
     dataset (servers/rag_pipeline/tests/datasets/rag/evaluation/legal_retrieval_gold_v1.json,
     29 cases) -- the same "calibrated to the dataset's real achievable
-    ceiling" approach already used for rag_pipeline.evaluation.metrics'
+    ceiling" approach already used for juris_rag.evaluation.metrics'
     PrecisionAtK, applied here for the first time. Re-run via
     scripts/python/calibrate_answer_quality_thresholds.py.
 

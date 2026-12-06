@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from rag_pipeline.models import EmbeddingMetadata
+from juris_rag.models import EmbeddingMetadata
 
 
 class EmbeddingProviderProtocol(Protocol):

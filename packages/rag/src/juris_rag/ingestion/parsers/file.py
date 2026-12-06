@@ -5,14 +5,14 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from rag_pipeline.ingestion.exceptions import (
+from juris_rag.ingestion.exceptions import (
     FileSourceError,
     IngestionError,
 )
-from rag_pipeline.ingestion.models import ParsedBlock
-from rag_pipeline.ingestion.parsers.protocol import ParserProtocol
-from rag_pipeline.ingestion.readers.file_reader import FileReader
-from rag_pipeline.ingestion.resource_context_manager import ResourceContextManager
+from juris_rag.ingestion.models import ParsedBlock
+from juris_rag.ingestion.parsers.protocol import ParserProtocol
+from juris_rag.ingestion.readers.file_reader import FileReader
+from juris_rag.ingestion.resource_context_manager import ResourceContextManager
 
 if TYPE_CHECKING:
     from pypdf import PdfReader

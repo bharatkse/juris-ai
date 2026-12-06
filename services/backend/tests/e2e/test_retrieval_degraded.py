@@ -25,7 +25,7 @@ from unittest.mock import patch
 
 import pytest
 from httpx import AsyncClient
-from rag_pipeline import (
+from juris_rag import (
     CachingEmbeddingProvider,
     Chunk,
     CrossEncoderReranker,
@@ -34,8 +34,8 @@ from rag_pipeline import (
     RetrievalResult,
 )
 
-# Faults are injected inside rag_pipeline's components, so they are its errors.
-from rag_pipeline.errors import EmbeddingError, RerankError, VectorStoreError
+# Faults are injected inside juris_rag's components, so they are its errors.
+from juris_rag.errors import EmbeddingError, RerankError, VectorStoreError
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from adapters.cache.fail_open import FailOpenCache

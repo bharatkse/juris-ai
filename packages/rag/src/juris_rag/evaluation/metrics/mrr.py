@@ -16,10 +16,10 @@ The metric is provider-independent and does not perform retrieval.
 
 from __future__ import annotations
 
-from rag_pipeline.evaluation.metrics.base import RAGMetric
-from rag_pipeline.evaluation.metrics.text_matching import evidence_in_text
-from rag_pipeline.evaluation.models import EvaluationCase, MetricResult
-from rag_pipeline.models import RetrievalResult
+from juris_rag.evaluation.metrics.base import RAGMetric
+from juris_rag.evaluation.metrics.text_matching import evidence_in_text
+from juris_rag.evaluation.models import EvaluationCase, MetricResult
+from juris_rag.models import RetrievalResult
 
 
 class MeanReciprocalRank(RAGMetric):

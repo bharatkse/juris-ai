@@ -1,7 +1,7 @@
 """
-Errors rag_pipeline raises on purpose.
+Errors juris_rag raises on purpose.
 
-The package's own hierarchy, not the backend's: rag_pipeline imports
+The package's own hierarchy, not the backend's: juris_rag imports
 nothing from the backend. The backend translates these into its own
 AppError types (core/exceptions/rag.py, HTTP status and error code
 included) in one place, wiring/rag_errors.py, at the objects through
@@ -28,7 +28,7 @@ from __future__ import annotations
 
 
 class RagPipelineError(Exception):
-    """Base of every error rag_pipeline raises on purpose."""
+    """Base of every error juris_rag raises on purpose."""
 
     # Same default text as the backend's AppError, so an error raised
     # without a message reads the same after translation.

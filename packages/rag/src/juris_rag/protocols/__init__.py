@@ -2,9 +2,9 @@
 RAG capability protocols.
 """
 
-from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
-from rag_pipeline.protocols.keyword import KeywordStoreProtocol
-from rag_pipeline.protocols.vector import VectorStoreProtocol
+from juris_rag.protocols.embedding_provider import EmbeddingProviderProtocol
+from juris_rag.protocols.keyword import KeywordStoreProtocol
+from juris_rag.protocols.vector import VectorStoreProtocol
 
 __all__ = [
     "EmbeddingProviderProtocol",

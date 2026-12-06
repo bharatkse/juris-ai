@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from rag_pipeline import (
+from juris_rag import (
     Chunk,
     HybridRetriever,
     PgVectorStore,
@@ -125,7 +125,7 @@ async def test_vector_and_keyword_results_preserve_knowledge_source_id(
         async def keyword_search(self, **kwargs):
             return [(chunk, 0.8)]
 
-    # The stores read through the backend's adapter for rag_pipeline's
+    # The stores read through the backend's adapter for juris_rag's
     # RetrievalRepositoryFactory port (one session per query).
     monkeypatch.setattr(
         "wiring.rag_persistence.RAGRetrievalRepository",

@@ -1,5 +1,5 @@
 """
-Retrieval evaluation (public API, with rag_pipeline itself).
+Retrieval evaluation (public API, with juris_rag itself).
 
 Golden datasets, retrieval metrics (MRR, precision@k, recall@k, and the
 judge-backed faithfulness metric through a FaithfulnessBackend port), the
@@ -9,34 +9,34 @@ gate, and the quality gate. The backend's composition-root scripts
 run them against the real stores.
 """
 
-from rag_pipeline.evaluation.datasets.golden_dataset import GoldenDataset
-from rag_pipeline.evaluation.datasets.loader import GoldenDatasetLoader
-from rag_pipeline.evaluation.metrics.base import RAGMetric
-from rag_pipeline.evaluation.metrics.faithfulness import FaithfulnessMetric
-from rag_pipeline.evaluation.metrics.mrr import MeanReciprocalRank
-from rag_pipeline.evaluation.metrics.precision import PrecisionAtK
-from rag_pipeline.evaluation.metrics.recall import RecallAtK
-from rag_pipeline.evaluation.metrics.text_matching import evidence_in_text, normalize_for_matching
-from rag_pipeline.evaluation.models import (
+from juris_rag.evaluation.datasets.golden_dataset import GoldenDataset
+from juris_rag.evaluation.datasets.loader import GoldenDatasetLoader
+from juris_rag.evaluation.metrics.base import RAGMetric
+from juris_rag.evaluation.metrics.faithfulness import FaithfulnessMetric
+from juris_rag.evaluation.metrics.mrr import MeanReciprocalRank
+from juris_rag.evaluation.metrics.precision import PrecisionAtK
+from juris_rag.evaluation.metrics.recall import RecallAtK
+from juris_rag.evaluation.metrics.text_matching import evidence_in_text, normalize_for_matching
+from juris_rag.evaluation.models import (
     EvaluationCase,
     EvaluationResult,
     MetricResult,
     RetrievalEvaluationReport,
 )
-from rag_pipeline.evaluation.models.quality_gate import (
+from juris_rag.evaluation.models.quality_gate import (
     QualityGateResult,
     RetrievalQualityGate,
 )
-from rag_pipeline.evaluation.protocols.faithfulness import FaithfulnessBackend
-from rag_pipeline.evaluation.retrieval_evaluator import RetrievalEvaluator
-from rag_pipeline.evaluation.retrieval_mode import (
+from juris_rag.evaluation.protocols.faithfulness import FaithfulnessBackend
+from juris_rag.evaluation.retrieval_evaluator import RetrievalEvaluator
+from juris_rag.evaluation.retrieval_mode import (
     EVAL_MODES,
     ModeCheckedRetriever,
     RetrievalModeError,
     format_step_summary,
     latency_percentile,
 )
-from rag_pipeline.evaluation.retrieval_runner import RetrievalEvaluationRunner
+from juris_rag.evaluation.retrieval_runner import RetrievalEvaluationRunner
 
 __all__ = [
     "EVAL_MODES",

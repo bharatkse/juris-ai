@@ -1,7 +1,7 @@
 """
 Empirical calibration for AnswerQualityPolicy's groundedness/relevance
 thresholds -- the same "calibrate against the dataset's real achievable
-signal" approach already used for rag_pipeline.evaluation.metrics.PrecisionAtK.
+signal" approach already used for juris_rag.evaluation.metrics.PrecisionAtK.
 
 Builds a small labeled set from the RAG golden dataset:
     positives -- query + that case's OWN expected_evidence, formatted

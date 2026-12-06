@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from rag_pipeline.models import RetrievalResult
+from juris_rag.models import RetrievalResult
 
 
 @dataclass(frozen=True, slots=True)

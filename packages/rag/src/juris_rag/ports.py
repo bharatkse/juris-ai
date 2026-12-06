@@ -1,7 +1,7 @@
 """
-Ports: what rag_pipeline needs from its host, as Protocols.
+Ports: what juris_rag needs from its host, as Protocols.
 
-rag_pipeline imports nothing from the backend. Everything it used to
+juris_rag imports nothing from the backend. Everything it used to
 import from there is a port defined here, which the backend implements
 and injects from its composition root (servers/backend/src/wiring/).
 Each port has a no-op or neutral default so the package also runs on
@@ -23,7 +23,7 @@ from typing import Any, Literal, Protocol
 # scoped to one database session per operation, and read the rows it
 # returns through the structural protocols below (the backend's
 # KnowledgeChunk / KnowledgeEmbedding models satisfy them as they are).
-# Writes go through rag_pipeline.protocols.index_persistence.
+# Writes go through juris_rag.protocols.index_persistence.
 # ---------------------------------------------------------------------------
 
 
@@ -118,7 +118,7 @@ class ContentSanitizer(Protocol):
     and chunking (IngestionPipeline). The backend passes the same
     SecuritySanitizer its web and parser tools use
     (core/security/content_sanitizer.py); an unexpected failure must
-    surface as rag_pipeline.errors.SanitizationError.
+    surface as juris_rag.errors.SanitizationError.
     """
 
     def sanitize_and_scan(self, text: str) -> SanitizedText: ...
@@ -179,7 +179,7 @@ class CacheMetrics(Protocol):
 
 
 class SpanLike(Protocol):
-    """The part of an OpenTelemetry span rag_pipeline uses."""
+    """The part of an OpenTelemetry span juris_rag uses."""
 
     def set_attribute(self, key: str, value: Any) -> None: ...
 

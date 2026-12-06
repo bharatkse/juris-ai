@@ -5,12 +5,12 @@ Infrastructure adapter between the RAG vector-store capability and the
 PostgreSQL/pgvector implementation.
 
 RAG domain models live in:
-    rag_pipeline.models
+    juris_rag.models
 
 Capability contracts live in:
-    rag_pipeline.protocols
+    juris_rag.protocols
 
-Persistence is injected (rag_pipeline.ports): the backend passes its
+Persistence is injected (juris_rag.ports): the backend passes its
 application.services.rag_index_persistence service for writes and a
 RetrievalRepositoryFactory (its RAGRetrievalRepository, one session per
 operation) for queries.
@@ -33,15 +33,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from rag_pipeline.errors import RAGError
-from rag_pipeline.models import (
+from juris_rag.errors import RAGError
+from juris_rag.models import (
     Chunk,
     EmbeddingRepresentation,
     RetrievalResult,
 )
-from rag_pipeline.ports import RetrievalRepositoryFactory
-from rag_pipeline.protocols.index_persistence import RAGIndexPersistenceProtocol
-from rag_pipeline.protocols.vector import VectorStoreProtocol
+from juris_rag.ports import RetrievalRepositoryFactory
+from juris_rag.protocols.index_persistence import RAGIndexPersistenceProtocol
+from juris_rag.protocols.vector import VectorStoreProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +77,7 @@ class PgVectorStore(VectorStoreProtocol):
 
             repository_factory:
                 Opens one database session per query and yields the
-                retrieval repository bound to it (rag_pipeline.ports).
+                retrieval repository bound to it (juris_rag.ports).
                 This adapter does not own SQLAlchemy session
                 construction.
         """

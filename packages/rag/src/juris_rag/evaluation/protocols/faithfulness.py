@@ -1,7 +1,7 @@
 """
 FaithfulnessBackend: the judge FaithfulnessMetric delegates to.
 
-Faithfulness needs an LLM judge, which is not rag_pipeline's to own: the
+Faithfulness needs an LLM judge, which is not juris_rag's to own: the
 backend keeps answer judging (agentic/evaluation/judging/: the
 hand-rolled judge and the ragas-backed one, selected by
 wiring.factories.evaluation.build_faithfulness_backend) and passes one in.

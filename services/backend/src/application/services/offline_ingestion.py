@@ -28,9 +28,9 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 
-from rag_pipeline import DocumentSource, FileParser, IngestionChunk, IngestionPipeline
-from rag_pipeline.errors import IngestionError
-from rag_pipeline.ports import ContentSanitizer
+from juris_rag import DocumentSource, FileParser, IngestionChunk, IngestionPipeline
+from juris_rag.errors import IngestionError
+from juris_rag.ports import ContentSanitizer
 
 from adapters.observability.logger import get_logger
 
@@ -59,7 +59,7 @@ class OfflineIngestionService:
         """
         Args:
             sanitizer:
-                Scans each parsed block (rag_pipeline's ContentSanitizer
+                Scans each parsed block (juris_rag's ContentSanitizer
                 port; wiring passes the backend's SecuritySanitizer,
                 wiring.factories.rag.build_content_sanitizer). Required
                 unless a ready pipeline is given.

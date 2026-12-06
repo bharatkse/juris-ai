@@ -25,7 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from rag_pipeline import (
+from juris_rag import (
     CachingEmbeddingProvider,
     CrossEncoderReranker,
     HybridRetriever,
@@ -78,7 +78,7 @@ def build_content_sanitizer() -> SanitizerErrors:
     """
     The sanitizer RAG ingestion scans each block with: the backend's
     SecuritySanitizer (core/security/content_sanitizer.py), behind
-    rag_pipeline's ContentSanitizer port.
+    juris_rag's ContentSanitizer port.
     """
 
     return SanitizerErrors(SecuritySanitizer())
@@ -87,7 +87,7 @@ def build_content_sanitizer() -> SanitizerErrors:
 def build_vector_store() -> PgVectorStore:
     """
     The pgvector store, with the backend's persistence behind
-    rag_pipeline's ports: RAGIndexPersistenceService for writes,
+    juris_rag's ports: RAGIndexPersistenceService for writes,
     RAGRetrievalRepository (one app-role session per query) for reads.
     """
 
@@ -113,7 +113,7 @@ def build_reranker(*, settings: Settings) -> CrossEncoderReranker:
     return CrossEncoderReranker(
         passage_chars=settings.llm.rag_rerank_passage_chars,
         # The chat turn's deadline (core/deadline.py), checked between
-        # batches: rag_pipeline's deadline port.
+        # batches: juris_rag's deadline port.
         remaining_seconds=remaining_seconds,
     )
 
@@ -147,7 +147,7 @@ def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeli
         min_rerank_score=settings.llm.rag_min_rerank_score,
         # Runtime settings, read per search (config/runtime_settings.py).
         rerank_settings=_rerank_settings,
-        # rag_pipeline's observability ports (rag_pipeline.ports).
+        # juris_rag's observability ports (juris_rag.ports).
         metrics=metrics,
         span=span,
     )

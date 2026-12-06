@@ -2,10 +2,10 @@ import json
 
 import pytest
 
-from rag_pipeline.errors import RAGError
-from rag_pipeline.evaluation.datasets.golden_dataset import GoldenDataset
-from rag_pipeline.evaluation.datasets.loader import GoldenDatasetLoader
-from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
+from juris_rag.errors import RAGError
+from juris_rag.evaluation.datasets.golden_dataset import GoldenDataset
+from juris_rag.evaluation.datasets.loader import GoldenDatasetLoader
+from juris_rag.evaluation.models.evaluation_case import EvaluationCase
 
 
 def test_golden_dataset_reports_size() -> None:

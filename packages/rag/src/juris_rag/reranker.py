@@ -37,10 +37,10 @@ import threading
 from collections import OrderedDict
 from typing import Any
 
-from rag_pipeline.errors import RerankError
-from rag_pipeline.models import RetrievalResult
-from rag_pipeline.ports import RemainingSeconds, no_deadline
-from rag_pipeline.protocols.reranker import RerankerProtocol
+from juris_rag.errors import RerankError
+from juris_rag.models import RetrievalResult
+from juris_rag.ports import RemainingSeconds, no_deadline
+from juris_rag.protocols.reranker import RerankerProtocol
 
 logger = logging.getLogger(__name__)
 

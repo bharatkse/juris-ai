@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from rag_pipeline.models import Chunk, RetrievalResult
+from juris_rag.models import Chunk, RetrievalResult
 
 
 class VectorStoreProtocol(Protocol):

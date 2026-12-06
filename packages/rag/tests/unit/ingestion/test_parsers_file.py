@@ -16,7 +16,7 @@ from pathlib import Path
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
-from rag_pipeline.ingestion.parsers.file import FileParser
+from juris_rag.ingestion.parsers.file import FileParser
 
 
 def _write_pdf(path: Path, *, text: str, title: str | None) -> None:

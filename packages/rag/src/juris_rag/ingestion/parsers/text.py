@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from rag_pipeline.ingestion.models import ParsedBlock
-from rag_pipeline.ingestion.parsers.protocol import ParserProtocol
+from juris_rag.ingestion.models import ParsedBlock
+from juris_rag.ingestion.parsers.protocol import ParserProtocol
 
 
 class TextParser(ParserProtocol[str]):

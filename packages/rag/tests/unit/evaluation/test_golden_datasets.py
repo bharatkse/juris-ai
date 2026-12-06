@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from rag_pipeline.evaluation.datasets.loader import GoldenDatasetLoader
+from juris_rag.evaluation.datasets.loader import GoldenDatasetLoader
 
 DATASETS = Path(__file__).resolve().parents[2] / "datasets" / "rag" / "evaluation"
 V1 = DATASETS / "legal_retrieval_gold_v1.json"

@@ -1,13 +1,13 @@
 """
-Unit tests: with RAG off, the app never imports rag_pipeline.
+Unit tests: with RAG off, the app never imports juris_rag.
 
-rag_pipeline (and through it sentence-transformers and the embedding and
+juris_rag (and through it sentence-transformers and the embedding and
 reranker models) is imported only behind the rag.enabled guard
 (wiring/rag_runtime.py's build_rag_pipeline and wiring/rag_errors.py).
 Everything the app composes at startup -- main's imports, the clients,
 the orchestrator with every agent and tool, user memory's extraction
 scheduler -- is built here with RAG off, in a fresh interpreter (another
-test may already have imported rag_pipeline in this one), and the
+test may already have imported juris_rag in this one), and the
 interpreter's modules are checked afterwards.
 
 A control run with RAG on shows the check sees the import when it
@@ -65,7 +65,7 @@ with (
 
 loaded = sorted(
     name for name in sys.modules
-    if name.split(".")[0] in ("rag_pipeline", "sentence_transformers")
+    if name.split(".")[0] in ("juris_rag", "sentence_transformers")
 )
 print(json.dumps({"loaded": loaded, "pipeline_built": clients.rag_runtime.pipeline is not None}))
 """
@@ -90,7 +90,7 @@ def _compose(mode: str) -> dict:
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
-def test_with_rag_off_the_app_never_imports_rag_pipeline() -> None:
+def test_with_rag_off_the_app_never_imports_juris_rag() -> None:
     composed = _compose("off")
 
     assert composed["loaded"] == [], composed["loaded"]
@@ -100,5 +100,5 @@ def test_with_rag_off_the_app_never_imports_rag_pipeline() -> None:
 def test_control_with_rag_on_the_pipeline_is_imported_and_built() -> None:
     composed = _compose("on")
 
-    assert any(name == "rag_pipeline" for name in composed["loaded"])
+    assert any(name == "juris_rag" for name in composed["loaded"])
     assert composed["pipeline_built"] is True

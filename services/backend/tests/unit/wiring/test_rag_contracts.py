@@ -1,10 +1,10 @@
 """
-Unit tests: rag_pipeline fits the backend's own contracts.
+Unit tests: juris_rag fits the backend's own contracts.
 
 The backend owns the embedding and retrieval contracts its code depends on
 (core/embeddings.py, core/retrieval.py) and the default embedding model
-and dimension, which wiring passes into rag_pipeline. These pin the
-defaults to rag_pipeline's own and check, at runtime, that rag_pipeline's
+and dimension, which wiring passes into juris_rag. These pin the
+defaults to juris_rag's own and check, at runtime, that juris_rag's
 objects have what the contracts require (wiring/rag_contracts.py checks
 the same statically).
 """
@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import inspect
 
-import rag_pipeline as pipeline_embeddings
-from rag_pipeline import (
+import juris_rag as pipeline_embeddings
+from juris_rag import (
     CachingEmbeddingProvider,
     Chunk,
     EmbeddingMetadata,
@@ -36,7 +36,7 @@ def _members(protocol: type) -> set[str]:
     }
 
 
-def test_the_default_embedding_model_and_dimension_are_rag_pipelines() -> None:
+def test_the_default_embedding_model_and_dimension_are_juris_rags() -> None:
     assert backend_embeddings.DEFAULT_EMBEDDING_MODEL == pipeline_embeddings.DEFAULT_EMBEDDING_MODEL
     assert (
         backend_embeddings.DEFAULT_EMBEDDING_DIMENSION
@@ -44,7 +44,7 @@ def test_the_default_embedding_model_and_dimension_are_rag_pipelines() -> None:
     )
 
 
-def test_rag_pipelines_embedding_providers_fit_the_backend_contract() -> None:
+def test_juris_rags_embedding_providers_fit_the_backend_contract() -> None:
     required = _members(EmbeddingProviderProtocol)
     assert required == {"metadata", "embed", "embed_one"}
 
@@ -64,7 +64,7 @@ def test_rag_pipelines_embedding_providers_fit_the_backend_contract() -> None:
     )
 
 
-def test_rag_pipelines_retrieval_results_fit_the_tools_contract() -> None:
+def test_juris_rags_retrieval_results_fit_the_tools_contract() -> None:
     assert inspect.iscoroutinefunction(HybridRetriever.retrieve)
     assert _members(RetrieverProtocol) == {"retrieve"}
 

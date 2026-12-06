@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 
-from rag_pipeline.ingestion.exceptions import ContentValidationError
+from juris_rag.ingestion.exceptions import ContentValidationError
 
 logger = logging.getLogger(__name__)
 
