@@ -10,6 +10,7 @@ from adapters.observability.metrics import metrics as app_metrics
 from adapters.observability.tracing import span as app_span
 from application.services.rag_index_persistence import RAGIndexPersistenceService
 from core.deadline import remaining_seconds
+from core.embeddings import DEFAULT_EMBEDDING_DIMENSION, DEFAULT_EMBEDDING_MODEL
 from wiring.factories.rag import build_keyword_store, build_rag_pipeline, build_vector_store
 from wiring.rag_errors import IndexPersistenceErrors
 from wiring.rag_persistence import RetrievalRepositories
@@ -28,7 +29,7 @@ def test_build_rag_pipeline_shares_embedding_and_vector_store(monkeypatch):
 
     monkeypatch.setattr(
         "wiring.factories.rag.SentenceTransformerEmbeddingProvider",
-        lambda: embedding_provider,
+        lambda **_: embedding_provider,
     )
     monkeypatch.setattr(
         "wiring.factories.rag.build_vector_store",
@@ -138,7 +139,10 @@ def test_build_rag_pipeline_creates_separate_keyword_store_and_reranker(
 
     pipeline = build_rag_pipeline(settings=settings, cache=cache)
 
-    embedding_factory.assert_called_once_with()
+    # The backend's default model and dimension (core/embeddings.py).
+    embedding_factory.assert_called_once_with(
+        model_name=DEFAULT_EMBEDDING_MODEL, dimension=DEFAULT_EMBEDDING_DIMENSION
+    )
     vector_factory.assert_called_once_with()
     keyword_factory.assert_called_once_with()
     reranker_factory.assert_called_once_with(passage_chars=400, remaining_seconds=remaining_seconds)

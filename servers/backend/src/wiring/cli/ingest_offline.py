@@ -79,6 +79,7 @@ from adapters.observability.logger import get_logger
 from application.services.knowledge_chunk_indexing import (
     KnowledgeIndexingService,
 )
+from core.embeddings import DEFAULT_EMBEDDING_DIMENSION, DEFAULT_EMBEDDING_MODEL
 from core.exceptions.rag import RAGError
 from wiring.factories.rag import build_content_sanitizer, build_vector_store
 
@@ -234,7 +235,11 @@ def _build_indexing_service() -> KnowledgeIndexingService:
         OfflineIngestionService,
     )
 
-    embedding_provider = SentenceTransformerEmbeddingProvider()
+    # The backend's model and dimension (core/embeddings.py), as the app uses.
+    embedding_provider = SentenceTransformerEmbeddingProvider(
+        model_name=DEFAULT_EMBEDDING_MODEL,
+        dimension=DEFAULT_EMBEDDING_DIMENSION,
+    )
 
     vector_store = build_vector_store()
 

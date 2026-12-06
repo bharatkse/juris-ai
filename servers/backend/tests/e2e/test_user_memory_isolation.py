@@ -27,7 +27,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
-from rag_pipeline.models import EmbeddingMetadata
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +46,7 @@ from adapters.persistence.sqlalchemy.repositories.user_memory import (
 from adapters.persistence.sqlalchemy.session import dispose_engine, session_factory
 from application.services.compliance_log import ComplianceLogService
 from application.services.user_memory import UserMemoryService, expiry_from
+from core.embeddings import EmbeddingMetadata
 from core.enums import UserMemoryKindEnum, UserMemoryStatusEnum
 
 MODEL = "isolation-test-model"

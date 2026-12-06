@@ -5,7 +5,6 @@ User memory dependencies.
 from __future__ import annotations
 
 from fastapi import Depends, Request
-from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adapters.persistence.sqlalchemy.repositories.conversation import (
@@ -22,6 +21,7 @@ from api.dependencies.user import get_user_repository
 from application.services.compliance_log import ComplianceLogService
 from application.services.user_memory import UserMemoryService
 from application.services.user_memory_extraction import MemoryExtractionScheduler
+from core.embeddings import EmbeddingProviderProtocol
 from wiring.factories.user_memory import rag_enabled
 
 

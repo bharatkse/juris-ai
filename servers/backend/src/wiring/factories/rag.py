@@ -37,14 +37,13 @@ from adapters.observability.metrics import metrics
 from adapters.observability.tracing import span
 from application.services.rag_index_persistence import RAGIndexPersistenceService
 from core.deadline import remaining_seconds
+from core.embeddings import DEFAULT_EMBEDDING_DIMENSION, DEFAULT_EMBEDDING_MODEL
 from core.runtime_config import current_runtime_config
 from core.security.content_sanitizer import SecuritySanitizer
 from wiring.rag_errors import IndexPersistenceErrors, SanitizerErrors
 from wiring.rag_persistence import RetrievalRepositories
 
 if TYPE_CHECKING:
-    from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
-
     from adapters.cache.base import AbstractCache
     from config.settings import Settings
 
@@ -62,8 +61,10 @@ class RAGPipeline:
     rag_indexer: RAGIndexer
     # Exposed so other consumers needing text-similarity (e.g. the
     # agentic answer evaluator) can reuse this same process-lifetime
-    # instance instead of loading a second copy of the model.
-    embedding_provider: EmbeddingProviderProtocol
+    # instance instead of loading a second copy of the model. It also fits
+    # the backend's own contract (core.embeddings.EmbeddingProviderProtocol),
+    # which is what those consumers depend on (wiring/rag_contracts.py).
+    embedding_provider: CachingEmbeddingProvider
 
 
 def _rerank_settings() -> tuple[int | None, float]:
@@ -122,8 +123,12 @@ def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeli
     # RAGIndexer's ingestion embedding, and (via ClientContainer.
     # embedding_provider) the agentic answer evaluator's similarity
     # calls, all from this one construction point.
-    embedding_provider: EmbeddingProviderProtocol = CachingEmbeddingProvider(
-        wrapped=SentenceTransformerEmbeddingProvider(),
+    embedding_provider = CachingEmbeddingProvider(
+        # The model and dimension are the backend's (core/embeddings.py).
+        wrapped=SentenceTransformerEmbeddingProvider(
+            model_name=DEFAULT_EMBEDDING_MODEL,
+            dimension=DEFAULT_EMBEDDING_DIMENSION,
+        ),
         cache=cache,
         ttl_seconds=settings.security.CACHE_TTL_SECONDS,
         metrics=metrics,

@@ -90,11 +90,11 @@ from core.exceptions.base import AppError
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from adapters.clients.llm.base import LLMClient
     from application.services.memory_content_guard import MemoryContentGuard
+    from core.embeddings import EmbeddingProviderProtocol
     from core.types import ConversationId, UserId
 
 logger = get_logger(__name__)

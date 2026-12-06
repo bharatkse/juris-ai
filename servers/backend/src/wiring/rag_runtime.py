@@ -17,6 +17,13 @@ The RAG pipeline as a runtime-switchable resource (``rag.enabled``).
 LazyHybridRetriever and SwitchableEmbeddingProvider stand in for the
 pipeline's objects, so tools and services are built once and still follow
 the setting.
+
+This module is the single guard in front of rag_pipeline: it imports the
+package (through wiring.factories.rag, in build_rag_pipeline() below, and
+wiring.rag_errors) only when the pipeline is built or used. With
+RAG_ENABLED=false nothing here builds it, so the app never imports
+rag_pipeline, sentence-transformers or a model
+(tests/unit/wiring/test_rag_off_imports.py).
 """
 
 from __future__ import annotations
@@ -25,21 +32,37 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Any, Literal
 
-from rag_pipeline.embeddings import DEFAULT_EMBEDDING_DIMENSION, DEFAULT_EMBEDDING_MODEL
-from rag_pipeline.models import EmbeddingMetadata, RetrievalResult
-
 from adapters.observability.logger import get_logger
+from core.embeddings import (
+    DEFAULT_EMBEDDING_DIMENSION,
+    DEFAULT_EMBEDDING_MODEL,
+    EmbeddingInfo,
+    EmbeddingMetadata,
+)
 from core.exceptions.rag import RagDisabledError, RagUnavailableError
 from core.runtime_config import RuntimeConfig, current_runtime_config
-from wiring.factories.rag import RAGPipeline, build_rag_pipeline
 
 if TYPE_CHECKING:
+    from rag_pipeline.models import RetrievalResult
+
     from adapters.cache.base import AbstractCache
     from config.settings import Settings
+    from wiring.factories.rag import RAGPipeline
 
 log = get_logger(__name__)
 
 RagStatus = Literal["enabled", "initializing", "unavailable", "disabled"]
+
+
+def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeline:
+    """
+    Build the pipeline, importing rag_pipeline (and its models' libraries)
+    only now: the lazy import behind the rag.enabled guard.
+    """
+
+    from wiring.factories.rag import build_rag_pipeline as build
+
+    return build(settings=settings, cache=cache)
 
 
 class RagRuntime:
@@ -139,7 +162,7 @@ class SwitchableEmbeddingProvider:
         self._runtime = runtime
 
     @property
-    def metadata(self) -> EmbeddingMetadata:
+    def metadata(self) -> EmbeddingInfo:
         pipeline = self._runtime.pipeline
         if pipeline is not None:
             return pipeline.embedding_provider.metadata

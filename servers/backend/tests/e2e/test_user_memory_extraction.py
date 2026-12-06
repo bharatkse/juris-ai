@@ -25,7 +25,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import pytest_asyncio
-from rag_pipeline.models import EmbeddingMetadata
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -51,6 +50,7 @@ from application.services.user_memory_extraction import (
 )
 from config.settings import get_settings
 from core.constants import USER_MEMORY_EXTRACTION_TURN_INTERVAL
+from core.embeddings import EmbeddingMetadata
 from core.enums import ComplianceEventTypeEnum, MessageRoleEnum, UserMemoryKindEnum
 
 MODEL = "extraction-test-model"

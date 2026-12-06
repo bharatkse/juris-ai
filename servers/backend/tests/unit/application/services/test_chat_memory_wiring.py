@@ -21,7 +21,6 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
-from rag_pipeline.models import EmbeddingMetadata
 
 from agentic.agents.prompts.legal import LegalPromptBuilder
 from agentic.orchestration.orchestrator import AIOrchestrator
@@ -30,6 +29,7 @@ from application.services.chat import ChatService
 from application.services.user_memory import UserMemoryService
 from core.dto.agent import AgentRequestDTO
 from core.dto.user_memory import UserMemoryContextItem
+from core.embeddings import EmbeddingMetadata
 from core.enums import MessageRoleEnum, UserMemoryKindEnum
 from core.models.conversation import ConversationMessageSchema
 from tests.builders.agentic.agent import build_agent_context

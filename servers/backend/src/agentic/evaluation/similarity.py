@@ -2,7 +2,7 @@
 Embedding-backed similarity adapter for AnswerEvaluator.
 
 Bridges AnswerEvaluator's async SimilarityFn contract to the RAG data
-plane's EmbeddingProviderProtocol (rag/embeddings.py), which is
+plane's EmbeddingProviderProtocol (core/embeddings.py), which is
 async-only (sentence-transformers runs in a worker thread under the
 hood — see SentenceTransformerEmbeddingProvider._encode_batch).
 
@@ -17,8 +17,7 @@ from __future__ import annotations
 import asyncio
 import math
 
-from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
-
+from core.embeddings import EmbeddingProviderProtocol
 from core.exceptions.rag import SimilarityUnavailableError
 
 # Most seconds one similarity may take. Two short texts embed in well

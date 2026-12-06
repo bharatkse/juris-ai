@@ -15,7 +15,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from rag_pipeline.models import EmbeddingMetadata
 from sqlalchemy.exc import SQLAlchemyError
 
 from adapters.persistence.sqlalchemy.models.user_memory import UserMemory
@@ -32,6 +31,7 @@ from core.constants import (
     USER_MEMORY_RETENTION_DAYS,
     USER_MEMORY_RETRIEVAL_TOP_K,
 )
+from core.embeddings import EmbeddingMetadata
 from core.enums import (
     ActorTypeEnum,
     UserMemoryKindEnum,

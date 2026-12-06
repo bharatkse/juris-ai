@@ -11,8 +11,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
-
     from adapters.cache.base import AbstractCache
     from adapters.clients.mcp.registry import MCPServerRegistry
     from adapters.clients.resolver import LLMResolver
@@ -23,6 +21,7 @@ if TYPE_CHECKING:
     from agentic.registry.protocols import AgentRegistryProtocol, ToolRegistryProtocol
     from agentic.tools.search_engine.content_fetch import ContentFetcher
     from application.authorization.service import AuthorizationService
+    from core.embeddings import EmbeddingProviderProtocol
     from wiring.rag_runtime import LazyHybridRetriever, RagRuntime
 
 
