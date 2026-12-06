@@ -4,7 +4,7 @@
 # publishing, and dependency management.
 # -------------------------------------------------
 [project]
-name = "Juris-AI"
+name = "backend"
 version = "0.1.0"
 description = "Juris AI is a modern backend service for AI-powered legal assistance."
 authors = [{ name = "Bharat Kumar", email = "kumar.bhart28@gmail.com" }]
@@ -71,25 +71,25 @@ alembic = "^1.13.1"
 
 # PDF/DOCX text extraction for the parser tool (agentic/tools/library/
 # parser.py). The RAG ingestion parsers declare their own copy in
-# servers/rag_pipeline/pyproject.toml.
+# packages/rag/pyproject.toml.
 pypdf = "^6.15.0"
 python-docx = "^1.2.0"
 
 # -------------------------------------------------
-# RAG pipeline (servers/rag_pipeline): chunking, ingestion, embeddings,
+# RAG pipeline (packages/rag): chunking, ingestion, embeddings,
 # hybrid retrieval, reranking, retrieval evaluation. Its heavy
 # dependencies (sentence-transformers, transformers, torch,
 # beautifulsoup4) are declared there. Imported only from wiring/ and the
 # three RAG application services, lazily, so RAG_ENABLED=false never
 # imports it.
 # -------------------------------------------------
-rag-pipeline = { path = "../rag_pipeline", develop = true }
+juris-rag = { path = "../../packages/rag", develop = true }
 
 # pgvector's SQLAlchemy type for the knowledge_embedding and user_memory
 # models (adapters/persistence/sqlalchemy/models/).
 pgvector = ">=0.3,<1.0"
 
-# CPU-only PyTorch: torch reaches this project through rag-pipeline
+# CPU-only PyTorch: torch reaches this project through juris-rag
 # (sentence-transformers), and a source pin is honored only in the root
 # project, so the CPU index is pinned here.
 torch = { version = "*", source = "pytorch-cpu" }
@@ -384,11 +384,11 @@ build-backend = "poetry.core.masonry.api"
 # -------------------------------------------------
 # Import Linter (layer boundaries; make lint-imports)
 # -------------------------------------------------
-# Static analysis only (grimp), nothing is imported. Run from servers/backend/ with
+# Static analysis only (grimp), nothing is imported. Run from services/backend/ with
 # src/ on PYTHONPATH, like the rest of the tooling.
 [tool.importlinter]
 root_packages = ["core", "adapters", "agentic", "api", "application", "config", "wiring"]
-# rag_pipeline (servers/rag_pipeline, a path dependency) appears in the
+# juris_rag (packages/rag, a path dependency) appears in the
 # graph as an external package, so a contract can name it.
 include_external_packages = true
 
@@ -407,22 +407,22 @@ source_modules = ["api.v1"]
 forbidden_modules = ["agentic"]
 allow_indirect_imports = true
 
-# rag_pipeline is imported only by the composition root (wiring/, behind
+# juris_rag is imported only by the composition root (wiring/, behind
 # the rag.enabled guard in wiring/rag_runtime.py) and the three RAG
 # application services wiring builds. Everything else depends on the
 # backend's own contracts (core/embeddings.py, core/retrieval.py), so
 # RAG_ENABLED=false never imports it. Imports through wiring (main ->
-# wiring -> rag_pipeline) are the design, hence allow_indirect_imports.
-# rag_pipeline's own contract (it imports nothing from here) is in
-# servers/rag_pipeline/pyproject.toml.
+# wiring -> juris_rag) are the design, hence allow_indirect_imports.
+# juris_rag's own contract (it imports nothing from here) is in
+# packages/rag/pyproject.toml.
 [[tool.importlinter.contracts]]
-name = "Only wiring and the RAG application services import rag_pipeline"
+name = "Only wiring and the RAG application services import juris_rag"
 type = "forbidden"
 source_modules = ["core", "config", "adapters", "agentic", "api", "application"]
-forbidden_modules = ["rag_pipeline"]
+forbidden_modules = ["juris_rag"]
 ignore_imports = [
-  "application.services.knowledge_chunk_indexing -> rag_pipeline",
-  "application.services.offline_ingestion -> rag_pipeline",
-  "application.services.rag_index_persistence -> rag_pipeline",
+  "application.services.knowledge_chunk_indexing -> juris_rag",
+  "application.services.offline_ingestion -> juris_rag",
+  "application.services.rag_index_persistence -> juris_rag",
 ]
 allow_indirect_imports = true

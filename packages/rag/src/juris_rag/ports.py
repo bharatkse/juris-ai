@@ -3,7 +3,7 @@ Ports: what juris_rag needs from its host, as Protocols.
 
 juris_rag imports nothing from the backend. Everything it used to
 import from there is a port defined here, which the backend implements
-and injects from its composition root (servers/backend/src/wiring/).
+and injects from its composition root (services/backend/src/wiring/).
 Each port has a no-op or neutral default so the package also runs on
 its own (tests, offline tools); the backend always passes the real one.
 """

@@ -1,12 +1,12 @@
 """
-Test configuration for servers/rag_pipeline.
+Test configuration for packages/rag.
 
-The requires_rag marker means what it means in servers/backend
+The requires_rag marker means what it means in services/backend
 (tests/quarantine.py there): the test is skipped while RAG_ENABLED is
 false, so `make test-rag-off` (which also runs these tests) and CI's
 RAG-off leg skip it. RAG_ENABLED is read from the environment only; this
 package has no settings of its own (its config is passed in by the
-backend), so servers/backend/.env is not read here. Unset means on, the
+backend), so services/backend/.env is not read here. Unset means on, the
 backend's default.
 """
 

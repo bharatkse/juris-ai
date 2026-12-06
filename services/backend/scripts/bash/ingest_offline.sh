@@ -4,7 +4,7 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # The corpus (sample_data/) lives at the repository root, two levels above
-# servers/backend.
+# services/backend.
 REPO_ROOT="$(cd "${PROJECT_ROOT}/../.." && pwd)"
 
 cd "$PROJECT_ROOT"

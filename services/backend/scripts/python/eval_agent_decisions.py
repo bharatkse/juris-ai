@@ -59,10 +59,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-# The golden datasets live with the RAG package (servers/rag_pipeline/tests/datasets/).
+# The golden datasets live with the RAG package (packages/rag/tests/datasets/).
 DATASET_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "rag_pipeline"
+    Path(__file__).resolve().parents[4]
+    / "packages"
+    / "rag"
     / "tests"
     / "datasets"
     / "rag"

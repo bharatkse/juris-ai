@@ -3758,6 +3758,28 @@ markers = {dev = "python_version <= \"3.13\""}
 referencing = ">=0.31.0"
 
 [[package]]
+name = "juris-rag"
+version = "0.1.0"
+description = "Retrieval-augmented generation pipeline for Juris-AI (ingestion, hybrid retrieval, evaluation)."
+optional = false
+python-versions = ">=3.11,<4.0"
+groups = ["main"]
+files = []
+develop = true
+
+[package.dependencies]
+beautifulsoup4 = "^4.12.3"
+pypdf = "^6.15.0"
+python-docx = "^1.2.0"
+sentence-transformers = "6.1.0"
+torch = "*"
+transformers = "^5.10.0"
+
+[package.source]
+type = "directory"
+url = "../../packages/rag"
+
+[[package]]
 name = "justext"
 version = "3.0.2"
 description = "Heuristic based boilerplate removal tool"
@@ -7272,28 +7294,6 @@ files = [
 ]
 
 [[package]]
-name = "rag-pipeline"
-version = "0.1.0"
-description = "Retrieval-augmented generation pipeline for Juris-AI (ingestion, hybrid retrieval, evaluation)."
-optional = false
-python-versions = ">=3.11,<4.0"
-groups = ["main"]
-files = []
-develop = true
-
-[package.dependencies]
-beautifulsoup4 = "^4.12.3"
-pypdf = "^6.15.0"
-python-docx = "^1.2.0"
-sentence-transformers = "6.1.0"
-torch = "*"
-transformers = "^5.10.0"
-
-[package.source]
-type = "directory"
-url = "../rag_pipeline"
-
-[[package]]
 name = "ragas"
 version = "0.4.3"
 description = "Evaluation framework for RAG and LLM applications"
@@ -10495,4 +10495,4 @@ cffi = ["cffi (>=1.17,<2.0) ; platform_python_implementation != \"PyPy\" and pyt
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<4.0"
-content-hash = "bcb756c9ca7d75291f9e717122cd110adb9b9b260f70c4a06fa4f907fb63ec74"
+content-hash = "6f1399d843caa14151ac58ba5590193aac69a1d62500379f358964b352b0a52d"

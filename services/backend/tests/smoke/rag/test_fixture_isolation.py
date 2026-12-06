@@ -1,7 +1,7 @@
 """
 The smoke fixture must never index into, or delete, the dev eval corpus.
 
-The dev corpus is ingested from servers/rag_pipeline/tests/datasets/rag/raw_datasets with the
+The dev corpus is ingested from packages/rag/tests/datasets/rag/raw_datasets with the
 production id scheme (wiring/cli/ingest_offline.py). The smoke fixture
 ingests the same files; it used the same ids, so it re-indexed the dev
 rows and its teardown deleted them (every `make test-smoke` emptied the

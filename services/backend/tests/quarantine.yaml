@@ -3,7 +3,7 @@
 # date the run fails until the entry is fixed or removed. A test that needs
 # a feature takes a marker instead (requires_rag, requires_remote_routing).
 #
-# Each entry: test (node id or fnmatch pattern, relative to servers/backend/),
+# Each entry: test (node id or fnmatch pattern, relative to services/backend/),
 # reason, category: preexisting, added, expires (YYYY-MM-DD), owner.
 
 quarantine:

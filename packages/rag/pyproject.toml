@@ -1,14 +1,14 @@
 # -------------------------------------------------
-# rag-pipeline: chunking, ingestion, embeddings, vector/keyword stores,
+# juris-rag: chunking, ingestion, embeddings, vector/keyword stores,
 # hybrid retrieval, reranking and retrieval evaluation for Juris-AI.
 #
-# Imports nothing from the backend (servers/backend). The backend depends
+# Imports nothing from the backend (services/backend). The backend depends
 # on this package as a path dependency and is its only composition root:
 # it injects settings, persistence, metrics, tracing and the content
-# sanitizer through the ports in rag_pipeline.ports. See README.md.
+# sanitizer through the ports in juris_rag.ports. See README.md.
 # -------------------------------------------------
 [project]
-name = "rag-pipeline"
+name = "juris-rag"
 version = "0.1.0"
 description = "Retrieval-augmented generation pipeline for Juris-AI (ingestion, hybrid retrieval, evaluation)."
 authors = [{ name = "Bharat Kumar" }]
@@ -19,10 +19,10 @@ dynamic = ["dependencies"]
 
 
 [tool.poetry]
-packages = [{ include = "rag_pipeline", from = "src" }]
+packages = [{ include = "juris_rag", from = "src" }]
 
 
-# Same CPU-only PyTorch index as the backend (servers/backend/pyproject.toml):
+# Same CPU-only PyTorch index as the backend (services/backend/pyproject.toml):
 # the CPU wheels keep CUDA/NVIDIA packages out of the application image.
 [[tool.poetry.source]]
 name = "pytorch-cpu"
@@ -60,7 +60,7 @@ import-linter = "^2.15"
 
 
 # -------------------------------------------------
-# Ruff (same conventions as servers/backend)
+# Ruff (same conventions as services/backend)
 # -------------------------------------------------
 [tool.ruff]
 line-length = 100
@@ -72,7 +72,7 @@ select = ["E", "W", "F", "I", "C4", "B", "UP"]
 ignore = ["E501", "B008"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["rag_pipeline"]
+known-first-party = ["juris_rag"]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
@@ -85,7 +85,7 @@ line-ending = "auto"
 
 
 # -------------------------------------------------
-# MyPy (same settings as servers/backend)
+# MyPy (same settings as services/backend)
 # -------------------------------------------------
 [tool.mypy]
 python_version = "3.11"
@@ -124,21 +124,21 @@ addopts = "--strict-markers --tb=short -v -p no:langsmith_plugin"
 markers = [
   "unit: Unit tests — no I/O, no DB, no external services",
   "slow: Tests that take more than 5 seconds",
-  "requires_rag: needs RAG; skipped while RAG_ENABLED=false (same marker as servers/backend)",
+  "requires_rag: needs RAG; skipped while RAG_ENABLED=false (same marker as services/backend)",
 ]
 
 
 # -------------------------------------------------
-# Import Linter: rag_pipeline never imports the backend.
+# Import Linter: juris_rag never imports the backend.
 # -------------------------------------------------
 [tool.importlinter]
-root_packages = ["rag_pipeline"]
+root_packages = ["juris_rag"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "rag_pipeline imports nothing from the backend"
+name = "juris_rag imports nothing from the backend"
 type = "forbidden"
-source_modules = ["rag_pipeline"]
+source_modules = ["juris_rag"]
 forbidden_modules = ["core", "config", "adapters", "application", "agentic", "api", "wiring", "main"]
 
 

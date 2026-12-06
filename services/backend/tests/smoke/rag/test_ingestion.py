@@ -120,7 +120,7 @@ class TestRAGIngestion:
                     # filename-fallback branch of title resolution --
                     # not the "prefers embedded PDF metadata" branch,
                     # which is covered separately in
-                    # servers/rag_pipeline/tests/unit/ingestion/test_parsers_file.py.
+                    # packages/rag/tests/unit/ingestion/test_parsers_file.py.
                     assert chunk.chunk_metadata.get("title") == source_path.stem
 
                     assert chunk.text_tsv is not None

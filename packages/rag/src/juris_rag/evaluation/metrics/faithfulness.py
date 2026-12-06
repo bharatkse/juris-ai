@@ -26,7 +26,7 @@ retrieval-only metrics through retrieval_evaluator.py.
 
 Which concrete backend does the judging (the proven hand-rolled judge,
 or ragas' own Faithfulness metric) is not this class's decision -- it
-is the backend's (servers/backend: agentic.evaluation.judging.
+is the backend's (services/backend: agentic.evaluation.judging.
 faithfulness_backend and wiring.factories.evaluation.
 build_faithfulness_backend, the single switch point for that).
 """

@@ -5,7 +5,7 @@ Golden datasets, retrieval metrics (MRR, precision@k, recall@k, and the
 judge-backed faithfulness metric through a FaithfulnessBackend port), the
 evaluation runner, the per-mode checked retriever used by the nightly
 gate, and the quality gate. The backend's composition-root scripts
-(servers/backend/scripts/python/evaluate_rag_retrieval.py and friends)
+(services/backend/scripts/python/evaluate_rag_retrieval.py and friends)
 run them against the real stores.
 """
 

@@ -5,7 +5,7 @@ Chunking and ingestion of legal documents, embeddings, the pgvector and
 full-text stores, hybrid retrieval (RRF) with cross-encoder reranking,
 and retrieval evaluation. Imports nothing from the backend: what it needs
 from its host is a port (juris_rag.ports), which the backend
-implements and injects from its composition root (servers/backend/src/
+implements and injects from its composition root (services/backend/src/
 wiring/).
 
 Public API -- what the backend may import:

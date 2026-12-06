@@ -33,9 +33,9 @@ from application.services.offline_ingestion import OfflineIngestionService
 from wiring.factories.rag import build_content_sanitizer, build_keyword_store, build_vector_store
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-# The golden corpus lives with the RAG package (servers/rag_pipeline/tests/datasets/).
+# The golden corpus lives with the RAG package (packages/rag/tests/datasets/).
 RAW_DATASETS_DIR = (
-    PROJECT_ROOT.parent / "rag_pipeline" / "tests" / "datasets" / "rag" / "raw_datasets"
+    PROJECT_ROOT.parents[1] / "packages" / "rag" / "tests" / "datasets" / "rag" / "raw_datasets"
 )
 
 # Every knowledge source the smoke tests create starts with this, then a

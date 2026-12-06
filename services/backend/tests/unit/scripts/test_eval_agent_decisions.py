@@ -23,7 +23,7 @@ import pytest
 
 SERVER = Path(__file__).resolve().parents[3]
 SCRIPT = SERVER / "scripts" / "python" / "eval_agent_decisions.py"
-DATASETS = SERVER.parent / "rag_pipeline" / "tests" / "datasets" / "rag" / "evaluation"
+DATASETS = SERVER.parents[1] / "packages" / "rag" / "tests" / "datasets" / "rag" / "evaluation"
 DATASET = DATASETS / "legal_retrieval_gold_v2.json"
 
 

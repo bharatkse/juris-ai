@@ -12,7 +12,7 @@ where delivered messages are counted (docs/messaging-live-test.md).
   when either is missing.
 
 Each of these variables is read from the environment, else from
-servers/backend/.env (_env()), so either place works (docs/slack-test-workspace-
+services/backend/.env (_env()), so either place works (docs/slack-test-workspace-
 setup.md).
 """
 
@@ -44,7 +44,7 @@ _FILE_VALUES = dotenv_values(_ENV_FILE) if _ENV_FILE.is_file() else {}
 
 
 def _env(name: str) -> str | None:
-    """A live-test variable: the environment first, then servers/backend/.env."""
+    """A live-test variable: the environment first, then services/backend/.env."""
 
     return os.environ.get(name) or _FILE_VALUES.get(name)
 

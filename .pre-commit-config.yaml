@@ -24,7 +24,7 @@ repos:
       # Lint only (CI / pre-push friendly)
       - id: ruff
         name: Ruff Lint
-        exclude: ^servers/backend/\.aws-sam/
+        exclude: ^services/backend/\.aws-sam/
 
       # Strict lint on push / CI
       - id: ruff
@@ -37,34 +37,34 @@ repos:
         name: Ruff Lint (Fix)
         args: [--fix]
         stages: [pre-commit]
-        exclude: ^servers/backend/\.aws-sam/
+        exclude: ^services/backend/\.aws-sam/
 
       # Format check
       - id: ruff-format
         name: Ruff Format
         args: [--check]
-        exclude: ^servers/backend/\.aws-sam/
+        exclude: ^services/backend/\.aws-sam/
 
       # Format autofix (commit only)
       - id: ruff-format
         name: Ruff Format (Fix)
         stages: [pre-commit]
-        exclude: ^servers/backend/\.aws-sam/
+        exclude: ^services/backend/\.aws-sam/
 
   # ----------------------------------------
   # mypy: static typing
   # ----------------------------------------
   # Runs `make type-check`, the same command and config as CI
   # (type-check.yaml), in the Poetry env so mypy sees real third-party types.
-  # It checks both packages: servers/backend (its pyproject) and
-  # servers/rag_pipeline (rag-type-check, its own pyproject). Ruff, above,
+  # It checks both packages: services/backend (its pyproject) and
+  # packages/rag (rag-type-check, its own pyproject). Ruff, above,
   # picks up each package's own pyproject.toml per file.
   # mirrors-mypy ran an isolated env from the repo root, never read
-  # servers/backend/pyproject.toml, and so disagreed with CI.
+  # services/backend/pyproject.toml, and so disagreed with CI.
   - repo: local
     hooks:
       - id: mypy
-        name: mypy (make type-check, backend + rag_pipeline)
+        name: mypy (make type-check, backend + juris_rag)
         entry: make -s type-check
         language: system
         pass_filenames: false

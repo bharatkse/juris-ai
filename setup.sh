@@ -24,7 +24,7 @@
 #   ./setup.sh --uninstall --bundle server
 #
 # Size/split policy for this file and Makefile: see
-# servers/backend/CONTRIBUTING.md ("Splitting large scripts").
+# services/backend/CONTRIBUTING.md ("Splitting large scripts").
 #
 # IMPORTANT:
 #   Never run this script with sudo or as root.
@@ -56,8 +56,8 @@ OBSERVABILITY_COMPOSE="$OBSERVABILITY_DIR/docker-compose.yml"
 LLM_COMPOSE="$DEVELOPMENT_DIR/docker-compose-llm.yml"
 SEARXNG_COMPOSE="$DEVELOPMENT_DIR/docker-compose-searxng.yml"
 
-ENV_FILE="$SCRIPT_DIR/servers/backend/.env"
-ENV_EXAMPLE="$SCRIPT_DIR/servers/backend/env.example"
+ENV_FILE="$SCRIPT_DIR/services/backend/.env"
+ENV_EXAMPLE="$SCRIPT_DIR/services/backend/env.example"
 STATE_FILE="$DOCKER_DIR/.setup-state"
 
 log() {
@@ -85,11 +85,11 @@ Lifecycle:
 
   --reinstall
       Recreate selected bundles and pull current images.
-      Persistent data and servers/backend/.env are preserved.
+      Persistent data and services/backend/.env are preserved.
 
   --cleanup
       Stop/remove selected bundles.
-      Persistent data and servers/backend/.env are preserved.
+      Persistent data and services/backend/.env are preserved.
 
   --uninstall
       Remove selected bundles and their persistent data.
@@ -436,7 +436,7 @@ prepare_env() {
 
         if [[ -z "$groq" ]]; then
             if [[ "$NON_INTERACTIVE" == true ]]; then
-                fail "GROQ_API_KEY is required. Set it in servers/backend/.env or the environment."
+                fail "GROQ_API_KEY is required. Set it in services/backend/.env or the environment."
             fi
 
             printf '\nGROQ_API_KEY is required for Juris AI.\n'
@@ -1165,7 +1165,7 @@ main() {
     select_bundles
 
     # Compose interpolation is evaluated before service-level env_file is
-    # loaded, so servers/backend/.env must be available to Compose itself.
+    # loaded, so services/backend/.env must be available to Compose itself.
     if [[ "$ACTION" == "install" || "$ACTION" == "reinstall" ]]; then
         prepare_env
     elif [[ ! -f "$ENV_FILE" ]]; then

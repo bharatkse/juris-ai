@@ -2,8 +2,8 @@
 # Juris AI - Local Development Makefile
 #
 # Lives at the repo root, next to ./setup.sh, because it drives paths outside
-# servers/backend/ (docker/, iac/). Run `make` from the repo root. Python-side tooling
-# (poetry, alembic, pytest, ruff, sam, servers/backend/scripts) runs inside servers/backend/ via
+# services/backend/ (docker/, iac/). Run `make` from the repo root. Python-side tooling
+# (poetry, alembic, pytest, ruff, sam, services/backend/scripts) runs inside services/backend/ via
 # the IN_SERVER prefix below.
 #
 # Purpose:
@@ -44,23 +44,23 @@ RESET  := $(shell tput -Txterm sgr0)
 # -------------------------------------------------
 
 PROJECT_ROOT := $(CURDIR)
-SERVER_DIR   := $(PROJECT_ROOT)/servers/backend
-RAG_DIR      := $(PROJECT_ROOT)/servers/rag_pipeline
+SERVER_DIR   := $(PROJECT_ROOT)/services/backend
+RAG_DIR      := $(PROJECT_ROOT)/packages/rag
 
-# Prefix for every recipe line that must run with servers/backend/ as its working
-# directory (poetry, alembic, pytest, ruff, mypy, sam, servers/backend/scripts).
+# Prefix for every recipe line that must run with services/backend/ as its working
+# directory (poetry, alembic, pytest, ruff, mypy, sam, services/backend/scripts).
 IN_SERVER := cd $(SERVER_DIR) &&
 
 PYTHONPATH := $(SERVER_DIR)/src
 
 export PYTHONPATH
 
-# servers/rag_pipeline: an installable package the backend depends on as a
-# path dependency (servers/backend/pyproject.toml), so it is already
+# packages/rag: an installable package the backend depends on as a
+# path dependency (services/backend/pyproject.toml), so it is already
 # installed (editable) in the shared repo-root .venv. Its targets run that
-# venv's tools directly, from servers/rag_pipeline/, with ONLY the package's
+# venv's tools directly, from packages/rag/, with ONLY the package's
 # own src/ on PYTHONPATH: a test or type check that needed backend code
-# fails here. Never `poetry install --sync` from servers/rag_pipeline/
+# fails here. Never `poetry install --sync` from packages/rag/
 # against the shared venv: it would remove the backend's dependencies.
 RAG_VENV_BIN := $(PROJECT_ROOT)/.venv/bin
 IN_RAG       := cd $(RAG_DIR) && PYTHONPATH=$(RAG_DIR)/src
@@ -130,7 +130,7 @@ ENDPOINT   := http://localhost:4566
 
 MAIN_TEMPLATE  := iac/cloud/template.yaml
 ECS_TEMPLATE   := iac/cloud/ecs-template.yaml
-# Relative to servers/backend/, where `sam build` / `sam deploy` run (see IN_SERVER).
+# Relative to services/backend/, where `sam build` / `sam deploy` run (see IN_SERVER).
 BUILD_TEMPLATE := .aws-sam/build/template.yaml
 
 POETRY  := poetry
@@ -146,12 +146,12 @@ STACK_DEPLOY := main
 # ============================================================================
 # Project names come from `name:` in each compose file (single source of truth,
 # shared with ./setup.sh); do not pass --project-name here.
-DOCKER_COMPOSE := docker compose --env-file servers/backend/.env
+DOCKER_COMPOSE := docker compose --env-file services/backend/.env
 
 SERVER_COMPOSE        := $(DOCKER_COMPOSE) -f docker/server/docker-compose.yml
 OBSERVABILITY_COMPOSE := $(DOCKER_COMPOSE) -f docker/observability/docker-compose.yml
 OLLAMA_COMPOSE        := $(DOCKER_COMPOSE) -f docker/development/docker-compose-llm.yml
-# Do not pass servers/backend/.env here (DB secrets). Web env is compose defaults / WEB_PORT.
+# Do not pass services/backend/.env here (DB secrets). Web env is compose defaults / WEB_PORT.
 CLIENTS_COMPOSE       := docker compose -f docker/clients/docker-compose.yml
 WEB_DIR               := $(PROJECT_ROOT)/clients/web
 WEB_IMAGE             := juris-ai-web:local
@@ -334,17 +334,17 @@ docker-exec-app: ## Open shell in application container
 
 # Feature profiles (docs/configuration/features.md): bootstrap values for
 # RAG_ENABLED, ROUTING_LLM_PROVIDER and the other runtime settings, from
-# servers/backend/profiles/<name>.profile added after servers/backend/.env. Both targets
+# services/backend/profiles/<name>.profile added after services/backend/.env. Both targets
 # recreate only the API container. Runtime changes go through the admin
 # settings API and need no restart.
-PROFILE_DIR := servers/backend/profiles
+PROFILE_DIR := services/backend/profiles
 
 .PHONY: server-run server-run-profile
 
-server-run: ## (Re)start the API with servers/backend/.env only
+server-run: ## (Re)start the API with services/backend/.env only
 	@$(SERVER_COMPOSE) up -d --force-recreate --no-deps $(API_SERVICE)
 
-server-run-profile: ## (Re)start the API with a feature profile [PROFILE=<name> in servers/backend/profiles/]
+server-run-profile: ## (Re)start the API with a feature profile [PROFILE=<name> in services/backend/profiles/]
 ifndef PROFILE
 	$(error Usage: make server-run-profile PROFILE=<name> (one of: $(notdir $(basename $(wildcard $(PROFILE_DIR)/*.profile)))))
 endif
@@ -413,12 +413,12 @@ llm-ps: ## Show Ollama LLM infrastructure container
 .PHONY: venv poetry-install poetry-update poetry-lock \
         poetry-check poetry-show poetry-activate poetry-export
 
-# The venv lives at the repo root; servers/backend/.venv is a symlink so Poetry
-# (in-project = true) installs into it. Created from servers/backend/ so pyenv's
-# servers/backend/.python-version picks the interpreter.
-venv: ## Create repo-root .venv and link servers/backend/.venv to it
+# The venv lives at the repo root; services/backend/.venv is a symlink so Poetry
+# (in-project = true) installs into it. Created from services/backend/ so pyenv's
+# services/backend/.python-version picks the interpreter.
+venv: ## Create repo-root .venv and link services/backend/.venv to it
 	@if [ -d $(SERVER_DIR)/.venv ] && [ ! -L $(SERVER_DIR)/.venv ]; then \
-		echo "servers/backend/.venv is a real directory; move it aside to use the root .venv"; \
+		echo "services/backend/.venv is a real directory; move it aside to use the root .venv"; \
 		exit 1; \
 	fi
 	@test -d $(PROJECT_ROOT)/.venv || $(IN_SERVER) python3 -m venv ../../.venv
@@ -457,15 +457,15 @@ poetry-export: ## Export main dependencies to requirements.txt
 .PHONY: lint lint-imports format type-check ci pre-commit install-hooks \
         rag-lint rag-lint-imports rag-type-check
 
-lint: rag-lint ## Run Ruff linter (backend and rag_pipeline)
+lint: rag-lint ## Run Ruff linter (backend and juris_rag)
 	@echo '$(CYAN)Running linter...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run ruff check .
 	@echo '$(GREEN)Linting passed$(RESET)'
 
-rag-lint: ## Run Ruff linter on servers/rag_pipeline
-	@echo '$(CYAN)Running linter (rag_pipeline)...$(RESET)'
+rag-lint: ## Run Ruff linter on packages/rag
+	@echo '$(CYAN)Running linter (juris_rag)...$(RESET)'
 	@$(IN_RAG) $(RAG_VENV_BIN)/ruff check .
-	@echo '$(GREEN)Linting passed (rag_pipeline)$(RESET)'
+	@echo '$(GREEN)Linting passed (juris_rag)$(RESET)'
 
 format: ## Format code and run pre-commit hooks
 	@echo '$(CYAN)Running auto-formatters...$(RESET)'
@@ -481,20 +481,20 @@ lint-imports: rag-lint-imports ## Check layer-boundary import contracts (import-
 	@$(IN_SERVER) $(POETRY) run lint-imports
 	@echo '$(GREEN)Import contracts kept$(RESET)'
 
-rag-lint-imports: ## Check that servers/rag_pipeline imports nothing from the backend
-	@echo '$(CYAN)Checking import contracts (rag_pipeline)...$(RESET)'
+rag-lint-imports: ## Check that packages/rag imports nothing from the backend
+	@echo '$(CYAN)Checking import contracts (juris_rag)...$(RESET)'
 	@$(IN_RAG) $(RAG_VENV_BIN)/lint-imports
-	@echo '$(GREEN)Import contracts kept (rag_pipeline)$(RESET)'
+	@echo '$(GREEN)Import contracts kept (juris_rag)$(RESET)'
 
-type-check: rag-type-check ## Run mypy type checker (backend and rag_pipeline)
+type-check: rag-type-check ## Run mypy type checker (backend and juris_rag)
 	@echo '$(CYAN)Running type checks...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run mypy src/ scripts/
 	@echo '$(GREEN)Type checking passed$(RESET)'
 
-rag-type-check: ## Run mypy on servers/rag_pipeline
-	@echo '$(CYAN)Running type checks (rag_pipeline)...$(RESET)'
+rag-type-check: ## Run mypy on packages/rag
+	@echo '$(CYAN)Running type checks (juris_rag)...$(RESET)'
 	@$(IN_RAG) $(RAG_VENV_BIN)/mypy src/
-	@echo '$(GREEN)Type checking passed (rag_pipeline)$(RESET)'
+	@echo '$(GREEN)Type checking passed (juris_rag)$(RESET)'
 
 ci: ## Run lint, import contracts, type-check, and tests
 	@echo '$(CYAN)Running CI pipeline...$(RESET)'
@@ -517,7 +517,7 @@ install-hooks: ## Install pre-commit and pre-push git hooks (pre-push runs mypy)
 # Alembic / Database Migrations
 #
 # Run INSIDE the already-running api container via `docker compose exec`,
-# not on the host: servers/backend/.env's DB_HOST=postgres is a compose-internal
+# not on the host: services/backend/.env's DB_HOST=postgres is a compose-internal
 # hostname that only resolves on the compose network, so a host-run
 # `poetry run alembic` fails with "failed to resolve host 'postgres'".
 # This mirrors setup.sh's own run_server_migrations() exactly (`compose
@@ -716,7 +716,7 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 .PHONY: test test-root test-unit test-integration test-smoke test-e2e \
         test-cov test-failed test-path test-watch test-rag-off rag-test rag-eval
 
-# Tests run on the host, but servers/backend/.env names Postgres and Redis by their
+# Tests run on the host, but services/backend/.env names Postgres and Redis by their
 # compose hostnames (DB_HOST=postgres, REDIS_HOST=redis), which only resolve
 # inside the compose network -- so smoke/e2e tests failed on the host with
 # "Temporary failure in name resolution". Both services publish their
@@ -737,27 +737,27 @@ PYTEST := $(TEST_ENV) $(POETRY) run pytest
 # Optional path/module selector
 TARGET ?=
 
-test: ## Run all tests, backend and rag_pipeline [TARGET=<backend path>]
+test: ## Run all tests, backend and juris_rag [TARGET=<backend path>]
 	@$(IN_SERVER) $(PYTEST) $(TARGET) -v -s
 	@if [ -z "$(TARGET)" ]; then $(MAKE) --no-print-directory rag-test; fi
 
-# servers/rag_pipeline's tests (unit tests: no DB, no models downloaded),
-# with only rag_pipeline/src importable. TARGET is relative to
-# servers/rag_pipeline/ (e.g. tests/unit/ingestion).
-rag-test: ## Run servers/rag_pipeline tests [TARGET=<path under servers/rag_pipeline>]
+# packages/rag's tests (unit tests: no DB, no models downloaded),
+# with only packages/rag/src importable. TARGET is relative to
+# packages/rag/ (e.g. tests/unit/ingestion).
+rag-test: ## Run packages/rag tests [TARGET=<path under packages/rag>]
 	@$(IN_RAG) $(RAG_VENV_BIN)/pytest $(if $(TARGET),"$(TARGET)",tests) -v
 
 # The golden-dataset retrieval gate (what rag-eval.yaml runs nightly),
 # against the database the tests use. The corpus must be ingested first
 # (rag-eval.yaml: python -m wiring.cli.ingest_offline <raw_datasets dir>).
 # evaluate_rag_retrieval.py is a backend composition root (it builds the
-# stores with the backend's persistence), so it runs from servers/backend.
+# stores with the backend's persistence), so it runs from services/backend.
 RAG_EVAL_MODE ?= full
 rag-eval: ## Golden-dataset retrieval eval [RAG_EVAL_MODE=full|keyword_only|no_rerank]
 	@$(IN_SERVER) $(TEST_ENV) $(POETRY) run python scripts/python/evaluate_rag_retrieval.py --mode $(RAG_EVAL_MODE)
 
 # Repo-level tests (e.g. Claude hooks) live in the root tests/ dir, outside
-# servers/backend/, so they run from the repo root with the root venv's pytest.
+# services/backend/, so they run from the repo root with the root venv's pytest.
 test-root: ## Run repo-root tests/ [TARGET=<path>]
 	@target="$(TARGET)"; \
 	if [ -z "$$target" ]; then \
@@ -768,7 +768,7 @@ test-root: ## Run repo-root tests/ [TARGET=<path>]
 		$(PROJECT_ROOT)/.venv/bin/pytest "$(PROJECT_ROOT)/tests/$(TARGET)" -v; \
 	fi
 
-test-unit: ## Run unit tests, backend and rag_pipeline [TARGET=<backend path>]
+test-unit: ## Run unit tests, backend and juris_rag [TARGET=<backend path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
 		$(PYTEST) tests/unit -v -s && $(MAKE) -C $(PROJECT_ROOT) --no-print-directory rag-test; \
 	elif [ -e "$(TARGET)" ]; then \
@@ -824,7 +824,7 @@ test-failed: ## Re-run previously failed tests
 # Unit + e2e + smoke with RAG off: the second leg of the CI matrix. Tests
 # marked requires_rag are skipped with "requires RAG_ENABLED=true"; any other
 # test that reaches retrieval, embeddings or the reranker fails.
-test-rag-off: ## Unit, e2e and smoke tests with RAG_ENABLED=false, plus rag_pipeline's [TARGET=<backend path>]
+test-rag-off: ## Unit, e2e and smoke tests with RAG_ENABLED=false, plus juris_rag's [TARGET=<backend path>]
 	@$(IN_SERVER) RAG_ENABLED=false $(PYTEST) $(if $(TARGET),$(TARGET),tests/unit tests/e2e tests/smoke) -v
 	@if [ -z "$(TARGET)" ]; then RAG_ENABLED=false $(MAKE) --no-print-directory rag-test; fi
 

@@ -11,7 +11,7 @@ the errors seen. Nothing is executed and nothing is written.
 It exists to inform the R18 decision (keep the planner on local Ollama,
 move it to Groq, or fail over between them); it doesn't change the wiring.
 
-Usage (from servers/backend/, services on the host):
+Usage (from services/backend/, services on the host):
 
     DB_HOST=localhost REDIS_HOST=localhost \\
     LLM_LOCAL_BASE_URL=http://localhost:11434 \\

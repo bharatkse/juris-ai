@@ -10,7 +10,7 @@ The mode each search ran in (full, no_rerank, keyword_only, vector_only,
 unavailable) is recorded through the metrics port. What the backend's
 RetrieverTool makes of each mode (the non-evidence "unavailable" result,
 relevance kept in [0, 1]) is tested in the backend:
-servers/backend/tests/unit/wiring/test_rag_errors.py.
+services/backend/tests/unit/wiring/test_rag_errors.py.
 """
 
 from __future__ import annotations
