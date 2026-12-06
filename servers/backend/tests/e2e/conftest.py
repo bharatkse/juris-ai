@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from rag_pipeline.hybrid_retriever import HybridRetriever
+from rag_pipeline.models import Chunk, RetrievalResult
 
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient  # noqa: F401 -- registers the subclass
@@ -37,8 +39,6 @@ from agentic.guardrails.harmful_content import RESPONSE_TAG
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO
 from core.judge_availability import record_judge_provider_unavailable
 from main import app as fastapi_app
-from rag.hybrid_retriever import HybridRetriever
-from rag.models import Chunk, RetrievalResult
 
 # The stubbed harmful-content judge's verdict: "not harmful", so a test's
 # (scripted) answer reaches the client exactly as the agent produced it.

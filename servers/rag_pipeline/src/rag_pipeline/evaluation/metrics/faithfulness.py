@@ -11,7 +11,7 @@ expected_sources vs. retrieved_results): it depends on the semantic
 relationship between the *generated answer* and the *retrieved
 context*, which requires a judge capable of natural-language
 entailment. That judgment is delegated to ragas' own Faithfulness
-metric (via rag.evaluation.ragas_faithfulness) rather than a
+metric (via agentic.evaluation.judging.ragas_faithfulness) rather than a
 hand-rolled prompt, so there is exactly one definition of
 "faithfulness" in play, not two independently drifting ones -- see
 ragas_faithfulness.py's module docstring for the other caller
@@ -26,16 +26,17 @@ retrieval-only metrics through retrieval_evaluator.py.
 
 Which concrete backend does the judging (the proven hand-rolled judge,
 or ragas' own Faithfulness metric) is not this class's decision --
-see rag.evaluation.faithfulness_backend and
+see agentic.evaluation.judging.faithfulness_backend and
 wiring.factories.evaluation.build_faithfulness_backend, the single
 switch point for that.
 """
 
 from __future__ import annotations
 
-from rag.evaluation.faithfulness_backend import FaithfulnessBackend
-from rag.evaluation.metrics.base import RAGMetric
-from rag.evaluation.models import EvaluationCase, MetricResult
+from agentic.evaluation.judging.faithfulness_backend import FaithfulnessBackend
+
+from rag_pipeline.evaluation.metrics.base import RAGMetric
+from rag_pipeline.evaluation.models import EvaluationCase, MetricResult
 
 
 class FaithfulnessMetric(RAGMetric):

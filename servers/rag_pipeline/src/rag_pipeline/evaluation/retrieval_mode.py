@@ -27,14 +27,15 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 from core.exceptions.rag import RAGError, RetrievalUnavailableError
-from rag.hybrid_retriever import HybridRetriever
+
+from rag_pipeline.hybrid_retriever import HybridRetriever
 
 if TYPE_CHECKING:
-    from rag.models import RetrievalResult
-    from rag.protocols.embedding_provider import EmbeddingProviderProtocol
-    from rag.protocols.keyword import KeywordStoreProtocol
-    from rag.protocols.reranker import RerankerProtocol
-    from rag.protocols.vector import VectorStoreProtocol
+    from rag_pipeline.models import RetrievalResult
+    from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
+    from rag_pipeline.protocols.keyword import KeywordStoreProtocol
+    from rag_pipeline.protocols.reranker import RerankerProtocol
+    from rag_pipeline.protocols.vector import VectorStoreProtocol
 
 EvalMode = Literal["full", "keyword_only", "no_rerank"]
 EVAL_MODES: tuple[str, ...] = get_args(EvalMode)

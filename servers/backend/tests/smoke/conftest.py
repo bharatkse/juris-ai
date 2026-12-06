@@ -9,6 +9,15 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+from rag_pipeline.chunk_mapper import ChunkMapper
+from rag_pipeline.embeddings import SentenceTransformerEmbeddingProvider
+from rag_pipeline.hybrid_retriever import HybridRetriever
+from rag_pipeline.indexer import RAGIndexer
+from rag_pipeline.ingestion.models import DocumentSource
+from rag_pipeline.keyword_store import PostgresKeywordStore
+from rag_pipeline.models import IndexedRepresentation
+from rag_pipeline.pgvector_store import PgVectorStore
+from rag_pipeline.reranker import CrossEncoderReranker
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,18 +28,12 @@ from adapters.persistence.sqlalchemy.repositories.rag_retrieval import (
 from adapters.persistence.sqlalchemy.session import dispose_engine, session_factory
 from application.services.knowledge_chunk_indexing import KnowledgeIndexingService
 from application.services.offline_ingestion import OfflineIngestionService
-from rag.chunk_mapper import ChunkMapper
-from rag.embeddings import SentenceTransformerEmbeddingProvider
-from rag.hybrid_retriever import HybridRetriever
-from rag.indexer import RAGIndexer
-from rag.ingestion.models import DocumentSource
-from rag.keyword_store import PostgresKeywordStore
-from rag.models import IndexedRepresentation
-from rag.pgvector_store import PgVectorStore
-from rag.reranker import CrossEncoderReranker
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-RAW_DATASETS_DIR = PROJECT_ROOT / "tests/datasets/rag/raw_datasets"
+# The golden corpus lives with the RAG package (servers/rag_pipeline/tests/datasets/).
+RAW_DATASETS_DIR = (
+    PROJECT_ROOT.parent / "rag_pipeline" / "tests" / "datasets" / "rag" / "raw_datasets"
+)
 
 # Every knowledge source the smoke tests create starts with this, then a
 # per-run id. The dev eval corpus is ingested from the same files with

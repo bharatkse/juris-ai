@@ -1,11 +1,12 @@
 import pytest
-from rag.evaluation.datasets.golden_dataset import GoldenDataset
-from rag.evaluation.models.evaluation_case import EvaluationCase
-from rag.evaluation.models.evaluation_result import EvaluationResult
-from rag.evaluation.models.metric_result import MetricResult
-from rag.evaluation.models.retrieval_report import RetrievalEvaluationReport
-from rag.evaluation.retrieval_runner import RetrievalEvaluationRunner
-from rag.models import Chunk, RetrievalResult
+
+from rag_pipeline.evaluation.datasets.golden_dataset import GoldenDataset
+from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
+from rag_pipeline.evaluation.models.evaluation_result import EvaluationResult
+from rag_pipeline.evaluation.models.metric_result import MetricResult
+from rag_pipeline.evaluation.models.retrieval_report import RetrievalEvaluationReport
+from rag_pipeline.evaluation.retrieval_runner import RetrievalEvaluationRunner
+from rag_pipeline.models import Chunk, RetrievalResult
 
 
 class StubRetriever:

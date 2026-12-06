@@ -54,11 +54,12 @@ from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from adapters.observability.tracing import span
 from core.exceptions.rag import RAGError, RetrievalUnavailableError
-from rag.models import RetrievalResult
-from rag.protocols.embedding_provider import EmbeddingProviderProtocol
-from rag.protocols.keyword import KeywordStoreProtocol
-from rag.protocols.vector import VectorStoreProtocol
-from rag.reranker import RerankerProtocol
+
+from rag_pipeline.models import RetrievalResult
+from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
+from rag_pipeline.protocols.keyword import KeywordStoreProtocol
+from rag_pipeline.protocols.vector import VectorStoreProtocol
+from rag_pipeline.reranker import RerankerProtocol
 
 logger = get_logger(__name__)
 

@@ -26,9 +26,10 @@ from agentic.tools.retrieval import (
     RetrieverTool,
 )
 from core.exceptions.rag import RetrievalUnavailableError
-from rag import hybrid_retriever as module
-from rag.hybrid_retriever import HybridRetriever
-from rag.models import Chunk, RetrievalResult
+
+from rag_pipeline import hybrid_retriever as module
+from rag_pipeline.hybrid_retriever import HybridRetriever
+from rag_pipeline.models import Chunk, RetrievalResult
 
 
 def _result(chunk_id: str, score: float) -> RetrievalResult:

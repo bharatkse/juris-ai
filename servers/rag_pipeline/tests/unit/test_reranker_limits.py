@@ -13,9 +13,10 @@ from unittest.mock import AsyncMock
 import pytest
 from core.deadline import deadline_within
 from core.exceptions.rag import RerankError
-from rag.hybrid_retriever import HybridRetriever
-from rag.models import RetrievalResult
-from rag.reranker import CrossEncoderReranker
+
+from rag_pipeline.hybrid_retriever import HybridRetriever
+from rag_pipeline.models import RetrievalResult
+from rag_pipeline.reranker import CrossEncoderReranker
 
 pytestmark = pytest.mark.asyncio
 

@@ -40,7 +40,7 @@ echo "Log file     : $LOG_FILE"
 echo
 
 # Capture stdout + stderr while also displaying it in the terminal.
-poetry run python -m rag.ingestion.ingest_offline "$SOURCE_DIR" 2>&1 | tee "$LOG_FILE"
+poetry run python -m wiring.cli.ingest_offline "$SOURCE_DIR" 2>&1 | tee "$LOG_FILE"
 
 EXIT_CODE="${PIPESTATUS[0]}"
 

@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
+from rag_pipeline.models import EmbeddingMetadata
 from sqlalchemy import func, select
 
 from adapters.persistence.sqlalchemy.models.compliance_log import ComplianceLog
@@ -38,7 +39,6 @@ from adapters.persistence.sqlalchemy.session import session_factory
 from application.services.compliance_log import ComplianceLogService
 from application.services.user_memory import UserMemoryService, expiry_from, hash_content
 from core.enums import ComplianceEventTypeEnum, UserMemoryKindEnum
-from rag.models import EmbeddingMetadata
 
 # Saved memory needs embeddings, which exist only with RAG on; the RAG-off
 # behaviour (turning memory on is 409 RAG_DISABLED) is in

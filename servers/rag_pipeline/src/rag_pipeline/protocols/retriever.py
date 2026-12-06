@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from rag.models import RetrievalResult
+from rag_pipeline.models import RetrievalResult
 
 
 class RetrieverProtocol(Protocol):

@@ -2,9 +2,10 @@ import json
 
 import pytest
 from core.exceptions.rag import RAGError
-from rag.evaluation.datasets.golden_dataset import GoldenDataset
-from rag.evaluation.datasets.loader import GoldenDatasetLoader
-from rag.evaluation.models.evaluation_case import EvaluationCase
+
+from rag_pipeline.evaluation.datasets.golden_dataset import GoldenDataset
+from rag_pipeline.evaluation.datasets.loader import GoldenDatasetLoader
+from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
 
 
 def test_golden_dataset_reports_size() -> None:

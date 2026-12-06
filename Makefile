@@ -65,7 +65,7 @@ export PYTHONPATH
 RAG_VENV_BIN := $(PROJECT_ROOT)/.venv/bin
 IN_RAG       := cd $(RAG_DIR) && PYTHONPATH=$(RAG_DIR)/src
 
-# ragas (imported transitively wherever rag.evaluation.faithfulness_backend
+# ragas (imported transitively wherever agentic.evaluation.judging.faithfulness_backend
 # is, regardless of which backend is selected) starts a background
 # analytics thread + atexit network flush unless told not to -- this is
 # ragas' own sanctioned opt-out (see ragas/_analytics.py). conftest.py

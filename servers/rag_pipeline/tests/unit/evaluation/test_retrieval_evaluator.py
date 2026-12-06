@@ -1,8 +1,9 @@
 import pytest
-from rag.evaluation.metrics.base import RAGMetric
-from rag.evaluation.models.evaluation_case import EvaluationCase
-from rag.evaluation.models.metric_result import MetricResult
-from rag.evaluation.retrieval_evaluator import RetrievalEvaluator
+
+from rag_pipeline.evaluation.metrics.base import RAGMetric
+from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
+from rag_pipeline.evaluation.models.metric_result import MetricResult
+from rag_pipeline.evaluation.retrieval_evaluator import RetrievalEvaluator
 
 
 class StubMetric(RAGMetric):

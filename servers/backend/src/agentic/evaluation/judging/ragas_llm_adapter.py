@@ -4,7 +4,7 @@ BaseRagasLLM contract.
 
 Lets ragas' built-in metrics (e.g. Faithfulness) run against our
 existing Groq/local LLM client without ragas needing its own provider
-integration for it -- see rag.evaluation.evaluator.Judge for the
+integration for it -- see agentic.evaluation.judging.evaluator.Judge for the
 callable this wraps.
 
 BaseRagasLLM declares three abstract methods: generate_text (sync),
@@ -37,8 +37,9 @@ if t.TYPE_CHECKING:
 
     from langchain_core.callbacks import Callbacks
     from langchain_core.prompt_values import PromptValue
-    from rag.evaluation.evaluator import Judge
     from ragas.llms.base import BaseRagasLLM
+
+    from agentic.evaluation.judging.evaluator import Judge
 
 
 @lru_cache(maxsize=1)

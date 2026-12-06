@@ -23,11 +23,10 @@ import asyncio
 import random
 from dataclasses import replace
 
-from rag.evaluation.evaluator import RAGEvaluator
-from rag.evaluation.faithfulness_backend import FaithfulnessBackend
-
 from adapters.observability.logger import get_logger
 from adapters.observability.telemetry import get_meter
+from agentic.evaluation.judging.evaluator import RAGEvaluator
+from agentic.evaluation.judging.faithfulness_backend import FaithfulnessBackend
 
 log = get_logger(__name__)
 

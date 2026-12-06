@@ -45,12 +45,13 @@ from typing import TYPE_CHECKING
 
 from adapters.observability.logger import get_logger
 from core.exceptions.rag import RAGError
-from rag.models import Chunk, IndexedRepresentation
-from rag.protocols.indexer import RAGIndexerProtocol
+
+from rag_pipeline.models import Chunk, IndexedRepresentation
+from rag_pipeline.protocols.indexer import RAGIndexerProtocol
 
 if TYPE_CHECKING:
-    from rag.protocols.embedding_provider import EmbeddingProviderProtocol
-    from rag.protocols.vector import VectorStoreProtocol
+    from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
+    from rag_pipeline.protocols.vector import VectorStoreProtocol
 
 logger = get_logger(__name__)
 

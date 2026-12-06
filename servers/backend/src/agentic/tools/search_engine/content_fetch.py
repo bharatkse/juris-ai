@@ -41,7 +41,7 @@ import trafilatura
 
 from adapters.observability.logger import get_logger
 from core.dto.clients.search_engine import SearchEngineResultDTO, WebPageContent
-from rag.ingestion.sanitizer import SecuritySanitizer, ThreatLevel
+from core.security.content_sanitizer import SecuritySanitizer, ThreatLevel
 
 log = get_logger(__name__)
 

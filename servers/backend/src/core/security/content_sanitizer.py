@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Final
 
-from rag.ingestion.exceptions import SanitizationError
+from rag_pipeline.ingestion.exceptions import SanitizationError
 
 from adapters.observability.logger import get_logger
 

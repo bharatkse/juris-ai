@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import BinaryIO, TextIO
 
 from core.utils.resource_context_manager import ResourceContextManager
-from rag.ingestion.exceptions import (
+
+from rag_pipeline.ingestion.exceptions import (
     FileDecodeError,
     FileReadError,
     FileSourceError,

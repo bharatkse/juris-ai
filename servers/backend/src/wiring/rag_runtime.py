@@ -25,11 +25,12 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Any, Literal
 
+from rag_pipeline.embeddings import DEFAULT_EMBEDDING_DIMENSION, DEFAULT_EMBEDDING_MODEL
+from rag_pipeline.models import EmbeddingMetadata, RetrievalResult
+
 from adapters.observability.logger import get_logger
 from core.exceptions.rag import RagDisabledError, RagUnavailableError
 from core.runtime_config import RuntimeConfig, current_runtime_config
-from rag.embeddings import DEFAULT_EMBEDDING_DIMENSION, DEFAULT_EMBEDDING_MODEL
-from rag.models import EmbeddingMetadata, RetrievalResult
 from wiring.factories.rag import RAGPipeline, build_rag_pipeline
 
 if TYPE_CHECKING:

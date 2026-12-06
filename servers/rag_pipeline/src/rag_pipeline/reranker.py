@@ -39,8 +39,9 @@ from typing import Any
 from adapters.observability.logger import get_logger
 from core.deadline import remaining_seconds
 from core.exceptions.rag import RerankError
-from rag.models import RetrievalResult
-from rag.protocols.reranker import RerankerProtocol
+
+from rag_pipeline.models import RetrievalResult
+from rag_pipeline.protocols.reranker import RerankerProtocol
 
 logger = get_logger(__name__)
 

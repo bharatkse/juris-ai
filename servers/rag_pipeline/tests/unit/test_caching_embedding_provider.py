@@ -7,8 +7,9 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from rag.caching_embedding_provider import CachingEmbeddingProvider
-from rag.models import EmbeddingMetadata
+
+from rag_pipeline.caching_embedding_provider import CachingEmbeddingProvider
+from rag_pipeline.models import EmbeddingMetadata
 
 pytestmark = pytest.mark.asyncio
 
@@ -46,7 +47,7 @@ async def test_embed_records_a_miss_and_a_hit_for_the_metric_it_reports(
 
     mock_record = MagicMock()
     monkeypatch.setattr(
-        "rag.caching_embedding_provider.metrics.record_cache_request",
+        "rag_pipeline.caching_embedding_provider.metrics.record_cache_request",
         mock_record,
     )
 
@@ -80,7 +81,7 @@ async def test_embed_records_split_hit_and_miss_counts_within_one_batch(
 
     mock_record = MagicMock()
     monkeypatch.setattr(
-        "rag.caching_embedding_provider.metrics.record_cache_request",
+        "rag_pipeline.caching_embedding_provider.metrics.record_cache_request",
         mock_record,
     )
 

@@ -113,10 +113,11 @@ def no_rag_calls_when_rag_is_off(
     if _feature_flags().rag_enabled or request.node.get_closest_marker(REQUIRES_RAG):
         return
 
+    from rag_pipeline.embeddings import SentenceTransformerEmbeddingProvider
+    from rag_pipeline.hybrid_retriever import HybridRetriever
+    from rag_pipeline.reranker import CrossEncoderReranker
+
     from agentic.tools.retrieval import RetrieverTool
-    from rag.embeddings import SentenceTransformerEmbeddingProvider
-    from rag.hybrid_retriever import HybridRetriever
-    from rag.reranker import CrossEncoderReranker
 
     def forbidden(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError(

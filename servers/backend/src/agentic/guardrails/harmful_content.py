@@ -20,14 +20,14 @@ import re
 
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
+from agentic.evaluation.judging.evaluator import Judge
 from agentic.guardrails.schemas import HarmfulContentResult
 from core.usage import fallback_answered
 from core.utils.prompt_safety import escape_delimiter
-from rag.evaluation.evaluator import Judge
 
 logger = get_logger(__name__)
 
-# Same lenient extraction rag.evaluation.evaluator uses for its own
+# Same lenient extraction agentic.evaluation.judging.evaluator uses for its own
 # judge calls -- a judge occasionally wraps its JSON in prose or a
 # markdown fence despite being asked for "ONLY a JSON object".
 _JSON_BLOCK_REGEX = re.compile(r"\{.*\}", re.DOTALL)

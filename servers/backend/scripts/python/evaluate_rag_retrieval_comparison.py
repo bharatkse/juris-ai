@@ -1,25 +1,33 @@
 import asyncio
 from pathlib import Path
 
+from rag_pipeline.embeddings import SentenceTransformerEmbeddingProvider
+from rag_pipeline.evaluation.datasets.loader import GoldenDatasetLoader
+from rag_pipeline.evaluation.metrics.faithfulness import FaithfulnessMetric
+from rag_pipeline.evaluation.metrics.mrr import MeanReciprocalRank
+from rag_pipeline.evaluation.metrics.precision import PrecisionAtK
+from rag_pipeline.evaluation.metrics.recall import RecallAtK
+from rag_pipeline.evaluation.retrieval_evaluator import RetrievalEvaluator
+from rag_pipeline.evaluation.retrieval_runner import RetrievalEvaluationRunner
+from rag_pipeline.keyword_store import PostgresKeywordStore
+from rag_pipeline.models import RetrievalResult
+from rag_pipeline.pgvector_store import PgVectorStore
+
 from adapters.cache.base import AbstractCache
 from config.settings import Settings
-from rag.embeddings import SentenceTransformerEmbeddingProvider
-from rag.evaluation.datasets.loader import GoldenDatasetLoader
-from rag.evaluation.metrics.faithfulness import FaithfulnessMetric
-from rag.evaluation.metrics.mrr import MeanReciprocalRank
-from rag.evaluation.metrics.precision import PrecisionAtK
-from rag.evaluation.metrics.recall import RecallAtK
-from rag.evaluation.retrieval_evaluator import RetrievalEvaluator
-from rag.evaluation.retrieval_runner import RetrievalEvaluationRunner
-from rag.keyword_store import PostgresKeywordStore
-from rag.models import RetrievalResult
-from rag.pgvector_store import PgVectorStore
 from wiring.factories.cache import build_cache
 from wiring.factories.evaluation import build_faithfulness_backend
 from wiring.factories.rag import build_rag_pipeline
 
-DATASET_PATH = Path(
-    "tests/datasets/rag/evaluation/legal_retrieval_gold_v1.json",
+# The golden datasets live with the RAG package (servers/rag_pipeline/tests/datasets/).
+DATASET_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "rag_pipeline"
+    / "tests"
+    / "datasets"
+    / "rag"
+    / "evaluation"
+    / "legal_retrieval_gold_v1.json"
 )
 TOP_K = 5
 

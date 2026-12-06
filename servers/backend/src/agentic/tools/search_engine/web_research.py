@@ -21,7 +21,7 @@ from agentic.tools.search_engine.content_fetch import ContentFetcher
 from agentic.tools.search_engine.url_normalizer import normalize_and_dedupe
 from core.dto.clients.search_engine import WebPageContent
 from core.exceptions.client import ClientConnectionError
-from rag.ingestion.sanitizer import SecuritySanitizer, ThreatLevel
+from core.security.content_sanitizer import SecuritySanitizer, ThreatLevel
 
 log = get_logger(__name__)
 

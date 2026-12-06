@@ -38,7 +38,7 @@ from agentic.tools.constants import (
     TEXT_CONTENT_TYPE,
 )
 from core.dto.tool import ToolFileDTO
-from rag.ingestion.sanitizer import SecuritySanitizer, ThreatLevel
+from core.security.content_sanitizer import SecuritySanitizer, ThreatLevel
 
 log = get_logger(__name__)
 

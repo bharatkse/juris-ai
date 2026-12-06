@@ -20,7 +20,8 @@ import pytest
 
 SERVER = Path(__file__).resolve().parents[3]
 SCRIPT = SERVER / "scripts" / "python" / "evaluate_rag_retrieval.py"
-DATASET = SERVER / "tests" / "datasets" / "rag" / "evaluation" / "legal_retrieval_gold_v1.json"
+DATASETS = SERVER.parent / "rag_pipeline" / "tests" / "datasets" / "rag" / "evaluation"
+DATASET = DATASETS / "legal_retrieval_gold_v1.json"
 
 
 @pytest.fixture(scope="module")
@@ -154,7 +155,7 @@ async def test_a_pass_rate_below_the_gate_exits_1(
 
 # --- P4-RV: --dataset, and pass rate by query style ------------------------
 
-DATASET_V2 = SERVER / "tests" / "datasets" / "rag" / "evaluation" / "legal_retrieval_gold_v2.json"
+DATASET_V2 = DATASETS / "legal_retrieval_gold_v2.json"
 
 
 def test_the_dataset_defaults_to_the_gating_one(script: ModuleType) -> None:

@@ -17,11 +17,11 @@ the model.
 from __future__ import annotations
 
 from pydantic import Field
+from rag_pipeline.protocols.retriever import RetrieverProtocol
 
 from adapters.observability.logger import get_logger
 from agentic.tools.base import Tool, ToolParams
 from core.exceptions.rag import RetrievalUnavailableError
-from rag.protocols.retriever import RetrieverProtocol
 
 log = get_logger(__name__)
 

@@ -19,9 +19,9 @@ and delegates metric calculation to the configured retrieval metrics.
 
 from __future__ import annotations
 
-from rag.evaluation.metrics.base import RAGMetric
-from rag.evaluation.models.evaluation_case import EvaluationCase
-from rag.evaluation.models.evaluation_result import EvaluationResult
+from rag_pipeline.evaluation.metrics.base import RAGMetric
+from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
+from rag_pipeline.evaluation.models.evaluation_result import EvaluationResult
 
 
 class RetrievalEvaluator:

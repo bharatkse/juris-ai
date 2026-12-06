@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from enum import Enum
 
 from adapters.observability.logger import get_logger
-from rag.ingestion.exceptions import ContentValidationError
+
+from rag_pipeline.ingestion.exceptions import ContentValidationError
 
 logger = get_logger(__name__)
 

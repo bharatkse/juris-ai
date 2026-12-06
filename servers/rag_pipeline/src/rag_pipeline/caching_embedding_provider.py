@@ -7,8 +7,8 @@ safe, unconditional caching candidate (unlike LLM-judge calls, which
 are only deterministic-in-practice via temperature=0.0; see
 wiring/factories/evaluation.py::build_llm_judge()).
 
-Wraps rag.hybrid_retriever's query embedding, agentic.evaluation.
-similarity's answer/evidence embedding, and rag.indexer's ingestion-time
+Wraps rag_pipeline.hybrid_retriever's query embedding, agentic.evaluation.
+similarity's answer/evidence embedding, and rag_pipeline.indexer's ingestion-time
 embedding -- all three share the one process-lifetime instance built in
 wiring/factories/rag.py, so wrapping it there covers all three call
 sites with a single change.
@@ -25,8 +25,9 @@ from typing import cast
 
 from adapters.cache.base import AbstractCache
 from adapters.observability.metrics import metrics
-from rag.models import EmbeddingMetadata
-from rag.protocols.embedding_provider import EmbeddingProviderProtocol
+
+from rag_pipeline.models import EmbeddingMetadata
+from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
 
 _CACHE_KEY_VERSION = "v1"
 

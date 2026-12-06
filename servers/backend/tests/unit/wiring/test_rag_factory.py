@@ -1,8 +1,8 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from rag.hybrid_retriever import HybridRetriever
-from rag.indexer import RAGIndexer
+from rag_pipeline.hybrid_retriever import HybridRetriever
+from rag_pipeline.indexer import RAGIndexer
 
 from wiring.factories.rag import build_rag_pipeline
 

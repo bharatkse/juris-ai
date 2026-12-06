@@ -6,13 +6,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from core.utils.resource_context_manager import ResourceContextManager
-from rag.ingestion.exceptions import (
+
+from rag_pipeline.ingestion.exceptions import (
     FileSourceError,
     IngestionError,
 )
-from rag.ingestion.models import ParsedBlock
-from rag.ingestion.parsers.protocol import ParserProtocol
-from rag.ingestion.readers.file_reader import FileReader
+from rag_pipeline.ingestion.models import ParsedBlock
+from rag_pipeline.ingestion.parsers.protocol import ParserProtocol
+from rag_pipeline.ingestion.readers.file_reader import FileReader
 
 if TYPE_CHECKING:
     from pypdf import PdfReader

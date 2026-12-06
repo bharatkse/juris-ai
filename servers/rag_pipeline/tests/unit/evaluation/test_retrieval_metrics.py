@@ -1,9 +1,10 @@
 import pytest
-from rag.evaluation.metrics.mrr import MeanReciprocalRank
-from rag.evaluation.metrics.precision import PrecisionAtK
-from rag.evaluation.metrics.recall import RecallAtK
-from rag.evaluation.models.evaluation_case import EvaluationCase
-from rag.models import Chunk, RetrievalResult
+
+from rag_pipeline.evaluation.metrics.mrr import MeanReciprocalRank
+from rag_pipeline.evaluation.metrics.precision import PrecisionAtK
+from rag_pipeline.evaluation.metrics.recall import RecallAtK
+from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
+from rag_pipeline.models import Chunk, RetrievalResult
 
 
 def _result(

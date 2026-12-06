@@ -25,9 +25,9 @@ Metrics:
     - Context Recall
 
 Faithfulness has a second, ragas-backed implementation (see
-rag.evaluation.ragas_faithfulness) and switching between the two is a
+agentic.evaluation.judging.ragas_faithfulness) and switching between the two is a
 single settings-driven decision -- see
-rag.evaluation.faithfulness_backend.FaithfulnessBackend and
+agentic.evaluation.judging.faithfulness_backend.FaithfulnessBackend and
 wiring.factories.evaluation.build_faithfulness_backend, the one place
 that decision is made. This class's own faithfulness() method is not
 retired: it is exactly what LegacyFaithfulnessBackend wraps.
@@ -52,9 +52,8 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from rag.evaluation.models import RAGEvalResult
-
 from adapters.observability.logger import get_logger
+from agentic.evaluation.judging.rag_eval_result import RAGEvalResult
 
 log = get_logger(__name__)
 

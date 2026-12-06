@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import pytest
 from langchain_core.prompt_values import StringPromptValue
-from rag.evaluation.ragas_llm_adapter import build_judge_ragas_llm
+
+from agentic.evaluation.judging.ragas_llm_adapter import build_judge_ragas_llm
 
 
 async def _judge(prompt: str) -> str:

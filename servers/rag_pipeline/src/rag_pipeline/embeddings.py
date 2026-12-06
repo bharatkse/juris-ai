@@ -4,10 +4,10 @@ Concrete embedding implementations for the RAG data plane.
 This module contains provider implementations only.
 
 Contracts live in:
-    rag.protocols.embedding_provider
+    rag_pipeline.protocols.embedding_provider
 
 Embedding metadata lives in:
-    rag.models
+    rag_pipeline.models
 
 The embedding implementation does not:
     - persist vectors
@@ -27,8 +27,9 @@ from typing import Any
 
 from adapters.observability.logger import get_logger
 from core.exceptions.rag import EmbeddingError
-from rag.models import EmbeddingMetadata
-from rag.protocols.embedding_provider import EmbeddingProviderProtocol
+
+from rag_pipeline.models import EmbeddingMetadata
+from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
 
 logger = get_logger(__name__)
 

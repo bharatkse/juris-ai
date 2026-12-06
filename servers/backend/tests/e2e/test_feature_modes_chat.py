@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
+from rag_pipeline.hybrid_retriever import HybridRetriever
 from sqlalchemy import delete, select, text
 
 import main
@@ -39,7 +40,6 @@ from agentic.decisions.schemas import AgentDecision
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO
 from core.enums import MessageRoleEnum
 from core.models.planning import ExecutionPlanResponseSchema
-from rag.hybrid_retriever import HybridRetriever
 
 # The real LLMClient.generate, before hermetic_llm replaces it.
 REAL_GENERATE = LLMClient.generate

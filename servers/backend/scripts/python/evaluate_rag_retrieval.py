@@ -31,29 +31,39 @@ import sys
 import traceback
 from pathlib import Path
 
-from config.settings import Settings
-from rag.evaluation.datasets.loader import GoldenDatasetLoader
-from rag.evaluation.metrics.faithfulness import FaithfulnessMetric
-from rag.evaluation.metrics.mrr import MeanReciprocalRank
-from rag.evaluation.metrics.precision import PrecisionAtK
-from rag.evaluation.metrics.recall import RecallAtK
-from rag.evaluation.models.quality_gate import RetrievalQualityGate
-from rag.evaluation.retrieval_evaluator import RetrievalEvaluator
-from rag.evaluation.retrieval_mode import (
+from rag_pipeline.evaluation.datasets.loader import GoldenDatasetLoader
+from rag_pipeline.evaluation.metrics.faithfulness import FaithfulnessMetric
+from rag_pipeline.evaluation.metrics.mrr import MeanReciprocalRank
+from rag_pipeline.evaluation.metrics.precision import PrecisionAtK
+from rag_pipeline.evaluation.metrics.recall import RecallAtK
+from rag_pipeline.evaluation.models.quality_gate import RetrievalQualityGate
+from rag_pipeline.evaluation.retrieval_evaluator import RetrievalEvaluator
+from rag_pipeline.evaluation.retrieval_mode import (
     EVAL_MODES,
     ModeCheckedRetriever,
     RetrievalModeError,
     format_step_summary,
     latency_percentile,
 )
-from rag.evaluation.retrieval_runner import RetrievalEvaluationRunner
-from rag.keyword_store import PostgresKeywordStore
-from rag.pgvector_store import PgVectorStore
+from rag_pipeline.evaluation.retrieval_runner import RetrievalEvaluationRunner
+from rag_pipeline.keyword_store import PostgresKeywordStore
+from rag_pipeline.pgvector_store import PgVectorStore
+
+from config.settings import Settings
 from wiring.factories.cache import build_cache
 from wiring.factories.evaluation import build_faithfulness_backend
 from wiring.factories.rag import build_rag_pipeline, build_reranker
 
-DATASET_PATH = Path("tests/datasets/rag/evaluation/legal_retrieval_gold_v2.json")
+# The golden datasets live with the RAG package (servers/rag_pipeline/tests/datasets/).
+DATASET_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "rag_pipeline"
+    / "tests"
+    / "datasets"
+    / "rag"
+    / "evaluation"
+    / "legal_retrieval_gold_v2.json"
+)
 TOP_K = 5
 
 EXIT_BELOW_GATE = 1

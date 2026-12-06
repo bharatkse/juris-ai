@@ -18,8 +18,8 @@ from __future__ import annotations
 import math
 import typing as t
 
-from rag.evaluation.evaluator import Judge
-from rag.evaluation.ragas_llm_adapter import build_judge_ragas_llm
+from agentic.evaluation.judging.evaluator import Judge
+from agentic.evaluation.judging.ragas_llm_adapter import build_judge_ragas_llm
 
 if t.TYPE_CHECKING:
     from ragas.metrics import Faithfulness as RagasFaithfulness

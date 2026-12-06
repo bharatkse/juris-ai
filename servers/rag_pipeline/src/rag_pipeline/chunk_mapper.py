@@ -10,7 +10,7 @@ Flow:
           ↓
       ChunkMapper
           ↓
-    rag.models.Chunk
+    rag_pipeline.models.Chunk
 
 """
 
@@ -20,8 +20,8 @@ import hashlib
 from collections.abc import Iterable, Iterator
 from pathlib import PurePosixPath
 
-from rag.ingestion.models import DocumentSource, IngestionChunk
-from rag.models import Chunk
+from rag_pipeline.ingestion.models import DocumentSource, IngestionChunk
+from rag_pipeline.models import Chunk
 
 
 class ChunkMapper:

@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from rag_pipeline.models import EmbeddingMetadata
 from sqlalchemy.exc import SQLAlchemyError
 
 from adapters.persistence.sqlalchemy.models.user_memory import UserMemory
@@ -43,7 +44,6 @@ from core.exceptions.user_memory import (
     InvalidUserMemoryContentError,
     UserMemoryLimitExceededError,
 )
-from rag.models import EmbeddingMetadata
 
 USER = "user_a"
 CONVERSATION = "conv_a"

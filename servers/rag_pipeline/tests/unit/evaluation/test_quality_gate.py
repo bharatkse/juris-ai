@@ -1,11 +1,12 @@
 import pytest
-from rag.evaluation.models.evaluation_result import EvaluationResult
-from rag.evaluation.models.metric_result import MetricResult
-from rag.evaluation.models.quality_gate import (
+
+from rag_pipeline.evaluation.models.evaluation_result import EvaluationResult
+from rag_pipeline.evaluation.models.metric_result import MetricResult
+from rag_pipeline.evaluation.models.quality_gate import (
     QualityGateResult,
     RetrievalQualityGate,
 )
-from rag.evaluation.models.retrieval_report import RetrievalEvaluationReport
+from rag_pipeline.evaluation.models.retrieval_report import RetrievalEvaluationReport
 
 
 def _result(

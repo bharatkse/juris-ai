@@ -5,7 +5,7 @@ Tests for the shared evidence-matching normalization helper
 
 from __future__ import annotations
 
-from rag.evaluation.metrics.text_matching import evidence_in_text, normalize_for_matching
+from rag_pipeline.evaluation.metrics.text_matching import evidence_in_text, normalize_for_matching
 
 
 def test_normalize_collapses_newline_to_space() -> None:

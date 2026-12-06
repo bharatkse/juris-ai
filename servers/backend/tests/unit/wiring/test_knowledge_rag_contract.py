@@ -2,10 +2,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from rag.hybrid_retriever import HybridRetriever
-from rag.keyword_store import PostgresKeywordStore
-from rag.models import Chunk, RetrievalResult
-from rag.pgvector_store import PgVectorStore
+from rag_pipeline.hybrid_retriever import HybridRetriever
+from rag_pipeline.keyword_store import PostgresKeywordStore
+from rag_pipeline.models import Chunk, RetrievalResult
+from rag_pipeline.pgvector_store import PgVectorStore
 
 from application.services.rag_index_persistence import RAGIndexPersistenceService
 
@@ -122,11 +122,11 @@ async def test_vector_and_keyword_results_preserve_knowledge_source_id(
             return [(chunk, 0.8)]
 
     monkeypatch.setattr(
-        "rag.pgvector_store.RAGRetrievalRepository",
+        "rag_pipeline.pgvector_store.RAGRetrievalRepository",
         RetrievalRepository,
     )
     monkeypatch.setattr(
-        "rag.keyword_store.RAGRetrievalRepository",
+        "rag_pipeline.keyword_store.RAGRetrievalRepository",
         RetrievalRepository,
     )
 

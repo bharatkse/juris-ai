@@ -10,11 +10,11 @@ It evaluates RetrievalResult objects already present on EvaluationCase.
 
 from __future__ import annotations
 
-from rag.evaluation.metrics.base import RAGMetric
-from rag.evaluation.metrics.text_matching import evidence_in_text
-from rag.evaluation.models.evaluation_case import EvaluationCase
-from rag.evaluation.models.metric_result import MetricResult
-from rag.models import RetrievalResult
+from rag_pipeline.evaluation.metrics.base import RAGMetric
+from rag_pipeline.evaluation.metrics.text_matching import evidence_in_text
+from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
+from rag_pipeline.evaluation.models.metric_result import MetricResult
+from rag_pipeline.models import RetrievalResult
 
 
 class RecallAtK(RAGMetric):

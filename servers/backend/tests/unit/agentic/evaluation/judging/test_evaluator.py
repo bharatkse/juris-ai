@@ -13,7 +13,8 @@ selected.
 from __future__ import annotations
 
 import pytest
-from rag.evaluation.evaluator import RAGEvaluator
+
+from agentic.evaluation.judging.evaluator import RAGEvaluator
 
 
 @pytest.mark.asyncio

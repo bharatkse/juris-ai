@@ -1,7 +1,7 @@
 """
 The smoke fixture must never index into, or delete, the dev eval corpus.
 
-The dev corpus is ingested from tests/datasets/rag/raw_datasets with the
+The dev corpus is ingested from servers/rag_pipeline/tests/datasets/rag/raw_datasets with the
 production id scheme (rag/ingestion/ingest_offline.py). The smoke fixture
 ingests the same files; it used the same ids, so it re-indexed the dev
 rows and its teardown deleted them (every `make test-smoke` emptied the
@@ -17,7 +17,6 @@ from sqlalchemy import delete, func, select
 from adapters.persistence.sqlalchemy.models.knowledge_chunk import KnowledgeChunk
 from adapters.persistence.sqlalchemy.models.knowledge_sources import KnowledgeSource
 from adapters.persistence.sqlalchemy.session import dispose_engine, session_factory
-from rag.ingestion.ingest_offline import _build_source
 from tests.smoke.conftest import (
     RAW_DATASETS_DIR,
     SMOKE_SOURCE_PREFIX,
@@ -26,6 +25,7 @@ from tests.smoke.conftest import (
     cleanup_smoke_sources,
     smoke_rag_data,
 )
+from wiring.cli.ingest_offline import _build_source
 
 pytestmark = pytest.mark.requires_rag
 

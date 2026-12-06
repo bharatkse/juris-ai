@@ -21,8 +21,9 @@ from pathlib import Path
 from typing import Any
 
 from core.exceptions.rag import RAGError
-from rag.evaluation.datasets.golden_dataset import GoldenDataset
-from rag.evaluation.models.evaluation_case import EvaluationCase
+
+from rag_pipeline.evaluation.datasets.golden_dataset import GoldenDataset
+from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
 
 
 class GoldenDatasetLoader:

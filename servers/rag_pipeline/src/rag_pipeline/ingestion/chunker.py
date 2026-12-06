@@ -24,9 +24,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from adapters.observability.logger import get_logger
-from rag.ingestion.chunking_profile import ChunkingProfileSelector
-from rag.ingestion.exceptions import ChunkingError
-from rag.ingestion.models import ChunkingProfile, IngestionChunk, ParsedBlock
+
+from rag_pipeline.ingestion.chunking_profile import ChunkingProfileSelector
+from rag_pipeline.ingestion.exceptions import ChunkingError
+from rag_pipeline.ingestion.models import ChunkingProfile, IngestionChunk, ParsedBlock
 
 logger = get_logger(__name__)
 

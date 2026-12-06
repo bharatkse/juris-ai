@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from rag.evaluation.models.metric_result import MetricResult
+from rag_pipeline.evaluation.models.metric_result import MetricResult
 
 
 @dataclass(frozen=True, slots=True)

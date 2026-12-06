@@ -66,14 +66,14 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from rag.embeddings import (
+from rag_pipeline.embeddings import (
     SentenceTransformerEmbeddingProvider,
 )
-from rag.indexer import RAGIndexer
-from rag.ingestion.exceptions import IngestionError
-from rag.ingestion.models import DocumentSource
-from rag.models import IndexedRepresentation
-from rag.pgvector_store import PgVectorStore
+from rag_pipeline.indexer import RAGIndexer
+from rag_pipeline.ingestion.exceptions import IngestionError
+from rag_pipeline.ingestion.models import DocumentSource
+from rag_pipeline.models import IndexedRepresentation
+from rag_pipeline.pgvector_store import PgVectorStore
 
 from adapters.observability.logger import get_logger
 from application.services.knowledge_chunk_indexing import (

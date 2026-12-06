@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from statistics import mean
 
-from rag.evaluation.models.evaluation_result import EvaluationResult
+from rag_pipeline.evaluation.models.evaluation_result import EvaluationResult
 
 
 @dataclass(frozen=True, slots=True)

@@ -17,8 +17,9 @@ from __future__ import annotations
 import asyncio
 import math
 
+from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
+
 from core.exceptions.rag import SimilarityUnavailableError
-from rag.protocols.embedding_provider import EmbeddingProviderProtocol
 
 # Most seconds one similarity may take. Two short texts embed in well
 # under a second on CPU; past this the model is stuck, not slow.

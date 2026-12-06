@@ -25,19 +25,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from rag_pipeline.caching_embedding_provider import CachingEmbeddingProvider
+from rag_pipeline.embeddings import SentenceTransformerEmbeddingProvider
+from rag_pipeline.hybrid_retriever import HybridRetriever
+from rag_pipeline.indexer import RAGIndexer
+from rag_pipeline.keyword_store import PostgresKeywordStore
+from rag_pipeline.pgvector_store import PgVectorStore
+from rag_pipeline.reranker import CrossEncoderReranker
+
 from core.runtime_config import current_runtime_config
-from rag.caching_embedding_provider import CachingEmbeddingProvider
-from rag.embeddings import SentenceTransformerEmbeddingProvider
-from rag.hybrid_retriever import HybridRetriever
-from rag.indexer import RAGIndexer
-from rag.keyword_store import PostgresKeywordStore
-from rag.pgvector_store import PgVectorStore
-from rag.reranker import CrossEncoderReranker
 
 if TYPE_CHECKING:
+    from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
+
     from adapters.cache.base import AbstractCache
     from config.settings import Settings
-    from rag.protocols.embedding_provider import EmbeddingProviderProtocol
 
 
 @dataclass(frozen=True, slots=True)

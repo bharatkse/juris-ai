@@ -5,10 +5,10 @@ Infrastructure adapter between the RAG keyword-search capability and
 the PostgreSQL full-text-search persistence implementation.
 
 RAG domain models live in:
-    rag.models
+    rag_pipeline.models
 
 Capability contract lives in:
-    rag.protocols.keyword
+    rag_pipeline.protocols.keyword
 
 Persistence and database-specific search logic remain inside the
 persistence repository layer.
@@ -44,12 +44,13 @@ from adapters.persistence.sqlalchemy.repositories.rag_retrieval import (
 )
 from adapters.persistence.sqlalchemy.session import session_factory as default_session_factory
 from core.exceptions.rag import RAGError
-from rag.models import (
+
+from rag_pipeline.models import (
     Chunk,
     EmbeddingRepresentation,
     RetrievalResult,
 )
-from rag.protocols.keyword import KeywordStoreProtocol
+from rag_pipeline.protocols.keyword import KeywordStoreProtocol
 
 logger = get_logger(__name__)
 

@@ -18,10 +18,10 @@ from dataclasses import dataclass
 
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
+from agentic.evaluation.judging.faithfulness_backend import FaithfulnessBackend
 from core.exceptions.rag import SimilarityUnavailableError
 from core.judge_availability import judge_availability_probe
 from core.usage import fallback_answered
-from rag.evaluation.faithfulness_backend import FaithfulnessBackend
 
 logger = get_logger(__name__)
 
@@ -42,9 +42,9 @@ class AnswerQualityPolicy:
 
     min_groundedness and min_relevance were empirically calibrated
     (2026-09-13) against a small labeled set built from the RAG golden
-    dataset (tests/datasets/rag/evaluation/legal_retrieval_gold_v1.json,
+    dataset (servers/rag_pipeline/tests/datasets/rag/evaluation/legal_retrieval_gold_v1.json,
     29 cases) -- the same "calibrated to the dataset's real achievable
-    ceiling" approach already used for rag.evaluation.metrics'
+    ceiling" approach already used for rag_pipeline.evaluation.metrics'
     PrecisionAtK, applied here for the first time. Re-run via
     scripts/python/calibrate_answer_quality_thresholds.py.
 
@@ -329,7 +329,7 @@ class AnswerEvaluator:
     confidently wrong number or a fabricated requirement sitting in an
     otherwise on-topic sentence. FaithfulnessBackend is the same
     legacy/ragas switch point RAG evaluation uses (see
-    rag.evaluation.faithfulness_backend and
+    agentic.evaluation.judging.faithfulness_backend and
     wiring.factories.evaluation.build_faithfulness_backend) -- this class
     does not know or care which concrete backend it was given.
 

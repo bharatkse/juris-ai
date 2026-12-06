@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from rag.evaluation.models.evaluation_case import EvaluationCase
+from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
 
 
 @dataclass(frozen=True, slots=True)

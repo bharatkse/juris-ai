@@ -14,7 +14,7 @@ validated and worth the extra dependency + cost for an offline,
 infrequent CI job (not per-request).
 
 Usage:
-    poetry run python -m rag.evaluation.ragas_offline \
+    poetry run python -m agentic.evaluation.judging.ragas_offline \
         --dataset eval/golden_dataset.jsonl
 
 Golden dataset format (JSONL, one record per line):

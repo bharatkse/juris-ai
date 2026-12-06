@@ -59,7 +59,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-DATASET_PATH = Path("tests/datasets/rag/evaluation/legal_retrieval_gold_v2.json")
+# The golden datasets live with the RAG package (servers/rag_pipeline/tests/datasets/).
+DATASET_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "rag_pipeline"
+    / "tests"
+    / "datasets"
+    / "rag"
+    / "evaluation"
+    / "legal_retrieval_gold_v2.json"
+)
 
 # GROQ_SEND_RESPONSE_SCHEMA per arm.
 ARMS = {"A": "false", "B": "true"}
@@ -561,6 +570,8 @@ async def _live_runner(
     os.environ.setdefault("RATE_LIMIT_REQUESTS_PER_MINUTE", "100000")
 
     from httpx import ASGITransport, AsyncClient
+    from rag_pipeline.evaluation.metrics.text_matching import evidence_in_text
+    from rag_pipeline.hybrid_retriever import HybridRetriever
 
     from adapters.clients.llm.groq import GroqClient
     from adapters.clients.llm.local import LocalLLMClient
@@ -570,8 +581,6 @@ async def _live_runner(
     from config.settings import get_settings
     from core.exceptions.client import ClientRateLimitError
     from main import app
-    from rag.evaluation.metrics.text_matching import evidence_in_text
-    from rag.hybrid_retriever import HybridRetriever
 
     current: dict[str, Any] = {}
 

@@ -28,11 +28,12 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 
+from rag_pipeline.ingestion.exceptions import IngestionError
+from rag_pipeline.ingestion.models import DocumentSource, IngestionChunk
+from rag_pipeline.ingestion.parsers.file import FileParser
+from rag_pipeline.ingestion.pipeline import IngestionPipeline
+
 from adapters.observability.logger import get_logger
-from rag.ingestion.exceptions import IngestionError
-from rag.ingestion.models import DocumentSource, IngestionChunk
-from rag.ingestion.parsers.file import FileParser
-from rag.ingestion.pipeline import IngestionPipeline
 
 logger = get_logger(__name__)
 

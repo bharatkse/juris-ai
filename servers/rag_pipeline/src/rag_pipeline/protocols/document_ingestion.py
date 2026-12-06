@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Protocol
 
-from rag.ingestion.models import (
+from rag_pipeline.ingestion.models import (
     DocumentSource,
     IngestionChunk,
 )

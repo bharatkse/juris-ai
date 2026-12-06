@@ -29,8 +29,8 @@ import re
 from collections.abc import Sequence
 
 from adapters.observability.logger import get_logger
+from agentic.evaluation.judging.evaluator import Judge
 from core.utils.prompt_safety import escape_delimiter
-from rag.evaluation.evaluator import Judge
 
 logger = get_logger(__name__)
 

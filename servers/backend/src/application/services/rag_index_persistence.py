@@ -37,6 +37,9 @@ from __future__ import annotations
 import hashlib
 from pathlib import PurePosixPath
 
+from rag_pipeline.models import Chunk
+from rag_pipeline.protocols.index_persistence import RAGIndexPersistenceProtocol
+
 from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.models.knowledge_sources import KnowledgeSource
 from adapters.persistence.sqlalchemy.repositories.knowledge_chunk import (
@@ -51,8 +54,6 @@ from adapters.persistence.sqlalchemy.repositories.knowledge_sources import (
 from adapters.persistence.sqlalchemy.session import session_factory
 from core.enums import KnowledgeSourceEnum, KnowledgeStatusEnum
 from core.exceptions.rag import RAGError
-from rag.models import Chunk
-from rag.protocols.index_persistence import RAGIndexPersistenceProtocol
 
 logger = get_logger(__name__)
 

@@ -9,8 +9,8 @@ _ChunkState's docstring in chunker.py).
 
 from __future__ import annotations
 
-from rag.ingestion.chunker import TextChunker
-from rag.ingestion.models import ParsedBlock
+from rag_pipeline.ingestion.chunker import TextChunker
+from rag_pipeline.ingestion.models import ParsedBlock
 
 
 def test_chunk_title_matches_originating_block() -> None:

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Protocol, TypeVar
 
-from rag.ingestion.models import ParsedBlock
+from rag_pipeline.ingestion.models import ParsedBlock
 
 SourceT_contra = TypeVar("SourceT_contra", contravariant=True)
 

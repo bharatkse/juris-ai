@@ -1,7 +1,7 @@
 """
 Empirical calibration for AnswerQualityPolicy's groundedness/relevance
 thresholds -- the same "calibrate against the dataset's real achievable
-signal" approach already used for rag.evaluation.metrics.PrecisionAtK.
+signal" approach already used for rag_pipeline.evaluation.metrics.PrecisionAtK.
 
 Builds a small labeled set from the RAG golden dataset:
     positives -- query + that case's OWN expected_evidence, formatted
@@ -34,7 +34,16 @@ from config.settings import get_settings
 from wiring.factories.cache import build_cache
 from wiring.factories.evaluation import build_faithfulness_backend
 
-DATASET_PATH = Path("tests/datasets/rag/evaluation/legal_retrieval_gold_v1.json")
+# The golden datasets live with the RAG package (servers/rag_pipeline/tests/datasets/).
+DATASET_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "rag_pipeline"
+    / "tests"
+    / "datasets"
+    / "rag"
+    / "evaluation"
+    / "legal_retrieval_gold_v1.json"
+)
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 RANDOM_SEED = 42
 

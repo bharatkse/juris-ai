@@ -13,8 +13,11 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from rag.evaluation.evaluator import Judge, RAGEvaluator
-from rag.evaluation.ragas_faithfulness import build_ragas_faithfulness_metric, score_faithfulness
+from agentic.evaluation.judging.evaluator import Judge, RAGEvaluator
+from agentic.evaluation.judging.ragas_faithfulness import (
+    build_ragas_faithfulness_metric,
+    score_faithfulness,
+)
 
 
 class FaithfulnessBackend(Protocol):

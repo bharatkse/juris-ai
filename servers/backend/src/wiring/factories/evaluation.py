@@ -24,16 +24,16 @@ from typing import TYPE_CHECKING
 
 from adapters.clients.llm.failover import FAILOVER_ERRORS
 from adapters.observability.metrics import metrics
-from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
-from core.dto.inference import LLMInferenceConfig
-from core.enums import MessageRoleEnum
-from core.judge_availability import record_judge_provider_unavailable
-from rag.evaluation.evaluator import Judge, RAGEvaluator
-from rag.evaluation.faithfulness_backend import (
+from agentic.evaluation.judging.evaluator import Judge, RAGEvaluator
+from agentic.evaluation.judging.faithfulness_backend import (
     FaithfulnessBackend,
     LegacyFaithfulnessBackend,
     RagasFaithfulnessBackend,
 )
+from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
+from core.dto.inference import LLMInferenceConfig
+from core.enums import MessageRoleEnum
+from core.judge_availability import record_judge_provider_unavailable
 from wiring.factories.llm_resolver import build_llm_resolver
 
 if TYPE_CHECKING:

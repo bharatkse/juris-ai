@@ -68,6 +68,8 @@ from core.exceptions.user_memory import (
 from core.utils.datetime import utcnow
 
 if TYPE_CHECKING:
+    from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
+
     from adapters.persistence.sqlalchemy.repositories.conversation import (
         ConversationRepository,
     )
@@ -77,7 +79,6 @@ if TYPE_CHECKING:
     )
     from application.services.compliance_log import ComplianceLogService
     from core.types import ConversationId, UserId, UserMemoryId
-    from rag.protocols.embedding_provider import EmbeddingProviderProtocol
 
 logger = get_logger(__name__)
 

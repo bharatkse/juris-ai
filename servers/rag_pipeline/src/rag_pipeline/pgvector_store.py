@@ -5,10 +5,10 @@ Infrastructure adapter between the RAG vector-store capability and the
 PostgreSQL/pgvector implementation.
 
 RAG domain models live in:
-    rag.models
+    rag_pipeline.models
 
 Capability contracts live in:
-    rag.protocols
+    rag_pipeline.protocols
 
 Application persistence orchestration lives in:
     application.services.rag_index_persistence
@@ -37,13 +37,14 @@ from application.services.rag_index_persistence import (
     RAGIndexPersistenceService,
 )
 from core.exceptions.rag import RAGError
-from rag.models import (
+
+from rag_pipeline.models import (
     Chunk,
     EmbeddingRepresentation,
     RetrievalResult,
 )
-from rag.protocols.index_persistence import RAGIndexPersistenceProtocol
-from rag.protocols.vector import VectorStoreProtocol
+from rag_pipeline.protocols.index_persistence import RAGIndexPersistenceProtocol
+from rag_pipeline.protocols.vector import VectorStoreProtocol
 
 logger = get_logger(__name__)
 
