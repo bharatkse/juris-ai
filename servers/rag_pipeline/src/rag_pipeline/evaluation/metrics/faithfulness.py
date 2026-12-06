@@ -10,12 +10,12 @@ computed as a retrieval-ground-truth heuristic (expected_evidence /
 expected_sources vs. retrieved_results): it depends on the semantic
 relationship between the *generated answer* and the *retrieved
 context*, which requires a judge capable of natural-language
-entailment. That judgment is delegated to ragas' own Faithfulness
-metric (via agentic.evaluation.judging.ragas_faithfulness) rather than a
-hand-rolled prompt, so there is exactly one definition of
-"faithfulness" in play, not two independently drifting ones -- see
-ragas_faithfulness.py's module docstring for the other caller
-(OnlineEvalSampler) that shares this same definition.
+entailment. That judgment is delegated to an injected
+FaithfulnessBackend (rag_pipeline.evaluation.protocols.faithfulness):
+the backend's answer judging (agentic.evaluation.judging), the same
+definition its OnlineEvalSampler uses, so there is exactly one
+definition of "faithfulness" in play, not two independently drifting
+ones.
 
 This makes FaithfulnessMetric the only metric in this package that
 requires an LLM call (via an injected FaithfulnessBackend) and the
@@ -25,18 +25,17 @@ conforms to the RAGMetric contract so it runs interchangeably with the
 retrieval-only metrics through retrieval_evaluator.py.
 
 Which concrete backend does the judging (the proven hand-rolled judge,
-or ragas' own Faithfulness metric) is not this class's decision --
-see agentic.evaluation.judging.faithfulness_backend and
-wiring.factories.evaluation.build_faithfulness_backend, the single
-switch point for that.
+or ragas' own Faithfulness metric) is not this class's decision -- it
+is the backend's (servers/backend: agentic.evaluation.judging.
+faithfulness_backend and wiring.factories.evaluation.
+build_faithfulness_backend, the single switch point for that).
 """
 
 from __future__ import annotations
 
-from agentic.evaluation.judging.faithfulness_backend import FaithfulnessBackend
-
 from rag_pipeline.evaluation.metrics.base import RAGMetric
 from rag_pipeline.evaluation.models import EvaluationCase, MetricResult
+from rag_pipeline.evaluation.protocols.faithfulness import FaithfulnessBackend
 
 
 class FaithfulnessMetric(RAGMetric):
