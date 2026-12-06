@@ -570,8 +570,8 @@ async def _live_runner(
     os.environ.setdefault("RATE_LIMIT_REQUESTS_PER_MINUTE", "100000")
 
     from httpx import ASGITransport, AsyncClient
-    from rag_pipeline.evaluation.metrics.text_matching import evidence_in_text
-    from rag_pipeline.hybrid_retriever import HybridRetriever
+    from rag_pipeline import HybridRetriever
+    from rag_pipeline.evaluation import evidence_in_text
 
     from adapters.clients.llm.groq import GroqClient
     from adapters.clients.llm.local import LocalLLMClient

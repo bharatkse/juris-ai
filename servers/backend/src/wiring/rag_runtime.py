@@ -43,7 +43,7 @@ from core.exceptions.rag import RagDisabledError, RagUnavailableError
 from core.runtime_config import RuntimeConfig, current_runtime_config
 
 if TYPE_CHECKING:
-    from rag_pipeline.models import RetrievalResult
+    from rag_pipeline import RetrievalResult
 
     from adapters.cache.base import AbstractCache
     from config.settings import Settings

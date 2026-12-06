@@ -4,17 +4,17 @@ import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 
-from rag_pipeline.embeddings import SentenceTransformerEmbeddingProvider
-from rag_pipeline.evaluation.datasets.loader import GoldenDatasetLoader
-from rag_pipeline.evaluation.metrics.faithfulness import FaithfulnessMetric
-from rag_pipeline.evaluation.metrics.mrr import MeanReciprocalRank
-from rag_pipeline.evaluation.metrics.precision import PrecisionAtK
-from rag_pipeline.evaluation.metrics.recall import RecallAtK
-from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
-from rag_pipeline.evaluation.models.evaluation_result import EvaluationResult
-from rag_pipeline.evaluation.retrieval_evaluator import RetrievalEvaluator
-from rag_pipeline.hybrid_retriever import HybridRetriever
-from rag_pipeline.reranker import CrossEncoderReranker
+from rag_pipeline import CrossEncoderReranker, HybridRetriever, SentenceTransformerEmbeddingProvider
+from rag_pipeline.evaluation import (
+    EvaluationCase,
+    EvaluationResult,
+    FaithfulnessMetric,
+    GoldenDatasetLoader,
+    MeanReciprocalRank,
+    PrecisionAtK,
+    RecallAtK,
+    RetrievalEvaluator,
+)
 
 from config.settings import Settings
 from wiring.factories.cache import build_cache
@@ -68,7 +68,7 @@ async def evaluate_retriever(
         result = await evaluator.evaluate(case=evaluated_case)
         metric_results.append(result)
 
-    from rag_pipeline.evaluation.models.retrieval_report import RetrievalEvaluationReport
+    from rag_pipeline.evaluation import RetrievalEvaluationReport
 
     report = RetrievalEvaluationReport(results=metric_results)
 

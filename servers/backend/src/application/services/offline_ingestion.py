@@ -28,10 +28,8 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 
-from rag_pipeline.ingestion.exceptions import IngestionError
-from rag_pipeline.ingestion.models import DocumentSource, IngestionChunk
-from rag_pipeline.ingestion.parsers.file import FileParser
-from rag_pipeline.ingestion.pipeline import IngestionPipeline
+from rag_pipeline import DocumentSource, FileParser, IngestionChunk, IngestionPipeline
+from rag_pipeline.errors import IngestionError
 from rag_pipeline.ports import ContentSanitizer
 
 from adapters.observability.logger import get_logger

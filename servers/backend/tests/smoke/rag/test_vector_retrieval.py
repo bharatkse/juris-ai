@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 
 import pytest
-from rag_pipeline.embeddings import SentenceTransformerEmbeddingProvider
+from rag_pipeline import SentenceTransformerEmbeddingProvider
 
 pytestmark = [pytest.mark.asyncio(loop_scope="session"), pytest.mark.requires_rag]
 

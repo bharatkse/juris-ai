@@ -13,11 +13,15 @@ from __future__ import annotations
 
 import inspect
 
-from rag_pipeline import embeddings as pipeline_embeddings
-from rag_pipeline.caching_embedding_provider import CachingEmbeddingProvider
-from rag_pipeline.embeddings import SentenceTransformerEmbeddingProvider
-from rag_pipeline.hybrid_retriever import HybridRetriever
-from rag_pipeline.models import Chunk, EmbeddingMetadata, RetrievalResult
+import rag_pipeline as pipeline_embeddings
+from rag_pipeline import (
+    CachingEmbeddingProvider,
+    Chunk,
+    EmbeddingMetadata,
+    HybridRetriever,
+    RetrievalResult,
+    SentenceTransformerEmbeddingProvider,
+)
 
 from core import embeddings as backend_embeddings
 from core.embeddings import EmbeddingProviderProtocol

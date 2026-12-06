@@ -25,14 +25,17 @@ from unittest.mock import patch
 
 import pytest
 from httpx import AsyncClient
-from rag_pipeline.caching_embedding_provider import CachingEmbeddingProvider
+from rag_pipeline import (
+    CachingEmbeddingProvider,
+    Chunk,
+    CrossEncoderReranker,
+    PgVectorStore,
+    PostgresKeywordStore,
+    RetrievalResult,
+)
 
 # Faults are injected inside rag_pipeline's components, so they are its errors.
 from rag_pipeline.errors import EmbeddingError, RerankError, VectorStoreError
-from rag_pipeline.keyword_store import PostgresKeywordStore
-from rag_pipeline.models import Chunk, RetrievalResult
-from rag_pipeline.pgvector_store import PgVectorStore
-from rag_pipeline.reranker import CrossEncoderReranker
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from adapters.cache.fail_open import FailOpenCache

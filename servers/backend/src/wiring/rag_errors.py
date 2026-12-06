@@ -45,8 +45,7 @@ from core.exceptions.security import SanitizationError as BackendSanitizationErr
 from core.security.content_sanitizer import SanitizationResult, SecuritySanitizer
 
 if TYPE_CHECKING:
-    from rag_pipeline.models import Chunk
-    from rag_pipeline.protocols.index_persistence import RAGIndexPersistenceProtocol
+    from rag_pipeline import Chunk, RAGIndexPersistenceProtocol
 
 # Most specific first.
 _TO_BACKEND: tuple[tuple[type[pipeline_errors.RAGError], type[backend_errors.RAGError]], ...] = (

@@ -31,21 +31,21 @@ import sys
 import traceback
 from pathlib import Path
 
-from rag_pipeline.evaluation.datasets.loader import GoldenDatasetLoader
-from rag_pipeline.evaluation.metrics.faithfulness import FaithfulnessMetric
-from rag_pipeline.evaluation.metrics.mrr import MeanReciprocalRank
-from rag_pipeline.evaluation.metrics.precision import PrecisionAtK
-from rag_pipeline.evaluation.metrics.recall import RecallAtK
-from rag_pipeline.evaluation.models.quality_gate import RetrievalQualityGate
-from rag_pipeline.evaluation.retrieval_evaluator import RetrievalEvaluator
-from rag_pipeline.evaluation.retrieval_mode import (
+from rag_pipeline.evaluation import (
     EVAL_MODES,
+    FaithfulnessMetric,
+    GoldenDatasetLoader,
+    MeanReciprocalRank,
     ModeCheckedRetriever,
+    PrecisionAtK,
+    RecallAtK,
+    RetrievalEvaluationRunner,
+    RetrievalEvaluator,
     RetrievalModeError,
+    RetrievalQualityGate,
     format_step_summary,
     latency_percentile,
 )
-from rag_pipeline.evaluation.retrieval_runner import RetrievalEvaluationRunner
 
 from config.settings import Settings
 from wiring.factories.cache import build_cache

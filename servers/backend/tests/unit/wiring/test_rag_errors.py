@@ -28,11 +28,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from rag_pipeline import Chunk, DocumentSource, HybridRetriever, PgVectorStore, RetrievalResult
 from rag_pipeline import errors as pipeline_errors
-from rag_pipeline.hybrid_retriever import HybridRetriever
-from rag_pipeline.ingestion.models import DocumentSource
-from rag_pipeline.models import Chunk, RetrievalResult
-from rag_pipeline.pgvector_store import PgVectorStore
 
 from agentic.tools.retrieval import (
     NON_EVIDENCE_CONTENT,

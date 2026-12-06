@@ -32,13 +32,15 @@ Flow:
 
 from __future__ import annotations
 
-from rag_pipeline.chunk_mapper import ChunkMapper
+from rag_pipeline import (
+    ChunkMapper,
+    DocumentIngestionProtocol,
+    DocumentSource,
+    IndexedRepresentation,
+    RAGIndexerProtocol,
+)
+from rag_pipeline.errors import IngestionError
 from rag_pipeline.errors import RAGError as PipelineRAGError
-from rag_pipeline.ingestion.exceptions import IngestionError
-from rag_pipeline.ingestion.models import DocumentSource
-from rag_pipeline.models import IndexedRepresentation
-from rag_pipeline.protocols.document_ingestion import DocumentIngestionProtocol
-from rag_pipeline.protocols.indexer import RAGIndexerProtocol
 
 from adapters.observability.logger import get_logger
 from core.exceptions.rag import RAGError

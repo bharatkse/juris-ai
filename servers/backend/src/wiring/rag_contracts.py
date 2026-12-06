@@ -14,10 +14,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from rag_pipeline.caching_embedding_provider import CachingEmbeddingProvider
-    from rag_pipeline.embeddings import SentenceTransformerEmbeddingProvider
-    from rag_pipeline.hybrid_retriever import HybridRetriever
-    from rag_pipeline.models import EmbeddingMetadata, RetrievalResult
+    from rag_pipeline import (
+        CachingEmbeddingProvider,
+        EmbeddingMetadata,
+        HybridRetriever,
+        RetrievalResult,
+        SentenceTransformerEmbeddingProvider,
+    )
 
     from core.embeddings import EmbeddingInfo, EmbeddingProviderProtocol
     from core.retrieval import RetrievedResult, RetrieverProtocol

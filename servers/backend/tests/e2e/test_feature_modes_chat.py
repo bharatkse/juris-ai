@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
-from rag_pipeline.hybrid_retriever import HybridRetriever
+from rag_pipeline import HybridRetriever
 from sqlalchemy import delete, select, text
 
 import main

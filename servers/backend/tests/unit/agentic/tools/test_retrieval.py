@@ -3,7 +3,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
-from rag_pipeline.models import Chunk, RetrievalResult
+from rag_pipeline import Chunk, RetrievalResult
 
 from agentic.tools.retrieval import RetrieverTool
 from application.context.request import bind_request_context

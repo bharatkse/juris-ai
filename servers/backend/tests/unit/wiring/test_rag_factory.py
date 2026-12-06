@@ -1,10 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from rag_pipeline.hybrid_retriever import HybridRetriever
-from rag_pipeline.indexer import RAGIndexer
-from rag_pipeline.keyword_store import PostgresKeywordStore
-from rag_pipeline.pgvector_store import PgVectorStore
+from rag_pipeline import HybridRetriever, PgVectorStore, PostgresKeywordStore, RAGIndexer
 
 from adapters.observability.metrics import metrics as app_metrics
 from adapters.observability.tracing import span as app_span
