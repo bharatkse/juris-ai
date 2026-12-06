@@ -8,6 +8,7 @@ from rag_pipeline.models import Chunk, RetrievalResult
 from rag_pipeline.pgvector_store import PgVectorStore
 
 from application.services.rag_index_persistence import RAGIndexPersistenceService
+from wiring.rag_persistence import RetrievalRepositories
 
 
 class _AsyncSessionContext:
@@ -121,17 +122,19 @@ async def test_vector_and_keyword_results_preserve_knowledge_source_id(
         async def keyword_search(self, **kwargs):
             return [(chunk, 0.8)]
 
+    # The stores read through the backend's adapter for rag_pipeline's
+    # RetrievalRepositoryFactory port (one session per query).
     monkeypatch.setattr(
-        "rag_pipeline.pgvector_store.RAGRetrievalRepository",
+        "wiring.rag_persistence.RAGRetrievalRepository",
         RetrievalRepository,
     )
-    monkeypatch.setattr(
-        "rag_pipeline.keyword_store.RAGRetrievalRepository",
-        RetrievalRepository,
-    )
+    repositories = RetrievalRepositories(lambda: _AsyncSessionContext())
 
-    vector_store = PgVectorStore(session_factory=lambda: _AsyncSessionContext())
-    keyword_store = PostgresKeywordStore(session_factory=lambda: _AsyncSessionContext())
+    vector_store = PgVectorStore(
+        index_persistence_service=RAGIndexPersistenceService(),
+        repository_factory=repositories,
+    )
+    keyword_store = PostgresKeywordStore(repository_factory=repositories)
 
     vector_results = await vector_store.query(
         vector=[0.1, 0.2],

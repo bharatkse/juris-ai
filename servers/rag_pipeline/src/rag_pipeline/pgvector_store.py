@@ -10,8 +10,10 @@ RAG domain models live in:
 Capability contracts live in:
     rag_pipeline.protocols
 
-Application persistence orchestration lives in:
-    application.services.rag_index_persistence
+Persistence is injected (rag_pipeline.ports): the backend passes its
+application.services.rag_index_persistence service for writes and a
+RetrievalRepositoryFactory (its RAGRetrievalRepository, one session per
+operation) for queries.
 
 This adapter does NOT:
     - construct persistence entities
@@ -31,11 +33,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from adapters.persistence.sqlalchemy.repositories.rag_retrieval import RAGRetrievalRepository
-from adapters.persistence.sqlalchemy.session import session_factory as default_session_factory
-from application.services.rag_index_persistence import (
-    RAGIndexPersistenceService,
-)
 from core.exceptions.rag import RAGError
 
 from rag_pipeline.models import (
@@ -43,6 +40,7 @@ from rag_pipeline.models import (
     EmbeddingRepresentation,
     RetrievalResult,
 )
+from rag_pipeline.ports import RetrievalRepositoryFactory
 from rag_pipeline.protocols.index_persistence import RAGIndexPersistenceProtocol
 from rag_pipeline.protocols.vector import VectorStoreProtocol
 
@@ -67,8 +65,8 @@ class PgVectorStore(VectorStoreProtocol):
     def __init__(
         self,
         *,
-        index_persistence_service: RAGIndexPersistenceProtocol | None = None,
-        session_factory: Any | None = None,
+        index_persistence_service: RAGIndexPersistenceProtocol,
+        repository_factory: RetrievalRepositoryFactory,
     ) -> None:
         """
         Initialize the PostgreSQL/pgvector adapter.
@@ -78,16 +76,16 @@ class PgVectorStore(VectorStoreProtocol):
                 Application capability responsible for coordinating
                 chunk and embedding persistence.
 
-            session_factory:
-                Factory returning a configured SQLAlchemy session.
-
-                The factory is injectable so this adapter does not own
-                SQLAlchemy session construction.
+            repository_factory:
+                Opens one database session per query and yields the
+                retrieval repository bound to it (rag_pipeline.ports).
+                This adapter does not own SQLAlchemy session
+                construction.
         """
 
-        self._index_persistence_service = index_persistence_service or RAGIndexPersistenceService()
+        self._index_persistence_service = index_persistence_service
 
-        self._session_factory = session_factory or default_session_factory
+        self._repository_factory = repository_factory
 
     async def upsert(
         self,
@@ -209,11 +207,7 @@ class PgVectorStore(VectorStoreProtocol):
             return []
 
         try:
-            async with self._session_factory() as session:
-                repository = RAGRetrievalRepository(
-                    session=session,
-                )
-
+            async with self._repository_factory() as repository:
                 rows = await repository.vector_search(
                     vector=vector,
                     embedding_model=embedding_model,

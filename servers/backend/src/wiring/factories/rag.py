@@ -35,8 +35,10 @@ from rag_pipeline.reranker import CrossEncoderReranker
 
 from adapters.observability.metrics import metrics
 from adapters.observability.tracing import span
+from application.services.rag_index_persistence import RAGIndexPersistenceService
 from core.deadline import remaining_seconds
 from core.runtime_config import current_runtime_config
+from wiring.rag_persistence import RetrievalRepositories
 
 if TYPE_CHECKING:
     from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
@@ -67,6 +69,25 @@ def _rerank_settings() -> tuple[int | None, float]:
     return config.rag_rerank_max_candidates, config.rag_min_rerank_score
 
 
+def build_vector_store() -> PgVectorStore:
+    """
+    The pgvector store, with the backend's persistence behind
+    rag_pipeline's ports: RAGIndexPersistenceService for writes,
+    RAGRetrievalRepository (one app-role session per query) for reads.
+    """
+
+    return PgVectorStore(
+        index_persistence_service=RAGIndexPersistenceService(),
+        repository_factory=RetrievalRepositories(),
+    )
+
+
+def build_keyword_store() -> PostgresKeywordStore:
+    """The full-text store, reading through RAGRetrievalRepository."""
+
+    return PostgresKeywordStore(repository_factory=RetrievalRepositories())
+
+
 def build_reranker(*, settings: Settings) -> CrossEncoderReranker:
     """
     The cross-encoder as configured for serving, shared with the
@@ -94,12 +115,12 @@ def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeli
         ttl_seconds=settings.security.CACHE_TTL_SECONDS,
         metrics=metrics,
     )
-    vector_store = PgVectorStore()
+    vector_store = build_vector_store()
 
     hybrid_retriever = HybridRetriever(
         embedding_provider=embedding_provider,
         vector_store=vector_store,
-        keyword_store=PostgresKeywordStore(),
+        keyword_store=build_keyword_store(),
         reranker=build_reranker(settings=settings),
         rrf_k=settings.llm.rag_rrf_k,
         rerank_candidates=settings.llm.rag_rerank_candidates,

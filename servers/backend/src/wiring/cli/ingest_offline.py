@@ -73,13 +73,13 @@ from rag_pipeline.indexer import RAGIndexer
 from rag_pipeline.ingestion.exceptions import IngestionError
 from rag_pipeline.ingestion.models import DocumentSource
 from rag_pipeline.models import IndexedRepresentation
-from rag_pipeline.pgvector_store import PgVectorStore
 
 from adapters.observability.logger import get_logger
 from application.services.knowledge_chunk_indexing import (
     KnowledgeIndexingService,
 )
 from core.exceptions.rag import RAGError
+from wiring.factories.rag import build_vector_store
 
 logger = get_logger(__name__)
 
@@ -235,7 +235,7 @@ def _build_indexing_service() -> KnowledgeIndexingService:
 
     embedding_provider = SentenceTransformerEmbeddingProvider()
 
-    vector_store = PgVectorStore()
+    vector_store = build_vector_store()
 
     indexer = RAGIndexer(
         embedding_provider=embedding_provider,

@@ -3,11 +3,15 @@ from unittest.mock import MagicMock
 
 from rag_pipeline.hybrid_retriever import HybridRetriever
 from rag_pipeline.indexer import RAGIndexer
+from rag_pipeline.keyword_store import PostgresKeywordStore
+from rag_pipeline.pgvector_store import PgVectorStore
 
 from adapters.observability.metrics import metrics as app_metrics
 from adapters.observability.tracing import span as app_span
+from application.services.rag_index_persistence import RAGIndexPersistenceService
 from core.deadline import remaining_seconds
-from wiring.factories.rag import build_rag_pipeline
+from wiring.factories.rag import build_keyword_store, build_rag_pipeline, build_vector_store
+from wiring.rag_persistence import RetrievalRepositories
 
 
 def test_build_rag_pipeline_shares_embedding_and_vector_store(monkeypatch):
@@ -26,11 +30,11 @@ def test_build_rag_pipeline_shares_embedding_and_vector_store(monkeypatch):
         lambda: embedding_provider,
     )
     monkeypatch.setattr(
-        "wiring.factories.rag.PgVectorStore",
+        "wiring.factories.rag.build_vector_store",
         lambda: vector_store,
     )
     monkeypatch.setattr(
-        "wiring.factories.rag.PostgresKeywordStore",
+        "wiring.factories.rag.build_keyword_store",
         lambda: keyword_store,
     )
     monkeypatch.setattr(
@@ -104,11 +108,11 @@ def test_build_rag_pipeline_creates_separate_keyword_store_and_reranker(
         embedding_factory,
     )
     monkeypatch.setattr(
-        "wiring.factories.rag.PgVectorStore",
+        "wiring.factories.rag.build_vector_store",
         vector_factory,
     )
     monkeypatch.setattr(
-        "wiring.factories.rag.PostgresKeywordStore",
+        "wiring.factories.rag.build_keyword_store",
         keyword_factory,
     )
     monkeypatch.setattr(
@@ -151,3 +155,20 @@ def test_build_rag_pipeline_creates_separate_keyword_store_and_reranker(
 
     assert pipeline.hybrid_retriever._rrf_k == 60
     assert pipeline.rag_indexer._batch_size == 32
+
+
+def test_the_stores_get_the_backend_persistence_behind_rag_pipeline_ports():
+    """
+    The schema, queries and write service stay in the backend: the stores
+    get RAGIndexPersistenceService for writes and RetrievalRepositories
+    (RAGRetrievalRepository, one session per query) for reads.
+    """
+
+    vector_store = build_vector_store()
+    keyword_store = build_keyword_store()
+
+    assert isinstance(vector_store, PgVectorStore)
+    assert isinstance(vector_store._index_persistence_service, RAGIndexPersistenceService)
+    assert isinstance(vector_store._repository_factory, RetrievalRepositories)
+    assert isinstance(keyword_store, PostgresKeywordStore)
+    assert isinstance(keyword_store._repository_factory, RetrievalRepositories)

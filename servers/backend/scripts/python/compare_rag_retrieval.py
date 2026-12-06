@@ -14,13 +14,12 @@ from rag_pipeline.evaluation.models.evaluation_case import EvaluationCase
 from rag_pipeline.evaluation.models.evaluation_result import EvaluationResult
 from rag_pipeline.evaluation.retrieval_evaluator import RetrievalEvaluator
 from rag_pipeline.hybrid_retriever import HybridRetriever
-from rag_pipeline.keyword_store import PostgresKeywordStore
-from rag_pipeline.pgvector_store import PgVectorStore
 from rag_pipeline.reranker import CrossEncoderReranker
 
 from config.settings import Settings
 from wiring.factories.cache import build_cache
 from wiring.factories.evaluation import build_faithfulness_backend
+from wiring.factories.rag import build_keyword_store, build_vector_store
 
 # The golden datasets live with the RAG package (servers/rag_pipeline/tests/datasets/).
 DATASET_PATH = str(
@@ -123,8 +122,8 @@ async def main() -> None:
     # One embedding provider shared by Vector and Hybrid retrieval.
     embedding_provider = SentenceTransformerEmbeddingProvider()
 
-    vector_store = PgVectorStore()
-    keyword_store = PostgresKeywordStore()
+    vector_store = build_vector_store()
+    keyword_store = build_keyword_store()
     reranker = CrossEncoderReranker()
 
     hybrid_retriever = HybridRetriever(

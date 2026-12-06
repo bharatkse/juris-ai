@@ -39,10 +39,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from adapters.persistence.sqlalchemy.repositories.rag_retrieval import (
-    RAGRetrievalRepository,
-)
-from adapters.persistence.sqlalchemy.session import session_factory as default_session_factory
 from core.exceptions.rag import RAGError
 
 from rag_pipeline.models import (
@@ -50,6 +46,7 @@ from rag_pipeline.models import (
     EmbeddingRepresentation,
     RetrievalResult,
 )
+from rag_pipeline.ports import RetrievalRepositoryFactory
 from rag_pipeline.protocols.keyword import KeywordStoreProtocol
 
 logger = logging.getLogger(__name__)
@@ -65,12 +62,17 @@ class PostgresKeywordStore(KeywordStoreProtocol):
     No separate keyword-index persistence operation is required.
     """
 
-    def __init__(self, session_factory: Any | None = None) -> None:
+    def __init__(self, *, repository_factory: RetrievalRepositoryFactory) -> None:
         """
         Initialize the PostgreSQL keyword-search adapter.
+
+        Args:
+            repository_factory:
+                Opens one database session per query and yields the
+                retrieval repository bound to it (rag_pipeline.ports).
         """
 
-        self._session_factory = session_factory or default_session_factory
+        self._repository_factory = repository_factory
 
     async def query(
         self,
@@ -120,11 +122,7 @@ class PostgresKeywordStore(KeywordStoreProtocol):
         )
 
         try:
-            async with self._session_factory() as session:
-                repository = RAGRetrievalRepository(
-                    session=session,
-                )
-
+            async with self._repository_factory() as repository:
                 rows = await repository.keyword_search(
                     query=query,
                     top_k=top_k,

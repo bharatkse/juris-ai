@@ -84,8 +84,8 @@ def fakes(script: ModuleType, monkeypatch: pytest.MonkeyPatch):
             lambda **_: SimpleNamespace(embedding_provider=_Embedder(fails=embedder_fails)),
         )
         monkeypatch.setattr(script, "build_faithfulness_backend", lambda **_: None)
-        monkeypatch.setattr(script, "PgVectorStore", _Store)
-        monkeypatch.setattr(script, "PostgresKeywordStore", _Store)
+        monkeypatch.setattr(script, "build_vector_store", _Store)
+        monkeypatch.setattr(script, "build_keyword_store", _Store)
         monkeypatch.setattr(script, "build_reranker", lambda **_: _Reranker())
 
     return install

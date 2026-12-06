@@ -46,13 +46,16 @@ from rag_pipeline.evaluation.retrieval_mode import (
     latency_percentile,
 )
 from rag_pipeline.evaluation.retrieval_runner import RetrievalEvaluationRunner
-from rag_pipeline.keyword_store import PostgresKeywordStore
-from rag_pipeline.pgvector_store import PgVectorStore
 
 from config.settings import Settings
 from wiring.factories.cache import build_cache
 from wiring.factories.evaluation import build_faithfulness_backend
-from wiring.factories.rag import build_rag_pipeline, build_reranker
+from wiring.factories.rag import (
+    build_keyword_store,
+    build_rag_pipeline,
+    build_reranker,
+    build_vector_store,
+)
 
 # The golden datasets live with the RAG package (servers/rag_pipeline/tests/datasets/).
 DATASET_PATH = (
@@ -149,8 +152,8 @@ async def main(args: argparse.Namespace) -> int:
     retriever = ModeCheckedRetriever.build(
         mode=args.mode,
         embedding_provider=pipeline.embedding_provider,
-        vector_store=PgVectorStore(),
-        keyword_store=PostgresKeywordStore(),
+        vector_store=build_vector_store(),
+        keyword_store=build_keyword_store(),
         reranker=build_reranker(settings=settings),
         rrf_k=settings.llm.rag_rrf_k,
         # The serving settings (wiring/factories/rag.py), so the gate

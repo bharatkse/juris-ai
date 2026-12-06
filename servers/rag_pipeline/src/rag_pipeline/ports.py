@@ -10,9 +10,89 @@ its own (tests, offline tools); the backend always passes the real one.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractAsyncContextManager, AbstractContextManager, contextmanager
 from typing import Any, Literal, Protocol
+
+# ---------------------------------------------------------------------------
+# Persistence (retrieval queries)
+#
+# The schema, the SQLAlchemy models, the queries (RAGRetrievalRepository)
+# and the Alembic migrations stay in the backend. PgVectorStore and
+# PostgresKeywordStore ask a RetrievalRepositoryFactory for a repository
+# scoped to one database session per operation, and read the rows it
+# returns through the structural protocols below (the backend's
+# KnowledgeChunk / KnowledgeEmbedding models satisfy them as they are).
+# Writes go through rag_pipeline.protocols.index_persistence.
+# ---------------------------------------------------------------------------
+
+
+class ChunkRow(Protocol):
+    """A stored chunk (the backend's KnowledgeChunk)."""
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def knowledge_source_id(self) -> str: ...
+
+    @property
+    def text(self) -> str: ...
+
+    @property
+    def chunk_metadata(self) -> dict[str, Any]: ...
+
+    @property
+    def embeddings(self) -> Sequence[EmbeddingRow]: ...
+
+
+class EmbeddingRow(Protocol):
+    """A stored embedding (the backend's KnowledgeEmbedding)."""
+
+    @property
+    def chunk(self) -> ChunkRow: ...
+
+    @property
+    def embedding_model(self) -> str: ...
+
+    @property
+    def embedding_dimension(self) -> int: ...
+
+    @property
+    def embedding(self) -> Sequence[float]: ...
+
+
+class RetrievalRepository(Protocol):
+    """
+    Read-only retrieval queries, run in PostgreSQL (the backend's
+    RAGRetrievalRepository): vector similarity and full-text search, each
+    returning (row, score) pairs, best first.
+    """
+
+    async def vector_search(
+        self,
+        *,
+        vector: list[float],
+        top_k: int,
+        embedding_model: str,
+        metadata_filters: dict[str, Any] | None = None,
+    ) -> Sequence[tuple[EmbeddingRow, float]]: ...
+
+    async def keyword_search(
+        self,
+        *,
+        query: str,
+        top_k: int,
+        metadata_filters: dict[str, Any] | None = None,
+    ) -> Sequence[tuple[ChunkRow, float]]: ...
+
+
+# Opens one database session per call and yields a repository bound to it;
+# the session closes when the block exits. The rows come back fully loaded
+# (the repository eager-loads the relationships), so the stores map them
+# after the session has closed, as before the extraction.
+RetrievalRepositoryFactory = Callable[[], AbstractAsyncContextManager[RetrievalRepository]]
+
 
 # ---------------------------------------------------------------------------
 # Cache

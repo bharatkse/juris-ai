@@ -17,7 +17,7 @@ from adapters.cache.base import AbstractCache
 from config.settings import Settings
 from wiring.factories.cache import build_cache
 from wiring.factories.evaluation import build_faithfulness_backend
-from wiring.factories.rag import build_rag_pipeline
+from wiring.factories.rag import build_keyword_store, build_rag_pipeline, build_vector_store
 
 # The golden datasets live with the RAG package (servers/rag_pipeline/tests/datasets/).
 DATASET_PATH = (
@@ -140,7 +140,7 @@ async def main() -> None:
 
     embedding_provider = SentenceTransformerEmbeddingProvider()
 
-    vector_store = PgVectorStore()
+    vector_store = build_vector_store()
 
     vector_retriever = VectorRetriever(
         vector_store=vector_store,
@@ -148,7 +148,7 @@ async def main() -> None:
     )
 
     keyword_retriever = KeywordRetriever(
-        keyword_store=PostgresKeywordStore(),
+        keyword_store=build_keyword_store(),
     )
 
     await evaluate(
