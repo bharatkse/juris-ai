@@ -1,6 +1,6 @@
 ---
 description: Hybrid RAG (vector+keyword RRF+rerank), TextChunker IndiaCode footnotes, retrieval scoping.
-globs: servers/rag_pipeline/**/*.py
+globs: packages/rag/**/*.py
 alwaysApply: false
 ---
 
@@ -12,6 +12,6 @@ alwaysApply: false
 
 **Chunker** (`ingestion/chunker.py` `TextChunker`): instance holds config only; per-doc state is `_ChunkState` inside `chunk()`. IndiaCode/Gazette: `_FOOTNOTE_VOCABULARY` (`Subs.`, `Ins.`, `Omitted`, `w.e.f.`, …); `_OMITTED_SECTION_HEADER` (`^\d+[A-Za-z]?\.\s*\[`) so omitted *sections* are not stripped as footnotes; `footnote_carry` across blocks for wrapped notes. Pipeline: parse → sanitize → validate → chunk (`ingestion/pipeline.py`).
 
-Package boundary: `servers/rag_pipeline/` (see `rag-pipeline.mdc`): no backend imports, config and persistence come in through ports.
+Package boundary: `packages/rag/` (see `rag-pipeline.mdc`): no backend imports, config and persistence come in through ports.
 
 Provenance: keep `metadata["title"]`; `url` is unset (local PDFs only). Debug order: chunk boundaries → embeddings → RRF → rerank.

@@ -1,7 +1,7 @@
 # src/agentic/evaluation/ — Runtime Answer-Quality Gate
 
 Verified against the code on 2026-09-23. Offline retrieval evaluation lives
-in the RAG package (`servers/rag_pipeline`, `rag_pipeline.evaluation`); this
+in the RAG package (`packages/rag`, `juris_rag.evaluation`); this
 package scores a live agent's FINAL answer. The LLM-as-judge answer judging
 it and the guardrails use (`Judge`, `RAGEvaluator`, the faithfulness
 backends, the ragas adapters, `OnlineEvalSampler`) lives here too, in

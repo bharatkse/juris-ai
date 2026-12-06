@@ -1,22 +1,22 @@
-# rag_pipeline — Juris-AI's RAG pipeline
+# juris_rag — Juris-AI's RAG pipeline
 
 ## Purpose
 
-`rag_pipeline` owns the **RAG data plane**: turning the legal-document
+`juris_rag` owns the **RAG data plane**: turning the legal-document
 corpus into searchable representations and retrieving relevant chunks for
-agents. It is an installable Poetry package (`rag-pipeline`,
-`src/rag_pipeline/`), separate from the backend (`servers/backend/`): it
+agents. It is an installable Poetry package (`juris-rag`,
+`src/juris_rag/`), separate from the backend (`services/backend/`): it
 does not execute agents, call an LLM, manage conversation state, or own a
 database schema.
 
 **It imports nothing from the backend.** What it needs from its host is a
-port (`rag_pipeline.ports`, `rag_pipeline.protocols`), which the backend
-implements and injects from its composition root (`servers/backend/src/wiring/`).
+port (`juris_rag.ports`, `juris_rag.protocols`), which the backend
+implements and injects from its composition root (`services/backend/src/wiring/`).
 Configuration (models, rerank limits, cache TTL) is passed in by the
 caller; there is no `os.getenv` in the package. Both directions are
 enforced by import-linter (this package's `pyproject.toml`, and the
 backend's: only `wiring/` and three RAG application services may import
-`rag_pipeline`).
+`juris_rag`).
 
 ## Public API
 
@@ -25,10 +25,10 @@ the backend checks it); every other module is internal:
 
 | Module | What |
 |---|---|
-| `rag_pipeline` | Models (`Chunk`, `RetrievalResult`, `EmbeddingMetadata`, `IndexedRepresentation`, …), ingestion (`DocumentSource`, `IngestionChunk`, `FileParser`, `IngestionPipeline`), `SentenceTransformerEmbeddingProvider`, `CachingEmbeddingProvider`, `CrossEncoderReranker`, `HybridRetriever`, `RAGIndexer`, `ChunkMapper`, `PgVectorStore`, `PostgresKeywordStore`, the protocols the host implements, `DEFAULT_EMBEDDING_MODEL`/`_DIMENSION` |
-| `rag_pipeline.errors` | The package's error hierarchy (`RAGError`, `EmbeddingError`, `RetrievalUnavailableError`, `RerankError`, `VectorStoreError`, `IngestionError` and its subclasses) |
-| `rag_pipeline.ports` | Ports the host implements (below) |
-| `rag_pipeline.evaluation` | Retrieval evaluation: golden datasets, metrics (MRR, precision@k, recall@k, `FaithfulnessMetric`), the runner, `ModeCheckedRetriever`, `RetrievalQualityGate` |
+| `juris_rag` | Models (`Chunk`, `RetrievalResult`, `EmbeddingMetadata`, `IndexedRepresentation`, …), ingestion (`DocumentSource`, `IngestionChunk`, `FileParser`, `IngestionPipeline`), `SentenceTransformerEmbeddingProvider`, `CachingEmbeddingProvider`, `CrossEncoderReranker`, `HybridRetriever`, `RAGIndexer`, `ChunkMapper`, `PgVectorStore`, `PostgresKeywordStore`, the protocols the host implements, `DEFAULT_EMBEDDING_MODEL`/`_DIMENSION` |
+| `juris_rag.errors` | The package's error hierarchy (`RAGError`, `EmbeddingError`, `RetrievalUnavailableError`, `RerankError`, `VectorStoreError`, `IngestionError` and its subclasses) |
+| `juris_rag.ports` | Ports the host implements (below) |
+| `juris_rag.evaluation` | Retrieval evaluation: golden datasets, metrics (MRR, precision@k, recall@k, `FaithfulnessMetric`), the runner, `ModeCheckedRetriever`, `RetrievalQualityGate` |
 
 Importing the package loads no model and imports neither torch nor
 sentence-transformers; the models load on first use.
@@ -36,11 +36,11 @@ sentence-transformers; the models load on first use.
 ## How the backend wires it
 
 The backend builds the pipeline in one place,
-`servers/backend/src/wiring/factories/rag.py`, and only when RAG is on:
+`services/backend/src/wiring/factories/rag.py`, and only when RAG is on:
 `wiring/rag_runtime.py` (`RagRuntime`) is the single guard, and with
-`RAG_ENABLED=false` the app never imports `rag_pipeline`.
+`RAG_ENABLED=false` the app never imports `juris_rag`.
 
-| Port (`rag_pipeline.ports` / `.protocols`) | Backend implementation |
+| Port (`juris_rag.ports` / `.protocols`) | Backend implementation |
 |---|---|
 | `RetrievalRepositoryFactory` (+ `ChunkRow`, `EmbeddingRow`) | `wiring/rag_persistence.py`: `RAGRetrievalRepository` (the SQL, in `adapters/persistence/`), one app-role session per query |
 | `RAGIndexPersistenceProtocol` | `application/services/rag_index_persistence.py`, wrapped by `wiring/rag_errors.py` `IndexPersistenceErrors` |
@@ -48,7 +48,7 @@ The backend builds the pipeline in one place,
 | `EmbeddingCache` | the shared cache (`adapters/cache/`, Redis failing open) |
 | `RetrievalMetrics`, `CacheMetrics`, `SpanFactory` | `adapters/observability/` metrics and `tracing.span` |
 | `RemainingSeconds` | `core.deadline.remaining_seconds` (the chat turn's deadline) |
-| `FaithfulnessBackend` (`rag_pipeline.evaluation`) | `agentic/evaluation/judging/` (answer judging stays in the backend) |
+| `FaithfulnessBackend` (`juris_rag.evaluation`) | `agentic/evaluation/judging/` (answer judging stays in the backend) |
 
 Schema, SQLAlchemy models and Alembic migrations stay in the backend (one
 migration history). Errors cross the boundary in one place,
@@ -61,7 +61,7 @@ owns its own embedding and retrieval contracts (`core/embeddings.py`,
 ### Composition roots (in the backend)
 
 These build the stores with the backend's persistence and settings, so
-they live in `servers/backend/`, not here:
+they live in `services/backend/`, not here:
 
 - `src/wiring/cli/ingest_offline.py` — offline ingestion
   (`scripts/bash/ingest_offline.sh` wraps it).
@@ -76,7 +76,7 @@ shared `.venv` through the backend's path dependency; never run
 `poetry install --sync` here against that venv):
 
 ```bash
-make rag-test         # unit tests, only rag_pipeline/src importable
+make rag-test         # unit tests, only packages/rag/src importable
 make rag-lint         # ruff
 make rag-lint-imports # import contract: no backend imports
 make rag-type-check   # mypy
@@ -86,13 +86,13 @@ make rag-eval RAG_EVAL_MODE=full   # golden-dataset gate, against the test DB
 `make lint`, `make lint-imports`, `make type-check`, `make test`,
 `make test-unit` and `make test-rag-off` include the `rag-*` targets. CI
 runs the package on its own (its own `poetry.lock` and venv, no backend):
-`.github/workflows/rag-pipeline.yaml`.
+`.github/workflows/juris-rag.yaml`.
 
 Ingest a corpus (repository-root-relative path, default `sample_data`):
 
 ```bash
-servers/backend/scripts/bash/ingest_offline.sh
-# or: cd servers/backend && PYTHONPATH=src poetry run python -m wiring.cli.ingest_offline ../rag_pipeline/tests/datasets/rag/raw_datasets
+services/backend/scripts/bash/ingest_offline.sh
+# or: cd services/backend && PYTHONPATH=src poetry run python -m wiring.cli.ingest_offline ../juris_rag/tests/datasets/rag/raw_datasets
 ```
 
 Golden datasets and the corpus copy they are written against:
@@ -100,7 +100,7 @@ Golden datasets and the corpus copy they are written against:
 
 ## Module map
 
-| Path (`src/rag_pipeline/`) | Responsibility |
+| Path (`src/juris_rag/`) | Responsibility |
 |---|---|
 | `models.py` | Canonical RAG domain models (`Chunk`, `EmbeddingRepresentation`, `RetrievalResult`) |
 | `embeddings.py` | Concrete embedding-provider implementation (`SentenceTransformerEmbeddingProvider`, `BAAI/bge-small-en-v1.5`) |
@@ -137,7 +137,7 @@ flowchart TD
     E --> F["TextChunker.chunk()<br/>(ingestion/chunker.py, per chunking_profile.py)"]
     F --> G[Iterator&lt;IngestionChunk&gt;]
     G --> H["ChunkMapper<br/>(chunk_mapper.py)"]
-    H --> I["rag_pipeline.models.Chunk<br/>(title carried in metadata)"]
+    H --> I["juris_rag.models.Chunk<br/>(title carried in metadata)"]
 ```
 
 - **Title extraction** happens once, at parse time, only for PDFs
@@ -148,7 +148,7 @@ flowchart TD
   the current ingestion path is file-based.
 - **Injection screening** happens immediately after parsing, before
   validation or chunking — the injected `ContentSanitizer` (the backend's
-  `SecuritySanitizer`, `servers/backend/src/core/security/content_sanitizer.py`)
+  `SecuritySanitizer`, `services/backend/src/core/security/content_sanitizer.py`)
   drops the whole block on any detected threat at ingestion time. This
   is a stricter default than the two other call sites that reuse the
   same sanitizer (the backend's `agentic/tools/search_engine/content_fetch.py`
@@ -157,7 +157,7 @@ flowchart TD
   drop a user's uploaded file or a whole search result).
 
 Offline entry point: the backend's `src/wiring/cli/ingest_offline.py`, run via
-`servers/backend/scripts/bash/ingest_offline.sh`. Persistence of the
+`services/backend/scripts/bash/ingest_offline.sh`. Persistence of the
 resulting chunks/embeddings is owned by the backend's
 `application/services/knowledge_chunk_indexing.py` +
 `rag_index_persistence.py` — indexing *logic* stays here,
@@ -214,7 +214,7 @@ The mode is recorded as the `retrieval.mode` attribute on the
 `juris_ai_retrieval_searches_total{mode}` metric.
 
 The query-embedding cache (the backend's, Redis by default) fails open
-(`servers/backend/src/adapters/cache/fail_open.py`): with Redis unreachable or slower than
+(`services/backend/src/adapters/cache/fail_open.py`): with Redis unreachable or slower than
 1 s, embeddings are computed instead, so retrieval stays `full`; each
 failure is a warning and counts in `juris_ai_cache_unavailable_total`, and
 Redis is skipped for 30 s after one (review R23).
@@ -261,7 +261,7 @@ sequenceDiagram
     Runner-->>Script: RetrievalEvaluationReport
 ```
 
-Run it from `servers/backend/` (the script is a backend composition root):
+Run it from `services/backend/` (the script is a backend composition root):
 `PYTHONPATH=src poetry run python scripts/python/evaluate_rag_retrieval.py
 [--mode full|keyword_only|no_rerank] [--min-pass-rate 65] [--summary FILE]`,
 or `make rag-eval RAG_EVAL_MODE=<mode>` from the repository root.
@@ -312,7 +312,7 @@ check"). `--min-mrr` uses `RetrievalQualityGate`
 (`evaluation/models/quality_gate.py`): the pass rate only checks that the
 evidence is in the top 5, so a ranking regression needs its own floor.
 All three appear in the job summary.
-Other entry points (in `servers/backend/`): `scripts/python/compare_rag_retrieval.py` (compare two
+Other entry points (in `services/backend/`): `scripts/python/compare_rag_retrieval.py` (compare two
 configurations), `scripts/python/evaluate_rag_retrieval_comparison.py`.
 
 **Live result, captured 2026-09-13** against the indexed IT Act 2000
@@ -326,17 +326,17 @@ trusting retrieval quality on those queries specifically.
 ### Faithfulness
 
 `FaithfulnessMetric` asks an injected `FaithfulnessBackend`
-(`rag_pipeline.evaluation`) for the score. The judges themselves — the
+(`juris_rag.evaluation`) for the score. The judges themselves — the
 hand-rolled `RAGEvaluator.faithfulness()` and the ragas-backed one,
 selected by `settings.llm.faithfulness_backend` — are answer judging, which
 the backend's answer gate uses in both RAG modes, so they live in the
-backend: `servers/backend/src/agentic/evaluation/judging/`, built by
+backend: `services/backend/src/agentic/evaluation/judging/`, built by
 `wiring/factories/evaluation.py::build_faithfulness_backend()`.
 
 ## Error handling
 
 RAG components raise from the package's own hierarchy,
-`rag_pipeline.errors` (the backend translates it into its
+`juris_rag.errors` (the backend translates it into its
 `core/exceptions/rag.py` errors in `wiring/rag_errors.py`). Unexpected
 failures are logged with a stack trace and wrapped, preserving the
 original as `__cause__`. Never log

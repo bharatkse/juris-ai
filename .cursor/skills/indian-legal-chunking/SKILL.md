@@ -5,7 +5,7 @@ description: Debug and change TextChunker for IndiaCode/Gazette PDFs (amendment 
 
 # Indian legal chunking
 
-Code: `servers/rag_pipeline/src/rag_pipeline/ingestion/chunker.py`. Instance is stateless; `_ChunkState` is per `chunk()` call. Pipeline: parse → sanitize → validate → chunk (`ingestion/pipeline.py`).
+Code: `packages/rag/src/juris_rag/ingestion/chunker.py`. Instance is stateless; `_ChunkState` is per `chunk()` call. Pipeline: parse → sanitize → validate → chunk (`ingestion/pipeline.py`).
 
 ## Quirks (encoded in regexes)
 
@@ -21,7 +21,7 @@ True layout-aware footnotes are out of scope; this is gazette-vocab filtering af
 
 ## Debug workflow
 
-1. Reproduce with `/chunker-regression` and real PDFs: `sample_data/acts/it_act_2000.pdf`, `reservation-1985.pdf`, `servers/rag_pipeline/tests/datasets/rag/raw_datasets/`.
+1. Reproduce with `/chunker-regression` and real PDFs: `sample_data/acts/it_act_2000.pdf`, `reservation-1985.pdf`, `packages/rag/tests/datasets/rag/raw_datasets/`.
 2. Dump blocks from `FileParser` before chunking if the leak is extraction, not split.
 3. If a footnote leaks: check whether the line starts with `N.` **and** vocab; wrapped notes need carry `True` at block end.
 4. If an omitted **section** disappeared: it likely matched footnote vocab without the `[` header guard — fix `_OMITTED_SECTION_HEADER` or the strip loop, not a general `Omitted` ban.

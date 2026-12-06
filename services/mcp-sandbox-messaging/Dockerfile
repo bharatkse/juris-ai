@@ -2,7 +2,7 @@
 # (docs/messaging-live-test.md). Test-only; never part of the app image.
 FROM python:3.11-slim
 
-# Same versions as servers/backend/poetry.lock.
+# Same versions as services/backend/poetry.lock.
 RUN pip install --no-cache-dir "mcp==2.2.0" "httpx==0.28.1"
 
 WORKDIR /sandbox

@@ -13,7 +13,7 @@ Each setting is resolved in this order:
 
 1. **Database**: the `system_settings` table, written through the admin
    settings API or the System settings page.
-2. **Environment**: the env var named in the table below (`servers/backend/.env`, a
+2. **Environment**: the env var named in the table below (`services/backend/.env`, a
    [feature profile](#feature-profiles), or the container environment).
 3. **Code default.**
 
@@ -25,7 +25,7 @@ database entirely and can't be changed through the API (409
 environment must be the only source.
 
 The registry of keys, their types and validation is
-`servers/backend/src/config/runtime_settings.py`; unknown keys are rejected (404
+`services/backend/src/config/runtime_settings.py`; unknown keys are rejected (404
 `SETTINGS_KEY_NOT_FOUND`).
 
 ## Settings
@@ -62,7 +62,7 @@ provider selection in the LLM layer, so `answer.provider` was not added;
 | | `rag.enabled=true` (default) | `rag.enabled=false` |
 |---|---|---|
 | Embedding and reranker models | loaded at startup (`rag.preload`), or on first use | not loaded (already-loaded models stay in memory until restart) |
-| `rag_pipeline` package | imported when the pipeline is built | never imported at startup: only `wiring/rag_runtime.py` imports it, when RAG is switched on |
+| `juris_rag` package | imported when the pipeline is built | never imported at startup: only `wiring/rag_runtime.py` imports it, when RAG is switched on |
 | `retriever` tool | offered to the planner and agents | not registered for the turn: neither the planner nor any agent prompt sees it |
 | Seed retrieval, coverage judge | run before the first reasoning call | skipped |
 | Answer checks | embedding relevance, groundedness judge, corrective retrieval, invented-citation check | invented-citation check only; evidence scoring is skipped by design |
@@ -167,12 +167,12 @@ delete from system_settings where key = 'routing.provider';
 ## Feature profiles
 
 A profile is a flags-only file of bootstrap values
-(`servers/backend/profiles/<name>.profile`), added after `servers/backend/.env` by the
+(`services/backend/profiles/<name>.profile`), added after `services/backend/.env` by the
 example override `docker/server/docker-compose.profile.yml`:
 
 ```bash
 make server-run-profile PROFILE=rag-off-local-routing   # RAG off, local routing
-make server-run                                         # servers/backend/.env only
+make server-run                                         # services/backend/.env only
 ```
 
 Database values still win over a profile unless the key is locked.
@@ -183,7 +183,7 @@ Database values still win over a profile unless the key is locked.
   model and no `bge-reranker-base` cross-encoder are loaded (about 10 s of
   load and their resident memory saved at startup), and no CPU goes to
   reranking (about 1.2 s per search on this project's CPU host). The RAG
-  package (`servers/rag_pipeline`) and sentence-transformers are not even
+  package (`packages/rag`) and sentence-transformers are not even
   imported (`tests/unit/wiring/test_rag_off_imports.py`,
   `tests/smoke/test_rag_off_startup.py`). torch and transformers still are,
   by the PII guardrail (Presidio) in both modes.
@@ -212,8 +212,8 @@ that needs RAG carries `@pytest.mark.requires_rag` and is skipped with
 "requires RAG_ENABLED=true" in the other leg; one that needs the remote
 planner failover carries `@pytest.mark.requires_remote_routing`. With RAG
 off, any other e2e or smoke test that reaches retrieval, embeddings or the
-reranker fails (`no_rag_calls_when_rag_is_off`, `servers/backend/tests/conftest.py`).
-The `servers/rag_pipeline` tests honor `requires_rag` the same way, and
+reranker fails (`no_rag_calls_when_rag_is_off`, `services/backend/tests/conftest.py`).
+The `packages/rag` tests honor `requires_rag` the same way, and
 `make test-rag-off` runs them too. The retrieval eval gates (`rag-eval.yaml`)
-run only with RAG on; the RAG-off job records the skip. `servers/backend/tests/quarantine.yaml` holds only tests that
+run only with RAG on; the RAG-off job records the skip. `services/backend/tests/quarantine.yaml` holds only tests that
 were already failing, each with an expiry date after which the run fails.
