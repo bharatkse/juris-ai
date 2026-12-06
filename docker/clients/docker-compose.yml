@@ -3,7 +3,7 @@
 name: juris-ai-clients
 
 # The FastAPI service is defined in docker/server/docker-compose.yml
-# (container_name juris_ai_api, Compose DNS name `api` on juris_ai_network).
+# (container_name juris_api, Compose DNS name `api` on juris_ai_network).
 # Compose cannot depends_on a service from another project; start the
 # server stack first (`./setup.sh --install --bundle server` or
 # docker compose -f docker/server/docker-compose.yml up -d).

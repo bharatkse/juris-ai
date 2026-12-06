@@ -6,8 +6,8 @@ services:
   # -----------------------------------------------------
   documents-server:
     build:
-      context: ../../servers
-      dockerfile: ../docker/server/Dockerfile
+      context: ../..
+      dockerfile: docker/server/Dockerfile
 
     container_name: juris_ai_documents_server
     restart: unless-stopped
@@ -18,10 +18,10 @@ services:
       - "8001:8001"
 
     env_file:
-      - ../../servers/backend/.env
+      - ../../services/backend/.env
 
     volumes:
-      - ../../servers/backend/src:/juris_ai/src
+      - ../../services/backend/src:/juris_ai/src
 
     healthcheck:
       test:
@@ -46,8 +46,8 @@ services:
   # -----------------------------------------------------
   legal-search-server:
     build:
-      context: ../../servers
-      dockerfile: ../docker/server/Dockerfile
+      context: ../..
+      dockerfile: docker/server/Dockerfile
 
     container_name: juris_ai_legal_search_server
     restart: unless-stopped
@@ -58,10 +58,10 @@ services:
       - "8002:8002"
 
     env_file:
-      - ../../servers/backend/.env
+      - ../../services/backend/.env
 
     volumes:
-      - ../../servers/backend/src:/juris_ai/src
+      - ../../services/backend/src:/juris_ai/src
 
     healthcheck:
       test:
@@ -90,8 +90,8 @@ services:
   # -----------------------------------------------------
   rag-server:
     build:
-      context: ../../servers
-      dockerfile: ../docker/server/Dockerfile.rag
+      context: ../..
+      dockerfile: docker/server/Dockerfile.rag
 
     container_name: juris_ai_rag_server
     restart: unless-stopped
@@ -102,7 +102,7 @@ services:
       - "8003:8003"
 
     env_file:
-      - ../../servers/backend/.env
+      - ../../services/backend/.env
 
     # Do not hard-code the database host. The server may use either
     # the local PostgreSQL dependency (postgres) or an external database.
@@ -110,7 +110,7 @@ services:
       DB_HOST: ${DB_HOST:-postgres}
 
     volumes:
-      - ../../servers/backend/src:/juris_ai/src
+      - ../../services/backend/src:/juris_ai/src
 
     healthcheck:
       test:

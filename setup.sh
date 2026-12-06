@@ -730,7 +730,7 @@ uninstall_dependencies() {
 }
 
 server_running() {
-    docker inspect -f '{{.State.Running}}' juris_ai_api 2>/dev/null |
+    docker inspect -f '{{.State.Running}}' juris_api 2>/dev/null |
         grep -q '^true$'
 }
 
@@ -825,7 +825,7 @@ wait_for_api() {
         sleep 2
     done
 
-    fail "API did not become healthy. Check: docker logs juris_ai_api"
+    fail "API did not become healthy. Check: docker logs juris_api"
 }
 
 pull_server() {

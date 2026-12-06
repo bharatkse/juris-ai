@@ -1,17 +1,17 @@
-# Build context: servers/ (see the Dockerfile's header). Allowlist: only
+# Build context: the repo root (see the Dockerfile's header). Allowlist: only
 # what the image copies, so tests, datasets, local venvs and .env files
 # never enter the context.
 *
 
-!backend/pyproject.toml
-!backend/poetry.lock
-!backend/alembic.ini
-!backend/src
+!services/backend/pyproject.toml
+!services/backend/poetry.lock
+!services/backend/alembic.ini
+!services/backend/src
 
-!rag_pipeline/pyproject.toml
-!rag_pipeline/poetry.lock
-!rag_pipeline/README.md
-!rag_pipeline/src
+!packages/rag/pyproject.toml
+!packages/rag/poetry.lock
+!packages/rag/README.md
+!packages/rag/src
 
 **/__pycache__
 **/*.py[cod]
