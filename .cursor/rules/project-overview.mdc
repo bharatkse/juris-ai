@@ -5,11 +5,11 @@ alwaysApply: true
 
 # Juris-AI
 
-Agentic legal assistant with RAG over Indian acts. Python lives in `servers/backend/` (`servers/backend/pyproject.toml`). Run `make` from the repo root. FastAPI is published on `${API_PORT:-8001}`. Next.js client: `clients/web/` (port 3100).
+Agentic legal assistant with RAG over Indian acts. Python lives in `services/backend/` (`services/backend/pyproject.toml`) and the RAG package `packages/rag/` (its own `pyproject.toml`; the backend depends on it as a path dependency, see `rag-pipeline.mdc`). Run `make` from the repo root. FastAPI is published on `${API_PORT:-8001}`. Next.js client: `clients/web/` (port 3100).
 
 **Stack**: Python 3.11.9, FastAPI, SQLAlchemy 2 async + pgvector, Alembic, LangGraph + Postgres checkpointer, Groq (agents/judge) and Ollama (planner first), sentence-transformers 6.1 / transformers 5, SearXNG, Presidio, Redis fail-open, OTel + LangSmith SDK. **No LangChain on the request path** (see `observability.mdc`).
 
-**Layers** (`servers/backend/src/`, import-linter in `servers/backend/pyproject.toml`):
+**Layers** (`services/backend/src/`, import-linter in `services/backend/pyproject.toml`):
 
 | Layer | Role |
 |---|---|
@@ -17,9 +17,10 @@ Agentic legal assistant with RAG over Indian acts. Python lives in `servers/back
 | `api/` | HTTP, JWT, SSE. Routes must not import `agentic`. |
 | `application/` | Chat/conversation/auth services; RBAC + approval lifecycle. |
 | `agentic/` | Plan → orchestrate → execute graph → agent runtime → tools. |
-| `rag/` | Ingest, chunk, hybrid retrieve, eval. |
 | `adapters/` | DB, LLM/MCP/search/storage, OTel. |
 | `config/` | Settings. |
-| `wiring/` | Only composition root. |
+| `wiring/` | Only composition root; the only place (with 3 RAG application services) that imports `juris_rag`. |
+
+RAG (ingest, chunk, embed, hybrid retrieve, rerank, retrieval eval) is the separate package `packages/rag/` (`juris_rag`): it imports nothing from the backend.
 
 Orchestrator plans; Executor runs the graph; agents reason; tools act; `ChatService` owns the chat commit. Details: sibling rules, not this file.

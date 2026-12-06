@@ -34,7 +34,7 @@ def routes(changelog_response):
     return {
         "PR list": {"stdout": ""},
         f"GET repos/{REPO}/git/ref/heads/develop": {"stdout": DEVELOP_SHA},
-        f"GET repos/{REPO}/contents/servers/backend/pyproject.toml?ref={DEVELOP_SHA}": {
+        f"GET repos/{REPO}/contents/services/backend/pyproject.toml?ref={DEVELOP_SHA}": {
             "stdout": github_content(
                 f'[project]\nname = "juris-ai"\nversion = "{VERSION}"\n'
             )

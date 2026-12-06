@@ -9,29 +9,34 @@ services:
   # Accessible from host as: localhost:8001
   # Accessible inside the network as: api:8000
   #
-  # Their actual endpoints are configured through servers/backend/.env.
+  # Their actual endpoints are configured through services/backend/.env.
   # -----------------------------------------------------
   api:
+    # Context: the repo root. The image needs services/backend and the
+    # packages/rag package it depends on. dockerfile is relative
+    # to the context.
     build:
-      context: ../../servers/backend
-      dockerfile: ../../docker/server/Dockerfile
+      context: ../..
+      dockerfile: docker/server/Dockerfile
 
-    container_name: juris_ai_api
+    container_name: juris_api
     restart: unless-stopped
 
     ports:
       - "${API_PORT:-8001}:8000"
 
     env_file:
-      - ../../servers/backend/.env
+      - ../../services/backend/.env
 
     environment:
       WATCHFILES_FORCE_POLLING: "true"
 
     volumes:
-      - ../../servers/backend/src:/juris_ai_server/src
-      - ../../servers/backend/.env:/juris_ai_server/.env:ro
-      - ../../servers/backend/alembic.ini:/juris_ai_server/alembic.ini:ro
+      - ../../services/backend/src:/juris_api/src
+      # juris_rag is installed editable from /packages/rag/src.
+      - ../../packages/rag/src:/packages/rag/src
+      - ../../services/backend/.env:/juris_api/.env:ro
+      - ../../services/backend/alembic.ini:/juris_api/alembic.ini:ro
 
     command: >
       poetry run uvicorn
@@ -39,7 +44,8 @@ services:
       --host 0.0.0.0
       --port 8000
       --reload
-      --reload-dir /juris_ai_server/src
+      --reload-dir /juris_api/src
+      --reload-dir /packages/rag/src
 
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]

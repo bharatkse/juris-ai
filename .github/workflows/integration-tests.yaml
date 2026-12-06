@@ -1,7 +1,7 @@
 # Pinned to ubuntu-24.04: python 3.11.9 has no prebuilt build for ubuntu-26.04 yet. Revisit when actions/python-versions adds it.
 name: Integration Tests
 
-# Smoke + e2e suites (servers/backend/tests/smoke, servers/backend/tests/e2e) against real
+# Smoke + e2e suites (services/backend/tests/smoke, services/backend/tests/e2e) against real
 # Postgres (pgvector) and Redis, same shape as the local docker stack:
 # admin role owns the schema and runs migrations, a restricted app role
 # (created by the same SQL as docker/dependencies/init/postgres) is what the
@@ -20,7 +20,7 @@ on:
       working-directory:
         required: false
         type: string
-        default: servers/backend
+        default: services/backend
     secrets:
       SECRET_KEY:
         required: true
@@ -93,7 +93,7 @@ jobs:
       SEARXNG_BASE_URL: "http://localhost"
       RAGAS_DO_NOT_TRACK: "true"
       # Same as the Makefile's `export PYTHONPATH`: migrations/env.py imports
-      # the app's packages from servers/backend/src.
+      # the app's packages from services/backend/src.
       PYTHONPATH: src
 
     steps:
@@ -126,7 +126,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-models-${{ hashFiles('servers/backend/src/rag/embeddings.py', 'servers/backend/src/rag/reranker.py') }}
+          # The models are juris_rag's defaults (embeddings.py, reranker.py).
+          key: hf-models-${{ hashFiles('packages/rag/src/juris_rag/embeddings.py', 'packages/rag/src/juris_rag/reranker.py') }}
           restore-keys: |
             hf-models-
 

@@ -1,0 +1,78 @@
+"""
+Unit tests: juris_rag fits the backend's own contracts.
+
+The backend owns the embedding and retrieval contracts its code depends on
+(core/embeddings.py, core/retrieval.py) and the default embedding model
+and dimension, which wiring passes into juris_rag. These pin the
+defaults to juris_rag's own and check, at runtime, that juris_rag's
+objects have what the contracts require (wiring/rag_contracts.py checks
+the same statically).
+"""
+
+from __future__ import annotations
+
+import inspect
+
+import juris_rag as pipeline_embeddings
+from juris_rag import (
+    CachingEmbeddingProvider,
+    Chunk,
+    EmbeddingMetadata,
+    HybridRetriever,
+    RetrievalResult,
+    SentenceTransformerEmbeddingProvider,
+)
+
+from core import embeddings as backend_embeddings
+from core.embeddings import EmbeddingProviderProtocol
+from core.retrieval import RetrievedChunk, RetrievedResult, RetrieverProtocol
+
+
+def _members(protocol: type) -> set[str]:
+    return {
+        name
+        for name in vars(protocol)
+        if not name.startswith("_") and name not in {"__annotations__"}
+    }
+
+
+def test_the_default_embedding_model_and_dimension_are_juris_rags() -> None:
+    assert backend_embeddings.DEFAULT_EMBEDDING_MODEL == pipeline_embeddings.DEFAULT_EMBEDDING_MODEL
+    assert (
+        backend_embeddings.DEFAULT_EMBEDDING_DIMENSION
+        == pipeline_embeddings.DEFAULT_EMBEDDING_DIMENSION
+    )
+
+
+def test_juris_rags_embedding_providers_fit_the_backend_contract() -> None:
+    required = _members(EmbeddingProviderProtocol)
+    assert required == {"metadata", "embed", "embed_one"}
+
+    for provider_type in (SentenceTransformerEmbeddingProvider, CachingEmbeddingProvider):
+        for name in required:
+            assert hasattr(provider_type, name), (provider_type, name)
+        for name in ("embed", "embed_one"):
+            assert inspect.iscoroutinefunction(getattr(provider_type, name))
+
+    provider = SentenceTransformerEmbeddingProvider(
+        model_name=backend_embeddings.DEFAULT_EMBEDDING_MODEL,
+        dimension=backend_embeddings.DEFAULT_EMBEDDING_DIMENSION,
+    )
+    assert provider.metadata == EmbeddingMetadata(
+        model_name=backend_embeddings.DEFAULT_EMBEDDING_MODEL,
+        dimension=backend_embeddings.DEFAULT_EMBEDDING_DIMENSION,
+    )
+
+
+def test_juris_rags_retrieval_results_fit_the_tools_contract() -> None:
+    assert inspect.iscoroutinefunction(HybridRetriever.retrieve)
+    assert _members(RetrieverProtocol) == {"retrieve"}
+
+    result = RetrievalResult(
+        chunk=Chunk(id="c1", text="Section 66.", metadata={"title": "IT Act"}, source="act"),
+        score=0.8,
+    )
+    for name in _members(RetrievedResult):
+        assert hasattr(result, name), name
+    for name in _members(RetrievedChunk):
+        assert hasattr(result.chunk, name), name
