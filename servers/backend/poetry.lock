@@ -7272,6 +7272,28 @@ files = [
 ]
 
 [[package]]
+name = "rag-pipeline"
+version = "0.1.0"
+description = "Retrieval-augmented generation pipeline for Juris-AI (ingestion, hybrid retrieval, evaluation)."
+optional = false
+python-versions = ">=3.11,<4.0"
+groups = ["main"]
+files = []
+develop = true
+
+[package.dependencies]
+beautifulsoup4 = "^4.12.3"
+pypdf = "^6.15.0"
+python-docx = "^1.2.0"
+sentence-transformers = "6.1.0"
+torch = "*"
+transformers = "^5.10.0"
+
+[package.source]
+type = "directory"
+url = "../rag_pipeline"
+
+[[package]]
 name = "ragas"
 version = "0.4.3"
 description = "Evaluation framework for RAG and LLM applications"
@@ -10473,4 +10495,4 @@ cffi = ["cffi (>=1.17,<2.0) ; platform_python_implementation != \"PyPy\" and pyt
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<4.0"
-content-hash = "4d5ee7401908024962ba3bf5986da74717afd52532c38852d3521db05c92ba7a"
+content-hash = "bcb756c9ca7d75291f9e717122cd110adb9b9b260f70c4a06fa4f907fb63ec74"

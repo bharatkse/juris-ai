@@ -56,12 +56,15 @@ repos:
   # ----------------------------------------
   # Runs `make type-check`, the same command and config as CI
   # (type-check.yaml), in the Poetry env so mypy sees real third-party types.
+  # It checks both packages: servers/backend (its pyproject) and
+  # servers/rag_pipeline (rag-type-check, its own pyproject). Ruff, above,
+  # picks up each package's own pyproject.toml per file.
   # mirrors-mypy ran an isolated env from the repo root, never read
   # servers/backend/pyproject.toml, and so disagreed with CI.
   - repo: local
     hooks:
       - id: mypy
-        name: mypy (make type-check)
+        name: mypy (make type-check, backend + rag_pipeline)
         entry: make -s type-check
         language: system
         pass_filenames: false

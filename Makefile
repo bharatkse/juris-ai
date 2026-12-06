@@ -45,6 +45,7 @@ RESET  := $(shell tput -Txterm sgr0)
 
 PROJECT_ROOT := $(CURDIR)
 SERVER_DIR   := $(PROJECT_ROOT)/servers/backend
+RAG_DIR      := $(PROJECT_ROOT)/servers/rag_pipeline
 
 # Prefix for every recipe line that must run with servers/backend/ as its working
 # directory (poetry, alembic, pytest, ruff, mypy, sam, servers/backend/scripts).
@@ -53,6 +54,16 @@ IN_SERVER := cd $(SERVER_DIR) &&
 PYTHONPATH := $(SERVER_DIR)/src
 
 export PYTHONPATH
+
+# servers/rag_pipeline: an installable package the backend depends on as a
+# path dependency (servers/backend/pyproject.toml), so it is already
+# installed (editable) in the shared repo-root .venv. Its targets run that
+# venv's tools directly, from servers/rag_pipeline/, with ONLY the package's
+# own src/ on PYTHONPATH: a test or type check that needed backend code
+# fails here. Never `poetry install --sync` from servers/rag_pipeline/
+# against the shared venv: it would remove the backend's dependencies.
+RAG_VENV_BIN := $(PROJECT_ROOT)/.venv/bin
+IN_RAG       := cd $(RAG_DIR) && PYTHONPATH=$(RAG_DIR)/src
 
 # ragas (imported transitively wherever rag.evaluation.faithfulness_backend
 # is, regardless of which backend is selected) starts a background
@@ -443,29 +454,47 @@ poetry-export: ## Export main dependencies to requirements.txt
 # Code Quality
 # ============================================================================
 
-.PHONY: lint lint-imports format type-check ci pre-commit install-hooks
+.PHONY: lint lint-imports format type-check ci pre-commit install-hooks \
+        rag-lint rag-lint-imports rag-type-check
 
-lint: ## Run Ruff linter
+lint: rag-lint ## Run Ruff linter (backend and rag_pipeline)
 	@echo '$(CYAN)Running linter...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run ruff check .
 	@echo '$(GREEN)Linting passed$(RESET)'
+
+rag-lint: ## Run Ruff linter on servers/rag_pipeline
+	@echo '$(CYAN)Running linter (rag_pipeline)...$(RESET)'
+	@$(IN_RAG) $(RAG_VENV_BIN)/ruff check .
+	@echo '$(GREEN)Linting passed (rag_pipeline)$(RESET)'
 
 format: ## Format code and run pre-commit hooks
 	@echo '$(CYAN)Running auto-formatters...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run ruff check . --fix
 	@$(IN_SERVER) $(POETRY) run ruff format .
+	@$(IN_RAG) $(RAG_VENV_BIN)/ruff check . --fix
+	@$(IN_RAG) $(RAG_VENV_BIN)/ruff format .
 	@$(IN_SERVER) $(POETRY) run pre-commit run -c $(PROJECT_ROOT)/.pre-commit-config.yaml --all-files
 	@echo '$(GREEN)Auto-formatting complete$(RESET)'
 
-lint-imports: ## Check layer-boundary import contracts (import-linter)
+lint-imports: rag-lint-imports ## Check layer-boundary import contracts (import-linter, both packages)
 	@echo '$(CYAN)Checking import contracts...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run lint-imports
 	@echo '$(GREEN)Import contracts kept$(RESET)'
 
-type-check: ## Run mypy type checker
+rag-lint-imports: ## Check that servers/rag_pipeline imports nothing from the backend
+	@echo '$(CYAN)Checking import contracts (rag_pipeline)...$(RESET)'
+	@$(IN_RAG) $(RAG_VENV_BIN)/lint-imports
+	@echo '$(GREEN)Import contracts kept (rag_pipeline)$(RESET)'
+
+type-check: rag-type-check ## Run mypy type checker (backend and rag_pipeline)
 	@echo '$(CYAN)Running type checks...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run mypy src/ scripts/
 	@echo '$(GREEN)Type checking passed$(RESET)'
+
+rag-type-check: ## Run mypy on servers/rag_pipeline
+	@echo '$(CYAN)Running type checks (rag_pipeline)...$(RESET)'
+	@$(IN_RAG) $(RAG_VENV_BIN)/mypy src/
+	@echo '$(GREEN)Type checking passed (rag_pipeline)$(RESET)'
 
 ci: ## Run lint, import contracts, type-check, and tests
 	@echo '$(CYAN)Running CI pipeline...$(RESET)'
@@ -685,7 +714,7 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 # ============================================================================
 
 .PHONY: test test-root test-unit test-integration test-smoke test-e2e \
-        test-cov test-failed test-path test-watch test-rag-off
+        test-cov test-failed test-path test-watch test-rag-off rag-test rag-eval
 
 # Tests run on the host, but servers/backend/.env names Postgres and Redis by their
 # compose hostnames (DB_HOST=postgres, REDIS_HOST=redis), which only resolve
@@ -708,8 +737,24 @@ PYTEST := $(TEST_ENV) $(POETRY) run pytest
 # Optional path/module selector
 TARGET ?=
 
-test: ## Run all tests [TARGET=<path>]
+test: ## Run all tests, backend and rag_pipeline [TARGET=<backend path>]
 	@$(IN_SERVER) $(PYTEST) $(TARGET) -v -s
+	@if [ -z "$(TARGET)" ]; then $(MAKE) --no-print-directory rag-test; fi
+
+# servers/rag_pipeline's tests (unit tests: no DB, no models downloaded),
+# with only rag_pipeline/src importable. TARGET is relative to
+# servers/rag_pipeline/ (e.g. tests/unit/ingestion).
+rag-test: ## Run servers/rag_pipeline tests [TARGET=<path under servers/rag_pipeline>]
+	@$(IN_RAG) $(RAG_VENV_BIN)/pytest $(if $(TARGET),"$(TARGET)",tests) -v
+
+# The golden-dataset retrieval gate (what rag-eval.yaml runs nightly),
+# against the database the tests use. The corpus must be ingested first
+# (rag-eval.yaml: python -m wiring.cli.ingest_offline <raw_datasets dir>).
+# evaluate_rag_retrieval.py is a backend composition root (it builds the
+# stores with the backend's persistence), so it runs from servers/backend.
+RAG_EVAL_MODE ?= full
+rag-eval: ## Golden-dataset retrieval eval [RAG_EVAL_MODE=full|keyword_only|no_rerank]
+	@$(IN_SERVER) $(TEST_ENV) $(POETRY) run python scripts/python/evaluate_rag_retrieval.py --mode $(RAG_EVAL_MODE)
 
 # Repo-level tests (e.g. Claude hooks) live in the root tests/ dir, outside
 # servers/backend/, so they run from the repo root with the root venv's pytest.
@@ -723,9 +768,9 @@ test-root: ## Run repo-root tests/ [TARGET=<path>]
 		$(PROJECT_ROOT)/.venv/bin/pytest "$(PROJECT_ROOT)/tests/$(TARGET)" -v; \
 	fi
 
-test-unit: ## Run unit tests [TARGET=<path>]
+test-unit: ## Run unit tests, backend and rag_pipeline [TARGET=<backend path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/unit -v -s; \
+		$(PYTEST) tests/unit -v -s && $(MAKE) -C $(PROJECT_ROOT) --no-print-directory rag-test; \
 	elif [ -e "$(TARGET)" ]; then \
 		$(PYTEST) "$(TARGET)" -v -s; \
 	else \
@@ -779,8 +824,9 @@ test-failed: ## Re-run previously failed tests
 # Unit + e2e + smoke with RAG off: the second leg of the CI matrix. Tests
 # marked requires_rag are skipped with "requires RAG_ENABLED=true"; any other
 # test that reaches retrieval, embeddings or the reranker fails.
-test-rag-off: ## Unit, e2e and smoke tests with RAG_ENABLED=false [TARGET=<path>]
+test-rag-off: ## Unit, e2e and smoke tests with RAG_ENABLED=false, plus rag_pipeline's [TARGET=<backend path>]
 	@$(IN_SERVER) RAG_ENABLED=false $(PYTEST) $(if $(TARGET),$(TARGET),tests/unit tests/e2e tests/smoke) -v
+	@if [ -z "$(TARGET)" ]; then RAG_ENABLED=false $(MAKE) --no-print-directory rag-test; fi
 
 test-path: ## Run any test path [TARGET=<path>]
 ifndef TARGET

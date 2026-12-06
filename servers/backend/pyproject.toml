@@ -69,34 +69,30 @@ asyncpg = "^0.31.0"
 # Database schema migrations
 alembic = "^1.13.1"
 
-# PDF parsing and text extraction
+# PDF/DOCX text extraction for the parser tool (agentic/tools/library/
+# parser.py). The RAG ingestion parsers declare their own copy in
+# servers/rag_pipeline/pyproject.toml.
 pypdf = "^6.15.0"
 python-docx = "^1.2.0"
-# HTML parsing (rag/ingestion/parsers/file.py's _parse_html) -- was
-# previously present only as an untracked/incidental install, not a
-# declared dependency; discovered and fixed while resolving an
-# unrelated ragas/langchain-community conflict (`poetry install --sync`
-# correctly removed it as untracked, which is what surfaced the gap).
-beautifulsoup4 = "^4.12.3"
 
 # -------------------------------------------------
-# Embeddings / Vector Search
+# RAG pipeline (servers/rag_pipeline): chunking, ingestion, embeddings,
+# hybrid retrieval, reranking, retrieval evaluation. Its heavy
+# dependencies (sentence-transformers, transformers, torch,
+# beautifulsoup4) are declared there. Imported only from wiring/ and the
+# three RAG application services, lazily, so RAG_ENABLED=false never
+# imports it.
 # -------------------------------------------------
+rag-pipeline = { path = "../rag_pipeline", develop = true }
+
+# pgvector's SQLAlchemy type for the knowledge_embedding and user_memory
+# models (adapters/persistence/sqlalchemy/models/).
 pgvector = ">=0.3,<1.0"
 
-# Embedding model:
-# BAAI/bge-small-en-v1.5
-#
-# sentence-transformers depends on PyTorch.
-# Explicitly use the CPU PyTorch distribution for the
-# default application environment.
-sentence-transformers = "6.1.0"
+# CPU-only PyTorch: torch reaches this project through rag-pipeline
+# (sentence-transformers), and a source pin is honored only in the root
+# project, so the CPU index is pinned here.
 torch = { version = "*", source = "pytorch-cpu" }
-# Transitive (via sentence-transformers), declared only as a security
-# floor: <5.3 has an RCE via config injection (CVE-2026-4372) and <5.10
-# a path traversal in save_pretrained (CVE-2026-9856); neither is
-# backported to 4.x.
-transformers = "^5.10.0"
 
 # Token counting for prompt budgeting (agentic/agents/prompts/token_budget.py).
 # Not an exact tokenizer for the Llama/Qwen models actually in use --
@@ -391,13 +387,13 @@ build-backend = "poetry.core.masonry.api"
 # Static analysis only (grimp), nothing is imported. Run from servers/backend/ with
 # src/ on PYTHONPATH, like the rest of the tooling.
 [tool.importlinter]
-root_packages = ["core", "adapters", "agentic", "api", "application", "config", "rag", "wiring"]
+root_packages = ["core", "adapters", "agentic", "api", "application", "config", "wiring"]
 
 [[tool.importlinter.contracts]]
 name = "core imports nothing above it"
 type = "forbidden"
 source_modules = ["core"]
-forbidden_modules = ["adapters", "agentic", "api", "application", "config", "rag", "wiring"]
+forbidden_modules = ["adapters", "agentic", "api", "application", "config", "wiring"]
 
 # Routes stay thin: they reach agentic code only through api.dependencies
 # (DI) and api.schemas, never by importing it themselves.
