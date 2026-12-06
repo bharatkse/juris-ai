@@ -17,7 +17,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from unittest.mock import patch
 
 import pytest
 from agentic.tools.retrieval import (
@@ -27,7 +26,6 @@ from agentic.tools.retrieval import (
 )
 from core.exceptions.rag import RetrievalUnavailableError
 
-from rag_pipeline import hybrid_retriever as module
 from rag_pipeline.hybrid_retriever import HybridRetriever
 from rag_pipeline.models import Chunk, RetrievalResult
 
@@ -92,6 +90,19 @@ class _Reranker:
         return scored[:top_k]
 
 
+class _ModeRecorder:
+    """The RetrievalMetrics port, recording each search's mode."""
+
+    def __init__(self) -> None:
+        self.modes: list[str] = []
+
+    def record_retrieval(self, *, mode: str) -> None:
+        self.modes.append(mode)
+
+
+_recorder = _ModeRecorder()
+
+
 def _retriever(
     *,
     embedding: bool = True,
@@ -106,17 +117,15 @@ def _retriever(
         vector_store=vector_store,
         keyword_store=_KeywordStore(fails=not keyword),
         reranker=reranker,
+        metrics=_recorder,
     )
     return retriever, vector_store, reranker
 
 
 @pytest.fixture
-def modes():
-    recorded: list[str] = []
-    with patch.object(
-        module.metrics, "record_retrieval", side_effect=lambda *, mode: recorded.append(mode)
-    ):
-        yield recorded
+def modes() -> list[str]:
+    _recorder.modes = []
+    return _recorder.modes
 
 
 async def test_full_search_reranks_both_stores(modes: list[str]) -> None:

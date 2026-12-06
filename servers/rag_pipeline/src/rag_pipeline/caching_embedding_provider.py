@@ -24,9 +24,9 @@ import hashlib
 from typing import cast
 
 from adapters.cache.base import AbstractCache
-from adapters.observability.metrics import metrics
 
 from rag_pipeline.models import EmbeddingMetadata
+from rag_pipeline.ports import NOOP_METRICS, CacheMetrics
 from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
 
 _CACHE_KEY_VERSION = "v1"
@@ -48,10 +48,12 @@ class CachingEmbeddingProvider:
         wrapped: EmbeddingProviderProtocol,
         cache: AbstractCache,
         ttl_seconds: int,
+        metrics: CacheMetrics = NOOP_METRICS,
     ) -> None:
         self._wrapped = wrapped
         self._cache = cache
         self._ttl_seconds = ttl_seconds
+        self._metrics = metrics
 
     @property
     def metadata(self) -> EmbeddingMetadata:
@@ -78,10 +80,12 @@ class CachingEmbeddingProvider:
         hit_count = len(texts) - len(miss_indices)
 
         if hit_count:
-            metrics.record_cache_request(result="hit", cache="embedding", count=hit_count)
+            self._metrics.record_cache_request(result="hit", cache="embedding", count=hit_count)
 
         if miss_indices:
-            metrics.record_cache_request(result="miss", cache="embedding", count=len(miss_indices))
+            self._metrics.record_cache_request(
+                result="miss", cache="embedding", count=len(miss_indices)
+            )
             miss_texts = [texts[index] for index in miss_indices]
 
             computed = await self._wrapped.embed(texts=miss_texts)

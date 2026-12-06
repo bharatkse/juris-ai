@@ -51,11 +51,10 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import Literal
 
-from adapters.observability.metrics import metrics
-from adapters.observability.tracing import span
 from core.exceptions.rag import RAGError, RetrievalUnavailableError
 
 from rag_pipeline.models import RetrievalResult
+from rag_pipeline.ports import NOOP_METRICS, RetrievalMetrics, SpanFactory, noop_span
 from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
 from rag_pipeline.protocols.keyword import KeywordStoreProtocol
 from rag_pipeline.protocols.vector import VectorStoreProtocol
@@ -103,6 +102,8 @@ class HybridRetriever:
         rerank_candidates: int | None = None,
         min_rerank_score: float = 0.0,
         rerank_settings: Callable[[], tuple[int | None, float]] | None = None,
+        metrics: RetrievalMetrics = NOOP_METRICS,
+        span: SpanFactory = noop_span,
     ) -> None:
         """
         Initialize the hybrid retriever.
@@ -139,6 +140,14 @@ class HybridRetriever:
                 (rerank_candidates, min_rerank_score) from the runtime
                 settings (rag.rerank_max_candidates, rag.min_rerank_score),
                 so a change applies to the next search.
+
+            metrics:
+                Counts each search by the mode it ran in (the backend
+                passes its OpenTelemetry metrics).
+
+            span:
+                Opens the "rag.hybrid_retrieve" span around each search
+                (the backend passes its tracing helper).
         """
 
         if rrf_k <= 0:
@@ -157,6 +166,8 @@ class HybridRetriever:
         self._rerank_candidates = rerank_candidates
         self._min_rerank_score = min_rerank_score
         self._rerank_settings = rerank_settings
+        self._metrics = metrics
+        self._span = span
 
     async def retrieve(
         self,
@@ -203,7 +214,7 @@ class HybridRetriever:
         if fusion_candidates <= 0:
             return []
 
-        with span(
+        with self._span(
             "rag.hybrid_retrieve",
             attributes={"retrieval.top_k": top_k},
         ) as current_span:
@@ -216,7 +227,7 @@ class HybridRetriever:
 
             except RetrievalUnavailableError:
                 current_span.set_attribute("retrieval.mode", "unavailable")
-                metrics.record_retrieval(mode="unavailable")
+                self._metrics.record_retrieval(mode="unavailable")
                 logger.error(
                     "Hybrid retrieval unavailable: no search could run.",
                     extra={"top_k": top_k},
@@ -240,7 +251,7 @@ class HybridRetriever:
                 ) from exc
 
             current_span.set_attribute("retrieval.mode", mode)
-            metrics.record_retrieval(mode=mode)
+            self._metrics.record_retrieval(mode=mode)
 
             return results
 

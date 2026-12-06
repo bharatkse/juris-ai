@@ -33,6 +33,8 @@ from rag_pipeline.keyword_store import PostgresKeywordStore
 from rag_pipeline.pgvector_store import PgVectorStore
 from rag_pipeline.reranker import CrossEncoderReranker
 
+from adapters.observability.metrics import metrics
+from adapters.observability.tracing import span
 from core.runtime_config import current_runtime_config
 
 if TYPE_CHECKING:
@@ -86,6 +88,7 @@ def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeli
         wrapped=SentenceTransformerEmbeddingProvider(),
         cache=cache,
         ttl_seconds=settings.security.CACHE_TTL_SECONDS,
+        metrics=metrics,
     )
     vector_store = PgVectorStore()
 
@@ -99,6 +102,9 @@ def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeli
         min_rerank_score=settings.llm.rag_min_rerank_score,
         # Runtime settings, read per search (config/runtime_settings.py).
         rerank_settings=_rerank_settings,
+        # rag_pipeline's observability ports (rag_pipeline.ports).
+        metrics=metrics,
+        span=span,
     )
 
     rag_indexer = RAGIndexer(

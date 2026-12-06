@@ -4,6 +4,8 @@ from unittest.mock import MagicMock
 from rag_pipeline.hybrid_retriever import HybridRetriever
 from rag_pipeline.indexer import RAGIndexer
 
+from adapters.observability.metrics import metrics as app_metrics
+from adapters.observability.tracing import span as app_span
 from wiring.factories.rag import build_rag_pipeline
 
 
@@ -70,6 +72,12 @@ def test_build_rag_pipeline_shares_embedding_and_vector_store(monkeypatch):
 
     assert pipeline.rag_indexer._embedding_provider is caching_provider
     assert pipeline.rag_indexer._vector_store is vector_store
+
+    # rag_pipeline's observability ports (rag_pipeline.ports) get the
+    # backend's real OpenTelemetry metrics and tracing helper.
+    assert pipeline.hybrid_retriever._metrics is app_metrics
+    assert pipeline.hybrid_retriever._span is app_span
+    assert caching_provider._metrics is app_metrics
 
 
 def test_build_rag_pipeline_creates_separate_keyword_store_and_reranker(
