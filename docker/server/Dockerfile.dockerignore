@@ -1,0 +1,20 @@
+# Build context: servers/ (see the Dockerfile's header). Allowlist: only
+# what the image copies, so tests, datasets, local venvs and .env files
+# never enter the context.
+*
+
+!backend/pyproject.toml
+!backend/poetry.lock
+!backend/alembic.ini
+!backend/src
+
+!rag_pipeline/pyproject.toml
+!rag_pipeline/poetry.lock
+!rag_pipeline/README.md
+!rag_pipeline/src
+
+**/__pycache__
+**/*.py[cod]
+**/.mypy_cache
+**/.ruff_cache
+**/.pytest_cache

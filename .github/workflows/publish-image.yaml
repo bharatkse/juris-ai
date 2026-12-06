@@ -106,7 +106,8 @@ jobs:
       - name: Build image for scanning
         uses: docker/build-push-action@v6
         with:
-          context: servers/backend
+          # servers/: the backend and its rag_pipeline path dependency.
+          context: servers
           file: docker/server/Dockerfile
           platforms: linux/amd64
           load: true
@@ -170,7 +171,8 @@ jobs:
         if: inputs.push
         uses: docker/build-push-action@v6
         with:
-          context: servers/backend
+          # servers/: the backend and its rag_pipeline path dependency.
+          context: servers
           file: docker/server/Dockerfile
           platforms: linux/amd64
           push: true

@@ -12,9 +12,12 @@ services:
   # Their actual endpoints are configured through servers/backend/.env.
   # -----------------------------------------------------
   api:
+    # Context servers/: the image needs servers/backend and the
+    # servers/rag_pipeline package it depends on. dockerfile is relative
+    # to the context.
     build:
-      context: ../../servers/backend
-      dockerfile: ../../docker/server/Dockerfile
+      context: ../../servers
+      dockerfile: ../docker/server/Dockerfile
 
     container_name: juris_ai_api
     restart: unless-stopped
@@ -30,6 +33,8 @@ services:
 
     volumes:
       - ../../servers/backend/src:/juris_ai_server/src
+      # rag_pipeline is installed editable from /rag_pipeline/src.
+      - ../../servers/rag_pipeline/src:/rag_pipeline/src
       - ../../servers/backend/.env:/juris_ai_server/.env:ro
       - ../../servers/backend/alembic.ini:/juris_ai_server/alembic.ini:ro
 
@@ -40,6 +45,7 @@ services:
       --port 8000
       --reload
       --reload-dir /juris_ai_server/src
+      --reload-dir /rag_pipeline/src
 
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]

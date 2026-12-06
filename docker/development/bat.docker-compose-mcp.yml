@@ -6,8 +6,8 @@ services:
   # -----------------------------------------------------
   documents-server:
     build:
-      context: ../../servers/backend
-      dockerfile: ../../docker/server/Dockerfile
+      context: ../../servers
+      dockerfile: ../docker/server/Dockerfile
 
     container_name: juris_ai_documents_server
     restart: unless-stopped
@@ -46,8 +46,8 @@ services:
   # -----------------------------------------------------
   legal-search-server:
     build:
-      context: ../../servers/backend
-      dockerfile: ../../docker/server/Dockerfile
+      context: ../../servers
+      dockerfile: ../docker/server/Dockerfile
 
     container_name: juris_ai_legal_search_server
     restart: unless-stopped
@@ -90,8 +90,8 @@ services:
   # -----------------------------------------------------
   rag-server:
     build:
-      context: ../../servers/backend
-      dockerfile: ../../docker/server/Dockerfile.rag
+      context: ../../servers
+      dockerfile: ../docker/server/Dockerfile.rag
 
     container_name: juris_ai_rag_server
     restart: unless-stopped

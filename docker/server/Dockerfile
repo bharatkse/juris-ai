@@ -1,3 +1,11 @@
+# Build context: servers/ (docker/server/docker-compose.yml,
+# publish-image.yaml), so both the backend and the rag_pipeline package it
+# depends on (a path dependency, ../rag_pipeline) are reachable. The backend
+# stays at /juris_ai_server; rag_pipeline goes to /rag_pipeline, its
+# sibling, so the path dependency resolves the same way as in the repo.
+# Dockerfile.dockerignore (next to this file) limits the context to what
+# the image copies.
+
 # ==============================================================================
 # Stage 1: Build Stage (Builder)
 # ==============================================================================
@@ -27,11 +35,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
     && pip install --no-cache-dir "poetry==${POETRY_VERSION}"
 
-COPY pyproject.toml poetry.lock* ./
+COPY backend/pyproject.toml backend/poetry.lock* ./
+COPY rag_pipeline/pyproject.toml rag_pipeline/poetry.lock* /rag_pipeline/
 
 # Install dependencies.
 # PyTorch is configured in pyproject.toml to use the CPU-only repository,
 # avoiding CUDA/NVIDIA packages in the CPU-based application image.
+# --no-directory: every third-party dependency (rag_pipeline's included),
+# but not the rag_pipeline package itself, so a change to its source (or
+# README) does not invalidate this (~2 GB) layer.
+RUN poetry install --no-interaction --no-ansi --no-root --no-directory
+
+# Then rag_pipeline itself, as the lock says: an editable install pointing
+# at /rag_pipeline/src (the runtime stage keeps the same path; the dev
+# compose file bind-mounts it for --reload).
+COPY rag_pipeline/README.md /rag_pipeline/
+COPY rag_pipeline/src /rag_pipeline/src
 RUN poetry install --no-interaction --no-ansi --no-root
 
 
@@ -87,13 +106,18 @@ COPY --from=builder \
     /juris_ai_server/.venv
 
 # Copy project definition files.
-COPY --chown=appuser:appuser pyproject.toml poetry.lock* ./
+COPY --chown=appuser:appuser backend/pyproject.toml backend/poetry.lock* ./
 
 # Copy application configuration.
-COPY --chown=appuser:appuser alembic.ini ./alembic.ini
+COPY --chown=appuser:appuser backend/alembic.ini ./alembic.ini
 
 # Copy source code.
-COPY --chown=appuser:appuser src ./src
+COPY --chown=appuser:appuser backend/src ./src
+
+# The rag_pipeline package (installed editable from this path in the
+# builder stage).
+COPY --chown=appuser:appuser rag_pipeline/pyproject.toml rag_pipeline/README.md /rag_pipeline/
+COPY --chown=appuser:appuser rag_pipeline/src /rag_pipeline/src
 
 USER appuser
 
