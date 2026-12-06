@@ -337,12 +337,16 @@ docker-exec-app: ## Open shell in application container
 # services/backend/profiles/<name>.profile added after services/backend/.env. Both targets
 # recreate only the API container. Runtime changes go through the admin
 # settings API and need no restart.
+# Both build the image first (--build, from the layer cache, so a no-op when
+# nothing changed): the dev container bind-mounts the source but runs from the
+# image's WORKDIR, PYTHONPATH and venv, so an image built before a Dockerfile,
+# dependency or layout change would otherwise keep running stale code.
 PROFILE_DIR := services/backend/profiles
 
 .PHONY: server-run server-run-profile
 
-server-run: ## (Re)start the API with services/backend/.env only
-	@$(SERVER_COMPOSE) up -d --force-recreate --no-deps $(API_SERVICE)
+server-run: ## (Re)build if needed and (re)start the API with services/backend/.env only
+	@$(SERVER_COMPOSE) up -d --build --force-recreate --no-deps $(API_SERVICE)
 
 server-run-profile: ## (Re)start the API with a feature profile [PROFILE=<name> in services/backend/profiles/]
 ifndef PROFILE
@@ -350,7 +354,7 @@ ifndef PROFILE
 endif
 	@test -f $(PROFILE_DIR)/$(PROFILE).profile || { echo "No profile $(PROFILE_DIR)/$(PROFILE).profile"; exit 1; }
 	@SERVER_PROFILE_FILE=$(PROJECT_ROOT)/$(PROFILE_DIR)/$(PROFILE).profile \
-		$(SERVER_COMPOSE) -f docker/server/docker-compose.profile.yml up -d --force-recreate --no-deps $(API_SERVICE)
+		$(SERVER_COMPOSE) -f docker/server/docker-compose.profile.yml up -d --build --force-recreate --no-deps $(API_SERVICE)
 	@echo "API started with profile $(PROFILE): $$(grep -v '^#' $(PROFILE_DIR)/$(PROFILE).profile | xargs)"
 
 # ============================================================================
