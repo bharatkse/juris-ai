@@ -4,15 +4,14 @@ Validation for sanitized document content before chunking and embedding.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from enum import Enum
 
-from adapters.observability.logger import get_logger
-
 from rag_pipeline.ingestion.exceptions import ContentValidationError
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class ValidationErrorCode(str, Enum):

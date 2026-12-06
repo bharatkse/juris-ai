@@ -25,10 +25,10 @@ use.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from typing import Generic, TypeVar
 
-from adapters.observability.logger import get_logger
 from core.security.content_sanitizer import SecuritySanitizer
 
 from rag_pipeline.ingestion.chunker import TextChunker
@@ -37,7 +37,7 @@ from rag_pipeline.ingestion.models import IngestionChunk, ParsedBlock
 from rag_pipeline.ingestion.parsers.protocol import ParserProtocol
 from rag_pipeline.ingestion.validator import ContentValidator
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 SourceT = TypeVar("SourceT")
 

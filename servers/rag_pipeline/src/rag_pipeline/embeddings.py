@@ -22,16 +22,16 @@ The embedding implementation does not:
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 from typing import Any
 
-from adapters.observability.logger import get_logger
 from core.exceptions.rag import EmbeddingError
 
 from rag_pipeline.models import EmbeddingMetadata
 from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 # Bump this if the model changes — stored alongside vectors so a
 # model swap can be detected instead of silently mixing incompatible

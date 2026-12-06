@@ -28,9 +28,9 @@ This adapter does NOT:
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
-from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.repositories.rag_retrieval import RAGRetrievalRepository
 from adapters.persistence.sqlalchemy.session import session_factory as default_session_factory
 from application.services.rag_index_persistence import (
@@ -46,7 +46,7 @@ from rag_pipeline.models import (
 from rag_pipeline.protocols.index_persistence import RAGIndexPersistenceProtocol
 from rag_pipeline.protocols.vector import VectorStoreProtocol
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class PgVectorStore(VectorStoreProtocol):

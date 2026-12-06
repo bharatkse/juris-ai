@@ -47,10 +47,10 @@ It does NOT:
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Sequence
 from typing import Literal
 
-from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from adapters.observability.tracing import span
 from core.exceptions.rag import RAGError, RetrievalUnavailableError
@@ -61,7 +61,7 @@ from rag_pipeline.protocols.keyword import KeywordStoreProtocol
 from rag_pipeline.protocols.vector import VectorStoreProtocol
 from rag_pipeline.reranker import RerankerProtocol
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 DEFAULT_FUSION_CANDIDATES = 20
 DEFAULT_RRF_K = 60

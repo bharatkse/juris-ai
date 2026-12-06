@@ -19,17 +19,16 @@ concurrently.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-
-from adapters.observability.logger import get_logger
 
 from rag_pipeline.ingestion.chunking_profile import ChunkingProfileSelector
 from rag_pipeline.ingestion.exceptions import ChunkingError
 from rag_pipeline.ingestion.models import ChunkingProfile, IngestionChunk, ParsedBlock
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 _ABBREVIATIONS = frozenset(

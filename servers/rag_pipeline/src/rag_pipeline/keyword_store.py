@@ -36,9 +36,9 @@ It does NOT:
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
-from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.repositories.rag_retrieval import (
     RAGRetrievalRepository,
 )
@@ -52,7 +52,7 @@ from rag_pipeline.models import (
 )
 from rag_pipeline.protocols.keyword import KeywordStoreProtocol
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class PostgresKeywordStore(KeywordStoreProtocol):

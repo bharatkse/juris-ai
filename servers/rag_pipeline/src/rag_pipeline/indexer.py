@@ -40,10 +40,10 @@ This module does not:
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from adapters.observability.logger import get_logger
 from core.exceptions.rag import RAGError
 
 from rag_pipeline.models import Chunk, IndexedRepresentation
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from rag_pipeline.protocols.embedding_provider import EmbeddingProviderProtocol
     from rag_pipeline.protocols.vector import VectorStoreProtocol
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 DEFAULT_INDEX_BATCH_SIZE = 32
 

@@ -31,19 +31,19 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import math
 import threading
 from collections import OrderedDict
 from typing import Any
 
-from adapters.observability.logger import get_logger
 from core.deadline import remaining_seconds
 from core.exceptions.rag import RerankError
 
 from rag_pipeline.models import RetrievalResult
 from rag_pipeline.protocols.reranker import RerankerProtocol
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def _sigmoid(value: float) -> float:
