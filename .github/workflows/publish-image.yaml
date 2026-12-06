@@ -106,7 +106,8 @@ jobs:
       - name: Build image for scanning
         uses: docker/build-push-action@v6
         with:
-          context: servers/backend
+          # The repo root: services/backend and its juris-rag path dependency, packages/rag.
+          context: .
           file: docker/server/Dockerfile
           platforms: linux/amd64
           load: true
@@ -170,7 +171,8 @@ jobs:
         if: inputs.push
         uses: docker/build-push-action@v6
         with:
-          context: servers/backend
+          # The repo root: services/backend and its juris-rag path dependency, packages/rag.
+          context: .
           file: docker/server/Dockerfile
           platforms: linux/amd64
           push: true

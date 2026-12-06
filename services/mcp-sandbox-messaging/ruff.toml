@@ -1,0 +1,3 @@
+# This server has no pyproject.toml of its own. Reuse the backend's Ruff
+# settings (line length, lint rules).
+extend = "../backend/pyproject.toml"

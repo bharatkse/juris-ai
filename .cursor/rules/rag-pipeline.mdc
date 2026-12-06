@@ -1,0 +1,21 @@
+---
+description: packages/rag package boundary -- no backend imports, ports, public API, no os.getenv.
+globs: packages/rag/**/*.py,services/backend/src/wiring/**/*.py,services/backend/src/application/services/knowledge_chunk_indexing.py,services/backend/src/application/services/offline_ingestion.py,services/backend/src/application/services/rag_index_persistence.py
+alwaysApply: false
+---
+
+# juris_rag package
+
+`packages/rag/` (`juris_rag`, Poetry package `juris-rag`) holds chunking, ingestion, embeddings, the pgvector/full-text stores, hybrid retrieval + rerank and retrieval evaluation. The backend depends on it as a path dependency.
+
+**Never import the backend from it**: no `core`, `config`, `adapters`, `application`, `agentic`, `api`, `wiring`, `main` (import-linter contract in `packages/rag/pyproject.toml`; `make rag-lint-imports`). Its tests run with only `packages/rag/src` importable (`make rag-test`).
+
+**Need something from the host? Add a port**, not an import: a `Protocol` in `juris_rag/ports.py` (or `protocols/`), with a no-op/neutral default where one makes sense, implemented and injected by the backend in `services/backend/src/wiring/` (the only composition root; `wiring/factories/rag.py`, `wiring/rag_persistence.py`, `wiring/rag_errors.py`). Existing ports: retrieval repository + row protocols, index persistence, content sanitizer, embedding cache, metrics, spans, request deadline, faithfulness backend.
+
+**No `os.getenv` / settings in the package**: configuration (models, rerank limits, TTLs) is passed in by the caller.
+
+**Errors**: raise from `juris_rag.errors`; the backend translates to `core/exceptions/rag.py` in `wiring/rag_errors.py` only.
+
+**Backend side**: import only the public API -- `juris_rag`, `juris_rag.errors`, `juris_rag.ports`, `juris_rag.evaluation` (`tests/unit/wiring/test_rag_public_api.py`) -- and only from `wiring/` and the three RAG application services (backend import-linter contract). Everything else depends on the backend's own contracts (`core/embeddings.py`, `core/retrieval.py`), so `RAG_ENABLED=false` never imports the package (`tests/unit/wiring/test_rag_off_imports.py`). Schema, models, queries and Alembic stay in the backend.
+
+**Composition roots stay in the backend**: `wiring/cli/ingest_offline.py`, `scripts/python/evaluate_rag_retrieval*.py`, `compare_rag_retrieval.py`. `packages/rag/scripts/` would hold only scripts that run without the backend (none today).

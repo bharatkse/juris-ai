@@ -1,0 +1,212 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field, SecretStr
+
+from config.base import BaseAppSettings
+from core.enums import GroqModelEnum, LLMMODELEnum
+
+
+class LLMSettings(BaseAppSettings):
+    """AI Providers, Local Models, Search Engines, and Observability."""
+
+    # Local LLM (Ollama). The planner always tries it first (wiring/
+    # factories/planner.py). LLM_LOCAL decides whether agents may fall back to it
+    # when Groq is unavailable (adapters/clients/llm/failover.py):
+    # "ollama" (or "local") enables that; "none", the default, keeps agents
+    # on Groq only, so a deployment without Ollama never tries it.
+    LLM_LOCAL: Literal["ollama", "local", "none"] = "none"
+    # Don't fail an agent call over to the local model when less than this
+    # remains of its deadline (the agent turn's time budget or the graph
+    # timeout); a fallback call still running at the deadline is cancelled.
+    # 60 s assumes a GPU host. On a CPU-only host a realistic decision took
+    # ~450 s (review R2), longer than the whole 300 s graph timeout.
+    LLM_LOCAL_FAILOVER_MIN_SECONDS: float = Field(default=60.0, gt=0)
+    LLM_LOCAL_BASE_URL: str | None = None
+    # Most seconds the planner's local-model call may take (review R18);
+    # a call still running is cancelled, then the plan is asked of
+    # PLANNER_FAILOVER_PROVIDER within what is left of the request's
+    # deadline (the 300 s graph timeout, started before planning), or the
+    # request fails with 504 PLANNING_TIMEOUT. 45 s covers qwen3:8b warm on
+    # a CPU host, measured with scripts/bench_planner.py on 2026-09-30
+    # (~20 s per plan, p95 38 s); a cold model load (~80 s) is what the
+    # startup warm-up and LLM_LOCAL_KEEP_ALIVE avoid.
+    # 8 s, not 45 s. A warm CPU plan was ~20 s (p95 38 s, 2026-09-30),
+    # which sat outside the agent clock and left the turn with no time
+    # to answer. Groq returns a plan in about a second; a local call
+    # that has not connected or answered by 8 s fails over.
+    PLANNER_TIMEOUT_S: float = Field(default=8.0, gt=0)
+    # How long to wait for the local model's TCP connection before the
+    # call fails (so the planner fails over at once when Ollama is down).
+    # Independent of PLANNER_TIMEOUT_S, which bounds the generate call.
+    LLM_LOCAL_CONNECT_TIMEOUT_S: float = Field(default=3.0, gt=0)
+    # After this many consecutive local planner failures (timeout or
+    # error), the planner skips the local model and asks the failover
+    # provider directly until PLANNER_CIRCUIT_OPEN_S has passed; the
+    # next plan then tries the local model again.
+    PLANNER_CIRCUIT_FAILURES: int = Field(default=2, gt=0)
+    PLANNER_CIRCUIT_OPEN_S: float = Field(default=300.0, gt=0)
+    # Provider the planner fails over to when the local model times out or
+    # errors: "groq" (the default), or "" for no failover (a local timeout
+    # is then 504 PLANNING_TIMEOUT, a local error 503 PLANNING_UNAVAILABLE).
+    PLANNER_FAILOVER_PROVIDER: Literal["groq", ""] = "groq"
+    # Retry-After (seconds) sent with 503 PLANNING_UNAVAILABLE: the local
+    # model (and the failover provider, if set) failed with an error, not
+    # a timeout (a timeout is still 504 PLANNING_TIMEOUT).
+    PLANNER_UNAVAILABLE_RETRY_AFTER_S: int = Field(default=30, gt=0)
+    # How long Ollama keeps the model loaded after a call (Ollama's
+    # keep_alive; its own default is 5m). Sent on every local call and by
+    # the startup warm-up, so the planner rarely meets a cold load.
+    LLM_LOCAL_KEEP_ALIVE: str = "30m"
+    # Most seconds one Ollama request may take end to end (the caller's
+    # own limits, e.g. PLANNER_TIMEOUT_S, usually cut it sooner).
+    LLM_LOCAL_TIMEOUT_S: float = Field(default=300.0, gt=0)
+    # Context window Ollama loads the model with (num_ctx). The warm-up and
+    # every call send the same value, so the first call doesn't reload.
+    LLM_LOCAL_NUM_CTX: int = Field(default=32_768, ge=2_048)
+    # Qwen3 thinking mode; off (any <think> block is stripped anyway).
+    LLM_LOCAL_THINK: bool = False
+    LLM_LOCAL_MODEL: str = LLMMODELEnum.QWEN3_8B
+
+    # Send a structured request's narrower response_schema to Groq (for
+    # agents, the decision schema whose tool name is an enum of the agent's
+    # allowed tools) instead of the response model's own schema. Off: Groq
+    # keeps the plain AgentDecision schema; Ollama always gets the narrower
+    # one. Its effect on Groq's decisions is unmeasured (review A20); the
+    # M1 A/B (scripts/python/eval_agent_decisions.py) runs with it off and
+    # on before anyone turns it on.
+    GROQ_SEND_RESPONSE_SCHEMA: bool = False
+
+    # Provider-independent inference defaults
+    LLM_TEMPERATURE: float = 0.2
+    LLM_TOP_P: float | None = None
+    LLM_MAX_OUTPUT_TOKENS: int | None = None
+
+    # Search & RAG
+    SEARXNG_BASE_URL: str
+    mcp_rag_server_url: str = "http://searxng:8080"
+    # Messaging MCP servers behind the email/email_send and slack/
+    # slack_post tools. Unset (the default) registers no server: the
+    # tools stay registered, but every call to them fails cleanly with
+    # "unknown MCP server". No agent is granted them unless
+    # ENABLE_MESSAGING_TOOLS is on (config/agent_policy.py).
+    MCP_GMAIL_SERVER_URL: str | None = None
+    MCP_SLACK_SERVER_URL: str | None = None
+    web_research_max_concurrency: int = 10
+    web_research_fetch_timeout_seconds: int = 10
+    web_research_max_chars_per_page: int = 2000
+    # Cross-encoder relevance probability (0-1) below which a retrieved
+    # chunk is not returned as evidence. 0.0 (off) because every floor
+    # measured regresses the retrieval gate on golden set v2 (2026-12-04,
+    # cap 8, full chunks): 0.05 -> 81.67% pass / MRR 0.644, 0.3 -> 70.00% /
+    # 0.567, against 90.00% / 0.662 with none. bge-reranker-base is not
+    # calibrated on this corpus (7 of 60 answerable queries score < 0.3),
+    # and it scores "article 21" at 0.996 against the Handlooms Act's
+    # "articles", so a floor can't detect that miss either; the evidence
+    # coverage judge does (agentic/evaluation/evidence_coverage.py).
+    rag_min_rerank_score: float = 0.0
+    # Cross-encoder candidates after RRF, and characters of each chunk
+    # sent to it. Golden set v2 (2026-12-04): 20 full chunks (before)
+    # 90.00% / MRR 0.671, search p50 12.6 s under load; 8 x 400 chars
+    # 90.00% / MRR 0.647, p50 1.8 s. Isolated predict(): 20 full chunks
+    # 10.5 s, 8 x 400 chars 1.2 s (CPU, 4 torch threads).
+    rag_rerank_candidates: int = 8
+    rag_rerank_passage_chars: int = 400
+    # Consecutive retrieval/search steps that find nothing above
+    # rag_min_rerank_score before the agent stops searching and answers.
+    NO_EVIDENCE_TOOL_STEPS: int = Field(default=2, gt=0)
+    # When the library has no matching chunk, answer from general
+    # knowledge with an explicit label instead of saying only that the
+    # library doesn't contain it. The answer still goes through the
+    # evaluator. False selects the library-only reply.
+    ALLOW_GENERAL_KNOWLEDGE: bool = True
+    # Per-search timeout (capped by the request deadline) and a breaker
+    # that skips SearXNG for SEARXNG_CIRCUIT_OPEN_S after this many
+    # consecutive failures (errors, timeouts, all engines unresponsive).
+    SEARXNG_TIMEOUT_S: float = Field(default=4.0, gt=0)
+    SEARXNG_CIRCUIT_FAILURES: int = Field(default=3, gt=0)
+    SEARXNG_CIRCUIT_OPEN_S: float = Field(default=60.0, gt=0)
+    # JSON overlay of config.model_budget.default_model_budgets.
+    LLM_MODEL_BUDGETS: str = ""
+    # RRF (Reciprocal Rank Fusion) smoothing constant for hybrid
+    # retrieval merge — distinct from rag_min_rerank_score above.
+    rag_rrf_k: int = 60
+    rag_chunk_size: int = 800
+    rag_chunk_overlap: int = 100
+    # Single switch point between the two FaithfulnessBackend
+    # implementations (see agentic/evaluation/judging/faithfulness_backend.py) --
+    # "legacy" is the proven hand-rolled judge (RAGEvaluator.faithfulness()),
+    # "ragas" is the ragas-library-backed one. Default stays "legacy"
+    # until "ragas" is validated; both FaithfulnessMetric and
+    # OnlineEvalSampler get their backend from the same factory
+    # (wiring/factories/evaluation.py's build_faithfulness_backend), so
+    # flipping this one value changes both at once.
+    faithfulness_backend: Literal["legacy", "ragas"] = "legacy"
+
+    # External APIs
+    GROQ_API_KEY: SecretStr | None = None
+    GROQ_MODEL: GroqModelEnum = GroqModelEnum.GPT_OSS_120B
+    # Separate, cheaper model for LLM-judge calls only (faithfulness/
+    # relevancy/precision/recall -- wiring/factories/evaluation.py::
+    # build_llm_judge()). Validated empirically before switching:
+    # scripts/python/calibrate_answer_quality_thresholds.py re-run with
+    # this model reproduced the SAME perfect groundedness separation
+    # (1.000 accuracy at the same t=0.50 threshold) as GROQ_MODEL
+    # (gpt-oss-120b) on the golden dataset -- see claude.md's Step 2
+    # trace. Agent reasoning/planning/summarization are unaffected by
+    # this setting; they still resolve to GROQ_MODEL.
+    JUDGE_MODEL: GroqModelEnum = GroqModelEnum.GPT_OSS_20B
+    # Cheaper model for conversation summarization only (application/
+    # services/conversation_summarization.py). Lower-confidence than
+    # JUDGE_MODEL above: based on a single real side-by-side spot-check
+    # (same conversation, both models, manually compared), NOT a
+    # calibration -- there's no automated quality harness for
+    # summarization output the way calibrate_answer_quality_thresholds.py
+    # provides for the answer-quality gate. One config point, deliberately
+    # easy to revert (set back to GroqModelEnum.GPT_OSS_120B) if real
+    # traffic surfaces a quality complaint -- see the INFO log
+    # ("Conversation summarized.") each summarization call emits with
+    # its model and output token count, which exists specifically to
+    # give a real signal if that happens without having built a full
+    # harness today.
+    SUMMARIZATION_MODEL: GroqModelEnum = GroqModelEnum.GPT_OSS_20B
+    # Most seconds the conversation-summarization call may take (review
+    # G1), and never more than is left of the request's deadline, which
+    # ChatService starts before summarizing. Summarization is best-effort:
+    # a call cut off here leaves the history unsummarized for this turn.
+    SUMMARIZATION_TIMEOUT_S: float = Field(default=20.0, gt=0)
+    # Model for extracting durable user facts from conversations
+    # (application/services/user_memory_extraction.py). UNVALIDATED for
+    # this task: it defaults to the same cheaper model as summarization
+    # only because extraction is a low-stakes, temperature-0, structured
+    # JSON call, not because extraction quality was measured. There is no
+    # extraction-precision eval yet (deferred to Phase 2) -- see
+    # docs/server/architecture/user-memory.md. One config point, easy to
+    # move up to GPT_OSS_120B if extracted facts turn out noisy.
+    MEMORY_EXTRACTION_MODEL: GroqModelEnum = GroqModelEnum.GPT_OSS_20B
+    BRAVE_API_KEY: SecretStr | None = None
+
+    # LangSmith Observability
+    LANGSMITH_TRACING: bool = False
+    LANGSMITH_TRACING_V2: bool = False
+    LANGSMITH_API_KEY: SecretStr | None = None
+    LANGSMITH_PROJECT: str = "juris-ai"
+    LANGSMITH_ENDPOINT: str = "https://api.smith.langchain.com"
+
+    @property
+    def agent_local_failover(self) -> bool:
+        """Whether agents fall back to the local model when Groq is unavailable."""
+        return self.LLM_LOCAL != "none"
+
+    @property
+    def groq_api_key(self) -> str | None:
+        return self.GROQ_API_KEY.get_secret_value() if self.GROQ_API_KEY else None
+
+    @property
+    def brave_api_key(self) -> str | None:
+        return self.BRAVE_API_KEY.get_secret_value() if self.BRAVE_API_KEY else None
+
+    @property
+    def langsmith_key(self) -> str | None:
+        return self.LANGSMITH_API_KEY.get_secret_value() if self.LANGSMITH_API_KEY else None

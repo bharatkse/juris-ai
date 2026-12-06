@@ -1,6 +1,6 @@
 ---
 description: Freeze layering, composition root, and single sources of truth before writing code.
-globs: servers/backend/src/wiring/**/*.py,servers/backend/src/agentic/orchestration/**/*.py,servers/backend/src/agentic/execution/**/*.py,servers/backend/src/agentic/registry/**/*.py
+globs: services/backend/src/wiring/**/*.py,services/backend/src/agentic/orchestration/**/*.py,services/backend/src/agentic/execution/**/*.py,services/backend/src/agentic/registry/**/*.py
 alwaysApply: false
 ---
 

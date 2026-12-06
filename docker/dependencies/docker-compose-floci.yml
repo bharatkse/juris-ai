@@ -21,7 +21,7 @@ services:
     restart: unless-stopped
 
     env_file:
-      - ../../servers/backend/.env
+      - ../../services/backend/.env
 
     ports:
       - "4566:4566"

@@ -30,7 +30,7 @@ services:
   # -----------------------------------------------------
   sandbox-mcp:
     build:
-      context: ../../servers/tools/sandbox_mcp
+      context: ../../services/mcp-sandbox-messaging
     container_name: juris_ai_sandbox_mcp
     profiles: ["messaging-test"]
     depends_on:

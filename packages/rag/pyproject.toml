@@ -1,0 +1,147 @@
+# -------------------------------------------------
+# juris-rag: chunking, ingestion, embeddings, vector/keyword stores,
+# hybrid retrieval, reranking and retrieval evaluation for Juris-AI.
+#
+# Imports nothing from the backend (services/backend). The backend depends
+# on this package as a path dependency and is its only composition root:
+# it injects settings, persistence, metrics, tracing and the content
+# sanitizer through the ports in juris_rag.ports. See README.md.
+# -------------------------------------------------
+[project]
+name = "juris-rag"
+version = "0.1.0"
+description = "Retrieval-augmented generation pipeline for Juris-AI (ingestion, hybrid retrieval, evaluation)."
+authors = [{ name = "Bharat Kumar" }]
+readme = "README.md"
+license = "AGPL-3.0-only"
+requires-python = ">=3.11,<4.0"
+dynamic = ["dependencies"]
+
+
+[tool.poetry]
+packages = [{ include = "juris_rag", from = "src" }]
+
+
+# Same CPU-only PyTorch index as the backend (services/backend/pyproject.toml):
+# the CPU wheels keep CUDA/NVIDIA packages out of the application image.
+[[tool.poetry.source]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+priority = "explicit"
+
+
+[tool.poetry.dependencies]
+python = ">=3.11,<4.0"
+
+# Document parsing (ingestion/parsers/file.py)
+pypdf = "^6.15.0"
+python-docx = "^1.2.0"
+beautifulsoup4 = "^4.12.3"
+
+# Embedding model (BAAI/bge-small-en-v1.5) and cross-encoder reranker
+# (BAAI/bge-reranker-base). The reranker runs on the default torch backend,
+# deliberately not ONNX (see the root CLAUDE.md, "Retrieval").
+sentence-transformers = "6.1.0"
+torch = { version = "*", source = "pytorch-cpu" }
+# Transitive (via sentence-transformers), declared only as a security
+# floor: <5.3 has an RCE via config injection (CVE-2026-4372) and <5.10
+# a path traversal in save_pretrained (CVE-2026-9856).
+transformers = "^5.10.0"
+
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.4.0"
+pytest-asyncio = "^1.4.0"
+pytest-cov = "^6.0.0"
+pytest-mock = "^3.15.1"
+ruff = "^0.8.0"
+mypy = "^1.13.0"
+import-linter = "^2.15"
+
+
+# -------------------------------------------------
+# Ruff (same conventions as services/backend)
+# -------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = [".git", ".mypy_cache", ".ruff_cache", ".tox", ".venv", "build", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "C4", "B", "UP"]
+ignore = ["E501", "B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["juris_rag"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+
+# -------------------------------------------------
+# MyPy (same settings as services/backend)
+# -------------------------------------------------
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_no_return = true
+strict_equality = true
+explicit_package_bases = true
+namespace_packages = true
+mypy_path = ["src"]
+exclude = ["src/.*/__pycache__", ".venv"]
+
+[[tool.mypy.overrides]]
+module = ["sentence_transformers.*"]
+ignore_missing_imports = true
+
+
+# -------------------------------------------------
+# Pytest
+# -------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "--strict-markers --tb=short -v -p no:langsmith_plugin"
+markers = [
+  "unit: Unit tests — no I/O, no DB, no external services",
+  "slow: Tests that take more than 5 seconds",
+  "requires_rag: needs RAG; skipped while RAG_ENABLED=false (same marker as services/backend)",
+]
+
+
+# -------------------------------------------------
+# Import Linter: juris_rag never imports the backend.
+# -------------------------------------------------
+[tool.importlinter]
+root_packages = ["juris_rag"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "juris_rag imports nothing from the backend"
+type = "forbidden"
+source_modules = ["juris_rag"]
+forbidden_modules = ["core", "config", "adapters", "application", "agentic", "api", "wiring", "main"]
+
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

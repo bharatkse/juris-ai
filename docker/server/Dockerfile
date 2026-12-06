@@ -1,3 +1,11 @@
+# Build context: the repo root (docker/server/docker-compose.yml,
+# publish-image.yaml), so both the backend (services/backend) and the
+# juris-rag package it depends on (a path dependency, ../../packages/rag) are
+# reachable. The backend stays at /juris_api; juris-rag goes to
+# /packages/rag, so the path dependency resolves the same way as in the repo.
+# Dockerfile.dockerignore (next to this file) limits the context to what
+# the image copies.
+
 # ==============================================================================
 # Stage 1: Build Stage (Builder)
 # ==============================================================================
@@ -8,8 +16,8 @@ FROM python:3.11-slim AS builder
 # (0.25.x carries three HIGH CVEs).
 ARG POETRY_VERSION=2.5.1
 
-# Set WORKDIR to /juris_ai_server so virtualenv paths match the runtime container
-WORKDIR /juris_ai_server
+# Set WORKDIR to /juris_api so virtualenv paths match the runtime container
+WORKDIR /juris_api
 
 # No pip in the project venv: Poetry installs without it, nothing at
 # runtime uses it, and pip's vendored msgpack/pkg_resources are flagged
@@ -27,11 +35,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
     && pip install --no-cache-dir "poetry==${POETRY_VERSION}"
 
-COPY pyproject.toml poetry.lock* ./
+COPY services/backend/pyproject.toml services/backend/poetry.lock* ./
+COPY packages/rag/pyproject.toml packages/rag/poetry.lock* /packages/rag/
 
 # Install dependencies.
 # PyTorch is configured in pyproject.toml to use the CPU-only repository,
 # avoiding CUDA/NVIDIA packages in the CPU-based application image.
+# --no-directory: every third-party dependency (juris_rag's included),
+# but not the juris_rag package itself, so a change to its source (or
+# README) does not invalidate this (~2 GB) layer.
+RUN poetry install --no-interaction --no-ansi --no-root --no-directory
+
+# Then juris_rag itself, as the lock says: an editable install pointing
+# at /packages/rag/src (the runtime stage keeps the same path; the dev
+# compose file bind-mounts it for --reload).
+COPY packages/rag/README.md /packages/rag/
+COPY packages/rag/src /packages/rag/src
 RUN poetry install --no-interaction --no-ansi --no-root
 
 
@@ -52,11 +71,11 @@ ARG POETRY_VERSION=2.5.1
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/juris_ai_server/src \
-    PATH="/juris_ai_server/.venv/bin:$PATH" \
+    PYTHONPATH=/juris_api/src \
+    PATH="/juris_api/.venv/bin:$PATH" \
     POETRY_VIRTUALENVS_IN_PROJECT=true
 
-WORKDIR /juris_ai_server
+WORKDIR /juris_api
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
@@ -78,22 +97,27 @@ RUN useradd -m -u 1000 appuser \
     data/vector_db \
     data/cache \
     logs \
-    && chown -R appuser:appuser /juris_ai_server
+    && chown -R appuser:appuser /juris_api
 
 # Copy virtual environment from builder.
 COPY --from=builder \
     --chown=appuser:appuser \
-    /juris_ai_server/.venv \
-    /juris_ai_server/.venv
+    /juris_api/.venv \
+    /juris_api/.venv
 
 # Copy project definition files.
-COPY --chown=appuser:appuser pyproject.toml poetry.lock* ./
+COPY --chown=appuser:appuser services/backend/pyproject.toml services/backend/poetry.lock* ./
 
 # Copy application configuration.
-COPY --chown=appuser:appuser alembic.ini ./alembic.ini
+COPY --chown=appuser:appuser services/backend/alembic.ini ./alembic.ini
 
 # Copy source code.
-COPY --chown=appuser:appuser src ./src
+COPY --chown=appuser:appuser services/backend/src ./src
+
+# The juris_rag package (installed editable from this path in the
+# builder stage).
+COPY --chown=appuser:appuser packages/rag/pyproject.toml packages/rag/README.md /packages/rag/
+COPY --chown=appuser:appuser packages/rag/src /packages/rag/src
 
 USER appuser
 

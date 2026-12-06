@@ -1,6 +1,6 @@
 ---
 description: Agent/tool singletons, RequestContext at execute(), HITL interrupt(), planner templates first.
-globs: servers/backend/src/agentic/**/*.py
+globs: services/backend/src/agentic/**/*.py
 alwaysApply: false
 ---
 
