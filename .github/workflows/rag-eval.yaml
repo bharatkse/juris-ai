@@ -33,7 +33,7 @@ env:
   # Per-mode gates on golden set v2 (60 cases), about four cases below
   # what each mode scored on 2026-10-01 (full 91.67% / MRR 0.688,
   # keyword_only 93.33% / 0.686, no_rerank 86.67% / 0.624;
-  # servers/backend/src/rag/README.md, "Retrieval value check").
+  # servers/rag_pipeline/README.md, "Retrieval value check").
   FULL_MIN_PASS_RATE: "85.0"
   FULL_MIN_MRR: "0.60"
   KEYWORD_ONLY_MIN_PASS_RATE: "85.0"
@@ -141,23 +141,25 @@ jobs:
             psql -v ON_ERROR_STOP=1 -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME"
 
       # BAAI/bge-small-en-v1.5 (embeddings) and BAAI/bge-reranker-base
-      # (reranker): the defaults in rag/embeddings.py and rag/reranker.py,
-      # so a model change there invalidates the cache.
+      # (reranker): the defaults in servers/rag_pipeline's embeddings.py and
+      # reranker.py, so a model change there invalidates the cache.
       - name: Cache Hugging Face models
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-models-${{ runner.os }}-${{ hashFiles('servers/backend/src/rag/embeddings.py', 'servers/backend/src/rag/reranker.py') }}
+          key: hf-models-${{ runner.os }}-${{ hashFiles('servers/rag_pipeline/src/rag_pipeline/embeddings.py', 'servers/rag_pipeline/src/rag_pipeline/reranker.py') }}
 
       - name: Run database migrations
         env:
           PYTHONPATH: src
         run: poetry run alembic upgrade head
 
+      # The ingestion CLI is a backend composition root (wiring/cli); the
+      # golden corpus lives with the RAG package.
       - name: Ingest golden-dataset corpus
         env:
           PYTHONPATH: src
-        run: poetry run python -m rag.ingestion.ingest_offline tests/datasets/rag/raw_datasets
+        run: poetry run python -m wiring.cli.ingest_offline ../rag_pipeline/tests/datasets/rag/raw_datasets
 
       - name: Evaluate full hybrid retrieval (gating)
         env:

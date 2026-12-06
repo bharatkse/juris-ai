@@ -129,6 +129,18 @@ jobs:
       working-directory: servers/backend
 
   # ============================================================================
+  # RAG pipeline (servers/rag_pipeline: its own venv and lock, no backend)
+  # ============================================================================
+
+  rag-pipeline:
+    needs: ci-setup
+    name: RAG Pipeline
+    uses: ./.github/workflows/rag-pipeline.yaml
+    with:
+      python-version: ${{ needs.ci-setup.outputs.python-version }}
+      working-directory: servers/rag_pipeline
+
+  # ============================================================================
   # Backend Tests
   # ===========================================================================
 
@@ -311,6 +323,7 @@ jobs:
       - actionlint
       - code-quality
       - type-check
+      - rag-pipeline
       - backend-tests
       - codecov-validation
       - integration-tests
@@ -326,6 +339,7 @@ jobs:
       needs.actionlint.result == 'success' &&
       needs.code-quality.result == 'success' &&
       needs.type-check.result == 'success' &&
+      needs.rag-pipeline.result == 'success' &&
       needs.backend-tests.result == 'success' &&
       needs.codecov-validation.result == 'success' &&
       (needs.publish-plan.outputs.push != 'true' ||
@@ -425,6 +439,7 @@ jobs:
       - actionlint
       - code-quality
       - type-check
+      - rag-pipeline
       - backend-tests
       - codecov-validation
     if: >-
@@ -434,6 +449,7 @@ jobs:
       needs.actionlint.result == 'success' &&
       needs.code-quality.result == 'success' &&
       needs.type-check.result == 'success' &&
+      needs.rag-pipeline.result == 'success' &&
       needs.backend-tests.result == 'success' &&
       needs.codecov-validation.result == 'success'
     runs-on: ubuntu-24.04

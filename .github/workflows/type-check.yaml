@@ -2,6 +2,7 @@
 name: Type Check
 
 # Runs mypy over servers/backend/src and servers/backend/scripts with the project's full dependency set
+# (servers/rag_pipeline is type-checked on its own in rag-pipeline.yaml)
 # (mypy resolves real third-party types, so dev-only installs are not
 # enough). Same command as `make type-check`.
 

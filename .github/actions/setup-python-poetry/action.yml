@@ -42,6 +42,7 @@ runs:
       shell: bash
       env:
         POETRY_GROUPS: ${{ inputs.poetry-groups }}
+        CACHE_KEY_SUFFIX: ${{ inputs.cache-key-suffix }}
       run: |
         # actions/cache rejects keys containing commas (and >512 chars), so
         # the raw install args (e.g. "--with=dev,eval") can't go in the key.
@@ -49,7 +50,15 @@ runs:
         # "with-dev-eval", "--only=dev" -> "only-dev". Distinct group sets
         # stay distinct.
         label=$(printf '%s' "$POETRY_GROUPS" | tr -c 'A-Za-z0-9._-' '-' | tr -s '-' | sed 's/^-//; s/-$//')
-        echo "label=${label:-default}" >> "$GITHUB_OUTPUT"
+        label="${label:-default}"
+        # A project other than servers/backend (e.g. servers/rag_pipeline)
+        # passes cache-key-suffix so its venv gets its own key; without it
+        # the label (and every existing key) is unchanged.
+        if [ -n "$CACHE_KEY_SUFFIX" ]; then
+          suffix=$(printf '%s' "$CACHE_KEY_SUFFIX" | tr -c 'A-Za-z0-9._-' '-' | tr -s '-' | sed 's/^-//; s/-$//')
+          label="${label}-${suffix}"
+        fi
+        echo "label=${label}" >> "$GITHUB_OUTPUT"
 
     - name: Cache virtualenv
       uses: actions/cache@v4

@@ -1,0 +1,75 @@
+# Pinned to ubuntu-24.04: python 3.11.9 has no prebuilt build for ubuntu-26.04 yet. Revisit when actions/python-versions adds it.
+name: RAG Pipeline
+
+# servers/rag_pipeline on its own: installed from its own poetry.lock in its
+# own venv, without the backend, so a backend import anywhere in the
+# package (or its tests) fails here. Ruff, the import contract (it imports
+# nothing from the backend), mypy and the unit tests -- what `make
+# rag-lint rag-lint-imports rag-type-check rag-test` runs locally.
+#
+# The retrieval-quality gate is not here: rag-eval.yaml runs it nightly
+# against Postgres, through the backend's composition root
+# (scripts/python/evaluate_rag_retrieval.py), with the same thresholds.
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        required: true
+        type: string
+      working-directory:
+        required: false
+        type: string
+        default: servers/rag_pipeline
+
+permissions:
+  contents: read
+
+jobs:
+  rag-pipeline:
+    name: rag_pipeline (lint, import contract, types, unit tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+
+    env:
+      # Only the package itself is importable: no servers/backend/src.
+      PYTHONPATH: src
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python and Poetry
+        uses: ./.github/actions/setup-python-poetry
+        with:
+          python-version: ${{ inputs.python-version }}
+          poetry-groups: "--with=dev"
+          working-directory: ${{ inputs.working-directory }}
+          cache-key-suffix: rag_pipeline
+
+      - name: Ruff linter
+        run: poetry run ruff check . --output-format=github
+
+      - name: Ruff formatter check
+        run: poetry run ruff format --check .
+
+      - name: Import contract (no backend imports)
+        run: poetry run lint-imports
+
+      - name: Type check
+        run: poetry run mypy src/
+
+      - name: Unit tests
+        run: poetry run pytest tests --junitxml=rag-pipeline-results.xml
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-pipeline-test-results
+          path: ${{ inputs.working-directory }}/rag-pipeline-results.xml
+          if-no-files-found: ignore
