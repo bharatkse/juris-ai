@@ -191,3 +191,75 @@ def test_the_default_prompt_states_the_default_limit() -> None:
     )
 
     assert "at most 6 steps" in llm_request.messages[0].content
+
+
+def _history(*turns: tuple[MessageRoleEnum, str]) -> tuple[ConversationMessageSchema, ...]:
+    return tuple(ConversationMessageSchema(role=role, content=text) for role, text in turns)
+
+
+def _history_messages(builder: PlanningPromptBuilder, request: PlanningRequestDTO) -> list:
+    messages = builder.build(request=request).messages
+    return [m for m in messages[1:-1] if m.role is not MessageRoleEnum.SYSTEM]
+
+
+def test_the_planner_sees_only_recent_history_with_short_assistant_turns() -> None:
+    """
+    PLANNER_HISTORY_*: it routes, so it gets the recent topic, not every
+    earlier answer in full (8-13 s off a local plan with two earlier turns,
+    same routing accuracy; 2026-12-07).
+    """
+
+    long_answer = "Article 21 protects life and personal liberty. " * 40
+    builder = PlanningPromptBuilder(history_max_messages=4, history_assistant_chars=300)
+    request = PlanningRequestDTO(
+        message="Does it apply to private hospitals?",
+        history=_history(
+            (MessageRoleEnum.USER, "oldest question"),
+            (MessageRoleEnum.ASSISTANT, "oldest answer"),
+            (MessageRoleEnum.USER, "What is Article 21?"),
+            (MessageRoleEnum.ASSISTANT, long_answer),
+            (MessageRoleEnum.USER, "And Article 14?"),
+            (MessageRoleEnum.ASSISTANT, "Equality before the law."),
+        ),
+    )
+
+    history = _history_messages(builder, request)
+
+    assert [m.content for m in history][0] == "What is Article 21?"
+    assert len(history) == 4
+    assert history[1].content.startswith("Article 21 protects")
+    assert history[1].content.endswith(" ...")
+    assert len(history[1].content) <= 300 + 4
+    # User messages and short answers are never cut.
+    assert history[2].content == "And Article 14?"
+    assert history[3].content == "Equality before the law."
+    # The request itself is untouched and last.
+    assert (
+        builder.build(request=request)
+        .messages[-1]
+        .content.endswith("Does it apply to private hospitals?")
+    )
+
+
+def test_without_limits_the_planner_keeps_the_whole_history() -> None:
+    long_answer = "x" * 2000
+    request = PlanningRequestDTO(
+        message="next",
+        history=_history(
+            (MessageRoleEnum.USER, "q1"),
+            (MessageRoleEnum.ASSISTANT, long_answer),
+            (MessageRoleEnum.USER, "q2"),
+            (MessageRoleEnum.ASSISTANT, "a2"),
+            (MessageRoleEnum.USER, "q3"),
+        ),
+    )
+
+    history = _history_messages(PlanningPromptBuilder(), request)
+
+    assert [m.content for m in history] == ["q1", long_answer, "q2", "a2", "q3"]
+
+
+def test_zero_history_messages_drops_the_history() -> None:
+    request = PlanningRequestDTO(message="next", history=_history((MessageRoleEnum.USER, "q1")))
+
+    assert _history_messages(PlanningPromptBuilder(history_max_messages=0), request) == []

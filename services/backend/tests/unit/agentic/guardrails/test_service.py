@@ -141,3 +141,22 @@ async def test_failing_judge_call_blocks_the_response() -> None:
     assert result.action is GuardrailActionEnum.BLOCKED
     assert result.harmful is not None and result.harmful.harmful is True
     pii_detector.review.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_redact_pii_redacts_like_review_without_the_harmful_judge() -> None:
+    """chat.provisional_stream's draft pass: same PII review, no LLM call."""
+
+    detection = PIIDetection(
+        entity_type="IN_PAN",
+        category=PIICategoryEnum.STRUCTURED_ID,
+        action=GuardrailActionEnum.REDACTED,
+        evidence_matched=False,
+    )
+    service, pii_detector, judge = _service(harmful=True, pii_detections=(detection,))
+
+    redacted = await service.redact_pii(content="draft", evidence_text="evidence")
+
+    assert redacted == "redacted content"
+    pii_detector.review.assert_called_once_with(text="draft", evidence_text="evidence")
+    judge.evaluate.assert_not_awaited()

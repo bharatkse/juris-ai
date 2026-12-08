@@ -3,9 +3,9 @@
 # belongs to them, from the local dev database. Dry run by default: prints
 # what would be deleted and rolls back. --apply deletes, in one transaction.
 #
-#   bash services/backend/scripts/cleanup-test-users.sh                 # dry run
-#   bash services/backend/scripts/cleanup-test-users.sh --apply         # delete
-#   bash services/backend/scripts/cleanup-test-users.sh --pattern 'x-%@example.com' [--apply]
+#   bash services/backend/scripts/bash/cleanup-test-users.sh                 # dry run
+#   bash services/backend/scripts/bash/cleanup-test-users.sh --apply         # delete
+#   bash services/backend/scripts/bash/cleanup-test-users.sh --pattern 'x-%@example.com' [--apply]
 #
 # Default patterns: debugmode-%@example.com and rtsettings-%@example.com
 # (the real-stack checks' users). Deletes, in foreign-key order: approvals,

@@ -32,7 +32,7 @@ from core.enums import (
     ExecutionStatusEnum,
     RetrievalSourceEnum,
 )
-from core.exceptions.execution import ExecutionError
+from core.exceptions.execution import ExecutionError, ExecutionTimeoutError
 from tests.builders.agentic.agent import (
     build_agent_action_request_dto,
     build_agent_context,
@@ -489,11 +489,14 @@ async def test_execute_session_times_out(
         action_workflow_service=mock_action_workflow_service,
     )
 
-    with pytest.raises(
-        ExecutionError,
-        match="Execution timed out after 0.01 seconds.",
-    ):
+    # Typed, with a client-facing message: not a generic EXECUTION_ERROR.
+    with pytest.raises(ExecutionTimeoutError, match="ran out of time") as raised:
         await session.execute()
+
+    assert isinstance(raised.value, ExecutionError)
+    assert raised.value.error_code == "EXECUTION_TIMEOUT"
+    assert raised.value.status_code == 504
+    assert raised.value.expose_message is True
 
     graph_factory.create.assert_called_once_with(plan=plan)
     state_assembler.assemble_state.assert_not_called()

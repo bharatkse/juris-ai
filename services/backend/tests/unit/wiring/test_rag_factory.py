@@ -6,8 +6,8 @@ from juris_rag import HybridRetriever, PgVectorStore, PostgresKeywordStore, RAGI
 from adapters.observability.metrics import metrics as app_metrics
 from adapters.observability.tracing import span as app_span
 from application.services.rag_index_persistence import RAGIndexPersistenceService
-from core.deadline import remaining_seconds
 from core.embeddings import DEFAULT_EMBEDDING_DIMENSION, DEFAULT_EMBEDDING_MODEL
+from wiring.factories import rag as rag_factory
 from wiring.factories.rag import build_keyword_store, build_rag_pipeline, build_vector_store
 from wiring.rag_errors import IndexPersistenceErrors
 from wiring.rag_persistence import RetrievalRepositories
@@ -142,7 +142,9 @@ def test_build_rag_pipeline_creates_separate_keyword_store_and_reranker(
     )
     vector_factory.assert_called_once_with()
     keyword_factory.assert_called_once_with()
-    reranker_factory.assert_called_once_with(passage_chars=400, remaining_seconds=remaining_seconds)
+    reranker_factory.assert_called_once_with(
+        passage_chars=400, remaining_seconds=rag_factory._rerank_seconds_left
+    )
 
     caching_provider = pipeline.hybrid_retriever._embedding_provider
 

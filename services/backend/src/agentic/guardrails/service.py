@@ -13,7 +13,13 @@ import asyncio
 from adapters.observability.logger import get_logger
 from agentic.guardrails.harmful_content import HarmfulContentJudge
 from agentic.guardrails.pii import PresidioPIIDetector
-from agentic.guardrails.schemas import GuardrailActionEnum, GuardrailReviewResult, max_severity
+from agentic.guardrails.schemas import (
+    GuardrailActionEnum,
+    GuardrailReviewResult,
+    HarmfulContentResult,
+    PIIDetection,
+    max_severity,
+)
 
 logger = get_logger(__name__)
 
@@ -53,26 +59,10 @@ class OutputGuardrailService:
         harmful = await self._harmful_content_judge.evaluate(content=content)
 
         if harmful.harmful:
-            logger.warning(
-                "Output guardrail blocked a response for harmful content.",
-                extra={
-                    "operation": "output_guardrail_review",
-                    "category": harmful.category,
-                },
-            )
+            return self._blocked(content=content, harmful=harmful)
 
-            return GuardrailReviewResult(
-                content=content,
-                action=GuardrailActionEnum.BLOCKED,
-                harmful=harmful,
-            )
-
-        # PII review is synchronous/CPU-bound (spaCy inference) --
-        # dispatched to a worker thread so it doesn't block the event
-        # loop other concurrent requests are running on.
-        redacted_content, detections = await asyncio.to_thread(
-            self._pii_detector.review,
-            text=content,
+        redacted_content, detections = await self._review_pii(
+            content=content,
             evidence_text=evidence_text,
         )
 
@@ -93,5 +83,57 @@ class OutputGuardrailService:
             content=redacted_content,
             action=action,
             detections=detections,
+            harmful=harmful,
+        )
+
+    async def redact_pii(
+        self,
+        *,
+        content: str,
+        evidence_text: str = "",
+    ) -> str:
+        """
+        ``content`` with personal data redacted, exactly as review() would
+        redact it, without the harmful-content judge.
+
+        For the provisional draft on /chat/stream (chat.provisional_stream):
+        personal data never reaches the client unredacted, even in a draft.
+        The draft is reviewed in full by review() before the turn ends.
+        """
+
+        redacted_content, _ = await self._review_pii(
+            content=content,
+            evidence_text=evidence_text,
+        )
+        return redacted_content
+
+    async def _review_pii(
+        self,
+        *,
+        content: str,
+        evidence_text: str,
+    ) -> tuple[str, tuple[PIIDetection, ...]]:
+        # PII review is synchronous/CPU-bound (spaCy inference) --
+        # dispatched to a worker thread so it doesn't block the event
+        # loop other concurrent requests are running on.
+        return await asyncio.to_thread(
+            self._pii_detector.review,
+            text=content,
+            evidence_text=evidence_text,
+        )
+
+    @staticmethod
+    def _blocked(*, content: str, harmful: HarmfulContentResult) -> GuardrailReviewResult:
+        logger.warning(
+            "Output guardrail blocked a response for harmful content.",
+            extra={
+                "operation": "output_guardrail_review",
+                "category": harmful.category,
+            },
+        )
+
+        return GuardrailReviewResult(
+            content=content,
+            action=GuardrailActionEnum.BLOCKED,
             harmful=harmful,
         )

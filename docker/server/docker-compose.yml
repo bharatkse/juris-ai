@@ -30,6 +30,16 @@ services:
 
     environment:
       WATCHFILES_FORCE_POLLING: "true"
+      # Poll every 1 s, not watchfiles' default 300 ms: at 300 ms the
+      # reloader alone used ~0.7 of a CPU core at idle (measured
+      # 2026-12-06), CPU the CPU-only Ollama planner and the reranker
+      # compete for on a dev host. A saved file reloads within ~1 s.
+      WATCHFILES_POLL_DELAY_MS: "1000"
+      # Hugging Face model cache (the RAG embedding and reranker models,
+      # ~1.2 GB) on the model_cache volume, so a container recreate
+      # doesn't download them again: on 2026-12-06 that download ran
+      # inside the first chat turn (~2 MB/s) and ended it at the deadline.
+      HF_HOME: /juris_api/data/cache/huggingface
 
     volumes:
       - ../../services/backend/src:/juris_api/src
@@ -37,6 +47,10 @@ services:
       - ../../packages/rag/src:/packages/rag/src
       - ../../services/backend/.env:/juris_api/.env:ro
       - ../../services/backend/alembic.ini:/juris_api/alembic.ini:ro
+      # data/cache exists in the image, owned by appuser, so the new
+      # volume starts with that ownership. Removed by
+      # ./setup.sh --uninstall --bundle server.
+      - model_cache:/juris_api/data/cache
 
     command: >
       poetry run uvicorn
@@ -56,6 +70,10 @@ services:
 
     networks:
       - juris_ai_network
+
+
+volumes:
+  model_cache:
 
 
 # ============================================================================

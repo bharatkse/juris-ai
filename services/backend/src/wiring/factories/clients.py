@@ -4,12 +4,14 @@ Runtime client composition.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import TYPE_CHECKING
 
 from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.clients.resolver import LLMResolver
 from adapters.observability.logger import get_logger
+from agentic.agents.prompts.token_budget import count_tokens
 from core.enums import LLMProviderEnum
 from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer
@@ -102,6 +104,39 @@ async def warm_up_local_llm(clients: ClientContainer) -> None:
         "Local LLM warmed up.",
         extra={
             "operation": "warm_up_local_llm",
+            "duration_seconds": round(time.monotonic() - started, 1),
+        },
+    )
+
+
+async def warm_up_token_counter() -> None:
+    """
+    Load the token counter's encoding (tiktoken cl100k_base) in a worker
+    thread at startup. The first token-quota check otherwise loads it on
+    the event loop inside a chat turn, downloading it when the image
+    carries no copy (TIKTOKEN_CACHE_DIR; the API image ships one). A
+    failure is logged, never raised: the first count then retries it.
+    """
+
+    started = time.monotonic()
+
+    try:
+        await asyncio.to_thread(count_tokens, "warm up")
+    except Exception as exc:
+        log.warning(
+            "Token counter warm-up failed.",
+            extra={
+                "operation": "warm_up_token_counter",
+                "error_type": type(exc).__name__,
+                "duration_seconds": round(time.monotonic() - started, 1),
+            },
+        )
+        return
+
+    log.info(
+        "Token counter warmed up.",
+        extra={
+            "operation": "warm_up_token_counter",
             "duration_seconds": round(time.monotonic() - started, 1),
         },
     )

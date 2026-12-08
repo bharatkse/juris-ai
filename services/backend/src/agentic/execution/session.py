@@ -26,7 +26,7 @@ from core.dto.conversation import ConversationDTO
 from core.dto.planning import ExecutionPlanDTO, serialize_plan
 from core.dto.tool import RetrievedContentDTO
 from core.enums import ActionTypeEnum, ActorTypeEnum, ExecutionStatusEnum
-from core.exceptions.execution import ExecutionError
+from core.exceptions.execution import ExecutionError, ExecutionTimeoutError
 
 if TYPE_CHECKING:
     from agentic.execution.config import ExecutionTimeoutPolicy
@@ -101,6 +101,8 @@ class ExecutionSession:
             },
         )
 
+        timeout = self._timeout_policy.timeout_seconds
+
         try:
             graph = self._graph_factory.create(
                 plan=self._plan,
@@ -139,15 +141,11 @@ class ExecutionSession:
                     "request_id": str(self._request_id),
                     "execution_id": self._context.execution_id,
                     "execution_mode": self._plan.mode.value,
-                    "timeout_seconds": self._timeout_policy.timeout_seconds,
+                    "timeout_seconds": round(timeout, 1),
                 },
             )
 
-            raise ExecutionError(
-                message=(
-                    "Execution timed out after " f"{self._timeout_policy.timeout_seconds} seconds."
-                ),
-            ) from exc
+            raise ExecutionTimeoutError(timeout_seconds=timeout) from exc
 
         except Exception:
             logger.exception(

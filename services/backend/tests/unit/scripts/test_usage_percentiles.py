@@ -1,5 +1,5 @@
 """
-scripts/usage_percentiles.py --suggest: recommended token quotas from the
+scripts/python/usage_percentiles.py --suggest: recommended token quotas from the
 observed p99s (review R13 follow-up).
 
 - TOKEN_QUOTA_PER_REQUEST: p99 tokens per request × 1.5, rounded up to the
@@ -17,7 +17,7 @@ from types import ModuleType
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "usage_percentiles.py"
+SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "python" / "usage_percentiles.py"
 
 
 def _script() -> ModuleType:

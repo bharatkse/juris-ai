@@ -49,6 +49,10 @@ QWEN3_NUM_CTX = 32_768
 _THINK_BLOCK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
 
 
+def _nanos_to_ms(value: int | None) -> int | None:
+    return None if value is None else round(value / 1_000_000)
+
+
 def strip_think(content: str) -> str:
     """content without Qwen3 <think>...</think> blocks."""
 
@@ -272,9 +276,22 @@ class LocalLLMClient(LLMClient):
                 message=(f"Provider '{self.provider}' " "returned an empty completion."),
             )
 
+        # Ollama's own breakdown: a model load, the prompt (before the
+        # first token) and generation. On a CPU host generation dominates
+        # (~3.5 tokens/s on the dev host, 2026-12-06).
         log.info(
             "Generated completion using provider '%s'.",
             self.provider,
+            extra={
+                "operation": "local_llm_timings",
+                "model": model,
+                "load_ms": _nanos_to_ms(getattr(response, "load_duration", None)),
+                "prompt_eval_ms": _nanos_to_ms(getattr(response, "prompt_eval_duration", None)),
+                "prompt_eval_count": response.prompt_eval_count,
+                "eval_ms": _nanos_to_ms(getattr(response, "eval_duration", None)),
+                "eval_count": response.eval_count,
+                "total_ms": _nanos_to_ms(getattr(response, "total_duration", None)),
+            },
         )
 
         return LLMResponseDTO(

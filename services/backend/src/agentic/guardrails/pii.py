@@ -56,6 +56,7 @@ presidio-anonymizer 2.2.364 before it was removed.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
 from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer, RecognizerRegistry
 from presidio_analyzer.nlp_engine import NlpEngineProvider
@@ -83,6 +84,22 @@ _ENTITY_CATEGORIES: dict[str, PIICategoryEnum] = {
     "LOCATION": PIICategoryEnum.NAMED_ENTITY,
     "ORGANIZATION": PIICategoryEnum.NAMED_ENTITY,
 }
+
+
+# Entity types that carry personal data: always acted on, whatever the
+# configuration says (deny by default). Only ORGANIZATION and LOCATION,
+# which in a legal answer are mostly public institutions and places, can
+# be switched off (settings.guardrails.GUARDRAIL_PII_ENTITIES).
+PERSONAL_DATA_ENTITIES: frozenset[str] = frozenset(_ENTITY_CATEGORIES) - {
+    "ORGANIZATION",
+    "LOCATION",
+}
+
+
+def _within(result: RecognizerResult, allowed: list[tuple[int, int]]) -> bool:
+    """Whether the detection lies entirely inside one allowlisted match."""
+
+    return any(start <= result.start and result.end <= end for start, end in allowed)
 
 
 def _build_analyzer(*, spacy_model: str) -> AnalyzerEngine:
@@ -266,9 +283,44 @@ class PresidioPIIDetector:
     defaults documented in this module's docstring.
     """
 
-    def __init__(self, *, spacy_model: str = "en_core_web_sm") -> None:
+    def __init__(
+        self,
+        *,
+        spacy_model: str = "en_core_web_sm",
+        entities: Sequence[str] | None = None,
+        allowlist: Sequence[str] = (),
+    ) -> None:
+        """
+        entities: the entity types acted on (default: every one in
+        _ENTITY_CATEGORIES). Personal-data types can't be left out
+        (PERSONAL_DATA_ENTITIES): only ORGANIZATION and LOCATION may be.
+
+        allowlist: regular expressions (case-insensitive) for public
+        legal and institutional names (courts, statutes, constitutional
+        bodies, ministries, ...). A named-entity detection lying entirely
+        inside a match is not acted on. Never applied to structured IDs
+        or contact details. Without it, a general-knowledge answer (no
+        evidence) had "the Supreme Court" redacted as an organization
+        (2026-12-07; 33 false redactions in 20 legal sentences).
+        """
+
         self._analyzer = _build_analyzer(spacy_model=spacy_model)
-        self._entities = tuple(_ENTITY_CATEGORIES.keys())
+        chosen = tuple(_ENTITY_CATEGORIES) if entities is None else tuple(entities)
+        unknown = sorted(set(chosen) - set(_ENTITY_CATEGORIES))
+        if unknown:
+            raise ValueError(f"Unknown PII entity types: {', '.join(unknown)}.")
+        missing = sorted(PERSONAL_DATA_ENTITIES - set(chosen))
+        if missing:
+            raise ValueError(
+                "Personal-data entity types can't be disabled: " f"{', '.join(missing)}."
+            )
+        self._entities = chosen
+        # An optional leading article: spaCy often includes "the" in an
+        # organization's span ("the Supreme Court").
+        self._allowlist = tuple(
+            re.compile(rf"(?:\b(?:the|a|an)\s+)?(?:{pattern})", re.IGNORECASE)
+            for pattern in allowlist
+        )
 
     def review(
         self,
@@ -295,6 +347,7 @@ class PresidioPIIDetector:
         )
 
         results = _resolve_overlaps(list(raw_results))
+        allowed = self._allowed_ranges(text)
 
         detections: list[PIIDetection] = []
         to_redact: list[RecognizerResult] = []
@@ -309,6 +362,10 @@ class PresidioPIIDetector:
                 continue
 
             matched_text = text[result.start : result.end]
+
+            if category is PIICategoryEnum.NAMED_ENTITY and _within(result, allowed):
+                # A public legal or institutional name (allowlist).
+                continue
 
             if category is PIICategoryEnum.STRUCTURED_ID:
                 evidence_matched = False
@@ -340,3 +397,11 @@ class PresidioPIIDetector:
             return text, tuple(detections)
 
         return _redact_spans(text=text, results=to_redact), tuple(detections)
+
+    def _allowed_ranges(self, text: str) -> list[tuple[int, int]]:
+        return [
+            match.span()
+            for pattern in self._allowlist
+            for match in pattern.finditer(text)
+            if match.end() > match.start()
+        ]

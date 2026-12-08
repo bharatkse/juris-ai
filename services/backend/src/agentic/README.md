@@ -431,7 +431,8 @@ LangGraph checkpointer, real guardrails — by
 the full "what's real vs. what's mocked" accounting. The streamed text
 is the guardrail-reviewed answer itself, sent in slices once review is
 done — the same text `ChatService` persists; there is no second
-generation.
+generation. With the runtime setting `chat.provisional_stream` (default off) the stream also carries progress events and the agent's draft answer, PII-redacted, before the answer gate and the harmful-content judge, then a `correction` event if those checks change it (`orchestration/provisional.py`, `core/stream_events.py`). What is persisted is always the reviewed
+answer. Provisional cases: `tests/e2e/test_chat_stream_provisional.py`.
 
 ---
 

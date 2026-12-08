@@ -27,7 +27,10 @@ they propose a `TOOL_CALL` and the runtime executes it.
 ## One LLM call per reasoning step
 
 `/chat/stream` streams the FINAL answer's own text after it has been
-reviewed; there is no separate streaming generation.
+reviewed; there is no separate streaming generation. With
+`chat.provisional_stream`, the same FINAL text is also sent earlier as a
+PII-redacted draft (published from `_gate_final`), and corrected if the
+checks change it.
 
 ```mermaid
 sequenceDiagram

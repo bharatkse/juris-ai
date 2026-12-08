@@ -5,7 +5,7 @@ Chat request and response schemas.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import File, Form, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
@@ -146,3 +146,84 @@ class ChatStreamResponse(BaseModel):
     metadata: dict[str, Any] = Field(
         default_factory=dict,
     )
+
+
+# ---------------------------------------------------------------------------
+# /chat/stream events (text/event-stream). Each SSE `data:` line is one of
+# these, by event name: `message`, `correction`, `complete`, `error` (the
+# error envelope's `error` object). Documented in OpenAPI through
+# ChatStreamEvent; the endpoint serializes through ChatStreamResponse.
+# ---------------------------------------------------------------------------
+
+
+class ChatStreamMessageMetadata(BaseModel):
+    """
+    status: "working" (progress, empty content, with phase), "streaming"
+    (a slice of the reviewed answer, mode "delta": append), "provisional"
+    (the PII-redacted draft before the final checks, mode "snapshot":
+    replaces any earlier draft; chat.provisional_stream only).
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    status: Literal["working", "streaming", "provisional"]
+    phase: str | None = None
+    mode: Literal["delta", "snapshot"] | None = None
+
+
+class ChatStreamMessageEvent(BaseModel):
+    """`message` event."""
+
+    content: str
+    is_final: Literal[False] = False
+    metadata: ChatStreamMessageMetadata
+
+
+class ChatStreamCorrectionMetadata(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    status: Literal["corrected"] = "corrected"
+    mode: Literal["snapshot"] = "snapshot"
+    reason: Literal["answer_replaced", "redacted", "blocked", "no_answer", "revising"]
+
+
+class ChatStreamCorrectionEvent(BaseModel):
+    """
+    `correction` event (chat.provisional_stream only): the final checks
+    changed the draft already sent. ``content`` replaces everything shown
+    so far (empty for reason "revising": the draft is withdrawn while a
+    new answer is generated).
+    """
+
+    content: str
+    is_final: Literal[False] = False
+    metadata: ChatStreamCorrectionMetadata
+
+
+class ChatStreamCompleteMetadata(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    status: Literal["complete"] = "complete"
+    citations: list[Citation] = Field(default_factory=list)
+    sources: list[Source] = Field(default_factory=list)
+    usage: Usage
+    response_metadata: ResponseMetadata
+    approval: dict[str, Any] | None = None
+    conversation_id: ConversationId
+    user_event_id: ConversationEventId
+    assistant_event_id: ConversationEventId
+
+
+class ChatStreamCompleteEvent(BaseModel):
+    """
+    `complete` event, sent once the assistant event is committed. Its
+    ``content`` is empty when the answer was streamed (slices, or a draft
+    plus any correction), else the whole text (a refusal or fallback).
+    """
+
+    content: str
+    is_final: Literal[True] = True
+    metadata: ChatStreamCompleteMetadata
+
+
+ChatStreamEvent = ChatStreamMessageEvent | ChatStreamCorrectionEvent | ChatStreamCompleteEvent

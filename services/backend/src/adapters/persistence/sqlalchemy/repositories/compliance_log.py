@@ -173,7 +173,7 @@ class ComplianceLogRepository(BaseRepository[ComplianceLog]):
         # the generic signature alone.
         return result.rowcount or 0  # type: ignore[attr-defined]
 
-    async def disable_immutability_guard(self) -> None:
+    async def disable_immutability_guard(self, *, lock_timeout_seconds: float = 5.0) -> None:
         """
         Disable the DB-level immutability trigger so the caller's
         NEXT statement on this connection (expected to be
@@ -186,8 +186,21 @@ class ComplianceLogRepository(BaseRepository[ComplianceLog]):
         must re-enable it as soon as possible (a try/finally, not a
         best-effort cleanup) -- see scripts/python/
         purge_compliance_log.py, the only caller.
+
+        The ALTER needs an ACCESS EXCLUSIVE lock. A chat turn holds a
+        lock on compliance_log until it commits, and while the ALTER
+        waits for it, every other compliance_log insert queues behind
+        the ALTER -- including the same turn's own insert from another
+        session, so the turn never commits: a wait Postgres can't see
+        as a deadlock. On 2026-12-07 that held a chat turn for 45
+        minutes. With lock_timeout_seconds (transaction-local) the ALTER
+        gives up instead (asyncpg LockNotAvailableError, "lock
+        timeout"); run the purge again when traffic is quiet.
         """
 
+        await self._session.execute(
+            text(f"SET LOCAL lock_timeout = '{round(lock_timeout_seconds * 1000)}ms'"),
+        )
         await self._session.execute(
             text(f"ALTER TABLE compliance_log DISABLE TRIGGER {self._IMMUTABILITY_TRIGGER}"),
         )

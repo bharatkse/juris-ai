@@ -35,7 +35,7 @@ def _routing() -> PlannerRouting:
     """
     The planner's mode for this request, from the runtime settings
     (routing.provider, routing.local_fallback_to_remote, planner.timeout_s,
-    llm.local.*). Local routing has no failover unless the fallback is on,
+    turn.answer_reserve_s, llm.local.*). Local routing has no failover unless the fallback is on,
     and fits its prompt to the local model's budget.
     """
 
@@ -45,6 +45,7 @@ def _routing() -> PlannerRouting:
         local_only=local_only,
         use_fallback=not local_only,
         timeout_seconds=config.planner_timeout_s,
+        answer_reserve_seconds=config.turn_answer_reserve_s,
         budget_model=config.local_model if config.local_routing else None,
         base_url=config.local_base_url,
     )
@@ -90,7 +91,11 @@ def create_planner(
             llm_client=clients.llm_resolver.get(LLMProviderEnum.LOCAL),
             fallback_llm_client=_failover_client(clients=clients, settings=settings),
             routing=_routing,
-            prompt_builder=PlanningPromptBuilder(max_steps=max_steps),
+            prompt_builder=PlanningPromptBuilder(
+                max_steps=max_steps,
+                history_max_messages=settings.llm.PLANNER_HISTORY_MAX_MESSAGES,
+                history_assistant_chars=settings.llm.PLANNER_HISTORY_ASSISTANT_CHARS,
+            ),
             capability_catalog=capability_catalog,
             timeout_seconds=settings.llm.PLANNER_TIMEOUT_S,
             circuit_failures=settings.llm.PLANNER_CIRCUIT_FAILURES,

@@ -9,7 +9,9 @@ from typing import Any
 
 import pytest
 
+from adapters.persistence.sqlalchemy.session import admin_engine, engine
 from config.features import FeatureSettings
+from tests.db_guard import install_destructive_sql_guard
 from tests.quarantine import (
     REQUIRES_RAG,
     FeatureFlags,
@@ -30,6 +32,12 @@ def _feature_flags() -> FeatureFlags:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    # Destructive SQL through the app's engines only on a disposable
+    # database (tests/db_guard.py; docs/debug/2026-12-07-compliance-log-
+    # data-loss.md).
+    install_destructive_sql_guard(engine)
+    install_destructive_sql_guard(admin_engine)
+
     config.addinivalue_line(
         "markers",
         "requires_rag: needs RAG; skipped while RAG_ENABLED=false (tests/quarantine.py)",

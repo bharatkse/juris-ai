@@ -63,6 +63,34 @@ def _unanswered(event: ConversationEvent) -> bool:
     return event.role == MessageRoleEnum.ASSISTANT and metadata.get("answered") is False
 
 
+def _complete_metadata(
+    *,
+    response: OrchestratorResponse,
+    conversation_id: ConversationId,
+    user_event_id: ConversationEventId,
+    assistant_event_id: ConversationEventId,
+) -> dict[str, Any]:
+    """
+    The `complete` event's metadata on /chat/stream: what /chat returns
+    beside the text, and the ids of the two persisted events (the
+    assistant's is committed before this is sent).
+    """
+
+    return {
+        "status": "complete",
+        "citations": [item.model_dump(mode="json") for item in response.citations],
+        "sources": [item.model_dump(mode="json") for item in response.sources],
+        "usage": response.usage.model_dump(mode="json"),
+        "response_metadata": response.metadata.model_dump(mode="json"),
+        "approval": (
+            response.approval.model_dump(mode="json") if response.approval is not None else None
+        ),
+        "conversation_id": str(conversation_id),
+        "user_event_id": str(user_event_id),
+        "assistant_event_id": str(assistant_event_id),
+    }
+
+
 class ChatService(BaseService):
     """
     Coordinates chat interactions.
@@ -277,6 +305,7 @@ class ChatService(BaseService):
                 )
 
                 final_response: OrchestratorResponse | None = None
+                final_chunk: ChatStreamChunkDTO | None = None
 
                 # As in chat(): the quota and deadline cover summarization.
                 # aclosing: on any exit (an error, or the client going away
@@ -304,14 +333,18 @@ class ChatService(BaseService):
                         async with aclosing(stream) as chunks:
                             async for chunk in chunks:
                                 if chunk.is_final:
+                                    # Sent after the assistant event is
+                                    # committed, with its id (below).
                                     final_response = chunk.response
+                                    final_chunk = chunk
+                                    continue
 
                                 yield chunk
                     except RequestTokenQuotaExceededError:
                         metrics.record_token_quota_rejection(quota="per_request")
                         raise
 
-                if final_response is None:
+                if final_response is None or final_chunk is None:
                     raise RuntimeError(
                         "Streaming completed without a final response.",
                     )
@@ -322,6 +355,17 @@ class ChatService(BaseService):
                     request_id=request_id,
                     user_event=user_event,
                     response=final_response,
+                )
+
+                yield final_chunk.model_copy(
+                    update={
+                        "metadata": _complete_metadata(
+                            response=final_response,
+                            conversation_id=conversation.id,
+                            user_event_id=user_event.id,
+                            assistant_event_id=assistant_event.id,
+                        ),
+                    },
                 )
 
                 logger.info(

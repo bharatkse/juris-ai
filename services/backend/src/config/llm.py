@@ -29,7 +29,7 @@ class LLMSettings(BaseAppSettings):
     # PLANNER_FAILOVER_PROVIDER within what is left of the request's
     # deadline (the 300 s graph timeout, started before planning), or the
     # request fails with 504 PLANNING_TIMEOUT. 45 s covers qwen3:8b warm on
-    # a CPU host, measured with scripts/bench_planner.py on 2026-09-30
+    # a CPU host, measured with scripts/python/bench_planner.py on 2026-09-30
     # (~20 s per plan, p95 38 s); a cold model load (~80 s) is what the
     # startup warm-up and LLM_LOCAL_KEEP_ALIVE avoid.
     # 8 s, not 45 s. A warm CPU plan was ~20 s (p95 38 s, 2026-09-30),
@@ -44,8 +44,18 @@ class LLMSettings(BaseAppSettings):
     # After this many consecutive local planner failures (timeout or
     # error), the planner skips the local model and asks the failover
     # provider directly until PLANNER_CIRCUIT_OPEN_S has passed; the
-    # next plan then tries the local model again.
+    # next plan then tries the local model again. Counted per routing mode
+    # (routing.provider default vs local): local-only failures never send
+    # default-mode plans to the failover provider.
     PLANNER_CIRCUIT_FAILURES: int = Field(default=2, gt=0)
+    # The planner's view of the conversation (agentic/planning/prompts/
+    # planning.py): the last PLANNER_HISTORY_MAX_MESSAGES messages, each
+    # assistant message cut to PLANNER_HISTORY_ASSISTANT_CHARS. It routes;
+    # the agents still get the whole history. Measured 2026-12-07: 8-13 s
+    # off a local plan with two earlier turns, same routing accuracy
+    # (docs/debug/local-planner-speed.md).
+    PLANNER_HISTORY_MAX_MESSAGES: int = Field(default=4, ge=0)
+    PLANNER_HISTORY_ASSISTANT_CHARS: int = Field(default=300, gt=0)
     PLANNER_CIRCUIT_OPEN_S: float = Field(default=300.0, gt=0)
     # Provider the planner fails over to when the local model times out or
     # errors: "groq" (the default), or "" for no failover (a local timeout

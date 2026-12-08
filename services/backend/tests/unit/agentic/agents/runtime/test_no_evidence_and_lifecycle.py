@@ -64,6 +64,7 @@ from core.exceptions.client import (
     ClientServiceUnavailableError,
     ClientTimeoutError,
 )
+from core.stream_events import DraftAnswer, Progress, stream_event_scope
 
 AGENT_ID = "legal"
 QUESTION = "what is article 21 in india?"
@@ -248,6 +249,42 @@ async def test_a_judged_miss_answers_from_general_knowledge_with_a_label_and_com
 
 
 @pytest.mark.asyncio
+async def test_the_draft_published_for_a_provisional_stream_is_the_labeled_answer(
+    execution: AgentExecution,
+    llm_client: AsyncMock,
+) -> None:
+    """
+    chat.provisional_stream: _gate_final publishes the FINAL before gating
+    it, already in the form the gate would accept (with the
+    general-knowledge label), plus progress around the seed retrieval.
+    """
+
+    judge = EvidenceCoverageJudge(
+        judge=AsyncMock(return_value='{"covered": false, "reason": "handloom articles"}')
+    )
+    continuation = _continuation(
+        tool_results=[_search_result(HANDLOOM_CHUNK)],
+        evaluation=_evaluation(relevance=0.82),
+        judge=judge,
+    )
+    llm_client.generate_structured.return_value = AgentDecision(
+        decision_type=AgentDecisionType.FINAL,
+        final_response=GK_BODY,
+    )
+
+    with stream_event_scope() as sink:
+        handle = await execution.start(agent_id=AGENT_ID, request=_request())
+        await continuation.seed_evidence(handle=handle)
+        initial = await handle.reason()
+        await continuation.execute(handle=handle, initial_result=initial)
+        events = sink.drain()
+
+    assert events[:2] == [Progress(phase="searching"), Progress(phase="drafting")]
+    drafts = [event for event in events if isinstance(event, DraftAnswer)]
+    assert drafts == [DraftAnswer(text=handle.lifecycle.state.partial_response, evidence=())]
+
+
+@pytest.mark.asyncio
 async def test_a_miss_final_that_cites_a_source_gets_the_no_sources_reply(
     execution: AgentExecution,
     llm_client: AsyncMock,
@@ -268,6 +305,37 @@ async def test_a_miss_final_that_cites_a_source_gets_the_no_sources_reply(
 
     assert result.result.termination_reason == TerminationReason.NO_EVIDENCE.value
     assert handle.lifecycle.state.partial_response == NO_SOURCES_ANSWER_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_a_draft_the_citation_check_will_replace_is_not_published(
+    execution: AgentExecution,
+    llm_client: AsyncMock,
+) -> None:
+    """
+    chat.provisional_stream: a general-knowledge FINAL that cites a source
+    is certain to be replaced (no-sources reply), so no draft is sent and
+    no correction is needed.
+    """
+
+    continuation = _continuation(
+        tool_results=[_search_result(NO_RESULTS_CONTENT)],
+        evaluation=_evaluation(relevance=0.9),
+    )
+    llm_client.generate_structured.return_value = AgentDecision(
+        decision_type=AgentDecisionType.FINAL,
+        final_response=f"{GK_BODY} (Constitution of India, p. 12) [1]",
+    )
+
+    with stream_event_scope() as sink:
+        handle = await execution.start(agent_id=AGENT_ID, request=_request())
+        await continuation.seed_evidence(handle=handle)
+        initial = await handle.reason()
+        await continuation.execute(handle=handle, initial_result=initial)
+        events = sink.drain()
+
+    assert handle.lifecycle.state.partial_response == NO_SOURCES_ANSWER_MESSAGE
+    assert not [event for event in events if isinstance(event, DraftAnswer)]
 
 
 @pytest.mark.asyncio

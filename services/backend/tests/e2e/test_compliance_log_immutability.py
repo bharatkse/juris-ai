@@ -62,6 +62,27 @@ def _entry(*, created_at: datetime) -> ComplianceLog:
     return entry
 
 
+async def _delete_created_rows(ids: list[str]) -> None:
+    """
+    Remove exactly the rows a test created, through the purge's own
+    disable/enable escape hatch. Never a range delete: on 2026-12-07 a
+    cleanup here deleted by age (created_at < now + 1 s) and wiped the dev
+    database's whole audit log
+    (docs/debug/2026-12-07-compliance-log-data-loss.md).
+    """
+
+    if not ids:
+        return
+    async with session_factory() as session:
+        repository = ComplianceLogRepository(session=session)
+        await repository.disable_immutability_guard()
+        await session.execute(
+            text("DELETE FROM compliance_log WHERE id = ANY(:ids)"), {"ids": list(ids)}
+        )
+        await repository.enable_immutability_guard()
+        await session.commit()
+
+
 @pytest.mark.asyncio
 async def test_trigger_blocks_update_and_delete_even_for_the_app_role() -> None:
     """
@@ -102,15 +123,8 @@ async def test_trigger_blocks_update_and_delete_even_for_the_app_role() -> None:
             )
         await session.rollback()
 
-    # Cleanup, through the same disable/enable escape hatch the purge
-    # script uses -- proven by the next test, used here only to leave
-    # no test data behind.
-    async with session_factory() as session:
-        repository = ComplianceLogRepository(session=session)
-        await repository.disable_immutability_guard()
-        await repository.delete_older_than(cutoff=datetime.now(UTC) + timedelta(seconds=1))
-        await repository.enable_immutability_guard()
-        await session.commit()
+    # Cleanup: only the row this test created.
+    await _delete_created_rows([row_id])
 
 
 @pytest.mark.asyncio
@@ -149,7 +163,10 @@ async def test_purge_script_mechanism_deletes_through_the_trigger_and_restores_i
 
         await session.commit()
 
-    assert deleted_count >= 1
+    # The purge is global by design (every row past retention), so this
+    # test runs only on the disposable test database (tests/db_guard.py),
+    # where its own 400-day-old row is the only one past retention.
+    assert deleted_count == 1
 
     async with session_factory() as session:
         remaining = (
@@ -176,10 +193,43 @@ async def test_purge_script_mechanism_deletes_through_the_trigger_and_restores_i
             )
         await session.rollback()
 
-    # Cleanup.
-    async with session_factory() as session:
-        repository = ComplianceLogRepository(session=session)
-        await repository.disable_immutability_guard()
-        await repository.delete_older_than(cutoff=now + timedelta(seconds=1))
-        await repository.enable_immutability_guard()
-        await session.commit()
+    # Cleanup: only the rows this test created (the old one is already gone).
+    await _delete_created_rows([old_row_id, recent_row_id])
+
+
+@pytest.mark.asyncio
+async def test_disabling_the_guard_gives_up_instead_of_queueing_behind_a_live_turn() -> None:
+    """
+    A chat turn holds a lock on compliance_log until it commits. The
+    purge's ALTER TABLE must not queue behind it: a queued ACCESS
+    EXCLUSIVE request blocks every later compliance_log insert, the
+    turn's own included, so the turn never commits (2026-12-07: a chat
+    turn held 45 minutes). With a lock timeout the ALTER fails fast.
+    """
+
+    import time
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    await dispose_engine()
+
+    async with session_factory() as live_turn, session_factory() as purge:
+        assert isinstance(live_turn, AsyncSession)
+        # The turn's open transaction, holding its insert's lock.
+        await ComplianceLogRepository(session=live_turn).create(
+            _entry(created_at=datetime.now(UTC))
+        )
+
+        started = time.monotonic()
+        with pytest.raises(DBAPIError, match="lock timeout"):
+            await ComplianceLogRepository(session=purge).disable_immutability_guard(
+                lock_timeout_seconds=0.5
+            )
+        assert time.monotonic() - started < 3
+        await purge.rollback()
+
+        # Nothing queued behind it: the turn's next insert goes through.
+        await ComplianceLogRepository(session=live_turn).create(
+            _entry(created_at=datetime.now(UTC))
+        )
+        await live_turn.rollback()

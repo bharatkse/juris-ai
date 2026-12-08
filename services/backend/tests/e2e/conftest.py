@@ -35,13 +35,29 @@ from adapters.clients.llm.groq import GroqClient  # noqa: F401 -- registers the 
 from adapters.clients.llm.local import LocalLLMClient  # noqa: F401 -- registers the subclass
 from adapters.persistence.sqlalchemy.session import dispose_engine
 from agentic.guardrails.harmful_content import RESPONSE_TAG
+from config.settings import get_settings
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO
 from core.judge_availability import record_judge_provider_unavailable
 from main import app as fastapi_app
+from tests.db_guard import NonDisposableDatabaseError, require_disposable_database
 
 # The stubbed harmful-content judge's verdict: "not harmful", so a test's
 # (scripted) answer reaches the client exactly as the agent produced it.
 _NOT_HARMFUL_VERDICT = '{"harmful": false, "category": null, "reason": "e2e stub"}'
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _disposable_database_only() -> None:
+    """
+    These tests write to and clean up a real database: stop the run before
+    any test starts unless it is a disposable test database
+    (tests/db_guard.py).
+    """
+
+    try:
+        require_disposable_database(get_settings().database.DB_NAME, purpose="the e2e suite")
+    except NonDisposableDatabaseError as exc:
+        pytest.exit(str(exc), returncode=3)
 
 
 def _llm_client_classes() -> list[type[LLMClient]]:
