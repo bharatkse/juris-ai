@@ -104,7 +104,7 @@ class RateLimitSettings(BaseAppSettings):
 
     The defaults are placeholders, not derived from real traffic/cost
     data -- tune via env vars once real usage numbers exist
-    (scripts/usage_percentiles.py reports them).
+    (scripts/python/usage_percentiles.py reports them).
     """
 
     RATE_LIMIT_ENABLED: bool = True

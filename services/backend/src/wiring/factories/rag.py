@@ -22,6 +22,7 @@ not two parallel ones touching the same table.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -67,6 +68,10 @@ class RAGPipeline:
     # the backend's own contract (core.embeddings.EmbeddingProviderProtocol),
     # which is what those consumers depend on (wiring/rag_contracts.py).
     embedding_provider: CachingEmbeddingProvider
+    # Loads both models now (blocking; run in a worker thread). Building
+    # the pipeline only constructs them; their weights load on first use
+    # unless this is called (RagRuntime.warm_up(), at startup).
+    warm_up: Callable[[], None]
 
 
 def _rerank_settings() -> tuple[int | None, float]:
@@ -104,6 +109,22 @@ def build_keyword_store() -> PostgresKeywordStore:
     return PostgresKeywordStore(repository_factory=RetrievalRepositories())
 
 
+def _rerank_seconds_left() -> float | None:
+    """
+    The reranker's deadline port: what is left of the chat turn's deadline
+    (core/deadline.py) less turn.answer_reserve_s, so a search stops
+    reranking (or waiting for the model to load) while the answer still
+    fits in the turn. Measured 2026-12-07: waiting until the turn
+    deadline itself for a model still loading left the answer no time.
+    None outside a turn (the retrieval evaluation): no limit.
+    """
+
+    left = remaining_seconds()
+    if left is None:
+        return None
+    return left - current_runtime_config().turn_answer_reserve_s
+
+
 def build_reranker(*, settings: Settings) -> CrossEncoderReranker:
     """
     The cross-encoder as configured for serving, shared with the
@@ -112,9 +133,10 @@ def build_reranker(*, settings: Settings) -> CrossEncoderReranker:
 
     return CrossEncoderReranker(
         passage_chars=settings.llm.rag_rerank_passage_chars,
-        # The chat turn's deadline (core/deadline.py), checked between
-        # batches: juris_rag's deadline port.
-        remaining_seconds=remaining_seconds,
+        # The chat turn's deadline less the answer reserve, checked
+        # between batches and while the model loads: juris_rag's
+        # deadline port.
+        remaining_seconds=_rerank_seconds_left,
     )
 
 
@@ -125,12 +147,14 @@ def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeli
     # RAGIndexer's ingestion embedding, and (via ClientContainer.
     # embedding_provider) the agentic answer evaluator's similarity
     # calls, all from this one construction point.
-    embedding_provider = CachingEmbeddingProvider(
+    embedder = SentenceTransformerEmbeddingProvider(
         # The model and dimension are the backend's (core/embeddings.py).
-        wrapped=SentenceTransformerEmbeddingProvider(
-            model_name=DEFAULT_EMBEDDING_MODEL,
-            dimension=DEFAULT_EMBEDDING_DIMENSION,
-        ),
+        model_name=DEFAULT_EMBEDDING_MODEL,
+        dimension=DEFAULT_EMBEDDING_DIMENSION,
+    )
+    reranker = build_reranker(settings=settings)
+    embedding_provider = CachingEmbeddingProvider(
+        wrapped=embedder,
         cache=cache,
         ttl_seconds=settings.security.CACHE_TTL_SECONDS,
         metrics=metrics,
@@ -141,7 +165,7 @@ def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeli
         embedding_provider=embedding_provider,
         vector_store=vector_store,
         keyword_store=build_keyword_store(),
-        reranker=build_reranker(settings=settings),
+        reranker=reranker,
         rrf_k=settings.llm.rag_rrf_k,
         rerank_candidates=settings.llm.rag_rerank_candidates,
         min_rerank_score=settings.llm.rag_min_rerank_score,
@@ -158,8 +182,13 @@ def build_rag_pipeline(*, settings: Settings, cache: AbstractCache) -> RAGPipeli
         batch_size=settings.llm.rag_chunk_size,
     )
 
+    def warm_up() -> None:
+        embedder.warm_up()
+        reranker.warm_up()
+
     return RAGPipeline(
         hybrid_retriever=hybrid_retriever,
         rag_indexer=rag_indexer,
         embedding_provider=embedding_provider,
+        warm_up=warm_up,
     )

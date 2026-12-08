@@ -117,6 +117,17 @@ REGISTRY: dict[str, SettingSpec] = {
             config_attr="rag_enabled",
         ),
         SettingSpec(
+            key="chat.provisional_stream",
+            value_type="bool",
+            description=(
+                "Stream progress and the PII-redacted draft answer before the final checks; "
+                "a correction event follows if the checks change it."
+            ),
+            section="features",
+            field="CHAT_PROVISIONAL_STREAM",
+            config_attr="chat_provisional_stream",
+        ),
+        SettingSpec(
             key="rag.preload",
             value_type="bool",
             description="Load the embedding and reranker models at startup when RAG is on.",
@@ -225,6 +236,26 @@ REGISTRY: dict[str, SettingSpec] = {
             minimum=1,
             maximum=300,
         ),
+        SettingSpec(
+            key="turn.deadline_s",
+            value_type="float",
+            description="Most seconds one chat turn may take, planning through guardrails.",
+            section="agent_policy",
+            field="TURN_DEADLINE_S",
+            config_attr="turn_deadline_s",
+            minimum=10,
+            maximum=300,
+        ),
+        SettingSpec(
+            key="turn.answer_reserve_s",
+            value_type="float",
+            description="Seconds of the turn planning leaves for the failover plan and the answer.",
+            section="agent_policy",
+            field="TURN_ANSWER_RESERVE_S",
+            config_attr="turn_answer_reserve_s",
+            minimum=0,
+            maximum=120,
+        ),
     )
 }
 
@@ -304,6 +335,11 @@ def validate_combination(values: Mapping[str, Any], *, settings: Settings) -> No
         raise SettingValidationError(
             key="routing.provider",
             message="routing.provider=local needs llm.local.model.",
+        )
+    if values["turn.answer_reserve_s"] >= values["turn.deadline_s"]:
+        raise SettingValidationError(
+            key="turn.answer_reserve_s",
+            message="turn.answer_reserve_s must be less than turn.deadline_s.",
         )
     if not values["rag.enabled"] and not settings.llm.ALLOW_GENERAL_KNOWLEDGE:
         raise SettingValidationError(

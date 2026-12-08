@@ -37,6 +37,10 @@ def create_output_guardrail_service(
     return OutputGuardrailService(
         pii_detector=PresidioPIIDetector(
             spacy_model=settings.guardrails.GUARDRAIL_SPACY_MODEL,
+            # Answers only: public legal and institutional names stay in
+            # the text; personal data is still redacted (config/guardrails.py).
+            entities=settings.guardrails.GUARDRAIL_PII_ENTITIES,
+            allowlist=settings.guardrails.GUARDRAIL_PII_ALLOWLIST,
         ),
         harmful_content_judge=HarmfulContentJudge(
             # The application's shared resolver: no clients of its own.

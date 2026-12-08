@@ -1078,19 +1078,40 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
     chat_service.commit = AsyncMock()
     chat_service.rollback = AsyncMock()
 
-    received = [
-        chunk
-        async for chunk in chat_service.stream_chat(
-            user_id=conversation.user_id,
-            conversation_id=conversation.id,
-            message=TEST_MESSAGE,
-            request_id=request_id,
-        )
-    ]
+    received = []
+    commits_before = []
+    async for chunk in chat_service.stream_chat(
+        user_id=conversation.user_id,
+        conversation_id=conversation.id,
+        message=TEST_MESSAGE,
+        request_id=request_id,
+    ):
+        received.append(chunk)
+        commits_before.append(chat_service.commit.await_count)
 
     # Every chunk reaches the caller, in order -- streaming itself
     # isn't swallowed by the persistence tail.
-    assert received == chunks
+    assert received[:2] == chunks[:2]
+    assert len(received) == 3
+
+    # The final chunk is sent only once the assistant event is committed,
+    # and carries what /chat returns beside the text plus both event ids
+    # (the web client's `complete` contract).
+    final = received[2]
+    assert final.is_final is True
+    assert final.response == response
+    assert commits_before[2] > commits_before[1]
+    assert final.metadata == {
+        "status": "complete",
+        "citations": [],
+        "sources": [],
+        "usage": response.usage.model_dump(mode="json"),
+        "response_metadata": response.metadata.model_dump(mode="json"),
+        "approval": None,
+        "conversation_id": str(conversation.id),
+        "user_event_id": str(user_event.id),
+        "assistant_event_id": str(assistant_event.id),
+    }
 
     mock_conversation_event_service.create.assert_any_await(
         conversation_id=conversation.id,

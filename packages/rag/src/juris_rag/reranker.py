@@ -37,6 +37,7 @@ import threading
 from collections import OrderedDict
 from typing import Any
 
+from juris_rag._model_cache import load_cached_first
 from juris_rag.errors import RerankError
 from juris_rag.models import RetrievalResult
 from juris_rag.ports import RemainingSeconds, no_deadline
@@ -207,7 +208,10 @@ class CrossEncoderReranker(RerankerProtocol):
                     },
                 )
 
-                model = CrossEncoder(self._model_name)
+                model = load_cached_first(
+                    lambda **kwargs: CrossEncoder(self._model_name, **kwargs),
+                    model_name=self._model_name,
+                )
 
                 activation = getattr(model, "activation_fn", None)
                 self._output_is_probability = type(activation).__name__ == "Sigmoid"
@@ -235,6 +239,44 @@ class CrossEncoderReranker(RerankerProtocol):
                 raise RerankError(
                     message=("Failed to load reranker model " f"'{self._model_name}'."),
                 ) from exc
+
+    def warm_up(self) -> None:
+        """
+        Load the model and score one pair now, synchronously (call it
+        in a worker thread). A host warms the reranker at startup so the
+        first search doesn't pay the load (a download on an empty model
+        cache: 4+ minutes on the dev host, 2026-12-06) inside a request.
+        """
+
+        model = self._load()
+        model.predict([("warm up", "warm up")], convert_to_numpy=True)
+
+    async def _loaded_model(self) -> Any:
+        """
+        The model, loading it in a worker thread if needed. While it is
+        not loaded yet the wait is bounded by the request deadline (the
+        remaining_seconds port): past it, RerankError, so HybridRetriever
+        keeps the fused order instead of holding the turn for a model
+        load. The load itself goes on in its thread and serves the next
+        search.
+        """
+
+        if self._model is not None:
+            return self._model
+
+        left = self._remaining_seconds()
+        if left is None:
+            return await asyncio.to_thread(self._load)
+        if left <= 0:
+            raise RerankError(
+                message="Reranking skipped: the model is not loaded and the deadline has passed.",
+            )
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(self._load), timeout=left)
+        except TimeoutError as exc:
+            raise RerankError(
+                message="Reranking skipped: the model did not load before the deadline.",
+            ) from exc
 
     def _normalize_score(
         self,
@@ -402,7 +444,7 @@ class CrossEncoderReranker(RerankerProtocol):
             # "30-40s cold load"), which would otherwise run
             # synchronously on the event loop and block every other
             # concurrent request for its entire duration.
-            model = await asyncio.to_thread(self._load)
+            model = await self._loaded_model()
 
             scores = await self._scores_for(
                 model=model,

@@ -345,7 +345,16 @@ Requires a bearer token. Both endpoints take `multipart/form-data`.
   `unavailable` or `invalid_response`; `Retry-After` as above). After `PLANNER_CIRCUIT_FAILURES`
   (default 2) local failures in a row, plans skip the local model for
   `PLANNER_CIRCUIT_OPEN_S` (default 300 s) and go straight to the
-  failover provider.
+  failover provider. The count is kept per routing mode, so failures
+  under `routing.provider=local` don't affect default routing.
+- **Turn time limit:** one chat turn (planning, the agent's work, answer
+  checks and guardrails) has `turn.deadline_s` seconds (runtime setting,
+  default 60). The local planning call stops early enough to leave
+  `turn.answer_reserve_s` (default 15 s) for the failover plan and the
+  answer, and a search stops reranking with that much left. A turn that
+  still runs out of time ends with `504` `EXECUTION_TIMEOUT` (on
+  `/chat/stream`, a final `error` event whose message says so); nothing
+  from it is saved.
 - **Questions the library doesn't cover:** each agent step retrieves
   first, then asks a judge model whether the passages address the
   question. When nothing relevant is found, the answer is given from
@@ -390,9 +399,11 @@ curl -N \
 
 #### Streaming Response
 
-The `/chat/stream` endpoint returns a `text/event-stream` response. Each
-event is named `message`, except the last, which is named `complete`
-(`is_final: true`).
+The `/chat/stream` endpoint returns a `text/event-stream` response. Events
+are `message` (any number), `correction` (only with `chat.provisional_stream`),
+then one `complete` (`is_final: true`), or one `error`. The event schemas are
+in OpenAPI (`ChatStreamMessageEvent`, `ChatStreamCorrectionEvent`,
+`ChatStreamCompleteEvent`).
 
 Errors found before the stream starts (authentication, rate limits, the
 daily quota, upload limits) are normal error responses. Any error raised
@@ -408,30 +419,67 @@ event: error
 data: {"code":"REQUEST_TOKEN_QUOTA_EXCEEDED","message":"This request needs more than the 100000 tokens one request may use (99100 used, about 2013 more needed). Try a shorter message or fewer attachments.","details":null,"request_id":"6f0e2a4c-9b1d-4e7a-8c3f-2d5b7a9e1c04"}
 ```
 
-Each event's `data` has the following structure:
+`message` events (`is_final: false`), by `metadata.status`:
 
-```json
-{
-  "content": "Article",
-  "is_final": false,
-  "metadata": {}
-}
-```
+| `status` | `content` | `metadata` | Client action |
+|---|---|---|---|
+| `streaming` | a slice of the reviewed answer | `mode: "delta"` | append |
+| `working` | empty | `phase`: `planning`, `answering`, `searching`, `drafting`, `checking`, `revising` | show progress |
+| `provisional` | the whole draft answer, personal data redacted | `mode: "snapshot"` | replace the draft |
 
-Example stream:
+`working` and `provisional` are sent only with the runtime setting
+`chat.provisional_stream` (default off). The draft is sent as soon as the
+agent proposes its answer, before the answer gate (groundedness, relevance)
+and the harmful-content judge, for single-step plans; it is redacted by the
+same PII detector, allowlist and evidence check as the final review.
+
+`correction` (`is_final: false`): the final checks changed the draft
+already sent. `content` replaces everything shown so far (empty while a
+blocked answer is regenerated). `metadata`:
+`{"status": "corrected", "mode": "snapshot", "reason": ...}`, with `reason`
+one of `answer_replaced` (the answer gate or a retry replaced it),
+`redacted` (the full review removed more personal data), `blocked` (the
+refusal replaces it), `no_answer` (the turn ended without an answer),
+`revising` (withdrawn while a new answer is generated). Without a
+correction, the last draft is the final answer.
+
+`complete` is sent after the assistant message is saved. Its `content` is
+empty when the answer already reached the client (slices, or a draft plus
+any correction), else the whole text (a refusal or fallback). `metadata`:
+`status: "complete"`, `citations`, `sources`, `usage`, `response_metadata`,
+`approval`, `conversation_id`, `user_event_id`, `assistant_event_id`.
+What is saved is always the reviewed answer.
+
+Example stream (setting off):
 
 ```text
 event: message
-data: {"content":"Article","is_final":false,"metadata":{}}
+data: {"content":"Article 21 of the Constitution of India states: ","is_final":false,"metadata":{"status":"streaming","mode":"delta"}}
 
 event: message
-data: {"content":" 21","is_final":false,"metadata":{}}
-
-event: message
-data: {"content":" guarantees","is_final":false,"metadata":{}}
+data: {"content":"\u201cNo person shall be deprived of his life or ","is_final":false,"metadata":{"status":"streaming","mode":"delta"}}
 
 event: complete
-data: {"content":".","is_final":true,"metadata":{}}
+data: {"content":"","is_final":true,"metadata":{"status":"complete","citations":[],"sources":[],"usage":{...},"response_metadata":{...},"approval":null,"conversation_id":"conv_...","user_event_id":"evnt_...","assistant_event_id":"evnt_..."}}
+```
+
+With `chat.provisional_stream` on, the gate replacing the draft:
+
+```text
+event: message
+data: {"content":"","is_final":false,"metadata":{"status":"working","phase":"planning"}}
+
+event: message
+data: {"content":"Section 2(1)(ta) defines ...","is_final":false,"metadata":{"status":"provisional","mode":"snapshot"}}
+
+event: message
+data: {"content":"","is_final":false,"metadata":{"status":"working","phase":"checking"}}
+
+event: correction
+data: {"content":"I couldn't verify an answer to this question ...","is_final":false,"metadata":{"status":"corrected","mode":"snapshot","reason":"answer_replaced"}}
+
+event: complete
+data: {"content":"","is_final":true,"metadata":{"status":"complete", ...}}
 ```
 
 ---
@@ -633,7 +681,8 @@ again later." with no `details`; the cause is logged server-side under the
 same request ID. The exceptions are the planning errors written for
 clients: `503` `PLANNING_UNAVAILABLE` and `PLANNING_LOCAL_MODEL_UNAVAILABLE`
 (with `details.retry_after_seconds` and `Retry-After`), `504`
-`PLANNING_TIMEOUT` and `503` `RAG_UNAVAILABLE` keep their messages.
+`PLANNING_TIMEOUT`, `504` `EXECUTION_TIMEOUT` and `503` `RAG_UNAVAILABLE`
+keep their messages.
 
 ### Capabilities
 
@@ -785,7 +834,7 @@ facts already saved from earlier messages in it.
 | `500`  | Internal server error (generic message; quote `error.request_id`) |
 | `502`  | LLM provider error             |
 | `503`  | Planning unavailable: every planner provider failed (`PLANNING_UNAVAILABLE`), or, with `routing.provider=local`, the local planning model did (`PLANNING_LOCAL_MODEL_UNAVAILABLE`); retry after the `Retry-After` header. `RAG_UNAVAILABLE`: RAG is on but its models failed to load |
-| `504`  | LLM provider timeout, or planning didn't finish in time (`PLANNING_TIMEOUT`) |
+| `504`  | LLM provider timeout, planning didn't finish in time (`PLANNING_TIMEOUT`), or the turn ran out of its time limit (`EXECUTION_TIMEOUT`) |
 
 ---
 

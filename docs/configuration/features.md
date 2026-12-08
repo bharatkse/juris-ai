@@ -34,6 +34,7 @@ The registry of keys, their types and validation is
 |---|---|---|---|---|---|
 | `rag.enabled` | `RAG_ENABLED` | bool | `true` | next turn | needs `ALLOW_GENERAL_KNOWLEDGE=true` to be `false` |
 | `rag.preload` | `RAG_PRELOAD` | bool | `true` | **restart** | -- |
+| `chat.provisional_stream` | `CHAT_PROVISIONAL_STREAM` | bool | `false` | next turn | -- |
 | `rag.min_rerank_score` | `rag_min_rerank_score` | float | `0.0` | next search | 0 to 1 |
 | `rag.rerank_max_candidates` | `rag_rerank_candidates` | int | `8` | next search | 1 to 100 |
 | `routing.provider` | `ROUTING_LLM_PROVIDER` | `default` \| `local` | `default` | next request | `local` needs `llm.local.base_url` and `llm.local.model` |
@@ -45,12 +46,21 @@ The registry of keys, their types and validation is
 | `llm.local.keep_alive` | `LLM_LOCAL_KEEP_ALIVE` | duration | `30m` | next call | e.g. `30m`, `1h`, `90s` |
 | `llm.local.think` | `LLM_LOCAL_THINK` | bool | `false` | next call | -- |
 | `planner.timeout_s` | `PLANNER_TIMEOUT_S` | float | `8` | next request | 1 to 300 |
+| `turn.deadline_s` | `TURN_DEADLINE_S` | float | `60` | next turn | 10 to 300 |
+| `turn.answer_reserve_s` | `TURN_ANSWER_RESERVE_S` | float | `15` | next turn | 0 to 120, less than `turn.deadline_s` |
 
 Every write is validated against the whole configuration it would produce;
 a write that breaks a cross-key rule is refused with 422
 `SETTINGS_INVALID_VALUE` and nothing changes. Values are at most 2 KB.
 Secret keys (none of the initial keys is secret; the mechanism is there for
 later ones) are masked in API responses, logs and audit rows.
+
+**Provisional stream** (`chat.provisional_stream`): `/chat/stream` also
+sends progress events and the agent's draft answer, PII-redacted, before the
+answer gate and the harmful-content judge, then a `correction` event if those
+checks change it (event contract: `docs/server/architecture/api.md`). The
+draft can be seen briefly before the harmful-content judge has run; a blocked
+draft is withdrawn by a `correction`. Off: only the reviewed answer streams.
 
 **Answer provider**: agent answers always use the default provider (Groq,
 with the optional `LLM_LOCAL=ollama` failover). There is no per-role
@@ -187,8 +197,30 @@ Database values still win over a profile unless the key is locked.
   imported (`tests/unit/wiring/test_rag_off_imports.py`,
   `tests/smoke/test_rag_off_startup.py`). torch and transformers still are,
   by the PII guardrail (Presidio) in both modes.
-- **Local routing on a CPU host**: `qwen3:8b` takes 25-130 s per plan;
-  raise `planner.timeout_s` accordingly, or use a GPU host.
+- **Local routing on a CPU host**: `qwen3:8b` takes 25-130 s per plan
+  (measured 2026-12-06 on a 4-core laptop CPU: ~26 s for a new
+  conversation, 45-50 s with two earlier turns, mostly generating the
+  plan at ~3.5 tokens/s; Ollama runs one plan at a time, so concurrent
+  turns queue). The planner never uses more than `turn.deadline_s` less
+  `turn.answer_reserve_s` (45 s by default), so with history a local-only
+  plan can run out of time (`503` `PLANNING_LOCAL_MODEL_UNAVAILABLE`).
+  Raise `turn.deadline_s` and `planner.timeout_s` together, set
+  `llm.local.model=qwen3:4b` (plans with history in ~28 s on that CPU, same
+  routing accuracy on the golden routing cases;
+  `docs/debug/local-planner-speed.md`), or use a GPU host. The planner sees
+  only the last `PLANNER_HISTORY_MAX_MESSAGES` (4) messages, each assistant
+  message cut to `PLANNER_HISTORY_ASSISTANT_CHARS` (300); agents get the whole
+  history. With `routing.provider=default`, a `planner.timeout_s` below the
+  local plan time (the code default, 8 s) sends plans to Groq (~1.5 s)
+  and the circuit breaker then skips the local model.
+- **Model warm-up**: with RAG on, the embedding and reranker weights load
+  in the background at startup (log `RAG models warmed up`; from the local
+  model cache, with no network when the models are cached; retried
+  `RAG_WARM_UP_ATTEMPTS` times, `RAG_WARM_UP_RETRY_S` apart), and the API
+  container keeps the Hugging Face cache on the `model_cache` volume, so a
+  recreated container doesn't download them again. A search that starts
+  before the reranker has loaded keeps the fused order once only
+  `turn.answer_reserve_s` of the turn is left, instead of waiting.
 
 ### Runbook
 

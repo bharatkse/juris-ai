@@ -2,7 +2,8 @@
 The RAG pipeline as a runtime-switchable resource (``rag.enabled``).
 
 - RAG on at startup with ``rag.preload`` (the default): the embedding and
-  reranker models are built at startup, as before runtime settings.
+  reranker models are built at startup, as before runtime settings, and
+  their weights loaded in the background (warm_up(), started by main.py).
 - RAG off at startup: nothing is built.
 - Switched on later: the models are built on first use (or right away in
   the background when ``rag.preload``), off the event loop, behind a lock.
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from typing import TYPE_CHECKING, Any, Literal
 
 from adapters.observability.logger import get_logger
@@ -84,6 +86,50 @@ class RagRuntime:
 
         self._pipeline = build_rag_pipeline(settings=self._settings, cache=self._cache)
 
+    async def warm_up(self) -> None:
+        """
+        Load the models' weights now, in a worker thread, so the first
+        search or answer check doesn't load them inside a request (a cold
+        model load or download held a turn for 4+ minutes on 2026-12-06).
+        Nothing to do while the pipeline isn't built. A failure is retried
+        (RAG_WARM_UP_ATTEMPTS, RAG_WARM_UP_RETRY_S apart), then only logged:
+        the models then load on first use, as before.
+        """
+
+        pipeline = self._pipeline
+        if pipeline is None:
+            return
+        attempts = self._settings.features.RAG_WARM_UP_ATTEMPTS
+        started = time.monotonic()
+        for attempt in range(1, attempts + 1):
+            try:
+                await asyncio.to_thread(pipeline.warm_up)
+                break
+            except Exception as exc:
+                last = attempt == attempts
+                log.warning(
+                    "RAG model warm-up failed; the models load on first use."
+                    if last
+                    else "RAG model warm-up failed; retrying.",
+                    extra={
+                        "operation": "rag_warm_up",
+                        "error_type": type(exc).__name__,
+                        "attempt": attempt,
+                        "attempts": attempts,
+                        "duration_seconds": round(time.monotonic() - started, 1),
+                    },
+                )
+                if last:
+                    return
+                await asyncio.sleep(self._settings.features.RAG_WARM_UP_RETRY_S)
+        log.info(
+            "RAG models warmed up.",
+            extra={
+                "operation": "rag_warm_up",
+                "duration_seconds": round(time.monotonic() - started, 1),
+            },
+        )
+
     async def ensure_ready(self) -> RAGPipeline:
         if self._pipeline is not None:
             return self._pipeline
@@ -128,6 +174,7 @@ class RagRuntime:
     async def _build_quietly(self) -> None:
         with contextlib.suppress(RagUnavailableError):
             await self.ensure_ready()
+            await self.warm_up()
 
     def require_enabled(self) -> None:
         if not current_runtime_config().rag_enabled:

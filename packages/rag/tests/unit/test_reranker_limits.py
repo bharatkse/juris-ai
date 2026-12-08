@@ -160,3 +160,52 @@ async def test_the_retriever_caps_candidates_and_passes_the_min_score() -> None:
     kwargs = reranker.rerank.call_args.kwargs
     assert len(kwargs["candidates"]) == 8
     assert kwargs["min_relevance"] == 0.3
+
+
+async def test_a_model_still_loading_is_not_waited_on_past_the_deadline() -> None:
+    """
+    A cold load (a download on an empty model cache) held a chat turn for
+    4+ minutes on 2026-12-06. Past the deadline the search keeps the fused
+    order instead (RerankError; HybridRetriever falls back).
+    """
+
+    model = _Model({"a": 0.9})
+    deadline = time.monotonic() + 0.1
+    reranker = CrossEncoderReranker(remaining_seconds=lambda: deadline - time.monotonic())
+
+    def slow_load() -> _Model:
+        time.sleep(0.5)
+        return _install(reranker, model)
+
+    reranker._load = slow_load  # type: ignore[method-assign]
+
+    started = time.monotonic()
+    with pytest.raises(RerankError, match="did not load before the deadline"):
+        await reranker.rerank(query="q", candidates=[_result("1", "a 1")], top_k=1)
+
+    assert time.monotonic() - started < 0.4
+    assert model.calls == []
+
+
+async def test_without_a_deadline_the_model_load_is_awaited() -> None:
+    model = _Model({"a": 0.9})
+    reranker = CrossEncoderReranker()
+
+    def slow_load() -> _Model:
+        time.sleep(0.05)
+        return _install(reranker, model)
+
+    reranker._load = slow_load  # type: ignore[method-assign]
+
+    results = await reranker.rerank(query="q", candidates=[_result("1", "a 1")], top_k=1)
+
+    assert [result.chunk.id for result in results] == ["1"]
+
+
+async def test_warm_up_loads_the_model_and_scores_one_pair() -> None:
+    model = _Model({"warm": 0.5})
+    reranker = _reranker(model)
+
+    reranker.warm_up()
+
+    assert model.calls == [[("warm up", "warm up")]]

@@ -8,7 +8,7 @@ orchestrator after planning, execution, validation, and aggregation.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -246,3 +246,7 @@ class OrchestratorStreamChunk(BaseModel):
     metadata: dict[str, Any] = Field(
         default_factory=dict,
     )
+    # SSE event name for a non-final chunk. "correction": content replaces
+    # everything shown so far (chat.provisional_stream). A final chunk is
+    # always sent as "complete".
+    event: Literal["message", "correction"] = "message"

@@ -38,6 +38,9 @@ class RuntimeConfig:
     local_keep_alive: str | None = "30m"
     local_think: bool = False
     planner_timeout_s: float = 8.0
+    turn_deadline_s: float = 60.0
+    turn_answer_reserve_s: float = 15.0
+    chat_provisional_stream: bool = False
 
     @property
     def local_routing(self) -> bool:

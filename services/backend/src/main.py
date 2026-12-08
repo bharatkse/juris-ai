@@ -29,7 +29,12 @@ from core.runtime_config import RuntimeConfig
 from core.utils.file_system import ensure_dir
 from wiring.composition import create_ai_orchestrator
 from wiring.factories.agent_policies import seed_default_agent_policies
-from wiring.factories.clients import close_clients, create_clients, warm_up_local_llm
+from wiring.factories.clients import (
+    close_clients,
+    create_clients,
+    warm_up_local_llm,
+    warm_up_token_counter,
+)
 from wiring.factories.roles import seed_default_roles
 from wiring.factories.user_memory import create_memory_extraction_scheduler
 from wiring.runtime_settings import RuntimeSettingsService, listen_dsn_for
@@ -268,6 +273,10 @@ async def lifespan(
             # In the background: startup doesn't wait for a model load
             # (~80 s cold on a CPU host), and a failure only logs.
             local_llm_warm_up = asyncio.create_task(warm_up_local_llm(clients))
+            # Same for the RAG models' weights (built, not loaded, by
+            # create_clients()): a no-op when RAG is off at startup.
+            rag_warm_up = asyncio.create_task(clients.rag_runtime.warm_up())
+            token_counter_warm_up = asyncio.create_task(warm_up_token_counter())
 
             app.state.embedding_provider = clients.embedding_provider
 
@@ -298,9 +307,10 @@ async def lifespan(
                 await memory_extraction_scheduler.shutdown(
                     timeout_seconds=MEMORY_EXTRACTION_SHUTDOWN_TIMEOUT_SECONDS,
                 )
-                local_llm_warm_up.cancel()
-                with suppress(asyncio.CancelledError):
-                    await local_llm_warm_up
+                for warm_up in (local_llm_warm_up, rag_warm_up, token_counter_warm_up):
+                    warm_up.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await warm_up
                 # After the extraction runs that may still use them.
                 await close_clients(clients)
                 await runtime_settings.stop()

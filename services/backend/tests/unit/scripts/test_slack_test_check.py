@@ -1,5 +1,5 @@
 """
-scripts/slack_test_check.py (make slack-test-check): checks the Slack test
+scripts/python/slack_test_check.py (make slack-test-check): checks the Slack test
 bot and channel the live messaging suite uses, with Slack's API mocked.
 """
 
@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl
 import httpx
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "slack_test_check.py"
+SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "python" / "slack_test_check.py"
 TOKEN = "xoxb-1111-2222-SECRETSECRETabcd"
 CHANNEL = "C0123456789"
 
