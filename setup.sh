@@ -900,7 +900,8 @@ cleanup_selected() {
     fi
 
     if contains server "${SELECTED_BUNDLES[@]}"; then
-        down_file "server" "$SERVER_COMPOSE"
+        # The model cache lives in a named volume.
+        down_file "server" "$SERVER_COMPOSE" --volumes
         mark_uninstalled server
     fi
 

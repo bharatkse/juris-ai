@@ -13,7 +13,7 @@ and once in `resume()`.
 |---|---|---|
 | `service.py` | `OutputGuardrailService` | Orchestrates the two checks, returns `GuardrailReviewResult` |
 | `harmful_content.py` | `HarmfulContentJudge` | LLM judge (cached, temperature 0.0, `JUDGE_MODEL`). The reviewed text is placed inside `<response_under_review>` tags (any such tag inside the text is escaped) and the judge is told to treat it only as data. Fails closed: if the judge call raises (provider error, timeout, connection error) or its verdict can't be parsed, the result is harmful with category `judge_unavailable` |
-| `pii.py` | `PresidioPIIDetector` | Presidio + spaCy (`GUARDRAIL_SPACY_MODEL`, default `en_core_web_sm`) with custom `IN_PAN`/`IN_AADHAAR` recognizers; structured IDs always REDACTED; contact/named-entity PII FLAGGED when it appears verbatim in the evidence, else REDACTED |
+| `pii.py` | `PresidioPIIDetector` | Presidio + spaCy (`GUARDRAIL_SPACY_MODEL`, default `en_core_web_sm`) with custom `IN_PAN`/`IN_AADHAAR` recognizers; structured IDs always REDACTED; contact/named-entity PII FLAGGED when it appears verbatim in the evidence, else REDACTED; on answers, person/organization/location detections inside a `GUARDRAIL_PII_ALLOWLIST` match (public legal and institutional names) are kept, and only ORGANIZATION/LOCATION can be dropped from `GUARDRAIL_PII_ENTITIES` |
 | `schemas.py` | `GuardrailActionEnum` (NONE/FLAGGED/REDACTED/BLOCKED), `PIIDetection`, `HarmfulContentResult`, `GuardrailReviewResult` | |
 
 Settings: `config/guardrails.py` (`GUARDRAIL_MAX_REGENERATE_ATTEMPTS=1`,

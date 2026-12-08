@@ -39,6 +39,18 @@ class FeatureSettings(BaseAppSettings):
     # (the behaviour before runtime settings). false: build them on first
     # use. Startup-only.
     RAG_PRELOAD: bool = True
+    # The startup model warm-up (wiring/rag_runtime.py RagRuntime.warm_up)
+    # is tried this many times, RAG_WARM_UP_RETRY_S apart, before the models
+    # are left to load on first use. A container restarted as the host
+    # resumes can start before DNS works (2026-12-08: the warm-up failed and
+    # the first chat turn loaded the models itself).
+    RAG_WARM_UP_ATTEMPTS: int = Field(default=3, ge=1)
+    RAG_WARM_UP_RETRY_S: float = Field(default=20.0, ge=0)
+    # /chat/stream: send progress events, then the answer's PII-redacted
+    # draft as soon as the agent produces it (before the answer gate and
+    # the harmful-content judge), and a `correction` event if those checks
+    # change it. false (default): the reviewed answer only, as before.
+    CHAT_PROVISIONAL_STREAM: bool = False
 
     # Runtime settings (config/runtime_settings.py, system_settings table).
     # Comma-separated registry keys the database may not override, e.g.

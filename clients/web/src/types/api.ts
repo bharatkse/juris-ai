@@ -40,11 +40,7 @@ export interface Conversation {
 export type ConversationRole = "user" | "assistant" | "system" | "tool";
 
 export type ApprovalStatus =
-  | "waiting"
-  | "approved"
-  | "rejected"
-  | "edited"
-  | "expired";
+  "waiting" | "approved" | "rejected" | "edited" | "expired";
 
 export interface ApprovalMetadata {
   approval_id: string;
@@ -142,9 +138,27 @@ export interface ChatResponse {
 }
 
 export interface ChatStreamLifecycleMetadata {
+  /** working (progress), streaming (answer slice), provisional (draft). */
   status: string;
-  phase?: string;
+  phase?: string | null;
+  /** delta: append to the draft; snapshot: replace it. */
+  mode?: "delta" | "snapshot" | null;
   [key: string]: unknown;
+}
+
+export type ChatStreamCorrectionReason =
+  "answer_replaced" | "redacted" | "blocked" | "no_answer" | "revising";
+
+export interface ChatStreamCorrection {
+  /** Replaces everything shown so far (empty while revising). */
+  content: string;
+  is_final: false;
+  metadata: {
+    status: "corrected";
+    mode: "snapshot";
+    reason: string;
+    [key: string]: unknown;
+  };
 }
 
 export interface ChatStreamMessage {

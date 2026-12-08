@@ -15,15 +15,24 @@ Usage (from services/backend/, services on the host):
 
     DB_HOST=localhost REDIS_HOST=localhost \\
     LLM_LOCAL_BASE_URL=http://localhost:11434 \\
-    PYTHONPATH=src poetry run python scripts/bench_planner.py \\
+    PYTHONPATH=src poetry run python scripts/python/bench_planner.py \\
         [--providers groq local] [--start 0] [--count 20] \\
-        [--timeout 180] [--out bench_planner.jsonl] [--report]
+        [--timeout 180] [--out bench_planner.jsonl] [--report] \\
+        [--golden] [--local-model qwen3:4b] [--pause 25]
 
 Each run appends one JSON line per call to --out, so a long local run can
 be split into slices (--start/--count); --report summarizes the file.
 
+--golden runs the labeled routing set (planner_routing_golden.json: Indian
+legal questions, contract work, multi-agent requests, multi-turn follow-ups
+with history, ambiguous, off-corpus and unsupported-tool requests) instead of
+QUESTIONS, and scores each plan's agent set against the label; --report then
+adds routing accuracy per provider and category. --local-model overrides
+LLM_LOCAL_MODEL for this process only (no setting or default changes).
+
 Makes real provider calls: Groq calls count against the API key's quota
-(about 2-3k tokens per plan).
+(about 2-3k tokens per plan). --pause waits between calls, to stay under a
+per-minute token limit (Groq on-demand: 8k TPM, so about 25 s per plan).
 """
 
 from __future__ import annotations
@@ -31,6 +40,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import statistics
 import time
 from pathlib import Path
@@ -45,7 +55,8 @@ from agentic.policy.agent_policy import DatabaseAgentPolicyProvider
 from application.authorization.approval_lifecycle.verifier import ApprovalRecordVerifier
 from config.settings import get_settings
 from core.dto.planning import PlanningRequestDTO
-from core.enums import LLMProviderEnum
+from core.enums import LLMProviderEnum, MessageRoleEnum
+from core.models.conversation import ConversationMessageSchema
 from core.usage import usage_scope
 from wiring.factories.agents import register_agents
 from wiring.factories.clients import create_clients
@@ -77,6 +88,42 @@ QUESTIONS = [
     "What is the weather in Delhi today?",
     "Hi, what can you help me with?",
 ]
+
+
+GOLDEN_PATH = Path(__file__).with_name("planner_routing_golden.json")
+
+
+def load_golden(path: Path = GOLDEN_PATH) -> list[dict[str, Any]]:
+    """The labeled routing cases, as {id, category, message, history, agents, tools}."""
+
+    cases: list[dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))["cases"]
+    return cases
+
+
+def _cases(args: argparse.Namespace) -> list[dict[str, Any]]:
+    if args.golden:
+        cases = load_golden()
+    else:
+        cases = [
+            {"id": f"q{index}", "category": "sample", "message": question}
+            for index, question in enumerate(QUESTIONS)
+        ]
+    return cases[args.start : args.start + args.count]
+
+
+def _history(case: dict[str, Any]) -> tuple[ConversationMessageSchema, ...]:
+    return tuple(
+        ConversationMessageSchema(role=MessageRoleEnum(role), content=content)
+        for role, content in case.get("history", ())
+    )
+
+
+def routing_correct(case: dict[str, Any], agents: list[str]) -> bool | None:
+    """Whether the plan's agent set equals the label; None for an unlabeled case."""
+
+    if "agents" not in case:
+        return None
+    return set(agents) == set(case["agents"])
 
 
 def _registries() -> Any:
@@ -113,7 +160,7 @@ async def _run(args: argparse.Namespace) -> None:
     settings = get_settings()
     resolver = build_llm_resolver(settings=settings)
     validator = ExecutionPlanValidator(max_steps=settings.agent_policy.PLAN_MAX_STEPS)
-    questions = QUESTIONS[args.start : args.start + args.count]
+    cases = _cases(args)
     out = Path(args.out)
     registries = _registries()
 
@@ -122,33 +169,60 @@ async def _run(args: argparse.Namespace) -> None:
         client = resolver.get(provider)
         planner = _planner(client, registries, timeout=args.timeout)
 
-        for offset, question in enumerate(questions):
-            index = args.start + offset
+        for index, case in enumerate(cases):
+            if index and args.pause:
+                await asyncio.sleep(args.pause)
+
             record: dict[str, Any] = {
                 "provider": provider.value,
                 "model": client.model,
-                "index": index,
-                "question": question,
+                "id": case["id"],
+                "category": case["category"],
+                "question": case["message"],
+                "history_messages": len(case.get("history", ())),
             }
             started = time.monotonic()
+            meter = None
 
             try:
                 with usage_scope() as meter:
                     plan = await planner.generate(
-                        request=PlanningRequestDTO(message=question, history=(), user_memory=()),
+                        request=PlanningRequestDTO(
+                            message=case["message"],
+                            history=_history(case),
+                            user_memory=(),
+                        ),
                     )
                 validator.validate(plan)
-                record.update(ok=True, steps=len(plan.steps), intent=str(plan.intent))
+                agents = sorted({str(step.agent) for step in plan.steps})
+                record.update(
+                    ok=True,
+                    steps=len(plan.steps),
+                    intent=str(plan.intent),
+                    agents=agents,
+                    expected=case.get("agents"),
+                    correct=routing_correct(case, agents),
+                )
             except Exception as exc:
-                record.update(ok=False, error=type(exc).__name__, detail=str(exc)[:200])
+                record.update(
+                    ok=False,
+                    error=type(exc).__name__,
+                    detail=str(exc)[:200],
+                    expected=case.get("agents"),
+                    correct=False if "agents" in case else None,
+                )
             finally:
                 record["seconds"] = round(time.monotonic() - started, 2)
 
-            record["tokens"] = meter.total_tokens
+            record["tokens"] = meter.total_tokens if meter is not None else 0
             print(json.dumps(record), flush=True)
 
             with out.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record) + "\n")
+
+
+def _percentile(sorted_values: list[float], fraction: float) -> float:
+    return sorted_values[min(len(sorted_values) - 1, round(fraction * (len(sorted_values) - 1)))]
 
 
 def _report(path: Path) -> None:
@@ -158,36 +232,79 @@ def _report(path: Path) -> None:
     for row in rows:
         by_provider.setdefault(f"{row['provider']} ({row['model']})", []).append(row)
 
-    print("| Provider | Calls | Valid plans | p50 s | p95 s | max s | mean tokens | Errors |")
-    print("|---|---|---|---|---|---|---|---|")
+    print(
+        "| Provider | Calls | Valid plans | Routing correct | p50 s | p95 s | max s | mean tokens | Errors |"
+    )
+    print("|---|---|---|---|---|---|---|---|---|")
 
     for name, results in by_provider.items():
         seconds = sorted(row["seconds"] for row in results)
         ok = sum(1 for row in results if row["ok"])
-        p95 = seconds[min(len(seconds) - 1, round(0.95 * (len(seconds) - 1)))]
+        labeled = [row for row in results if row.get("correct") is not None]
+        correct = sum(1 for row in labeled if row["correct"])
         errors: dict[str, int] = {}
         for row in results:
             if not row["ok"]:
                 errors[row["error"]] = errors.get(row["error"], 0) + 1
         tokens = [row["tokens"] for row in results if row["tokens"]]
+        routing = (
+            f"{correct}/{len(labeled)} ({100 * correct / len(labeled):.0f}%)" if labeled else "-"
+        )
 
         print(
             f"| {name} | {len(results)} | {ok}/{len(results)} ({100 * ok / len(results):.0f}%) "
-            f"| {statistics.median(seconds):.1f} | {p95:.1f} | {seconds[-1]:.1f} "
-            f"| {statistics.mean(tokens) if tokens else 0:.0f} "
+            f"| {routing} | {statistics.median(seconds):.1f} | {_percentile(seconds, 0.95):.1f} "
+            f"| {seconds[-1]:.1f} | {statistics.mean(tokens) if tokens else 0:.0f} "
             f"| {', '.join(f'{k} x{v}' for k, v in errors.items()) or '-'} |"
         )
+
+    labeled_rows = [row for row in rows if row.get("correct") is not None]
+    if not labeled_rows:
+        return
+
+    categories = sorted({row["category"] for row in labeled_rows})
+    print()
+    print("| Provider | " + " | ".join(categories) + " |")
+    print("|---|" + "---|" * len(categories))
+    for name, results in by_provider.items():
+        cells = []
+        for category in categories:
+            in_category = [
+                row
+                for row in results
+                if row["category"] == category and row.get("correct") is not None
+            ]
+            right = sum(1 for row in in_category if row["correct"])
+            cells.append(f"{right}/{len(in_category)}" if in_category else "-")
+        print(f"| {name} | " + " | ".join(cells) + " |")
+
+    print()
+    print("Misses:")
+    for name, results in by_provider.items():
+        for row in results:
+            if row.get("correct") is False:
+                got = row.get("agents") or row.get("error")
+                print(f"- {name} {row['id']}: expected {row['expected']}, got {got}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--providers", nargs="+", default=["groq", "local"])
     parser.add_argument("--start", type=int, default=0)
-    parser.add_argument("--count", type=int, default=len(QUESTIONS))
+    parser.add_argument("--count", type=int, default=1000)
     parser.add_argument("--timeout", type=float, default=180.0)
     parser.add_argument("--out", default="bench_planner.jsonl")
     parser.add_argument("--report", action="store_true", help="Summarize --out and exit.")
+    parser.add_argument("--golden", action="store_true", help="Run the labeled routing set.")
+    parser.add_argument("--pause", type=float, default=0.0, help="Seconds between calls.")
+    parser.add_argument("--local-model", help="LLM_LOCAL_MODEL for this run only, e.g. qwen3:4b.")
     args = parser.parse_args()
+
+    if args.local_model:
+        # This process only; nothing is persisted. Imports may already have
+        # cached the settings, so drop the cache before the run reads them.
+        os.environ["LLM_LOCAL_MODEL"] = args.local_model
+        get_settings.cache_clear()
 
     if args.report:
         _report(Path(args.out))

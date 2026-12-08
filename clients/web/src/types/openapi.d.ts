@@ -628,6 +628,109 @@ export interface components {
             success?: boolean;
             data?: components["schemas"]["TestLocalLLMResponse"];
         };
+        /** @description `message` event. */
+        ChatStreamMessageEvent: {
+            content: string;
+            /**
+             * @default false
+             * @enum {boolean}
+             */
+            is_final: false;
+            metadata: components["schemas"]["ChatStreamMessageMetadata"];
+        };
+        /**
+         * @description status: "working" (progress, empty content, with phase), "streaming"
+         *     (a slice of the reviewed answer, mode "delta": append), "provisional"
+         *     (the PII-redacted draft before the final checks, mode "snapshot":
+         *     replaces any earlier draft; chat.provisional_stream only).
+         */
+        ChatStreamMessageMetadata: {
+            /** @enum {string} */
+            status: "working" | "streaming" | "provisional";
+            phase?: string | null;
+            /** @enum {string|null} */
+            mode?: "delta" | "snapshot" | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * @description `correction` event (chat.provisional_stream only): the final checks
+         *     changed the draft already sent. ``content`` replaces everything shown
+         *     so far (empty for reason "revising": the draft is withdrawn while a
+         *     new answer is generated).
+         */
+        ChatStreamCorrectionEvent: {
+            content: string;
+            /**
+             * @default false
+             * @enum {boolean}
+             */
+            is_final: false;
+            metadata: components["schemas"]["ChatStreamCorrectionMetadata"];
+        };
+        ChatStreamCorrectionMetadata: {
+            /**
+             * @default corrected
+             * @enum {string}
+             */
+            status: "corrected";
+            /**
+             * @default snapshot
+             * @enum {string}
+             */
+            mode: "snapshot";
+            /** @enum {string} */
+            reason: "answer_replaced" | "redacted" | "blocked" | "no_answer" | "revising";
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * @description `complete` event, sent once the assistant event is committed. Its
+         *     ``content`` is empty when the answer was streamed (slices, or a draft
+         *     plus any correction), else the whole text (a refusal or fallback).
+         */
+        ChatStreamCompleteEvent: {
+            content: string;
+            /**
+             * @default true
+             * @enum {boolean}
+             */
+            is_final: true;
+            metadata: components["schemas"]["ChatStreamCompleteMetadata"];
+        };
+        ChatStreamCompleteMetadata: {
+            /**
+             * @default complete
+             * @enum {string}
+             */
+            status: "complete";
+            citations?: components["schemas"]["Citation"][];
+            sources?: components["schemas"]["Source"][];
+            usage: components["schemas"]["Usage"];
+            response_metadata: components["schemas"]["ResponseMetadata"];
+            approval?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description conv identifier. */
+            conversation_id: string;
+            /** @description evnt identifier. */
+            user_event_id: string;
+            /** @description evnt identifier. */
+            assistant_event_id: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description Execution metadata. */
+        ResponseMetadata: {
+            agents?: string[];
+            workflow?: string | null;
+            termination_reason?: string | null;
+            groundedness?: number | null;
+            relevance?: number | null;
+            answer_basis?: string | null;
+            /** @default true */
+            answered: boolean;
+        };
     };
     responses: never;
     parameters: never;
@@ -976,13 +1079,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description SSE */
+            /** @description Server-sent events: `message` (progress, answer slices, or a provisional draft), `correction` (replaces the draft), then one `complete`; or one `error` once the stream has started. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/event-stream": string;
+                    "text/event-stream": components["schemas"]["ChatStreamMessageEvent"] | components["schemas"]["ChatStreamCorrectionEvent"] | components["schemas"]["ChatStreamCompleteEvent"];
                 };
             };
         };

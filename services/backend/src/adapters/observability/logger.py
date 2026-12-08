@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from opentelemetry import trace
+
 
 class _JsonFormatter(logging.Formatter):
     """Emit each log record as a single JSON line."""
@@ -27,6 +29,13 @@ class _JsonFormatter(logging.Formatter):
             "line": record.lineno,
             "message": record.getMessage(),
         }
+
+        # The request's trace, so every line of one turn (LLM calls,
+        # retries, retrieval) can be found together, and in Tempo; most
+        # lines carry no request id of their own.
+        span_context = trace.get_current_span().get_span_context()
+        if span_context.is_valid:
+            payload["trace_id"] = format(span_context.trace_id, "032x")
 
         # Exception info
         if record.exc_info:

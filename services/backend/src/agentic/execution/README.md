@@ -37,8 +37,10 @@ graph node) — this file is the layer in between.
 
 - `execute()` — runs the plan; returns one `ExecutionResultSchema`.
   Used by both `AIOrchestrator.handle()` and `stream()` (streaming
-  slices the reviewed answer in the orchestrator; nothing streams from
-  the graph). Files attached to the chat message are parsed here, once,
+  slices the reviewed answer in the orchestrator; with
+  `chat.provisional_stream`, the agent runtime publishes its draft and
+  progress through `core/stream_events.py`, and the orchestrator forwards
+  them while `execute()` runs). Files attached to the chat message are parsed here, once,
   into the graph's initial `reasoning_context` (`attachments.py`), so
   every step starts from them and the checkpoint keeps them for
   `resume()`. A file that can't be used (unsupported, unreadable, or
@@ -61,7 +63,7 @@ flowchart TD
     ORCH[AIOrchestrator] --> EXEC["Executor.execute() /<br/>resume()"]
     EXEC --> SESSION["ExecutionSession<br/>(session.py, request-scoped)"]
     SESSION --> ASSEMBLE["ExecutionStateAssembler<br/>builds initial ExecutionGraphState"]
-    SESSION --> FACTORY["ExecutionGraphFactory.create()<br/>(graph/factory.py)<br/>run under wait_for + deadline_within(300 s)"]
+    SESSION --> FACTORY["ExecutionGraphFactory.create()<br/>(graph/factory.py)<br/>run under wait_for + deadline_within(what is left<br/>of turn.deadline_s, at most 300 s);<br/>out of time: EXECUTION_TIMEOUT (504)"]
     FACTORY --> BUILDER["ExecutionGraphBuilder.build()+compile()<br/>(graph/builder.py)<br/>topology = plan.steps[*].depends_on"]
     BUILDER --> GRAPH["Compiled LangGraph<br/>(Postgres checkpointer attached)"]
     GRAPH -->|per step, once dependencies COMPLETED| NODE["AgentExecutionNode.__call__()<br/>(graph/nodes.py)"]

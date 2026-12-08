@@ -105,6 +105,15 @@ COPY --from=builder \
     /juris_api/.venv \
     /juris_api/.venv
 
+# The token counter's encoding (cl100k_base), fetched now so it ships in
+# the image: tiktoken otherwise downloads it on the first count, inside a
+# chat turn and on the event loop, and a recreated container had no copy
+# (on 2026-12-07 a failed DNS lookup for it ended a turn with a 500).
+ENV TIKTOKEN_CACHE_DIR=/juris_api/.cache/tiktoken
+RUN mkdir -p "$TIKTOKEN_CACHE_DIR" \
+    && /juris_api/.venv/bin/python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')" \
+    && chown -R appuser:appuser /juris_api/.cache
+
 # Copy project definition files.
 COPY --chown=appuser:appuser services/backend/pyproject.toml services/backend/poetry.lock* ./
 

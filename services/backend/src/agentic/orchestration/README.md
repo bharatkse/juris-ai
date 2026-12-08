@@ -16,7 +16,7 @@ LangGraph graph whose nodes drive `agents/runtime/`.
 | Method | Called by | What differs |
 |---|---|---|
 | `handle(request, action_workflow_service)` | `ChatService.chat()` | Non-streaming; returns one `OrchestratorResponse` |
-| `stream(request, action_workflow_service)` | `ChatService.stream_chat()` | Same lifecycle and `Executor.execute()`; nothing is sent until the guardrail verdict, then the reviewed text is streamed in slices |
+| `stream(request, action_workflow_service)` | `ChatService.stream_chat()` | Same lifecycle and `Executor.execute()`; nothing is sent until the guardrail verdict, then the reviewed text is streamed in slices (with `chat.provisional_stream`: progress, the PII-redacted draft, and a correction if the checks change it) |
 | `resume(...)` | `HitlResumeService` after an approval decision | `Executor.resume()` with the already-run tool result; single guardrail pass, no regenerate loop |
 | `run_approved_tool(...)` | `HitlResumeService`, before `resume()` | Delegates to `Executor.run_approved_tool()` (runs the approved gated call with its approval token) |
 
@@ -85,6 +85,14 @@ replaced with the refusal; the request itself doesn't fail.
   `is_final=True` chunk carries the `OrchestratorResponse`. The streamed
   text is exactly what was reviewed and what `ChatService` persists.
 - BLOCKED: one `is_final=True` chunk carries the refusal.
+- `chat.provisional_stream` on (`provisional.py`): progress chunks
+  (`status: working`, `phase`); `execute()` runs as a task while the
+  agent runtime's draft (published through `core/stream_events.py` from
+  `_gate_final`) is PII-redacted (`OutputGuardrailService.redact_pii()`)
+  and sent as `status: provisional` (single-step plans only). At the end,
+  if the reviewed text differs from the draft, one `event="correction"`
+  chunk replaces it (`reason`: `answer_replaced`, `redacted`, `blocked`,
+  `no_answer`; `revising` withdraws a draft before a regenerate attempt).
 
 ## Notes
 

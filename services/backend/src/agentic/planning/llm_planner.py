@@ -35,7 +35,7 @@ DEFAULT_PLANNER_TIMEOUT_SECONDS = 45.0
 
 # Don't start the failover call with less than this left of the request's
 # deadline: Groq answers a plan in ~1 s, 12-14 s when its per-minute token
-# limit is reached (scripts/bench_planner.py, 2026-09-30).
+# limit is reached (scripts/python/bench_planner.py, 2026-09-30).
 DEFAULT_MIN_FALLBACK_SECONDS = 5.0
 
 # Default for settings.llm.PLANNER_UNAVAILABLE_RETRY_AFTER_S.
@@ -49,14 +49,30 @@ class PlannerRouting:
     local_only -- no failover, failures are LocalRoutingUnavailableError;
     use_fallback -- ask the failover client when the local call fails;
     timeout_seconds -- the local call's limit (planner.timeout_s);
+    answer_reserve_seconds -- what the local call must leave of the
+    request's deadline for the failover plan and the answer
+    (turn.answer_reserve_s);
     budget_model -- fit the prompt to this model's budget (local routing).
     """
 
     local_only: bool
     use_fallback: bool
     timeout_seconds: float
+    answer_reserve_seconds: float = 0.0
     budget_model: str | None = None
     base_url: str | None = None
+
+
+@dataclass(slots=True)
+class _BreakerState:
+    """Consecutive local-model failures, and until when the circuit is open."""
+
+    failures: int = 0
+    open_until: float = 0.0
+
+
+def _routing_mode(routing: PlannerRouting) -> str:
+    return "local_only" if routing.local_only else "default"
 
 
 class LLMPlanGenerator:
@@ -103,8 +119,13 @@ class LLMPlanGenerator:
         self._circuit_failures = circuit_failures
         self._circuit_open_seconds = circuit_open_seconds
         self._clock = clock
-        self._primary_failures = 0
-        self._circuit_open_until = 0.0
+        # One breaker per (local model's provider, routing mode): a slow
+        # local-only turn (routing.provider=local, no failover) must not
+        # open the breaker default-mode turns consult and send them all to
+        # the failover provider (2026-12-07: local-only timeouts with
+        # history opened it, and five concurrent default turns then all
+        # planned on Groq and hit its tokens-per-minute limit).
+        self._breakers: dict[tuple[str, str], _BreakerState] = {}
 
         self._llm = llm_client
         # ROUTING_LLM_PROVIDER=local without LOCAL_ROUTING_FALLBACK_TO_REMOTE
@@ -220,15 +241,27 @@ class LLMPlanGenerator:
         failover client: a timeout is 504, a client error 503.
         """
 
-        timeout = self._bounded(routing.timeout_seconds)
         fallback = self._fallback_llm if routing.use_fallback and not routing.local_only else None
+        # The local call leaves the answer's reserve and, when a failover
+        # may follow, min_fallback_seconds for it: planning fits in
+        # turn.deadline_s less turn.answer_reserve_s (2026-12-07: a 45 s
+        # local timeout plus the failover plan left the answer ~14 s and
+        # one Groq 429 wait ran the turn out of time).
+        timeout = self._bounded(
+            routing.timeout_seconds,
+            reserve_seconds=routing.answer_reserve_seconds
+            + (self._min_fallback_seconds if fallback is not None else 0.0),
+        )
 
-        if fallback is not None and self._circuit_open():
+        breaker = self._breaker(routing)
+
+        if fallback is not None and self._circuit_open(breaker):
             log.info(
                 "Planner skips the local model: its circuit is open.",
                 extra={
                     "operation": "generate_plan",
-                    "open_for_seconds": round(self._circuit_open_until - self._clock(), 1),
+                    "routing_mode": _routing_mode(routing),
+                    "open_for_seconds": round(breaker.open_until - self._clock(), 1),
                 },
             )
             return await self._generate_on_fallback(
@@ -243,7 +276,7 @@ class LLMPlanGenerator:
         try:
             response = await self._generate_bounded(self._llm, llm_request, timeout)
         except (TimeoutError, ClientError) as exc:
-            self._record_primary_failure()
+            self._record_primary_failure(breaker, routing)
             if fallback is None:
                 if routing.local_only:
                     raise self._local_routing_unavailable(exc, timeout, routing) from exc
@@ -268,7 +301,7 @@ class LLMPlanGenerator:
                 primary_timed_out=isinstance(exc, TimeoutError),
             )
 
-        self._primary_failures = 0
+        breaker.failures = 0
         return response
 
     def _local_routing_unavailable(
@@ -301,20 +334,28 @@ class LLMPlanGenerator:
             retry_after_seconds=self._unavailable_retry_after_seconds,
         )
 
-    def _circuit_open(self) -> bool:
-        return self._circuit_failures is not None and self._clock() < self._circuit_open_until
+    def _breaker(self, routing: PlannerRouting) -> _BreakerState:
+        key = (self._llm.provider, _routing_mode(routing))
+        breaker = self._breakers.get(key)
+        if breaker is None:
+            breaker = self._breakers[key] = _BreakerState()
+        return breaker
 
-    def _record_primary_failure(self) -> None:
+    def _circuit_open(self, breaker: _BreakerState) -> bool:
+        return self._circuit_failures is not None and self._clock() < breaker.open_until
+
+    def _record_primary_failure(self, breaker: _BreakerState, routing: PlannerRouting) -> None:
         if self._circuit_failures is None:
             return
-        self._primary_failures += 1
-        if self._primary_failures >= self._circuit_failures:
-            self._circuit_open_until = self._clock() + self._circuit_open_seconds
-            self._primary_failures = 0
+        breaker.failures += 1
+        if breaker.failures >= self._circuit_failures:
+            breaker.open_until = self._clock() + self._circuit_open_seconds
+            breaker.failures = 0
             log.warning(
                 "Planner local-model circuit opened.",
                 extra={
                     "operation": "generate_plan",
+                    "routing_mode": _routing_mode(routing),
                     "open_seconds": self._circuit_open_seconds,
                 },
             )
@@ -332,9 +373,9 @@ class LLMPlanGenerator:
         """The failover half of _generate_within_timeout()."""
 
         primary = self._llm.provider
-        budget = self._bounded(routing.timeout_seconds, request_deadline_only=True)
+        left = self._bounded(routing.timeout_seconds, request_deadline_only=True)
 
-        if budget < self._min_fallback_seconds:
+        if left < self._min_fallback_seconds:
             metrics.record_llm_failover(
                 primary=primary,
                 fallback=fallback.provider,
@@ -346,10 +387,14 @@ class LLMPlanGenerator:
                 extra={
                     "operation": "generate_plan",
                     "reason": reason,
-                    "remaining_seconds": round(budget, 1),
+                    "remaining_seconds": round(left, 1),
                 },
             )
             raise PlanningTimeoutError(timeout_seconds=primary_timeout)
+
+        # What is left less the answer's reserve, but never less than
+        # min_fallback_seconds (the local call stopped early enough for it).
+        budget = max(left - routing.answer_reserve_seconds, self._min_fallback_seconds)
 
         metrics.record_llm_failover(
             primary=primary,
@@ -391,17 +436,29 @@ class LLMPlanGenerator:
                 ) from exc
             raise PlanningTimeoutError(timeout_seconds=primary_timeout + budget) from exc
 
-    def _bounded(self, seconds: float, *, request_deadline_only: bool = False) -> float:
+    def _bounded(
+        self,
+        seconds: float,
+        *,
+        request_deadline_only: bool = False,
+        reserve_seconds: float = 0.0,
+    ) -> float:
         """
         seconds, or what is left of the request's deadline if that is
         sooner. With request_deadline_only, what is left of the deadline
-        (seconds only when there is none).
+        (seconds only when there is none). reserve_seconds is kept back
+        from the deadline: the local call stops early enough for the
+        failover plan and the answer to fit in the turn (measured
+        2026-12-06: a CPU-host plan with history took 45-50 s of a 60 s
+        turn and left the answer no time).
         """
 
         remaining = remaining_seconds()
 
         if remaining is None:
             return seconds
+
+        remaining -= reserve_seconds
 
         return max(remaining if request_deadline_only else min(seconds, remaining), 0.0)
 

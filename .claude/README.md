@@ -24,6 +24,7 @@ venv (`make poetry-install`) for ruff and the test run.
 |---|---|---|---|
 | PreToolUse | `Bash` | `hooks/block-rm.py` | Denies `rm` with recursive + force flags |
 | PreToolUse | `Bash` | `hooks/guard-git-index.py` | Denies `git add` in any form; asks for `git mv`, `git rm` (not `--cached`), `git stash pop/apply` |
+| PreToolUse | `Bash` | `hooks/guard-destructive-db.py` | Denies destructive SQL against a non-`*_test` database, `dropdb`, `docker volume rm/prune`, `docker compose down -v`; asks for `setup.sh --uninstall/--cleanup`, `make alembic-downgrade` |
 | PreToolUse | `Edit\|MultiEdit\|Write` | `hooks/block-env-and-revision-edits.sh` | Blocks edits to `.env*` and `migrations/versions/` paths |
 | PostToolUse | `Edit\|MultiEdit\|Write` | `hooks/ruff-fix-on-edit.sh` | ruff fix + format on edited `.py` files |
 | UserPromptSubmit | — | `hooks/report-staged-changes.py --event user-prompt` | Reports staged-set changes made between turns (IDE, terminal) |
@@ -74,6 +75,34 @@ decides on the subcommand:
 `settings.json` also carries the literal forms as static rules (`ask`:
 `git mv`, `git stash pop`, `git stash apply`; `deny`: `git -C * add *`) so
 they show in `/permissions`; the hook is what enforces the rest.
+
+### guard-destructive-db.py — dev data
+Added after a test cleanup deleted the dev `compliance_log`
+(`docs/debug/2026-12-07-compliance-log-data-loss.md`); the dev database has
+no backup.
+
+- deny: `DELETE FROM`, `TRUNCATE`, `DROP TABLE/DATABASE/SCHEMA/...`,
+  `ALTER TABLE ... DISABLE TRIGGER` in a command that talks to Postgres
+  (`psql`, `docker exec juris_ai_postgres`, `make db-query`, a Python
+  asyncpg/psycopg/sqlalchemy one-liner), unless every database the command
+  names ends in `_test`; `dropdb` likewise.
+- deny: `docker volume rm`/`prune`, `docker system prune --volumes`,
+  `docker compose ... down -v/--volumes`.
+- ask: `./setup.sh --uninstall`/`--cleanup`, `make alembic-downgrade`.
+- Heredoc bodies are inspected (for `psql <<SQL` the body is what runs),
+  unlike guard-git-index.py. The check reads the whole command text, so a
+  command that only mentions such SQL next to a Postgres client name (a
+  heredoc editing a doc, say) is denied too; use the Edit tool or a file.
+- It can't see SQL that test code sends; `services/backend/tests/db_guard.py`
+  covers that (test runs touch only `*_test` databases).
+- Independent of guard-git-index.py: each returns its own decision and the
+  strictest wins. Fails towards a human: a parser exception returns `ask`.
+
+`settings.json` carries the literal forms as static rules too (`deny`:
+`docker volume rm/prune`, `dropdb`, `docker compose down -v/--volumes`;
+`ask`: `psql`, `docker exec [-i] juris_ai_postgres`, `make alembic-downgrade`,
+`./setup.sh --uninstall/--cleanup`). Commands you run in your own terminal
+aren't affected.
 
 ### report-staged-changes.py — staged-set drift report
 Snapshots the index (`git diff --cached --raw`: path, status, staged blob)
@@ -171,7 +200,8 @@ make test-root TARGET=test_block_rm.py          # just the hook tests
 ```
 
 `tests/test_guard_git_index.py` and `tests/test_staged_check.py` cover the
-git-index hooks (the latter against throwaway repos).
+git-index hooks (the latter against throwaway repos);
+`tests/test_guard_destructive_db.py` covers guard-destructive-db.py.
 
 The other hooks have no automated tests yet; check them by hand (edit a
 `.py` file with a lint error, try writing `test.env`, end a turn and read

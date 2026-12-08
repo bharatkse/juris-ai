@@ -8,7 +8,7 @@ import asyncio
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from adapters.observability.logger import get_logger
 from api.dependencies.auth import get_current_user
@@ -21,6 +21,7 @@ from api.schemas.chat import (
     AIResponse,
     ChatRequest,
     ChatResponse,
+    ChatStreamEvent,
     ChatStreamResponse,
     ConversationEventResponse,
 )
@@ -102,12 +103,33 @@ async def chat(
     )
 
 
+class _EventStreamDoc(JSONResponse):
+    """
+    OpenAPI only: documents the route's body as text/event-stream whose
+    events are ChatStreamEvent. The route returns its own StreamingResponse,
+    so this class is never instantiated; a JSONResponse subclass keeps
+    FastAPI from adding a conflicting `type: string` to the schema.
+    """
+
+    media_type = "text/event-stream"
+
+
 @router.post(
     "/stream",
     response_model=None,
-    response_class=StreamingResponse,
+    response_class=_EventStreamDoc,
     summary="Stream chat response",
     status_code=status.HTTP_200_OK,
+    responses={
+        status.HTTP_200_OK: {
+            "model": ChatStreamEvent,
+            "description": (
+                "Server-sent events: `message` (progress, answer slices, or a provisional "
+                "draft), `correction` (replaces the draft), then one `complete`; or one "
+                "`error` once the stream has started."
+            ),
+        },
+    },
 )
 async def stream_chat(
     http_request: Request,
@@ -163,7 +185,7 @@ async def stream_chat(
                         is_final=chunk.is_final,
                         metadata=chunk.metadata,
                     ),
-                    event_name=("complete" if chunk.is_final else "message"),
+                    event_name=("complete" if chunk.is_final else chunk.event),
                 )
 
         except AppError as exc:

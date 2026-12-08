@@ -103,8 +103,9 @@ def create_ai_orchestrator(
             llm_resolver=clients.llm_resolver,
         ),
         compliance_log=compliance_log,
-        # The whole request (planning included) gets the graph's time
-        # budget; the graph runs in what is left (review R18).
+        # The whole request (planning included) gets turn.deadline_s
+        # (runtime settings), capped by the graph's time budget; the graph
+        # runs in what is left (review R18).
         request_timeout_seconds=ExecutionTimeoutPolicy().timeout_seconds,
         runtime_config=runtime_config,
     )

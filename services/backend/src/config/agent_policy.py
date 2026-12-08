@@ -36,6 +36,23 @@ class AgentPolicySettings(BaseAppSettings):
     # Default: agentic/planning/validator.py::DEFAULT_MAX_PLAN_STEPS.
     PLAN_MAX_STEPS: int = Field(default=6, ge=1)
 
+    # Wall-clock limit for one chat turn, end to end: summarization,
+    # planning, execution, validation, guardrails (core.deadline, opened
+    # by AIOrchestrator.request_deadline()). Runtime setting
+    # turn.deadline_s. The graph's own 300 s timeout
+    # (ExecutionTimeoutPolicy) still bounds a HITL resume, which runs
+    # outside a chat turn.
+    TURN_DEADLINE_S: float = Field(default=60.0, ge=10, le=300)
+
+    # Seconds of the turn deadline planning may not use: the local
+    # planner call is cut off early enough to leave this much for the
+    # failover plan and the answer (runtime setting turn.answer_reserve_s).
+    # Measured 2026-12-06 on the CPU dev host: a warm answer path
+    # (seed retrieval, coverage, one Groq call, answer checks,
+    # guardrails) takes 2-5 s, a Groq plan ~1.5 s; 15 s leaves room for
+    # one 429 retry.
+    TURN_ANSWER_RESERVE_S: float = Field(default=15.0, ge=0, le=120)
+
     # How long a claimed HITL resume may go without progress before a
     # retry may claim it again (application/services/hitl_resume.py).
     # A worker that stopped mid-resume leaves its action EXECUTING; until

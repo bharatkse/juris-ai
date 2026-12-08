@@ -228,3 +228,80 @@ async def test_without_failover_a_local_timeout_is_a_planning_timeout(
 #     assert settings.PLANNER_FAILOVER_PROVIDER == "groq"
 #     assert settings.PLANNER_UNAVAILABLE_RETRY_AFTER_S == 30
 #     assert LLMSettings(PLANNER_FAILOVER_PROVIDER="").PLANNER_FAILOVER_PROVIDER == ""
+
+
+async def test_the_local_call_leaves_the_answer_reserve_of_the_deadline(
+    mock_prompt_builder: Mock, mock_capability_catalog: Mock
+) -> None:
+    """
+    turn.answer_reserve_s: planning (the local call, then the failover)
+    leaves the answer its reserve. Before it, a CPU-host plan with history
+    used the whole planner timeout, the failover took most of the rest, and
+    the answer ran out of time (EXECUTION_TIMEOUT, 2026-12-07).
+    """
+
+    plan = build_execution_plan_response()
+    failover_deadline: list[float] = []
+
+    async def failover(**_kwargs):
+        remaining = llm_planner.remaining_seconds()
+        assert remaining is not None
+        failover_deadline.append(remaining)
+        return plan
+
+    local = _client("local", side_effect=_hang)
+    groq = _client("groq", side_effect=failover)
+    generator = LLMPlanGenerator(
+        llm_client=local,
+        fallback_llm_client=groq,
+        prompt_builder=mock_prompt_builder,
+        capability_catalog=mock_capability_catalog,
+        min_fallback_seconds=0.2,
+        routing=lambda: llm_planner.PlannerRouting(
+            local_only=False,
+            use_fallback=True,
+            timeout_seconds=30,
+            answer_reserve_seconds=1.0,
+        ),
+    )
+
+    started = time.monotonic()
+    with deadline_within(2.0):
+        result = await generator.generate(request=build_planning_request())
+        left_for_answer = llm_planner.remaining_seconds()
+
+    assert result.steps
+    # The local call got 2.0 - 1.0 - 0.2 s, not the 30 s planner timeout...
+    assert time.monotonic() - started < 1.0
+    # ...the failover its minimum, not the answer's reserve...
+    assert 0 < failover_deadline[0] <= 0.25
+    # ...and the answer still has its reserve.
+    assert left_for_answer is not None and left_for_answer > 0.95
+
+
+async def test_with_no_time_beyond_the_reserve_the_local_call_is_not_waited_on(
+    mock_prompt_builder: Mock, mock_capability_catalog: Mock
+) -> None:
+    plan = build_execution_plan_response()
+    local = _client("local", side_effect=_hang)
+    groq = _client("groq", return_value=plan)
+    generator = LLMPlanGenerator(
+        llm_client=local,
+        fallback_llm_client=groq,
+        prompt_builder=mock_prompt_builder,
+        capability_catalog=mock_capability_catalog,
+        min_fallback_seconds=0.1,
+        routing=lambda: llm_planner.PlannerRouting(
+            local_only=False,
+            use_fallback=True,
+            timeout_seconds=30,
+            answer_reserve_seconds=5,
+        ),
+    )
+
+    started = time.monotonic()
+    with deadline_within(2.0):
+        await generator.generate(request=build_planning_request())
+
+    assert time.monotonic() - started < 0.5
+    groq.generate_structured.assert_awaited_once()

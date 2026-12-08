@@ -51,16 +51,18 @@ jobs:
 
     services:
       # Throwaway, job-scoped database; credentials never leave this runner.
+      # Named *_test: tests/db_guard.py refuses to run the suites against
+      # any other database name.
       postgres:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: juris_ai_user
           POSTGRES_PASSWORD: juris_ai_password
-          POSTGRES_DB: juris_ai_db
+          POSTGRES_DB: juris_ai_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd="pg_isready -U juris_ai_user -d juris_ai_db"
+          --health-cmd="pg_isready -U juris_ai_user -d juris_ai_test"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
@@ -82,7 +84,7 @@ jobs:
       DB_PORT: 5432
       DB_USER: juris_ai_user
       DB_PASSWORD: juris_ai_password
-      DB_NAME: juris_ai_db
+      DB_NAME: juris_ai_test
       APP_DB_USER: juris_ai_app
       APP_DB_PASSWORD: juris_ai_app_password
       REDIS_HOST: localhost

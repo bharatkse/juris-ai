@@ -736,12 +736,23 @@ TEST_ENV := DB_HOST=$(TEST_SERVICES_HOST) \
             REDIS_HOST=$(TEST_SERVICES_HOST) \
             LLM_LOCAL_BASE_URL=http://$(TEST_SERVICES_HOST):11434 \
             OTEL_EXPORTER_OTLP_ENDPOINT=http://$(TEST_SERVICES_HOST):4317
-PYTEST := $(TEST_ENV) $(POETRY) run pytest
+# Tests that touch a real database use their own, never the dev one: they
+# write and clean up rows, and a cleanup once deleted the dev audit log
+# (docs/debug/2026-12-07-compliance-log-data-loss.md). `make test-db`
+# creates and migrates it; tests/db_guard.py refuses any database whose
+# name doesn't end in _test.
+TEST_DB_NAME ?= $(shell grep -E '^DB_NAME=' $(SERVER_DIR)/.env 2>/dev/null | tail -n1 | cut -d= -f2)_test
+PYTEST := $(TEST_ENV) DB_NAME=$(TEST_DB_NAME) $(POETRY) run pytest
 
 # Optional path/module selector
 TARGET ?=
 
-test: ## Run all tests, backend and juris_rag [TARGET=<backend path>]
+.PHONY: test-db
+test-db: ## Create/migrate the disposable test database (<DB_NAME>_test) -- idempotent
+	@TEST_DB_NAME=$(TEST_DB_NAME) $(SERVER_DIR)/scripts/bash/setup_test_db.sh >/dev/null
+	@$(IN_SERVER) $(TEST_ENV) DB_NAME=$(TEST_DB_NAME) $(POETRY) run alembic upgrade head
+
+test: test-db ## Run all tests, backend and juris_rag [TARGET=<backend path>]
 	@$(IN_SERVER) $(PYTEST) $(TARGET) -v -s
 	@if [ -z "$(TARGET)" ]; then $(MAKE) --no-print-directory rag-test; fi
 
@@ -781,7 +792,7 @@ test-unit: ## Run unit tests, backend and juris_rag [TARGET=<backend path>]
 		$(PYTEST) "tests/unit/$(TARGET)" -v -s; \
 	fi
 
-test-integration: ## Run integration tests [TARGET=<path>]
+test-integration: test-db ## Run integration tests [TARGET=<path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
 		$(PYTEST) tests/integration -v; \
 	elif [ -e "$(TARGET)" ]; then \
@@ -790,7 +801,7 @@ test-integration: ## Run integration tests [TARGET=<path>]
 		$(PYTEST) "tests/integration/$(TARGET)" -v; \
 	fi
 
-test-e2e: ## Run e2e tests [TARGET=<path>]
+test-e2e: test-db ## Run e2e tests [TARGET=<path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
 		$(PYTEST) tests/e2e -v; \
 	elif [ -e "$(TARGET)" ]; then \
@@ -799,13 +810,13 @@ test-e2e: ## Run e2e tests [TARGET=<path>]
 		$(PYTEST) "tests/e2e/$(TARGET)" -v; \
 	fi
 
-test-live-messaging: ## Live email/Slack send tests (sandbox up first; docs/messaging-live-test.md) [TARGET=<path>]
+test-live-messaging: test-db ## Live email/Slack send tests (sandbox up first; docs/messaging-live-test.md) [TARGET=<path>]
 	@$(IN_SERVER) RUN_LIVE_MESSAGING=1 $(PYTEST) $(if $(TARGET),"$(TARGET)",tests/e2e/live_messaging) -m live_messaging -v
 
 slack-test-check: ## Check the Slack test bot, token and channel (docs/slack-test-workspace-setup.md)
-	@$(IN_SERVER) $(POETRY) run python scripts/slack_test_check.py
+	@$(IN_SERVER) $(POETRY) run python scripts/python/slack_test_check.py
 
-test-smoke: ## Run smoke tests [TARGET=<path>]
+test-smoke: test-db ## Run smoke tests [TARGET=<path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
 		$(PYTEST) tests/smoke -v -s; \
 	elif [ -e "$(TARGET)" ]; then \
@@ -822,17 +833,17 @@ test-cov: ## Run unit tests with coverage [TARGET=<path>]
 	  --cov-report=html \
 	  --cov-report=xml
 
-test-failed: ## Re-run previously failed tests
+test-failed: test-db ## Re-run previously failed tests
 	@$(IN_SERVER) $(PYTEST) --lf -v
 
 # Unit + e2e + smoke with RAG off: the second leg of the CI matrix. Tests
 # marked requires_rag are skipped with "requires RAG_ENABLED=true"; any other
 # test that reaches retrieval, embeddings or the reranker fails.
-test-rag-off: ## Unit, e2e and smoke tests with RAG_ENABLED=false, plus juris_rag's [TARGET=<backend path>]
+test-rag-off: test-db ## Unit, e2e and smoke tests with RAG_ENABLED=false, plus juris_rag's [TARGET=<backend path>]
 	@$(IN_SERVER) RAG_ENABLED=false $(PYTEST) $(if $(TARGET),$(TARGET),tests/unit tests/e2e tests/smoke) -v
 	@if [ -z "$(TARGET)" ]; then RAG_ENABLED=false $(MAKE) --no-print-directory rag-test; fi
 
-test-path: ## Run any test path [TARGET=<path>]
+test-path: test-db ## Run any test path [TARGET=<path>]
 ifndef TARGET
 	$(error Usage: make test-path TARGET=<path>)
 endif

@@ -162,6 +162,7 @@ async def test_lifespan(
 
     clients = MagicMock()
     clients.llm_resolver.aclose = AsyncMock()
+    clients.rag_runtime.warm_up = AsyncMock()
     mock_create_clients.return_value = clients
 
     app = FastAPI()
@@ -173,6 +174,7 @@ async def test_lifespan(
 
     with (
         patch.object(main, "warm_up_local_llm", AsyncMock()) as warm_up,
+        patch.object(main, "warm_up_token_counter", AsyncMock()) as token_warm_up,
         patch.object(main, "RuntimeSettingsService", return_value=runtime_settings) as settings_cls,
         patch.object(main, "log_feature_configuration") as log_features,
     ):
@@ -185,6 +187,10 @@ async def test_lifespan(
     # The planner's local model is warmed up in the background, from the
     # shared clients, without holding up startup.
     warm_up.assert_called_once_with(clients)
+    # So are the RAG models' weights (built, not loaded, by create_clients).
+    clients.rag_runtime.warm_up.assert_called_once_with()
+    # And the token counter's encoding (tiktoken), off the event loop.
+    token_warm_up.assert_called_once_with()
 
     # The shared LLM clients (the judges' too) are closed on shutdown (R17).
     clients.llm_resolver.aclose.assert_awaited_once()

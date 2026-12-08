@@ -4,13 +4,11 @@ import { isChatStreamingEnabled } from "@/config/env";
 import { buildChatFormData, type SendChatInput } from "@/features/chat/api";
 import { AUTH_UNAUTHORIZED_EVENT, apiStream } from "@/lib/api/client";
 import { ApiError, normalizeApiError } from "@/lib/api/errors";
-import {
-  isAbortError,
-  parseSseJson,
-  parseSseStream,
-} from "@/lib/api/sse";
+import { isAbortError, parseSseJson, parseSseStream } from "@/lib/api/sse";
 import type {
   ChatStreamComplete,
+  ChatStreamCorrection,
+  ChatStreamCorrectionReason,
   ChatStreamMessage,
 } from "@/types/api";
 
@@ -62,7 +60,30 @@ const messageSchema = z.object({
   metadata: z
     .object({
       status: z.string(),
-      phase: z.string().optional(),
+      phase: z.string().nullish(),
+      // delta: append; snapshot: replace the draft (a provisional answer).
+      mode: z.enum(["delta", "snapshot"]).nullish(),
+    })
+    .passthrough(),
+});
+
+const correctionReasons = [
+  "answer_replaced",
+  "redacted",
+  "blocked",
+  "no_answer",
+  "revising",
+] as const;
+
+const correctionSchema = z.object({
+  content: z.string(),
+  is_final: z.literal(false),
+  metadata: z
+    .object({
+      status: z.literal("corrected"),
+      mode: z.literal("snapshot"),
+      // Unknown reasons from a newer API still apply the correction.
+      reason: z.string(),
     })
     .passthrough(),
 });
@@ -89,14 +110,37 @@ export interface ChatStreamProgress {
   status: string;
   phase?: string;
   draftContent: string;
+  /** The draft is the answer before the final checks (may still change). */
+  provisional?: boolean;
+  /** Set once the final checks replaced the draft. */
+  correction?: ChatStreamCorrectionReason | "other";
 }
 
 export interface SendChatStreamOptions {
   signal?: AbortSignal;
   onProgress?: (
     progress: ChatStreamProgress,
-    event: ChatStreamMessage,
+    event: ChatStreamMessage | ChatStreamCorrection,
   ) => void;
+}
+
+export function correctionReason(
+  reason: string,
+): ChatStreamCorrectionReason | "other" {
+  return (correctionReasons as readonly string[]).includes(reason)
+    ? (reason as ChatStreamCorrectionReason)
+    : "other";
+}
+
+/** The draft after a `message` event, by its mode. */
+export function applyStreamMessage(
+  current: string,
+  message: Pick<ChatStreamMessage, "content" | "metadata">,
+): string {
+  const mode = message.metadata.mode;
+  if (mode === "snapshot") return message.content || current;
+  if (mode === "delta") return `${current}${message.content}`;
+  return accumulateStreamContent(current, message.content);
 }
 
 export function chatStreamingEnabled(
@@ -176,10 +220,7 @@ export async function sendChatStream(
   const requestId = response.headers.get("x-request-id") ?? undefined;
   if (!response.ok) {
     const payload = await readPayload(response);
-    if (
-      response.status === 401 &&
-      typeof window !== "undefined"
-    ) {
+    if (response.status === 401 && typeof window !== "undefined") {
       window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
     }
     throw new ApiError(
@@ -206,8 +247,10 @@ export async function sendChatStream(
   }
 
   let draftContent = "";
+  let provisional = false;
+  let correction: ChatStreamProgress["correction"];
   for await (const event of parseSseStream(response.body, options.signal)) {
-    if (!["message", "complete", "error"].includes(event.event)) {
+    if (!["message", "correction", "complete", "error"].includes(event.event)) {
       continue;
     }
     const payload = parseSseJson<unknown>(event, requestId);
@@ -219,14 +262,44 @@ export async function sendChatStream(
         "message",
         requestId,
       ) as ChatStreamMessage;
-      draftContent = accumulateStreamContent(draftContent, message.content);
+      draftContent = applyStreamMessage(draftContent, message);
+      if (message.metadata.status === "provisional") {
+        provisional = true;
+        correction = undefined;
+      }
       options.onProgress?.(
         {
           status: message.metadata.status,
-          phase: message.metadata.phase,
+          phase: message.metadata.phase ?? undefined,
           draftContent,
+          provisional,
+          correction,
         },
         message,
+      );
+      continue;
+    }
+
+    if (event.event === "correction") {
+      const corrected = validateEvent(
+        correctionSchema,
+        payload,
+        "correction",
+        requestId,
+      ) as ChatStreamCorrection;
+      // Replace in place (no clearing first): no flicker, no duplicate text.
+      draftContent = corrected.content;
+      correction = correctionReason(corrected.metadata.reason);
+      provisional = false;
+      options.onProgress?.(
+        {
+          status: corrected.metadata.status,
+          phase: correction === "revising" ? "revising" : undefined,
+          draftContent,
+          provisional,
+          correction,
+        },
+        corrected,
       );
       continue;
     }

@@ -57,6 +57,8 @@ def test_unknown_keys_are_rejected() -> None:
         ("llm.local.base_url", None, None),
         ("llm.local.keep_alive", "45m", "45m"),
         ("planner.timeout_s", 120, 120.0),
+        ("turn.deadline_s", 90, 90.0),
+        ("turn.answer_reserve_s", 0, 0.0),
     ],
 )
 def test_valid_values_are_coerced(key: str, value: object, expected: object) -> None:
@@ -79,6 +81,9 @@ def test_valid_values_are_coerced(key: str, value: object, expected: object) -> 
         ("llm.local.keep_alive", "forever", "duration"),
         ("llm.local.num_ctx", 1024, "at least 2048"),
         ("planner.timeout_s", 0, "at least 1"),
+        ("turn.deadline_s", 5, "at least 10"),
+        ("turn.deadline_s", 301, "at most 300"),
+        ("turn.answer_reserve_s", -1, "at least 0"),
         ("llm.local.model", "x" * 3000, "longer than"),
     ],
 )
@@ -106,6 +111,10 @@ def _values(**overrides: object) -> dict:
         ({"routing.local_fallback_to_remote": True}, "only valid with routing.provider=local"),
         ({"routing.provider": "local", "llm.local.base_url": None}, "needs llm.local.base_url"),
         ({"routing.provider": "local", "llm.local.model": ""}, "needs llm.local.model"),
+        (
+            {"turn.deadline_s": 20.0, "turn.answer_reserve_s": 20.0},
+            "must be less than turn.deadline_s",
+        ),
     ],
 )
 def test_cross_key_rules(overrides: dict, message: str) -> None:
@@ -205,3 +214,12 @@ def test_every_key_maps_to_the_runtime_config_or_is_restart_only() -> None:
         assert spec.config_attr or spec.requires_restart, spec.key
         if spec.config_attr:
             assert hasattr(RuntimeConfig(), spec.config_attr), spec.key
+
+
+def test_the_turn_defaults_are_a_60_s_turn_with_a_15_s_answer_reserve() -> None:
+    resolved = resolve(settings=_settings(), db_values={}, locked=frozenset())
+
+    assert resolved["turn.deadline_s"].value == 60.0
+    assert resolved["turn.answer_reserve_s"].value == 15.0
+    assert RuntimeConfig().turn_deadline_s == 60.0
+    assert RuntimeConfig().turn_answer_reserve_s == 15.0

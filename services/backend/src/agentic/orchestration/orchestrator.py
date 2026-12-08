@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import sys
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
-from contextlib import AbstractContextManager, aclosing, nullcontext
+from contextlib import AbstractContextManager, ExitStack, aclosing, nullcontext
 from typing import TYPE_CHECKING
 
 from adapters.observability.logger import get_logger
@@ -18,6 +18,11 @@ from adapters.observability.tracing import span
 from agentic.agents.prompts.token_budget import estimate_tokens
 from agentic.execution.aggregation.schemas import AggregationMetadata
 from agentic.guardrails.schemas import GuardrailActionEnum, GuardrailReviewResult
+from agentic.orchestration.provisional import (
+    ProvisionalStream,
+    forward_while_running,
+    progress_chunk,
+)
 from agentic.orchestration.schemas.context import (
     ConversationContext,
     DocumentContext,
@@ -51,6 +56,7 @@ from core.runtime_config import (
     current_runtime_config,
     runtime_config_scope,
 )
+from core.stream_events import StreamEventSink, stream_event_scope
 from core.usage import UsageMeter, usage_scope
 
 if TYPE_CHECKING:
@@ -419,15 +425,19 @@ class AIOrchestrator:
         core.deadline).
         """
 
-        return self._request_deadline()
+        return self._request_deadline(current_runtime_config())
 
-    def _request_deadline(self) -> AbstractContextManager[None]:
-        """The request's deadline, or no deadline if none is configured."""
+    def _request_deadline(self, config: RuntimeConfig) -> AbstractContextManager[None]:
+        """
+        The turn's deadline: turn.deadline_s (runtime settings), capped by
+        request_timeout_seconds (the graph timeout); no deadline when
+        request_timeout_seconds is None.
+        """
 
         if self._request_timeout_seconds is None:
             return nullcontext()
 
-        return deadline_within(self._request_timeout_seconds)
+        return deadline_within(min(self._request_timeout_seconds, config.turn_deadline_s))
 
     async def run_approved_tool(
         self,
@@ -492,7 +502,7 @@ class AIOrchestrator:
         config = await self._turn_config()
         with (
             usage_scope(estimate_tokens=estimate_tokens) as meter,
-            self._request_deadline(),
+            self._request_deadline(config),
             runtime_config_scope(config),
         ):
             try:
@@ -524,7 +534,7 @@ class AIOrchestrator:
         config = await self._turn_config()
         with (
             usage_scope(estimate_tokens=estimate_tokens) as meter,
-            self._request_deadline(),
+            self._request_deadline(config),
             runtime_config_scope(config),
         ):
             try:
@@ -1308,19 +1318,29 @@ class AIOrchestrator:
         )
 
         timer = TurnTimer(_turn_mode())
+        provisional: ProvisionalStream | None = None
 
-        with span(
-            "juris_agentic.orchestration_stream",
-            attributes={
-                "request.id": str(request.request_id),
-                "conversation.id": str(request.conversation_id),
-                "event.id": request.request_id,
-            },
-        ) as current_span:
+        with (
+            ExitStack() as scopes,
+            span(
+                "juris_agentic.orchestration_stream",
+                attributes={
+                    "request.id": str(request.request_id),
+                    "conversation.id": str(request.conversation_id),
+                    "event.id": request.request_id,
+                },
+            ) as current_span,
+        ):
             try:
                 orchestration_context = self._build_context(
                     request=request,
                 )
+
+                sink: StreamEventSink | None = None
+                if current_runtime_config().chat_provisional_stream:
+                    sink = scopes.enter_context(stream_event_scope())
+                    provisional = ProvisionalStream(guardrails=self._guardrails)
+                    yield progress_chunk("planning")
 
                 with timer.phase("authorize"):
                     await self._authorization.authorize_request(
@@ -1357,6 +1377,11 @@ class AIOrchestrator:
                     "execution.step_count",
                     len(execution_plan.steps),
                 )
+
+                if provisional is not None:
+                    # One agent's draft at a time: with several steps each
+                    # agent's draft would replace the other's.
+                    provisional.drafts_enabled = len(execution_plan.steps) == 1
 
                 log.info(
                     "Execution plan created.",
@@ -1409,14 +1434,31 @@ class AIOrchestrator:
                         )
                     )
 
+                    execution = self._executor.execute(
+                        request_id=request.request_id,
+                        conversation=conversation,
+                        plan=execution_plan,
+                        context=attempt_context,
+                        action_workflow_service=action_workflow_service,
+                    )
+
                     with timer.phase("execute"):
-                        execution_result = await self._executor.execute(
-                            request_id=request.request_id,
-                            conversation=conversation,
-                            plan=execution_plan,
-                            context=attempt_context,
-                            action_workflow_service=action_workflow_service,
-                        )
+                        if provisional is None or sink is None:
+                            execution_result = await execution
+                        else:
+                            withdrawn = provisional.withdraw()
+                            if withdrawn is not None:
+                                yield withdrawn
+                            yield progress_chunk("answering" if attempt == 1 else "revising")
+                            finished: list[ExecutionResultSchema] = []
+                            async for chunk in forward_while_running(
+                                execution,
+                                sink=sink,
+                                provisional=provisional,
+                                result=finished,
+                            ):
+                                yield chunk
+                            execution_result = finished[0]
 
                     if execution_result.state.status is ExecutionStatusEnum.FAILED:
                         failed_steps = [
@@ -1482,6 +1524,14 @@ class AIOrchestrator:
                             ),
                         )
 
+                        if provisional is not None and provisional.sent is not None:
+                            correction = provisional.settle(
+                                final_text=fallback_response.content,
+                                reason="no_answer",
+                            )
+                            if correction is not None:
+                                yield correction
+
                         yield OrchestratorStreamChunk(
                             content=fallback_response.content,
                             is_final=True,
@@ -1489,6 +1539,9 @@ class AIOrchestrator:
                         )
 
                         return
+
+                    if provisional is not None:
+                        yield progress_chunk("checking")
 
                     with timer.phase("validate"):
                         await self._validator.validate(
@@ -1598,6 +1651,14 @@ class AIOrchestrator:
                         guardrail=_build_guardrail_info(guardrail_result),
                     )
 
+                    if provisional is not None and provisional.sent is not None:
+                        correction = provisional.settle(
+                            final_text=blocked_response.content,
+                            reason="blocked",
+                        )
+                        if correction is not None:
+                            yield correction
+
                     yield OrchestratorStreamChunk(
                         content=blocked_response.content,
                         is_final=True,
@@ -1618,10 +1679,36 @@ class AIOrchestrator:
                     guardrail=_build_guardrail_info(guardrail_result),
                 )
 
-                # Stream the reviewed text itself (S2): never a second
-                # generation the guardrails and answer gate didn't see.
-                for text_slice in _stream_slices(orchestrator_response.content):
-                    yield OrchestratorStreamChunk(content=text_slice)
+                if provisional is not None and provisional.sent is not None:
+                    # A PII-redacted draft is already shown: send the
+                    # reviewed text only if the checks changed it.
+                    correction = provisional.settle(
+                        final_text=orchestrator_response.content,
+                        reason=provisional.reason_for(
+                            answer_text=aggregation_result.response.content,
+                        ),
+                    )
+                    if correction is not None:
+                        yield correction
+                    log.info(
+                        "Provisional answer settled.",
+                        extra={
+                            "operation": "orchestrate_stream",
+                            "request_id": str(request.request_id),
+                            "corrected": correction is not None,
+                            "reason": (
+                                correction.metadata["reason"] if correction is not None else None
+                            ),
+                        },
+                    )
+                else:
+                    # Stream the reviewed text itself (S2): never a second
+                    # generation the guardrails and answer gate didn't see.
+                    for text_slice in _stream_slices(orchestrator_response.content):
+                        yield OrchestratorStreamChunk(
+                            content=text_slice,
+                            metadata={"status": "streaming", "mode": "delta"},
+                        )
 
                 yield OrchestratorStreamChunk(
                     content="",

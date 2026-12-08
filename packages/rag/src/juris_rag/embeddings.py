@@ -26,6 +26,7 @@ import logging
 import threading
 from typing import Any
 
+from juris_rag._model_cache import load_cached_first
 from juris_rag.errors import EmbeddingError
 from juris_rag.models import EmbeddingMetadata
 from juris_rag.protocols.embedding_provider import EmbeddingProviderProtocol
@@ -137,8 +138,9 @@ class SentenceTransformerEmbeddingProvider(EmbeddingProviderProtocol):
                     },
                 )
 
-                model = SentenceTransformer(
-                    self.metadata.model_name,
+                model = load_cached_first(
+                    lambda **kwargs: SentenceTransformer(self.metadata.model_name, **kwargs),
+                    model_name=self.metadata.model_name,
                 )
 
                 actual_dimension = model.get_embedding_dimension()
@@ -190,6 +192,16 @@ class SentenceTransformerEmbeddingProvider(EmbeddingProviderProtocol):
                 raise EmbeddingError(
                     message=("Failed to load embedding model " f"'{self.metadata.model_name}'."),
                 ) from exc
+
+    def warm_up(self) -> None:
+        """
+        Load the model and embed one text now, synchronously (call it in
+        a worker thread), so the first query or answer check doesn't pay
+        the load inside a request.
+        """
+
+        model = self._load()
+        model.encode(["warm up"])
 
     def _encode_batch(
         self,

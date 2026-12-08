@@ -9,6 +9,7 @@ import re
 from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx
 from groq import (
     APIConnectionError,
     APIStatusError,
@@ -102,6 +103,46 @@ def _retry_after_seconds(exc: Exception) -> float | None:
         return None
 
 
+def _connect_timed_out(exc: BaseException) -> bool:
+    """
+    An APITimeoutError raised while connecting (httpx.ConnectTimeout in
+    its cause chain): no request reached Groq, so repeating it can't
+    bill or answer twice. A read timeout may have been processed and is
+    not repeated.
+    """
+
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, httpx.ConnectTimeout):
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return False
+
+
+# Groq's 400 codes for a generation that didn't parse into the requested
+# format (seen 2026-12-06/08). Sampling failures, not bad requests: Groq's
+# documentation says to retry them.
+_GENERATION_FAILED_CODES = ("json_validate_failed", "output_parse_failed")
+
+
+def _json_generation_failed(exc: BaseException) -> bool:
+    """A Groq 400 whose code says the model's output didn't parse."""
+
+    return getattr(exc, "status_code", None) == 400 and any(
+        code in str(exc) for code in _GENERATION_FAILED_CODES
+    )
+
+
+def _retryable(exc: BaseException) -> bool:
+    """Whether _create() may repeat the call that raised ``exc``."""
+
+    if isinstance(exc, APITimeoutError):
+        return _connect_timed_out(exc)
+    if isinstance(exc, RateLimitError | InternalServerError | APIConnectionError):
+        return not _too_large(exc)
+    return _json_generation_failed(exc)
+
+
 # Retries are done here, not by the SDK: the SDK sleeps through any
 # retry-after (19 s observed on 2026-12-04) whether or not the turn has
 # that long left. Here a wait is taken only if it, plus one useful
@@ -111,6 +152,47 @@ _BACKOFF_SECONDS = (1.0, 2.0)
 _MIN_ATTEMPT_SECONDS = 3.0
 # Upper bound on one wait when no deadline is set (e.g. scripts).
 _NO_DEADLINE_MAX_WAIT_SECONDS = 30.0
+
+
+def _retry_wait(exc: Exception, attempt: int) -> float | None:
+    """
+    Seconds to wait before retry number attempt + 1, or None when the
+    retry budget or the deadline is used up (the caller re-raises).
+    """
+
+    retry_after = _retry_after_seconds(exc)
+    wait = (
+        0.0
+        if _json_generation_failed(exc)
+        else retry_after
+        if retry_after is not None
+        else _BACKOFF_SECONDS[min(attempt, len(_BACKOFF_SECONDS) - 1)]
+    )
+    left = remaining_seconds()
+    budget = left if left is not None else _NO_DEADLINE_MAX_WAIT_SECONDS
+    if attempt + 1 > _MAX_RETRIES or wait + _MIN_ATTEMPT_SECONDS > budget:
+        log.warning(
+            "Groq call not retried: retry budget or deadline exhausted.",
+            extra={
+                "operation": "groq_retry_skipped",
+                "error_type": type(exc).__name__,
+                "attempt": attempt + 1,
+                "retry_after_seconds": retry_after,
+                "time_left_seconds": None if left is None else round(left, 1),
+            },
+        )
+        return None
+    log.warning(
+        "Groq call failed; retrying within the deadline.",
+        extra={
+            "operation": "groq_retry",
+            "error_type": type(exc).__name__,
+            "attempt": attempt + 1,
+            "wait_seconds": wait,
+            "time_left_seconds": None if left is None else round(left, 1),
+        },
+    )
+    return wait
 
 
 class GroqClient(LLMClient):
@@ -140,53 +222,34 @@ class GroqClient(LLMClient):
         """
         chat.completions.create with deadline-bounded retries.
 
-        429 (rate limit), 5xx and connection errors are retried up to
-        _MAX_RETRIES times, waiting retry-after when the provider sends
-        it. A wait that would not leave _MIN_ATTEMPT_SECONDS before the
-        deadline is not taken: the error is raised at once, so the
-        caller can answer with the time that is left. A too-large
-        request is never retried here (BaseAgent shrinks it once).
+        429 (rate limit), 5xx, connection errors (a connect timeout
+        included, not a read timeout) and a failed JSON generation
+        (json_validate_failed, output_parse_failed) are retried up to _MAX_RETRIES times, waiting retry-after when the
+        provider sends it (a failed generation: no wait). A wait that
+        would not leave _MIN_ATTEMPT_SECONDS before the deadline is not
+        taken: the error is raised at once, so the caller can answer
+        with the time that is left. A too-large request is never
+        retried here (BaseAgent shrinks it once).
+
+        Measured 2026-12-06 on the dev stack: 4 connect timeouts (the
+        SDK's 5 s connect limit; a normal connect is ~25 ms) and 2
+        json_validate_failed in ~50 calls, each of which used to end
+        the turn with "the model provider took too long" or "is
+        unavailable".
         """
 
         attempt = 0
         while True:
             try:
                 return await self._client.chat.completions.create(**request_kwargs)
-            except (RateLimitError, InternalServerError, APIConnectionError) as exc:
-                if isinstance(exc, APITimeoutError) or _too_large(exc):
+            except (APIStatusError, APIConnectionError) as exc:
+                if not _retryable(exc):
                     raise
-                retry_after = _retry_after_seconds(exc)
-                wait = (
-                    retry_after
-                    if retry_after is not None
-                    else _BACKOFF_SECONDS[min(attempt, len(_BACKOFF_SECONDS) - 1)]
-                )
-                left = remaining_seconds()
-                budget = left if left is not None else _NO_DEADLINE_MAX_WAIT_SECONDS
-                attempt += 1
-                if attempt > _MAX_RETRIES or wait + _MIN_ATTEMPT_SECONDS > budget:
-                    log.warning(
-                        "Groq call not retried: retry budget or deadline exhausted.",
-                        extra={
-                            "operation": "groq_retry_skipped",
-                            "error_type": type(exc).__name__,
-                            "attempt": attempt,
-                            "retry_after_seconds": retry_after,
-                            "time_left_seconds": None if left is None else round(left, 1),
-                        },
-                    )
+                wait = _retry_wait(exc, attempt)
+                if wait is None:
                     raise
-                log.warning(
-                    "Groq call failed; retrying within the deadline.",
-                    extra={
-                        "operation": "groq_retry",
-                        "error_type": type(exc).__name__,
-                        "attempt": attempt,
-                        "wait_seconds": wait,
-                        "time_left_seconds": None if left is None else round(left, 1),
-                    },
-                )
-                await asyncio.sleep(wait)
+            attempt += 1
+            await asyncio.sleep(wait)
 
     @property
     def provider(

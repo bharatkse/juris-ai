@@ -30,7 +30,13 @@
       "Bash(git stash pop:*)",
       "Bash(git stash apply:*)",
       "Bash(gh pr create:*)",
-      "Bash(gh pr merge:*)"
+      "Bash(gh pr merge:*)",
+      "Bash(psql:*)",
+      "Bash(docker exec juris_ai_postgres:*)",
+      "Bash(docker exec -i juris_ai_postgres:*)",
+      "Bash(make alembic-downgrade:*)",
+      "Bash(./setup.sh --uninstall:*)",
+      "Bash(./setup.sh --cleanup:*)"
     ],
     "deny": [
       "Bash(git commit:*)",
@@ -38,7 +44,12 @@
       "Bash(git push:*)",
       "Bash(git reset:*)",
       "Bash(git merge:*)",
-      "Bash(git -C * add *)"
+      "Bash(git -C * add *)",
+      "Bash(docker volume rm:*)",
+      "Bash(docker volume prune:*)",
+      "Bash(dropdb:*)",
+      "Bash(docker compose down -v:*)",
+      "Bash(docker compose down --volumes:*)"
     ]
   },
   "hooks": {
@@ -78,6 +89,15 @@
           {
             "type": "command",
             "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-git-index.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-destructive-db.py"
           }
         ]
       }

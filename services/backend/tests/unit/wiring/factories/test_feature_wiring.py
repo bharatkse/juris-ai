@@ -85,6 +85,68 @@ def test_rag_on_without_preload_loads_on_first_use() -> None:
     assert clients.rag_runtime.status(RAG_ON) == "initializing"
 
 
+@pytest.mark.asyncio
+async def test_warm_up_loads_the_built_models_in_a_worker_thread() -> None:
+    """
+    Building the pipeline only constructs the models; before warm_up() the
+    first chat turn after a recreate loaded (or downloaded) them itself.
+    """
+
+    import threading
+
+    pipeline = MagicMock()
+    threads: list[threading.Thread] = []
+    pipeline.warm_up.side_effect = lambda: threads.append(threading.current_thread())
+    with patch("wiring.rag_runtime.build_rag_pipeline", return_value=pipeline):
+        runtime = RagRuntime(settings=_settings(), cache=MagicMock())
+        runtime.build_at_startup()
+        await runtime.warm_up()
+
+    pipeline.warm_up.assert_called_once_with()
+    assert threads[0] is not threading.main_thread()
+
+
+@pytest.mark.asyncio
+async def test_warm_up_is_a_no_op_until_the_pipeline_is_built() -> None:
+    with patch("wiring.rag_runtime.build_rag_pipeline") as build:
+        runtime = RagRuntime(settings=_settings(), cache=MagicMock())
+        await runtime.warm_up()
+
+    build.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_warm_up_is_retried_then_only_logged() -> None:
+    pipeline = MagicMock()
+    pipeline.warm_up.side_effect = OSError("no network")
+    settings = _settings(RAG_WARM_UP_ATTEMPTS=3, RAG_WARM_UP_RETRY_S=0)
+    with patch("wiring.rag_runtime.build_rag_pipeline", return_value=pipeline):
+        runtime = RagRuntime(settings=settings, cache=MagicMock())
+        runtime.build_at_startup()
+        await runtime.warm_up()
+
+    assert pipeline.warm_up.call_count == 3
+    assert runtime.status(RAG_ON) == "enabled"
+
+
+@pytest.mark.asyncio
+async def test_a_warm_up_that_fails_at_boot_succeeds_on_a_retry() -> None:
+    """
+    2026-12-08: the container restarted as the host resumed, before DNS
+    worked; one failed attempt left the models to load in the first turn.
+    """
+
+    pipeline = MagicMock()
+    pipeline.warm_up.side_effect = [OSError("Temporary failure in name resolution"), None]
+    settings = _settings(RAG_WARM_UP_ATTEMPTS=3, RAG_WARM_UP_RETRY_S=0)
+    with patch("wiring.rag_runtime.build_rag_pipeline", return_value=pipeline):
+        runtime = RagRuntime(settings=settings, cache=MagicMock())
+        runtime.build_at_startup()
+        await runtime.warm_up()
+
+    assert pipeline.warm_up.call_count == 2
+
+
 # --- RAG: hot switch ----------------------------------------------------------
 
 
@@ -139,12 +201,15 @@ async def test_with_rag_off_retrieval_and_embeddings_refuse_without_building() -
 
 @pytest.mark.asyncio
 async def test_switching_rag_on_starts_the_build_in_the_background() -> None:
-    with patch("wiring.rag_runtime.build_rag_pipeline", return_value=MagicMock()) as build:
+    pipeline = MagicMock()
+    with patch("wiring.rag_runtime.build_rag_pipeline", return_value=pipeline) as build:
         runtime = RagRuntime(settings=_settings(), cache=MagicMock())
         await runtime.on_settings_change(RAG_OFF, RAG_ON)
         await runtime._background  # type: ignore[misc]
 
     build.assert_called_once()
+    # The weights too, not only the objects (rag.preload).
+    pipeline.warm_up.assert_called_once_with()
     assert runtime.status(RAG_ON) == "enabled"
 
 

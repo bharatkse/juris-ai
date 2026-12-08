@@ -1494,3 +1494,58 @@ async def test_the_request_deadline_covers_planning_when_streaming() -> None:
 
     assert seen["planning"] is not None and seen["planning"] <= 5.0
     assert seen["execution"] is not None and seen["execution"] <= 5.0 - 0.2
+
+
+@pytest.mark.asyncio
+async def test_the_turn_deadline_is_the_runtime_setting_not_the_graph_timeout() -> None:
+    """
+    turn.deadline_s bounds the turn. Before it, a turn ran against the
+    300 s graph timeout: on 2026-12-06 a cold model download held a chat
+    turn for 300 s and ended it with a generic EXECUTION_ERROR.
+    """
+
+    from core.runtime_config import RuntimeConfig
+
+    seen: dict[str, float | None] = {}
+    orchestrator = _orchestrator_with_deadline_probes(seen)
+    orchestrator._request_timeout_seconds = 300.0
+    orchestrator._runtime_config = AsyncMock(return_value=RuntimeConfig(turn_deadline_s=2.0))
+
+    await orchestrator.handle(
+        request=build_orchestrator_request(),
+        action_workflow_service=MagicMock(),
+    )
+
+    assert seen["planning"] is not None and seen["planning"] <= 2.0
+
+
+@pytest.mark.asyncio
+async def test_the_callers_deadline_reads_the_turn_deadline_setting() -> None:
+    """ChatService's request_deadline() (around summarization) uses it too."""
+
+    from core.deadline import remaining_seconds
+    from core.runtime_config import RuntimeConfig, runtime_config_scope
+
+    orchestrator = _orchestrator_with_deadline_probes({})
+    orchestrator._request_timeout_seconds = 300.0
+
+    with runtime_config_scope(RuntimeConfig(turn_deadline_s=42.0)), orchestrator.request_deadline():
+        left = remaining_seconds()
+
+    assert left is not None and 41.0 < left <= 42.0
+
+
+@pytest.mark.asyncio
+async def test_the_graph_timeout_still_caps_a_longer_turn_setting() -> None:
+    from core.runtime_config import RuntimeConfig
+
+    seen: dict[str, float | None] = {}
+    orchestrator = _orchestrator_with_deadline_probes(seen)  # graph cap 5 s
+    orchestrator._runtime_config = AsyncMock(return_value=RuntimeConfig(turn_deadline_s=120.0))
+
+    await orchestrator.handle(
+        request=build_orchestrator_request(),
+        action_workflow_service=MagicMock(),
+    )
+
+    assert seen["planning"] is not None and seen["planning"] <= 5.0

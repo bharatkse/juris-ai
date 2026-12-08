@@ -432,11 +432,21 @@
         },
         "responses": {
           "200": {
-            "description": "SSE",
+            "description": "Server-sent events: `message` (progress, answer slices, or a provisional draft), `correction` (replaces the draft), then one `complete`; or one `error` once the stream has started.",
             "content": {
               "text/event-stream": {
                 "schema": {
-                  "type": "string"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatStreamMessageEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChatStreamCorrectionEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChatStreamCompleteEvent"
+                    }
+                  ]
                 }
               }
             }
@@ -1720,6 +1730,201 @@
             "$ref": "#/components/schemas/TestLocalLLMResponse"
           }
         }
+      },
+      "ChatStreamMessageEvent": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "is_final": {
+            "type": "boolean",
+            "default": false,
+            "enum": [false]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ChatStreamMessageMetadata"
+          }
+        },
+        "type": "object",
+        "required": ["content", "metadata"],
+        "description": "`message` event."
+      },
+      "ChatStreamMessageMetadata": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["working", "streaming", "provisional"]
+          },
+          "phase": {
+            "type": "string",
+            "nullable": true
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["delta", "snapshot"],
+            "nullable": true
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": ["status"],
+        "description": "status: \"working\" (progress, empty content, with phase), \"streaming\"\n(a slice of the reviewed answer, mode \"delta\": append), \"provisional\"\n(the PII-redacted draft before the final checks, mode \"snapshot\":\nreplaces any earlier draft; chat.provisional_stream only)."
+      },
+      "ChatStreamCorrectionEvent": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "is_final": {
+            "type": "boolean",
+            "default": false,
+            "enum": [false]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ChatStreamCorrectionMetadata"
+          }
+        },
+        "type": "object",
+        "required": ["content", "metadata"],
+        "description": "`correction` event (chat.provisional_stream only): the final checks\nchanged the draft already sent. ``content`` replaces everything shown\nso far (empty for reason \"revising\": the draft is withdrawn while a\nnew answer is generated)."
+      },
+      "ChatStreamCorrectionMetadata": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "default": "corrected",
+            "enum": ["corrected"]
+          },
+          "mode": {
+            "type": "string",
+            "default": "snapshot",
+            "enum": ["snapshot"]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "answer_replaced",
+              "redacted",
+              "blocked",
+              "no_answer",
+              "revising"
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": ["reason"]
+      },
+      "ChatStreamCompleteEvent": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "is_final": {
+            "type": "boolean",
+            "default": true,
+            "enum": [true]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ChatStreamCompleteMetadata"
+          }
+        },
+        "type": "object",
+        "required": ["content", "metadata"],
+        "description": "`complete` event, sent once the assistant event is committed. Its\n``content`` is empty when the answer was streamed (slices, or a draft\nplus any correction), else the whole text (a refusal or fallback)."
+      },
+      "ChatStreamCompleteMetadata": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "default": "complete",
+            "enum": ["complete"]
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "type": "array"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          },
+          "response_metadata": {
+            "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "approval": {
+            "additionalProperties": true,
+            "type": "object",
+            "nullable": true
+          },
+          "conversation_id": {
+            "type": "string",
+            "pattern": "^conv_[0-9a-f]{32}$",
+            "description": "conv identifier."
+          },
+          "user_event_id": {
+            "type": "string",
+            "pattern": "^evnt_[0-9a-f]{32}$",
+            "description": "evnt identifier."
+          },
+          "assistant_event_id": {
+            "type": "string",
+            "pattern": "^evnt_[0-9a-f]{32}$",
+            "description": "evnt identifier."
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "usage",
+          "response_metadata",
+          "conversation_id",
+          "user_event_id",
+          "assistant_event_id"
+        ]
+      },
+      "ResponseMetadata": {
+        "properties": {
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "workflow": {
+            "type": "string",
+            "nullable": true
+          },
+          "termination_reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "groundedness": {
+            "type": "number",
+            "nullable": true
+          },
+          "relevance": {
+            "type": "number",
+            "nullable": true
+          },
+          "answer_basis": {
+            "type": "string",
+            "nullable": true
+          },
+          "answered": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "description": "Execution metadata."
       }
     }
   },

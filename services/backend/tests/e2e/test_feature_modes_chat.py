@@ -403,6 +403,10 @@ async def test_local_routing_plans_on_ollama_only_and_a_model_change_applies(
     admin_user: dict,
     conversation_id: str,
 ) -> None:
+    # Set here, not taken from the environment: CI has no LLM_LOCAL_BASE_URL,
+    # and routing.provider=local is rejected without one. Never contacted
+    # (`calls` stubs the local client).
+    await _set(e2e_client, admin_user, "llm.local.base_url", "http://127.0.0.1:9")
     await _set(e2e_client, admin_user, "routing.provider", "local")
     await _set(e2e_client, admin_user, "llm.local.model", "qwen3:4b")
 
@@ -432,8 +436,10 @@ async def test_local_routing_with_a_wrong_ollama_url_is_a_typed_error(
     # The real local call, to a port nothing listens on.
     monkeypatch.setattr(LocalLLMClient, "generate", REAL_GENERATE)
     monkeypatch.setattr(GroqClient, "generate", groq_generate)
-    await _set(e2e_client, admin_user, "routing.provider", "local")
+    # The URL first: routing.provider=local is rejected without one, and CI
+    # has no LLM_LOCAL_BASE_URL in its environment.
     await _set(e2e_client, admin_user, "llm.local.base_url", "http://127.0.0.1:9")
+    await _set(e2e_client, admin_user, "routing.provider", "local")
 
     response = await _chat(e2e_client, registered_user, conversation_id)
 

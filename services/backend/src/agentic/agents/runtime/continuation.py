@@ -67,6 +67,7 @@ from core.enums import (
 )
 from core.exceptions.registry import ToolNotFoundError
 from core.models.message import AgentMessageSchema
+from core.stream_events import publish_draft, publish_progress
 
 if TYPE_CHECKING:
     # Deferred: application/services/compliance_log.py never needs to
@@ -967,12 +968,19 @@ class AgentContinuationService:
             )
 
         evidence = tuple(item.content for item in self._evidence_items(handle))
-
-        if (
+        general_knowledge = (
             not evidence
             and handle.evidence_coverage == "miss"
             and self._general_knowledge_allowed(handle)
-        ):
+        )
+
+        self._publish_draft_unless_rejected(
+            answer=answer,
+            evidence=evidence,
+            general_knowledge=general_knowledge,
+        )
+
+        if general_knowledge:
             # The library was searched and has nothing on this question:
             # a corrective retrieval would find nothing again. Gate the
             # answer as general knowledge (label, no invented citations,
@@ -1095,6 +1103,38 @@ class AgentContinuationService:
             )
 
         return next_result, None
+
+    def _publish_draft_unless_rejected(
+        self,
+        *,
+        answer: str,
+        evidence: tuple[str, ...],
+        general_knowledge: bool,
+    ) -> None:
+        """
+        chat.provisional_stream: publish the FINAL before it is gated, in the
+        form the gate would accept (a general-knowledge answer carries its
+        label). A draft the deterministic checks below are certain to
+        replace is not published, so it never needs a correction: a
+        general-knowledge answer that cites a source (_cites_sources), and,
+        with RAG off, an answer with no evidence when evidence is required.
+        """
+
+        if general_knowledge:
+            body = _strip_label(answer)
+            if not body.strip() or _cites_sources(body):
+                return
+            publish_draft(f"{self._general_knowledge_label}\n\n{body}", evidence=evidence)
+            return
+
+        if (
+            not self._library_available_fn()
+            and not evidence
+            and self._answer_quality_policy.require_evidence
+        ):
+            return
+
+        publish_draft(answer, evidence=evidence)
 
     def _reject_unverified(
         self,
@@ -1319,6 +1359,7 @@ class AgentContinuationService:
             )
 
         body = _strip_label(draft)
+        self._publish_draft_unless_rejected(answer=draft, evidence=(), general_knowledge=True)
         summary = await self._gate_general_knowledge(question=question, body=body)
 
         if summary is None:
@@ -1479,6 +1520,19 @@ class AgentContinuationService:
             # library miss before any tool call or budget is spent.
             self._mark_library_miss(handle)
             return
+
+        publish_progress("searching")
+        try:
+            await self._seed_from_library(handle=handle)
+        finally:
+            publish_progress("drafting")
+
+    async def _seed_from_library(
+        self,
+        *,
+        handle: AgentExecutionHandle,
+    ) -> None:
+        """seed_evidence()'s retrieval and coverage decision (RAG on)."""
 
         context = await self._retrieve_evidence(
             handle=handle,

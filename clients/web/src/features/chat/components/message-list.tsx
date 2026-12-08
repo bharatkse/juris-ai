@@ -34,6 +34,18 @@ export interface PendingUserMessage {
   files: File[];
 }
 
+const LIFECYCLE_LABELS: Record<string, string> = {
+  planning: "Planning the research…",
+  answering: "Working on the answer…",
+  searching: "Searching the library…",
+  drafting: "Drafting the answer…",
+  checking: "Checking the answer…",
+  revising: "Revising the answer…",
+  provisional: "Checking the answer…",
+  corrected: "Finishing…",
+  streaming: "Writing the answer…",
+};
+
 function lifecycleLabel(progress?: ChatStreamProgress | null): string {
   if (!progress) {
     return "Researching and drafting…";
@@ -41,6 +53,8 @@ function lifecycleLabel(progress?: ChatStreamProgress | null): string {
   if (progress.status === "connecting") {
     return "Connecting to Juris AI…";
   }
+  const known = LIFECYCLE_LABELS[progress.phase || progress.status];
+  if (known) return known;
   const value = (progress.phase || progress.status).replaceAll("_", " ");
   return `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
 }
@@ -94,16 +108,51 @@ function WorkingIndicator({
   );
 }
 
-function StreamingAssistantDraft({ content }: { content: string }) {
+const CORRECTION_NOTICES: Record<
+  NonNullable<ChatStreamProgress["correction"]>,
+  string
+> = {
+  answer_replaced: "Updated after checking the answer against the sources",
+  redacted: "Updated: personal details removed",
+  blocked: "This draft was withdrawn after a safety check",
+  no_answer: "The draft could not be completed",
+  revising: "Revising the answer",
+  other: "Updated after the final checks",
+};
+
+export function draftLabel(progress?: ChatStreamProgress | null): string {
+  if (progress?.correction) return CORRECTION_NOTICES[progress.correction];
+  if (progress?.provisional) return "Draft · checking before it's final";
+  return "Drafting · not final";
+}
+
+function StreamingAssistantDraft({
+  progress,
+}: {
+  progress?: ChatStreamProgress | null;
+}) {
+  const content = progress?.draftContent ?? "";
   if (!content) return null;
   return (
+    // One element for the whole turn: a correction replaces its text in
+    // place, so nothing is cleared first (no flicker) or shown twice.
     <article
       className="w-full text-chat-assistant-foreground"
       aria-label="Juris AI draft response"
       aria-busy="true"
+      data-draft-state={
+        progress?.correction
+          ? "corrected"
+          : progress?.provisional
+            ? "provisional"
+            : "streaming"
+      }
     >
-      <p className="mb-2 text-[11px] font-medium text-muted-foreground">
-        Drafting · not final
+      <p
+        className="mb-2 text-[11px] font-medium text-muted-foreground"
+        aria-live="polite"
+      >
+        {draftLabel(progress)}
       </p>
       <AssistantMarkdown content={content} />
       <span
@@ -121,7 +170,7 @@ function CopyButton({ text }: { text: string }) {
       type="button"
       variant="ghost"
       size="icon"
-      className="size-7 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100"
+      className="size-7 opacity-0 transition-opacity duration-fast group-focus-within:opacity-100 group-hover:opacity-100"
       aria-label={copied ? "Copied" : "Copy message"}
       onClick={async () => {
         try {
@@ -153,7 +202,9 @@ function AttachedFiles({ files }: { files: readonly File[] }) {
         >
           <FileText className="size-3.5" aria-hidden="true" />
           <span className="max-w-44 truncate">{file.name}</span>
-          <span className="text-chat-user-foreground/55">{formatFileSize(file.size)}</span>
+          <span className="text-chat-user-foreground/55">
+            {formatFileSize(file.size)}
+          </span>
         </span>
       ))}
     </div>
@@ -180,10 +231,15 @@ function UserMessage({
           aria-label={pending ? "Sending message" : "Your message"}
         >
           <AttachedFiles files={files} />
-          <p className="whitespace-pre-wrap break-words text-sm leading-6">{content}</p>
+          <p className="whitespace-pre-wrap break-words text-sm leading-6">
+            {content}
+          </p>
           {pending ? (
             <span className="mt-2 flex items-center justify-end gap-1.5 text-[11px] text-muted-foreground">
-              <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+              <LoaderCircle
+                className="size-3 animate-spin"
+                aria-hidden="true"
+              />
               Sending
             </span>
           ) : null}
@@ -258,12 +314,7 @@ function AssistantMessage({
                   title={citation.title}
                   selected={selectedCitation === index}
                   onClick={() =>
-                    onOpenCitations(
-                      event.id,
-                      citations,
-                      sources,
-                      index,
-                    )
+                    onOpenCitations(event.id, citations, sources, index)
                   }
                 />
               ))}
@@ -286,16 +337,11 @@ function AssistantMessage({
             pending={approvalPending}
             error={approvalError}
             onDecision={(decision, options) =>
-              onApprovalDecision(
-                eventApproval.approval_id,
-                decision,
-                options,
-              )
+              onApprovalDecision(eventApproval.approval_id, decision, options)
             }
             onResume={
               onApprovalResume
-                ? (force) =>
-                    onApprovalResume(eventApproval.approval_id, force)
+                ? (force) => onApprovalResume(eventApproval.approval_id, force)
                 : undefined
             }
           />
@@ -303,8 +349,12 @@ function AssistantMessage({
         {agents.length || usage?.total_tokens ? (
           <p className="mt-4 font-sans text-[11px] text-muted-foreground">
             {agents.length ? agents.join(", ") : "Juris AI"}
-            {usage?.latency_ms ? ` · ${(usage.latency_ms / 1000).toFixed(1)}s` : ""}
-            {usage?.total_tokens ? ` · ${usage.total_tokens.toLocaleString()} tokens` : ""}
+            {usage?.latency_ms
+              ? ` · ${(usage.latency_ms / 1000).toFixed(1)}s`
+              : ""}
+            {usage?.total_tokens
+              ? ` · ${usage.total_tokens.toLocaleString()} tokens`
+              : ""}
           </p>
         ) : null}
         <CopyButton text={event.content} />
@@ -318,7 +368,10 @@ function OperationalMessage({ event }: { event: ConversationEvent }) {
   const Icon = TerminalSquare;
   return (
     <div className="mx-auto flex max-w-2xl items-start gap-2 rounded-md border border-border bg-background px-3 py-2 text-xs leading-5 text-muted-foreground">
-      <Icon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <Icon
+        className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
       <div>
         <span className="mr-2 font-semibold uppercase tracking-[0.06em]">
           {tool ? "Tool" : "System"}
@@ -396,11 +449,7 @@ export function MessageList({
   useEffect(() => {
     if (!stickToBottom.current) return;
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [
-    lastEventId,
-    hasPendingMessage,
-    streamProgress?.draftContent.length,
-  ]);
+  }, [lastEventId, hasPendingMessage, streamProgress?.draftContent.length]);
 
   async function loadMore() {
     const element = scrollRef.current;
@@ -480,7 +529,10 @@ export function MessageList({
             onClick={() => void loadMore()}
           >
             {loadingMore ? (
-              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+              <LoaderCircle
+                className="size-3.5 animate-spin"
+                aria-hidden="true"
+              />
             ) : null}
             {loadingMore ? "Loading…" : "Load more history"}
           </Button>
@@ -488,9 +540,7 @@ export function MessageList({
 
         {!events.length && !pending ? (
           <div className="m-auto max-w-md py-16 text-center">
-            <h2 className="text-lg font-semibold">
-              Ask the first question
-            </h2>
+            <h2 className="text-lg font-semibold">Ask the first question</h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               Add context, name the jurisdiction, or attach a document for
               review.
@@ -531,9 +581,7 @@ export function MessageList({
                   pending
                 />
                 <WorkingIndicator progress={streamProgress} />
-                <StreamingAssistantDraft
-                  content={streamProgress?.draftContent ?? ""}
-                />
+                <StreamingAssistantDraft progress={streamProgress} />
               </div>
             ) : null}
           </>
@@ -549,7 +597,10 @@ export function MessageList({
           aria-label="Scroll to bottom"
           onClick={() => {
             stickToBottom.current = true;
-            endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+            endRef.current?.scrollIntoView({
+              behavior: "smooth",
+              block: "end",
+            });
             setShowJump(false);
           }}
         >

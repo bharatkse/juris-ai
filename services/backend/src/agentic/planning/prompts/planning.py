@@ -34,7 +34,18 @@ class PlanningPromptBuilder(
         *,
         max_steps: int = DEFAULT_MAX_PLAN_STEPS,
         budget_model: str | None = None,
+        history_max_messages: int | None = None,
+        history_assistant_chars: int | None = None,
     ) -> None:
+        # The planner only routes: it needs the recent turns' topic, not
+        # every earlier answer in full. Keep the last history_max_messages
+        # messages and the first history_assistant_chars of each assistant
+        # message (None: no limit). Measured 2026-12-07 on the CPU dev host
+        # (two earlier turns): a local plan took 8-13 s less, with the same
+        # routing on the golden routing cases, for qwen3:8b, qwen3:4b and
+        # Groq (settings.llm.PLANNER_HISTORY_*).
+        self._history_max_messages = history_max_messages
+        self._history_assistant_chars = history_assistant_chars
         # With a model (ROUTING_LLM_PROVIDER=local), the history is trimmed
         # oldest first so the whole request fits that model's token budget
         # (config/model_budget.py); the system blocks and the request itself
@@ -116,6 +127,21 @@ class PlanningPromptBuilder(
             ),
         )
 
+    def _recent(self, history: tuple[MessageDTO, ...]) -> tuple[MessageDTO, ...]:
+        """The planner's view of the history: recent, with short assistant turns."""
+
+        if self._history_max_messages is not None:
+            history = history[-self._history_max_messages :] if self._history_max_messages else ()
+        limit = self._history_assistant_chars
+        if limit is None:
+            return history
+        return tuple(
+            MessageDTO(role=message.role, content=f"{message.content[:limit].rstrip()} ...")
+            if message.role == MessageRoleEnum.ASSISTANT and len(message.content) > limit
+            else message
+            for message in history
+        )
+
     def _fit_history(
         self,
         *,
@@ -123,8 +149,11 @@ class PlanningPromptBuilder(
         request: PlanningRequestDTO,
         fixed: str,
     ) -> tuple[MessageDTO, ...]:
-        history = tuple(
-            MessageDTO(role=message.role, content=message.content) for message in request.history
+        history = self._recent(
+            tuple(
+                MessageDTO(role=message.role, content=message.content)
+                for message in request.history
+            )
         )
         if not isinstance(budget_model, str) or not history:
             return history

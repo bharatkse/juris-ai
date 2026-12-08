@@ -11,12 +11,17 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
-from groq import APIStatusError, RateLimitError
+from groq import APIStatusError, APITimeoutError, BadRequestError, RateLimitError
 
 from adapters.clients.llm import groq as groq_module
 from adapters.clients.llm.groq import GroqClient
 from core.deadline import deadline_within
-from core.exceptions.client import ClientRateLimitError, ClientRequestTooLargeError
+from core.exceptions.client import (
+    ClientProviderError,
+    ClientRateLimitError,
+    ClientRequestTooLargeError,
+    ClientTimeoutError,
+)
 from tests.builders.adapters.clients.llm import build_llm_request
 
 pytestmark = pytest.mark.asyncio
@@ -124,3 +129,104 @@ async def test_the_sdk_itself_does_not_retry() -> None:
     client = GroqClient(api_key="test", model="openai/gpt-oss-120b")
 
     assert client._client.max_retries == 0
+
+
+# Seen on the dev stack, 2026-12-06: each of these ended a chat turn with
+# "the model provider took too long" or "is unavailable".
+
+
+def _timeout(cause: Exception) -> APITimeoutError:
+    """The SDK's APITimeoutError, raised from the httpx error as the SDK does."""
+
+    request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    try:
+        try:
+            raise cause
+        except Exception as inner:
+            raise APITimeoutError(request=request) from inner
+    except APITimeoutError as outer:
+        return outer
+
+
+JSON_VALIDATE_FAILED = (
+    "Error code: 400 - {'error': {'message': \"Failed to generate JSON. Please adjust "
+    "your prompt. See 'failed_generation' for more details.\", 'type': "
+    "'invalid_request_error', 'code': 'json_validate_failed'}}"
+)
+
+
+async def test_a_connect_timeout_is_retried_since_no_request_was_sent(monkeypatch) -> None:
+    sleep = AsyncMock()
+    monkeypatch.setattr(groq_module.asyncio, "sleep", sleep)
+    create = AsyncMock(side_effect=[_timeout(httpx.ConnectTimeout("connect")), _ok()])
+
+    with deadline_within(30.0):
+        response = await _client(create).generate(request=build_llm_request())
+
+    assert response.content == "ok"
+    assert create.await_count == 2
+
+
+async def test_a_read_timeout_is_not_retried(monkeypatch) -> None:
+    # The request may have been processed (and billed): not repeated.
+    monkeypatch.setattr(groq_module.asyncio, "sleep", AsyncMock())
+    create = AsyncMock(side_effect=_timeout(httpx.ReadTimeout("read")))
+
+    with deadline_within(30.0), pytest.raises(ClientTimeoutError):
+        await _client(create).generate(request=build_llm_request())
+
+    create.assert_awaited_once()
+
+
+OUTPUT_PARSE_FAILED = (
+    "Error code: 400 - {'error': {'message': \"Failed to generate JSON. Please adjust your "
+    "prompt. See 'failed_generation' for more details.\", 'type': 'invalid_request_error', "
+    "'code': 'output_parse_failed', 'failed_generation': ''}}"
+)
+
+
+@pytest.mark.parametrize("message", [JSON_VALIDATE_FAILED, OUTPUT_PARSE_FAILED])
+async def test_a_failed_generation_is_retried_at_once(monkeypatch, message: str) -> None:
+    sleep = AsyncMock()
+    monkeypatch.setattr(groq_module.asyncio, "sleep", sleep)
+    create = AsyncMock(
+        side_effect=[
+            BadRequestError(message, response=_response(400), body={}),
+            _ok(),
+        ]
+    )
+
+    with deadline_within(30.0):
+        response = await _client(create).generate(request=build_llm_request())
+
+    assert response.content == "ok"
+    sleep.assert_awaited_once_with(0.0)
+    assert create.await_count == 2
+
+
+async def test_another_400_is_not_retried(monkeypatch) -> None:
+    monkeypatch.setattr(groq_module.asyncio, "sleep", AsyncMock())
+    create = AsyncMock(
+        side_effect=BadRequestError(
+            "Error code: 400 - {'error': {'code': 'invalid_request'}}",
+            response=_response(400),
+            body={},
+        )
+    )
+
+    with deadline_within(30.0), pytest.raises(ClientProviderError):
+        await _client(create).generate(request=build_llm_request())
+
+    create.assert_awaited_once()
+
+
+async def test_a_connect_timeout_with_no_time_left_is_not_retried(monkeypatch) -> None:
+    sleep = AsyncMock()
+    monkeypatch.setattr(groq_module.asyncio, "sleep", sleep)
+    create = AsyncMock(side_effect=_timeout(httpx.ConnectTimeout("connect")))
+
+    with deadline_within(2.0), pytest.raises(ClientTimeoutError):
+        await _client(create).generate(request=build_llm_request())
+
+    sleep.assert_not_awaited()
+    create.assert_awaited_once()

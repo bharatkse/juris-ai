@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   accumulateStreamContent,
+  applyStreamMessage,
   chatStreamingEnabled,
   sendChatStream,
+  type ChatStreamProgress,
 } from "@/features/chat/stream";
 
 const complete = {
@@ -195,5 +197,132 @@ describe("sendChatStream", () => {
       message:
         "Cannot reach Ollama at http://ollama:11434. Start the Ollama service, or set GROQ_API_KEY in .env.",
     });
+  });
+
+  function sse(event: string, data: unknown): string {
+    return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  }
+
+  async function run(blocks: string[]): Promise<ChatStreamProgress[]> {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(sseResponse(blocks)));
+    const seen: ChatStreamProgress[] = [];
+    await sendChatStream(
+      { conversationId: "conv_1", message: "Question", files: [] },
+      { onProgress: (progress) => seen.push(progress) },
+    );
+    return seen;
+  }
+
+  it("appends delta slices verbatim, even ones that start mid-sentence", () => {
+    // The backend's 48-char slices: the old heuristic replaced the draft
+    // with a slice that didn't start with whitespace.
+    let draft = "";
+    for (const content of ["this is general ", "information, not a source."]) {
+      draft = applyStreamMessage(draft, {
+        content,
+        metadata: { status: "streaming", mode: "delta" },
+      });
+    }
+    expect(draft).toBe("this is general information, not a source.");
+  });
+
+  it("keeps progress events from touching the draft and replaces it with a provisional snapshot", async () => {
+    const seen = await run([
+      sse("message", {
+        content: "",
+        is_final: false,
+        metadata: { status: "working", phase: "planning" },
+      }),
+      sse("message", {
+        content: "First draft.",
+        is_final: false,
+        metadata: { status: "provisional", mode: "snapshot" },
+      }),
+      sse("message", {
+        content: "",
+        is_final: false,
+        metadata: { status: "working", phase: "checking" },
+      }),
+      sse("message", {
+        content: "Second draft.",
+        is_final: false,
+        metadata: { status: "provisional", mode: "snapshot" },
+      }),
+      sse("complete", complete),
+    ]);
+
+    expect(seen.map((p) => [p.phase ?? p.status, p.draftContent])).toEqual([
+      ["planning", ""],
+      ["provisional", "First draft."],
+      ["checking", "First draft."],
+      ["provisional", "Second draft."],
+    ]);
+    expect(seen[3].provisional).toBe(true);
+    expect(seen[3].correction).toBeUndefined();
+  });
+
+  it("replaces the draft with a correction and reports its reason", async () => {
+    const seen = await run([
+      sse("message", {
+        content: "Unverified draft.",
+        is_final: false,
+        metadata: { status: "provisional", mode: "snapshot" },
+      }),
+      sse("correction", {
+        content: "I couldn't verify an answer.",
+        is_final: false,
+        metadata: {
+          status: "corrected",
+          mode: "snapshot",
+          reason: "answer_replaced",
+        },
+      }),
+      sse("complete", { ...complete, content: "" }),
+    ]);
+
+    const last = seen.at(-1)!;
+    expect(last.draftContent).toBe("I couldn't verify an answer.");
+    expect(last.correction).toBe("answer_replaced");
+    expect(last.provisional).toBe(false);
+  });
+
+  it("withdraws a draft while revising and accepts an unknown correction reason", async () => {
+    const seen = await run([
+      sse("message", {
+        content: "Blocked draft.",
+        is_final: false,
+        metadata: { status: "provisional", mode: "snapshot" },
+      }),
+      sse("correction", {
+        content: "",
+        is_final: false,
+        metadata: { status: "corrected", mode: "snapshot", reason: "revising" },
+      }),
+      sse("message", {
+        content: "New draft.",
+        is_final: false,
+        metadata: { status: "provisional", mode: "snapshot" },
+      }),
+      sse("correction", {
+        content: "Final text.",
+        is_final: false,
+        metadata: {
+          status: "corrected",
+          mode: "snapshot",
+          reason: "from_the_future",
+        },
+      }),
+      sse("complete", complete),
+    ]);
+
+    expect(seen.map((p) => p.draftContent)).toEqual([
+      "Blocked draft.",
+      "",
+      "New draft.",
+      "Final text.",
+    ]);
+    expect(seen[1].phase).toBe("revising");
+    expect(seen[2].correction).toBeUndefined();
+    expect(seen[3].correction).toBe("other");
   });
 });

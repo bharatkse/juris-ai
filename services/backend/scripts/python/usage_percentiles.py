@@ -16,7 +16,7 @@ requests and user-days would have gone over them.
 Usage (from services/backend/, Postgres on the host):
 
     DB_HOST=localhost PYTHONPATH=src poetry run python \\
-        scripts/usage_percentiles.py [--days 7] [--suggest]
+        scripts/python/usage_percentiles.py [--days 7] [--suggest]
 """
 
 from __future__ import annotations
