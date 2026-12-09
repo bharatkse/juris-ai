@@ -559,7 +559,7 @@ class UserMemoryExtractor:
                         session=session,
                         user_id=user_id,
                         conversation_id=conversation_id,
-                        source_event_id=batch.last_message_id,
+                        source_message_id=batch.last_message_id,
                         item=item,
                         outcome=outcome,
                     )
@@ -600,7 +600,7 @@ class UserMemoryExtractor:
         session: AsyncSession,
         user_id: UserId,
         conversation_id: ConversationId,
-        source_event_id: str,
+        source_message_id: str,
         item: _ApprovedOperation,
         outcome: ExtractionOutcome,
     ) -> None:
@@ -617,7 +617,7 @@ class UserMemoryExtractor:
                         content=item.content,  # type: ignore[arg-type]
                         confidence=operation.confidence,
                         source_conversation_id=conversation_id,
-                        source_event_id=source_event_id,
+                        source_message_id=source_message_id,
                     )
 
                 elif operation.op == "update":
@@ -628,7 +628,7 @@ class UserMemoryExtractor:
                         content=item.content,  # type: ignore[arg-type]
                         confidence=operation.confidence,
                         source_conversation_id=conversation_id,
-                        source_event_id=source_event_id,
+                        source_message_id=source_message_id,
                     )
 
                 else:

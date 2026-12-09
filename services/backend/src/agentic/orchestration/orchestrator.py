@@ -316,7 +316,7 @@ def _to_action_request(
     return AgentActionRequestDTO(
         execution_id=action.execution_id,
         thread_id=action.thread_id,
-        conversation_event_id=action.conversation_event_id,
+        message_id=action.message_id,
         agent_id=action.agent_id,
         action_type=action.action_type,
         actor_type=action.actor_type,
@@ -764,7 +764,7 @@ class AIOrchestrator:
                 "request_id": str(request.request_id),
                 "conversation_id": str(request.conversation_id),
                 "user_id": str(request.user_id),
-                "event_id": request.current_event_id,
+                "event_id": request.current_message_id,
             },
         )
 
@@ -874,9 +874,9 @@ class AIOrchestrator:
 
                 context = AgentContextDTO(
                     user_id=request.user_id,
-                    execution_id=str(request.current_event_id),
+                    execution_id=str(request.current_message_id),
                     thread_id=str(request.request_id),
-                    conversation_event_id=request.current_event_id,
+                    message_id=request.current_message_id,
                     uploaded_files=tuple(request.attachments),
                     request_id=str(request.request_id),
                 )
@@ -912,7 +912,7 @@ class AIOrchestrator:
                             # thread_id identity matters here).
                             execution_id=context.execution_id,
                             thread_id=f"{context.thread_id}:guardrail-retry-{attempt}",
-                            conversation_event_id=context.conversation_event_id,
+                            message_id=context.message_id,
                             uploaded_files=context.uploaded_files,
                             # Same real request across every attempt --
                             # see AgentContextDTO.request_id's docstring.
@@ -1224,7 +1224,7 @@ class AIOrchestrator:
                         "operation": "action_proposed",
                         "request_id": str(request.request_id),
                         "conversation_id": str(request.conversation_id),
-                        "event_id": request.current_event_id,
+                        "event_id": request.current_message_id,
                         "tool_name": action_request.tool_name,
                         "action_type": action_request.action_type.value,
                         "agent_id": action_request.agent_id,
@@ -1313,7 +1313,7 @@ class AIOrchestrator:
                 "request_id": str(request.request_id),
                 "conversation_id": str(request.conversation_id),
                 "user_id": str(request.user_id),
-                "event_id": request.current_event_id,
+                "event_id": request.current_message_id,
             },
         )
 
@@ -1411,9 +1411,9 @@ class AIOrchestrator:
 
                 context = AgentContextDTO(
                     user_id=request.user_id,
-                    execution_id=str(request.current_event_id),
+                    execution_id=str(request.current_message_id),
                     thread_id=str(request.request_id),
-                    conversation_event_id=request.current_event_id,
+                    message_id=request.current_message_id,
                     uploaded_files=tuple(request.attachments),
                     request_id=str(request.request_id),
                 )
@@ -1428,7 +1428,7 @@ class AIOrchestrator:
                             user_id=context.user_id,
                             execution_id=context.execution_id,
                             thread_id=f"{context.thread_id}:guardrail-retry-{attempt}",
-                            conversation_event_id=context.conversation_event_id,
+                            message_id=context.message_id,
                             uploaded_files=context.uploaded_files,
                             request_id=context.request_id,
                         )

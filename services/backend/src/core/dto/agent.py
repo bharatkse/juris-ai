@@ -22,7 +22,7 @@ class AgentContextDTO:
     user_id: str
     execution_id: str
     thread_id: str
-    conversation_event_id: str
+    message_id: str
     uploaded_files: tuple[
         ToolFileDTO,
         ...,

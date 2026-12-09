@@ -50,7 +50,7 @@ def _entry(*, created_at: datetime) -> ComplianceLog:
     entry = ComplianceLog(
         request_id=None,
         conversation_id=None,
-        conversation_event_id=None,
+        message_id=None,
         thread_id=None,
         user_id="user_1",
         tenant_id="user_1",

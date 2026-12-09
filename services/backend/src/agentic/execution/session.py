@@ -21,7 +21,7 @@ from agentic.execution.schemas.result import ExecutionResultSchema
 from core.deadline import deadline_within, remaining_seconds
 from core.dto.action_workflow import ActionWorkflowResultDTO
 from core.dto.agent import AgentContextDTO
-from core.dto.agent_action import AgentActionRequestDTO
+from core.dto.agent_action import INTERRUPT_MESSAGE_ID_KEY, AgentActionRequestDTO
 from core.dto.conversation import ConversationDTO
 from core.dto.planning import ExecutionPlanDTO, serialize_plan
 from core.dto.tool import RetrievedContentDTO
@@ -406,7 +406,7 @@ class ExecutionSession:
         return AgentActionRequestDTO(
             execution_id=payload["execution_id"],
             thread_id=payload["thread_id"],
-            conversation_event_id=payload["conversation_event_id"],
+            message_id=payload[INTERRUPT_MESSAGE_ID_KEY],
             agent_id=payload["agent_id"],
             action_type=ActionTypeEnum(payload["action_type"]),
             actor_type=ActorTypeEnum(payload["actor_type"]),

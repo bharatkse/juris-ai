@@ -115,7 +115,7 @@ class Message(
     )
 
     agent_actions: Mapped[list[AgentAction]] = relationship(
-        back_populates="event",
+        back_populates="message",
         cascade="all, delete-orphan",
     )
 

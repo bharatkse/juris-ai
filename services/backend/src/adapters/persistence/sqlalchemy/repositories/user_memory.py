@@ -125,7 +125,7 @@ class UserMemoryRepository(
         expires_at: datetime,
         last_used_at: datetime,
         source_conversation_id: str | None = None,
-        source_event_id: str | None = None,
+        source_message_id: str | None = None,
         status: UserMemoryStatusEnum = UserMemoryStatusEnum.ACTIVE,
     ) -> UserMemory:
         """
@@ -149,7 +149,7 @@ class UserMemoryRepository(
             expires_at=expires_at,
             last_used_at=last_used_at,
             source_conversation_id=source_conversation_id,
-            source_event_id=source_event_id,
+            source_message_id=source_message_id,
         )
 
         return await self.persist(
@@ -170,7 +170,7 @@ class UserMemoryRepository(
         expires_at: datetime,
         last_used_at: datetime,
         source_conversation_id: str | None = None,
-        source_event_id: str | None = None,
+        source_message_id: str | None = None,
     ) -> UserMemory | None:
         """
         Rewrite an existing memory in place. Returns None when the id
@@ -194,7 +194,7 @@ class UserMemoryRepository(
         memory.expires_at = expires_at
         memory.last_used_at = last_used_at
         memory.source_conversation_id = source_conversation_id
-        memory.source_event_id = source_event_id
+        memory.source_message_id = source_message_id
 
         await self.flush()
         await self.refresh(memory)

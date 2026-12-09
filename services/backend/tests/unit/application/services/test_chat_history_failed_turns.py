@@ -76,7 +76,7 @@ async def test_unanswered_assistant_turns_are_not_sent_back_to_the_model(
 
     request = await service._build_chat_request(
         conversation=conversation,
-        current_event_id=current.id,
+        current_message_id=current.id,
         message="q3",
         request_id=current.request_id,
     )

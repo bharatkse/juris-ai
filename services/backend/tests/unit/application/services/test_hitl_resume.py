@@ -57,7 +57,7 @@ class _Action:
             {
                 "id": ACTION_ID,
                 "plan_snapshot": {"steps": []},
-                "conversation_event_id": "evt-1",
+                "message_id": "evt-1",
                 "thread_id": "thread-1",
                 "user_id": "user-1",
                 "tool_name": "email_send",

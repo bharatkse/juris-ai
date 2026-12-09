@@ -48,11 +48,11 @@ class AgentActionFactory(BaseFactory):
     # Relationships
     # ------------------------------------------------------------------
 
-    event = factory.SubFactory(
+    message = factory.SubFactory(
         MessageFactory,
     )
-    conversation_event_id = factory.SelfAttribute(
-        "event.id",
+    message_id = factory.SelfAttribute(
+        "message.id",
     )
 
     user = factory.SubFactory(

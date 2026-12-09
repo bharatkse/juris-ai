@@ -176,7 +176,7 @@ class Executor:
                 user_id=user_id,
                 execution_id="resume",
                 thread_id=thread_id,
-                conversation_event_id="resume",
+                message_id="resume",
             ),
             graph_factory=self._graph_factory,
             state_assembler=self._state_assembler,

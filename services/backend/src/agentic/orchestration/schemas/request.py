@@ -60,7 +60,7 @@ class OrchestratorRequest(BaseModel):
     request_id: UUID
 
     conversation_id: ConversationId
-    current_event_id: MessageId
+    current_message_id: MessageId
     user_id: UserId
 
     message: str = Field(

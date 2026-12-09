@@ -101,7 +101,7 @@ class ComplianceLogService(BaseService):
         user_id: str,
         tenant_id: str,
         conversation_id: str | None,
-        conversation_event_id: str | None,
+        message_id: str | None,
         message: str,
     ) -> ComplianceLog:
         return await self._record(
@@ -111,7 +111,7 @@ class ComplianceLogService(BaseService):
             actor_type=ActorTypeEnum.USER,
             event_type=ComplianceEventTypeEnum.REQUEST_RECEIVED,
             conversation_id=conversation_id,
-            conversation_event_id=conversation_event_id,
+            message_id=message_id,
             payload={
                 "message_hash": _hash(message),
                 "message_length": len(message),
@@ -125,7 +125,7 @@ class ComplianceLogService(BaseService):
         user_id: str,
         tenant_id: str,
         conversation_id: str | None,
-        conversation_event_id: str | None,
+        message_id: str | None,
         content: str,
         citation_count: int,
         action_required: bool,
@@ -137,7 +137,7 @@ class ComplianceLogService(BaseService):
             actor_type=ActorTypeEnum.AGENT,
             event_type=ComplianceEventTypeEnum.RESPONSE_RETURNED,
             conversation_id=conversation_id,
-            conversation_event_id=conversation_event_id,
+            message_id=message_id,
             payload={
                 "content_hash": _hash(content),
                 "content_length": len(content),
@@ -366,7 +366,7 @@ class ComplianceLogService(BaseService):
         count: int | None = None,
         request_id: UUID | None = None,
         conversation_id: str | None = None,
-        conversation_event_id: str | None = None,
+        message_id: str | None = None,
     ) -> ComplianceLog:
         """
         A change to, or use of, a user's long-term memory.
@@ -398,7 +398,7 @@ class ComplianceLogService(BaseService):
             actor_type=actor_type,
             event_type=ComplianceEventTypeEnum.MEMORY_OPERATION,
             conversation_id=conversation_id,
-            conversation_event_id=conversation_event_id,
+            message_id=message_id,
             resource_type="user_memory",
             resource_id=memory_id,
             payload=payload,
@@ -475,7 +475,7 @@ class ComplianceLogService(BaseService):
         event_type: ComplianceEventTypeEnum,
         payload: dict[str, Any],
         conversation_id: str | None = None,
-        conversation_event_id: str | None = None,
+        message_id: str | None = None,
         thread_id: str | None = None,
         resource_type: str | None = None,
         resource_id: str | None = None,
@@ -484,7 +484,7 @@ class ComplianceLogService(BaseService):
         entry = ComplianceLog(
             request_id=request_id,
             conversation_id=conversation_id,
-            conversation_event_id=conversation_event_id,
+            message_id=message_id,
             thread_id=thread_id,
             user_id=user_id,
             tenant_id=tenant_id,
@@ -521,7 +521,7 @@ class StandaloneComplianceLogWriter:
     agent-decision/guardrail); request/response are ChatService's
     concern (it owns the request-scoped session and the surrounding
     transaction, so those two use ComplianceLogService directly, same
-    commit as the conversation_event writes).
+    commit as the message writes).
     """
 
     def __init__(

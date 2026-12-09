@@ -49,7 +49,7 @@ async def test_record_request_received_never_stores_raw_message(
         user_id="user_1",
         tenant_id="user_1",
         conversation_id="conv_1",
-        conversation_event_id="evnt_1",
+        message_id="evnt_1",
         message=message,
     )
 
@@ -80,7 +80,7 @@ async def test_record_response_returned_never_stores_raw_content(
         user_id="user_1",
         tenant_id="user_1",
         conversation_id="conv_1",
-        conversation_event_id="evnt_2",
+        message_id="evnt_2",
         content=content,
         citation_count=2,
         action_required=False,

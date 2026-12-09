@@ -10,6 +10,11 @@ from typing import Any
 from core.dto.authorization import AuthorizationRequestDTO
 from core.enums import ActionTypeEnum, ActorTypeEnum, AgentActionStatusEnum
 
+# Key of the originating message ID in a paused action's LangGraph
+# interrupt payload. Persisted in checkpoints, so it keeps its pre-rename
+# spelling: old checkpoints must still rebuild (rename plan decision 5).
+INTERRUPT_MESSAGE_ID_KEY = "conversation_event_id"
+
 
 @dataclass(frozen=True, slots=True)
 class AgentActionRequestDTO:
@@ -33,7 +38,7 @@ class AgentActionRequestDTO:
 
     execution_id: str
     thread_id: str
-    conversation_event_id: str
+    message_id: str
 
     agent_id: str
     action_type: ActionTypeEnum
@@ -106,7 +111,7 @@ class AgentActionResponseDTO:
 
     execution_id: str
     thread_id: str
-    conversation_event_id: str
+    message_id: str
 
     agent_id: str
     action_type: ActionTypeEnum

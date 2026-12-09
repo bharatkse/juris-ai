@@ -98,7 +98,7 @@ class HitlResumeService(BaseService):
       parameters, and store its result on the AgentAction before the
       graph resumes, so a retry reuses it instead of sending twice,
     - resume the graph via AIOrchestrator.resume(),
-    - persist the resulting answer as a new ASSISTANT event,
+    - persist the resulting answer as a new ASSISTANT message,
     - record the outcome on the AgentAction row, including a failed
       resume (status FAILED),
     - retry a failed or interrupted resume on the owner's request
@@ -247,7 +247,7 @@ class HitlResumeService(BaseService):
             plan = deserialize_plan(agent_action.plan_snapshot)
 
             originating_message = await self._message_service.get_by_id(
-                message_id=agent_action.conversation_event_id,
+                message_id=agent_action.message_id,
             )
 
             if originating_message is None:

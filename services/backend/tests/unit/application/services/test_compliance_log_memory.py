@@ -33,7 +33,7 @@ _ALLOWED_PARAMETERS = {
     "count",
     "request_id",
     "conversation_id",
-    "conversation_event_id",
+    "message_id",
 }
 
 

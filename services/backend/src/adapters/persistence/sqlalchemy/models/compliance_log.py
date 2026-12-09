@@ -83,7 +83,8 @@ class ComplianceLog(
         index=True,
     )
 
-    conversation_event_id: Mapped[str | None] = mapped_column(
+    message_id: Mapped[str | None] = mapped_column(
+        "conversation_event_id",
         String(64),
         nullable=True,
     )

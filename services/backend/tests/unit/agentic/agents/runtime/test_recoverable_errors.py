@@ -78,7 +78,7 @@ def _request() -> AgentRequestDTO:
             user_id="u",
             execution_id="e",
             thread_id="t",
-            conversation_event_id="c",
+            message_id="c",
         ),
     )
 

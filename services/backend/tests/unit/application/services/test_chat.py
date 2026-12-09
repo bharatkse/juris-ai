@@ -367,7 +367,7 @@ async def test_chat_records_compliance_log_entries(
         user_id=str(conversation.user_id),
         tenant_id=str(conversation.user_id),
         conversation_id=str(conversation.id),
-        conversation_event_id=str(user_event.id),
+        message_id=str(user_event.id),
         message=TEST_MESSAGE,
     )
 
@@ -376,7 +376,7 @@ async def test_chat_records_compliance_log_entries(
         user_id=str(conversation.user_id),
         tenant_id=str(conversation.user_id),
         conversation_id=str(conversation.id),
-        conversation_event_id=str(assistant_event.id),
+        message_id=str(assistant_event.id),
         content=response.content,
         citation_count=0,
         action_required=False,
@@ -1128,7 +1128,7 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
         user_id=str(conversation.user_id),
         tenant_id=str(conversation.user_id),
         conversation_id=str(conversation.id),
-        conversation_event_id=str(user_event.id),
+        message_id=str(user_event.id),
         message=TEST_MESSAGE,
     )
 
@@ -1137,7 +1137,7 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
         user_id=str(conversation.user_id),
         tenant_id=str(conversation.user_id),
         conversation_id=str(conversation.id),
-        conversation_event_id=str(assistant_event.id),
+        message_id=str(assistant_event.id),
         content=response.content,
         citation_count=0,
         action_required=False,

@@ -25,13 +25,13 @@ def build_agent_context(
     uploaded_files: tuple[str, ...] = (),
     metadata: dict[str, Any] | None = None,
     user_id: str = None,
-    conversation_event_id: str = None,
+    message_id: str = None,
     thread_id: str = None,
 ) -> AgentContextDTO:
     return AgentContextDTO(
         execution_id=execution_id or str(uuid4()),
         thread_id=thread_id or str(uuid4()),
-        conversation_event_id=conversation_event_id or str(uuid4()),
+        message_id=message_id or str(uuid4()),
         uploaded_files=uploaded_files,
         metadata=metadata or {},
         user_id=user_id or str(uuid4()),
@@ -42,7 +42,7 @@ def build_agent_action_request_dto(
     *,
     execution_id: str = "execution-123",
     thread_id: str = "thread-123",
-    conversation_event_id: str = "conversation-event-123",
+    message_id: str = "conversation-event-123",
     agent_id: str = "agent-123",
     action_type: ActionTypeEnum = ActionTypeEnum.TOOL_CALL,
     actor_type: ActorTypeEnum = ActorTypeEnum.USER,
@@ -56,7 +56,7 @@ def build_agent_action_request_dto(
     return AgentActionRequestDTO(
         execution_id=execution_id,
         thread_id=thread_id,
-        conversation_event_id=conversation_event_id,
+        message_id=message_id,
         agent_id=agent_id,
         action_type=action_type,
         actor_type=actor_type,

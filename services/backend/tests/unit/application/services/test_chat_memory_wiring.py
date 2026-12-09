@@ -325,7 +325,7 @@ def _orchestrator_request(*, user_memory: tuple[UserMemoryContextItem, ...]) -> 
     return OrchestratorRequest(
         request_id=uuid4(),
         conversation_id="conv_" + "1" * 32,
-        current_event_id="evnt_" + "1" * 32,
+        current_message_id="evnt_" + "1" * 32,
         user_id="user_" + "a" * 32,
         message="Draft a legal notice",
         history=[

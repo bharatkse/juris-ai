@@ -55,7 +55,7 @@ class MessageService(BaseService):
         Create and persist a message.
 
         ``citations`` is the {"citations": [...], "sources": [...]}
-        payload backing an ASSISTANT event's answer, when any were
+        payload backing an ASSISTANT message's answer, when any were
         produced -- left None for USER messages and for answers with no
         citations/sources.
 

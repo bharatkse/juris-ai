@@ -187,7 +187,7 @@ class ChatService(BaseService):
                 ):
                     orchestration_request = await self._build_chat_request(
                         conversation=conversation,
-                        current_event_id=user_message.id,
+                        current_message_id=user_message.id,
                         message=message,
                         request_id=request_id,
                         files=files,
@@ -318,7 +318,7 @@ class ChatService(BaseService):
                 ):
                     orchestration_request = await self._build_chat_request(
                         conversation=conversation,
-                        current_event_id=user_message.id,
+                        current_message_id=user_message.id,
                         message=message,
                         request_id=request_id,
                         files=files,
@@ -443,7 +443,7 @@ class ChatService(BaseService):
             content=message,
         )
 
-        # Same transaction as the assistant event/compliance row
+        # Same transaction as the assistant message/compliance row
         # _persist_assistant_response() writes below -- its commit()
         # covers both.
         await self._compliance_log_service.record_request_received(
@@ -451,7 +451,7 @@ class ChatService(BaseService):
             user_id=str(user_id),
             tenant_id=str(user_id),
             conversation_id=str(conversation.id),
-            conversation_event_id=str(user_message.id),
+            message_id=str(user_message.id),
             message=message,
         )
 
@@ -543,7 +543,7 @@ class ChatService(BaseService):
             user_id=str(user_id),
             tenant_id=str(user_id),
             conversation_id=str(conversation.id),
-            conversation_event_id=str(assistant_message.id),
+            message_id=str(assistant_message.id),
             content=response.content,
             citation_count=len(response.citations),
             action_required=response.action is not None,
@@ -629,7 +629,7 @@ class ChatService(BaseService):
         self,
         *,
         conversation: ConversationModel,
-        current_event_id: MessageId,
+        current_message_id: MessageId,
         message: str,
         request_id: UUID,
         files: tuple[ToolFileDTO, ...] = (),
@@ -682,7 +682,7 @@ class ChatService(BaseService):
                 role=message.role,
             )
             for message in messages
-            if message.id != current_event_id and not _unanswered(message)
+            if message.id != current_message_id and not _unanswered(message)
         )
 
         return OrchestratorRequest(
@@ -692,7 +692,7 @@ class ChatService(BaseService):
             message=message,
             history=history,
             attachments=files,
-            current_event_id=current_event_id,
+            current_message_id=current_message_id,
             user_memory=await self._retrieve_user_memory(
                 conversation=conversation,
                 message=message,
