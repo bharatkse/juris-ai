@@ -35,6 +35,7 @@ The registry of keys, their types and validation is
 | `rag.enabled` | `RAG_ENABLED` | bool | `true` | next turn | needs `ALLOW_GENERAL_KNOWLEDGE=true` to be `false` |
 | `rag.preload` | `RAG_PRELOAD` | bool | `true` | **restart** | -- |
 | `chat.provisional_stream` | `CHAT_PROVISIONAL_STREAM` | bool | `false` | next turn | -- |
+| `chat.turn_lifecycle` | `CHAT_TURN_LIFECYCLE_ENABLED` | bool | `false` | next turn | -- |
 | `rag.min_rerank_score` | `rag_min_rerank_score` | float | `0.0` | next search | 0 to 1 |
 | `rag.rerank_max_candidates` | `rag_rerank_candidates` | int | `8` | next search | 1 to 100 |
 | `routing.provider` | `ROUTING_LLM_PROVIDER` | `default` \| `local` | `default` | next request | `local` needs `llm.local.base_url` and `llm.local.model` |
@@ -61,6 +62,16 @@ answer gate and the harmful-content judge, then a `correction` event if those
 checks change it (event contract: `services/backend/docs/api.md`). The
 draft can be seen briefly before the harmful-content judge has run; a blocked
 draft is withdrawn by a `correction`. Off: only the reviewed answer streams.
+
+**Turn lifecycle** (`chat.turn_lifecycle`): each chat turn is committed
+twice, once when it starts (the user message plus an assistant message with
+`status` `streaming`) and once when its answer is saved (`complete`). A turn
+that fails is marked `failed` with its error code, and one the client leaves
+before the answer is saved is marked `cancelled` (`CLIENT_DISCONNECTED`);
+both stay in history and are kept out of the model's context. Off: one
+commit at the end, and nothing is saved for a turn that doesn't finish.
+Keep it off until the stuck-turn sweeper (MSG-4) exists: a process that
+dies mid-turn leaves its answer `streaming` with nothing to close it.
 
 **Answer provider**: agent answers always use the default provider (Groq,
 with the optional `LLM_LOCAL=ollama` failover). There is no per-role

@@ -155,13 +155,13 @@ async def test_execute_session_passes_tenant_id_to_action_workflow(
         user_id="user-123",
         execution_id="execution-123",
         thread_id="thread-123",
-        conversation_event_id="event-123",
+        message_id="event-123",
     )
 
     action_request = build_agent_action_request_dto(
         execution_id="execution-123",
         thread_id="thread-123",
-        conversation_event_id="event-123",
+        message_id="event-123",
         agent_id="agent-123",
         action_type=ActionTypeEnum.TOOL_CALL,
         tool_name="lookup_document",
@@ -171,7 +171,7 @@ async def test_execute_session_passes_tenant_id_to_action_workflow(
         action_id="actn-123",
         execution_id="execution-123",
         thread_id="thread-123",
-        conversation_event_id="event-123",
+        message_id="event-123",
         agent_id="agent-123",
         action_type=ActionTypeEnum.TOOL_CALL,
         actor_type=action_request.actor_type,
@@ -258,7 +258,7 @@ async def test_execute_session_does_not_forward_internal_tool_call_action(
     action_request = build_agent_action_request_dto(
         execution_id="execution-123",
         thread_id="thread-123",
-        conversation_event_id="event-123",
+        message_id="event-123",
         agent_id="agent-123",
         action_type=ActionTypeEnum.TOOL_CALL,
         tool_name="lookup_document",
@@ -329,7 +329,7 @@ async def test_execute_session_sets_waiting_for_approval_status(
     action_request = build_agent_action_request_dto(
         execution_id="execution-123",
         thread_id="thread-123",
-        conversation_event_id="event-123",
+        message_id="event-123",
         agent_id="agent-123",
         action_type=ActionTypeEnum.TOOL_CALL,
         tool_name="lookup_document",
@@ -367,7 +367,7 @@ async def test_execute_session_sets_waiting_for_approval_status(
         action_id="actn-123",
         execution_id="execution-123",
         thread_id="thread-123",
-        conversation_event_id="event-123",
+        message_id="event-123",
         agent_id="agent-123",
         action_type=ActionTypeEnum.TOOL_CALL,
         actor_type=action_request.actor_type,

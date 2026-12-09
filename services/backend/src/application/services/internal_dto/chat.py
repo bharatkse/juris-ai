@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from adapters.persistence.sqlalchemy.models.conversation import Conversation
-from adapters.persistence.sqlalchemy.models.conversation_event import ConversationEvent
+from adapters.persistence.sqlalchemy.models.message import Message
 from agentic.orchestration.schemas.response import ApprovalResponse, OrchestratorResponse
 
 
@@ -22,10 +22,10 @@ class ChatResultDTO:
 
     conversation: Conversation
 
-    user_event: ConversationEvent
+    user_message: Message
 
     response: OrchestratorResponse
 
-    assistant_event: ConversationEvent | None = None
+    assistant_message: Message | None = None
 
     approval: ApprovalResponse | None = None

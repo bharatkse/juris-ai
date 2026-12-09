@@ -15,7 +15,7 @@ def build_agent_action_response_dto(
         "action_id": "action_123",
         "execution_id": "exec_123",
         "thread_id": "thread_123",
-        "conversation_event_id": "event_123",
+        "message_id": "event_123",
         "agent_id": "agent_123",
         "action_type": ActionTypeEnum.TOOL_CALL,
         "actor_type": ActorTypeEnum.AGENT,

@@ -11,8 +11,8 @@ import pytest
 from application.services.auth import AuthenticationService
 from application.services.chat import ChatService
 from application.services.conversation import ConversationService
-from application.services.conversation_event import ConversationEventService
 from application.services.library import LibraryService
+from application.services.message import MessageService
 from application.services.user import UserService
 
 
@@ -92,7 +92,7 @@ def mock_compliance_log_service() -> MagicMock:
 def chat_service(
     mock_async_session: AsyncMock,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_action_workflow_service: MagicMock,
     mock_usage_service: MagicMock,
@@ -106,7 +106,7 @@ def chat_service(
     return ChatService(
         session=mock_async_session,
         conversation_service=mock_conversation_service,
-        conversation_event_service=mock_conversation_event_service,
+        message_service=mock_message_service,
         orchestrator=mock_orchestrator,
         action_workflow_service=mock_action_workflow_service,
         usage_service=mock_usage_service,
@@ -155,13 +155,13 @@ def mock_conversation_service() -> MagicMock:
 
 
 @pytest.fixture
-def mock_conversation_event_service() -> MagicMock:
+def mock_message_service() -> MagicMock:
     """
     Return a mocked conversation event service.
     """
 
     return MagicMock(
-        spec=ConversationEventService,
+        spec=MessageService,
     )
 
 

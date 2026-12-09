@@ -28,6 +28,9 @@ ERROR_STORAGE = "STORAGE_ERROR"
 ERROR_MESSAGE_QUEUE = "MESSAGE_QUEUE_ERROR"
 ERROR_AI = "AI_ERROR"
 ERROR_INFRASTRUCTURE = "INFRASTRUCTURE_ERROR"
+# Stored as a cancelled turn's error_code (messages-design §4.1); never
+# returned by the API as an error response.
+ERROR_CLIENT_DISCONNECTED = "CLIENT_DISCONNECTED"
 
 # Planning and AI-related errors
 ERROR_PLANNING = "PLANNING_ERROR"
@@ -212,8 +215,8 @@ USER_MEMORY_EXTRACTION_TURN_INTERVAL: int = 6
 # considered (oldest first, the rest wait for the next pass), how much of
 # each is sent (a pasted document must not become the prompt), and how
 # many existing memories are shown to the model for dedupe/supersede.
-USER_MEMORY_EXTRACTION_MAX_EVENTS: int = 30
-USER_MEMORY_EXTRACTION_EVENT_MAX_CHARS: int = 2000
+USER_MEMORY_EXTRACTION_MAX_MESSAGES: int = 30
+USER_MEMORY_EXTRACTION_MESSAGE_MAX_CHARS: int = 2000
 USER_MEMORY_EXTRACTION_CONTEXT_K: int = 8
 USER_MEMORY_EXTRACTION_MAX_OUTPUT_TOKENS: int = 700
 USER_MEMORY_EXTRACTION_MAX_OPERATIONS: int = 8

@@ -7,11 +7,11 @@ from .agent_policy import AgentPolicyModel
 from .approval import Approval
 from .compliance_log import ComplianceLog
 from .conversation import Conversation
-from .conversation_event import ConversationEvent
 from .knowledge_chunk import KnowledgeChunk
 from .knowledge_embedding import KnowledgeEmbedding
 from .knowledge_sources import KnowledgeSource
 from .library import Library
+from .message import Message
 from .role import PermissionModel, RoleModel
 from .system_setting import SystemSetting, SystemSettingAudit
 from .usage_record import UsageRecord
@@ -22,7 +22,7 @@ from .user_memory import UserMemory
 __all__ = [
     "Conversation",
     "User",
-    "ConversationEvent",
+    "Message",
     "Library",
     "KnowledgeSource",
     "KnowledgeChunk",

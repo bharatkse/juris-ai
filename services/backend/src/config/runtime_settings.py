@@ -128,6 +128,17 @@ REGISTRY: dict[str, SettingSpec] = {
             config_attr="chat_provisional_stream",
         ),
         SettingSpec(
+            key="chat.turn_lifecycle",
+            value_type="bool",
+            description=(
+                "Save each chat turn when it starts and mark how it ended (complete, "
+                "failed or cancelled), so failed and abandoned turns stay in history."
+            ),
+            section="features",
+            field="CHAT_TURN_LIFECYCLE_ENABLED",
+            config_attr="chat_turn_lifecycle",
+        ),
+        SettingSpec(
             key="rag.preload",
             value_type="bool",
             description="Load the embedding and reranker models at startup when RAG is on.",

@@ -23,8 +23,8 @@ from application.services.user_memory_extraction import (
     build_extraction_messages,
 )
 from core.constants import (
-    USER_MEMORY_EXTRACTION_EVENT_MAX_CHARS,
     USER_MEMORY_EXTRACTION_MAX_OPERATIONS,
+    USER_MEMORY_EXTRACTION_MESSAGE_MAX_CHARS,
     USER_MEMORY_MAX_CONTENT_CHARS,
 )
 from core.enums import MessageRoleEnum, UserMemoryKindEnum
@@ -109,10 +109,10 @@ def test_with_no_existing_memories_the_prompt_says_none() -> None:
 def test_a_pasted_document_is_truncated_to_the_per_message_cap() -> None:
     _, user = build_extraction_messages(
         existing=[],
-        user_messages=["A" * (USER_MEMORY_EXTRACTION_EVENT_MAX_CHARS * 5)],
+        user_messages=["A" * (USER_MEMORY_EXTRACTION_MESSAGE_MAX_CHARS * 5)],
     )
 
-    assert user.content.count("A") == USER_MEMORY_EXTRACTION_EVENT_MAX_CHARS
+    assert user.content.count("A") == USER_MEMORY_EXTRACTION_MESSAGE_MAX_CHARS
 
 
 # ----------------------------------------------------------------------

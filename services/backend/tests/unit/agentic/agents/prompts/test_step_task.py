@@ -26,7 +26,7 @@ from core.enums import AgentTypeEnum, MessageRoleEnum, RetrievalSourceEnum
 
 MODEL = "llama-3.3-70b-versatile"
 
-CONTEXT = AgentContextDTO(user_id="u", execution_id="e", thread_id="t", conversation_event_id="c")
+CONTEXT = AgentContextDTO(user_id="u", execution_id="e", thread_id="t", message_id="c")
 CONVERSATION = ConversationDTO(
     messages=(
         MessageDTO(

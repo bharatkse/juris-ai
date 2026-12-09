@@ -4,7 +4,7 @@ G1). Before the fix its LLM call ran before the request's usage scope,
 token quota and deadline: its tokens never reached usage_records, the
 per-request quota didn't see them, and a hung call held the request.
 
-A conversation with more than UNSUMMARIZED_EVENT_LIMIT unsummarized
+A conversation with more than UNSUMMARIZED_MESSAGE_LIMIT unsummarized
 events triggers summarization on the next turn. The provider calls are
 stubbed one level down, at each client's _generate(), so the real
 LLMClient.generate() -- where the quota is checked and usage counted --
@@ -28,13 +28,13 @@ from httpx import AsyncClient
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from adapters.persistence.sqlalchemy.repositories.usage_record import UsageRecordRepository
 from adapters.persistence.sqlalchemy.session import session_factory
-from application.services.conversation_event import ConversationEventService
-from application.services.conversation_summarization import UNSUMMARIZED_EVENT_LIMIT
+from application.services.conversation_summarization import UNSUMMARIZED_MESSAGE_LIMIT
+from application.services.message import MessageService
 from config.settings import get_settings
 from core.constants import ERROR_REQUEST_TOKEN_QUOTA_EXCEEDED
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMTokenUsageDTO
@@ -131,15 +131,15 @@ def _rate_limit_on() -> None:
 
 
 async def _seed_long_history(conversation_id: str) -> None:
-    """More unsummarized events than UNSUMMARIZED_EVENT_LIMIT, stored as ChatService does."""
+    """More unsummarized events than UNSUMMARIZED_MESSAGE_LIMIT, stored as ChatService does."""
 
     async with session_factory() as session:
-        service = ConversationEventService(
+        service = MessageService(
             session=session,
-            repository=ConversationEventRepository(session=session),
+            repository=MessageRepository(session=session),
         )
 
-        for turn in range(UNSUMMARIZED_EVENT_LIMIT // 2 + 3):
+        for turn in range(UNSUMMARIZED_MESSAGE_LIMIT // 2 + 3):
             request_id = uuid4()
             user_event = await service.create(
                 conversation_id=conversation_id,
@@ -150,7 +150,7 @@ async def _seed_long_history(conversation_id: str) -> None:
             await service.create(
                 conversation_id=conversation_id,
                 request_id=request_id,
-                parent_event_id=user_event.id,
+                parent_message_id=user_event.id,
                 role=MessageRoleEnum.ASSISTANT,
                 content=f"Answer {turn}.",
             )

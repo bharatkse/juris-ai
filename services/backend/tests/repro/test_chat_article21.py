@@ -64,7 +64,7 @@ def _article_request() -> AgentRequestDTO:
             user_id="user_acff569aa6ad441587a127951a7e2c9d",
             execution_id="evnt_repro",
             thread_id="repro-article-21",
-            conversation_event_id="evnt_repro",
+            message_id="evnt_repro",
         ),
     )
 

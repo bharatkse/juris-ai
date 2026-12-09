@@ -16,7 +16,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 from adapters.clients.llm.base import LLMClient
-from adapters.persistence.sqlalchemy.models.conversation_event import ConversationEvent
+from adapters.persistence.sqlalchemy.models.message import Message
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.planning.llm_planner import LLMPlanGenerator
 from core.dto.planning import ExecutionPlanDTO, ExecutionStepDTO
@@ -82,9 +82,9 @@ async def test_a_plan_over_the_step_limit_is_answered_not_run(
     # any answer.
     async with session_factory() as session:
         persisted = await session.scalars(
-            select(ConversationEvent.content).where(
-                ConversationEvent.conversation_id == conversation_id,
-                ConversationEvent.role == MessageRoleEnum.ASSISTANT,
+            select(Message.content).where(
+                Message.conversation_id == conversation_id,
+                Message.role == MessageRoleEnum.ASSISTANT,
             )
         )
         assert list(persisted) == [content]

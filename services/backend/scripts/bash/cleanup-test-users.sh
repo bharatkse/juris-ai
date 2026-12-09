@@ -9,7 +9,7 @@
 #
 # Default patterns: debugmode-%@example.com and rtsettings-%@example.com
 # (the real-stack checks' users). Deletes, in foreign-key order: approvals,
-# agent actions, conversation events, conversations (library rows cascade),
+# agent actions, messages, conversations (library rows cascade),
 # their settings-audit rows, then the users (usage records and memories
 # cascade). compliance_log rows are append-only by design and are kept.
 # Runs as the schema owner inside the juris_ai_postgres container.
@@ -51,17 +51,17 @@ begin;
 create temp table doomed_users on commit drop as select id, email from users where ${where};
 create temp table doomed_conversations on commit drop as
   select id from conversations where user_id in (select id from doomed_users);
-create temp table doomed_events on commit drop as
-  select id from conversation_events where conversation_id in (select id from doomed_conversations);
+create temp table doomed_messages on commit drop as
+  select id from messages where conversation_id in (select id from doomed_conversations);
 create temp table doomed_actions on commit drop as
   select id from agent_actions
   where user_id in (select id from doomed_users)
-     or conversation_event_id in (select id from doomed_events);
+     or message_id in (select id from doomed_messages);
 
 \\echo '== Before'
 select 'users' as table_name, count(*) from doomed_users
 union all select 'conversations', count(*) from doomed_conversations
-union all select 'conversation_events', count(*) from doomed_events
+union all select 'messages', count(*) from doomed_messages
 union all select 'agent_actions', count(*) from doomed_actions
 union all select 'approvals', count(*) from approvals
   where agent_action_id in (select id from doomed_actions)
@@ -75,7 +75,7 @@ delete from approvals
   where agent_action_id in (select id from doomed_actions)
      or requested_by in (select id from doomed_users) or approved_by in (select id from doomed_users);
 delete from agent_actions where id in (select id from doomed_actions);
-delete from conversation_events where id in (select id from doomed_events);
+delete from messages where id in (select id from doomed_messages);
 delete from conversations where id in (select id from doomed_conversations);
 delete from system_settings_audit where changed_by in (select id from doomed_users);
 delete from users where id in (select id from doomed_users);

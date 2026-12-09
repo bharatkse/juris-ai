@@ -10,9 +10,7 @@ from typing import Any
 from api.schemas.chat import (
     AIResponse,
     ChatRequest,
-    ChatResponse,
     ChatStreamResponse,
-    ConversationEventResponse,
 )
 from api.schemas.conversation import ConversationResponse, CreateConversationRequest
 from api.schemas.user import (
@@ -20,7 +18,7 @@ from api.schemas.user import (
     UpdateUserProfileRequest,
     UserResponse,
 )
-from core.enums import GenderEnum, MessageRoleEnum
+from core.enums import GenderEnum
 from core.models.response import (
     AIUsageModel,
     ApiResponseModel,
@@ -29,7 +27,6 @@ from core.models.response import (
     PaginationModel,
 )
 from tests.unit.factories.conversation import ConversationFactory
-from tests.unit.factories.conversation_event import ConversationEventFactory
 from tests.unit.factories.user import UserFactory
 from tests.unit.helpers.identifiers import unknown_conversation_id
 
@@ -134,25 +131,6 @@ def build_user_response(
     return UserResponse(**data)
 
 
-def build_conversation_event_response(
-    **kwargs: Any,
-) -> ConversationEventResponse:
-    event = ConversationEventFactory.build()
-
-    data = {
-        "id": event.id,
-        "conversation_id": event.conversation_id,
-        "parent_event_id": event.parent_event_id,
-        "role": event.role,
-        "content": event.content,
-        "metadata": event.event_metadata or {},
-        "created_at": event.created_at,
-    }
-    data.update(kwargs)
-
-    return ConversationEventResponse(**data)
-
-
 def build_ai_response(
     **kwargs: Any,
 ) -> AIResponse:
@@ -163,30 +141,6 @@ def build_ai_response(
     data.update(kwargs)
 
     return AIResponse(**data)
-
-
-def build_chat_response(
-    **kwargs: Any,
-) -> ChatResponse:
-    user_event = build_conversation_event_response(
-        role=MessageRoleEnum.USER,
-        content="Hello",
-    )
-
-    assistant_event = build_conversation_event_response(
-        role=MessageRoleEnum.ASSISTANT,
-        content="Hi!",
-    )
-
-    data = {
-        "conversation_id": user_event.conversation_id,
-        "response": build_ai_response(),
-        "user_event": user_event,
-        "assistant_event": assistant_event,
-    }
-    data.update(kwargs)
-
-    return ChatResponse(**data)
 
 
 def build_chat_stream_response(

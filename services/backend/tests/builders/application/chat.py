@@ -11,7 +11,7 @@ from application.services.internal_dto.stream import ChatStreamChunkDTO
 from core.enums import MessageRoleEnum
 from tests.builders.agentic.orchestrator import build_orchestrator_response
 from tests.unit.factories.conversation import ConversationFactory
-from tests.unit.factories.conversation_event import ConversationEventFactory
+from tests.unit.factories.message import MessageFactory
 
 
 def build_chat_result(
@@ -28,23 +28,23 @@ def build_chat_result(
         content="Hello!",
     )
 
-    user_event = user_event or ConversationEventFactory.build(
+    user_event = user_event or MessageFactory.build(
         conversation_id=conversation.id,
         role=MessageRoleEnum.USER,
         content="Hello",
     )
 
-    assistant_event = assistant_event or ConversationEventFactory.build(
+    assistant_event = assistant_event or MessageFactory.build(
         conversation_id=conversation.id,
         role=MessageRoleEnum.ASSISTANT,
         content="Hello!",
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
     )
 
     return ChatResultDTO(
         conversation=conversation,
-        user_event=user_event,
-        assistant_event=assistant_event,
+        user_message=user_event,
+        assistant_message=assistant_event,
         response=response,
     )
 

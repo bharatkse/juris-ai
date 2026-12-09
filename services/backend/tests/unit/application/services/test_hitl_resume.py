@@ -57,7 +57,7 @@ class _Action:
             {
                 "id": ACTION_ID,
                 "plan_snapshot": {"steps": []},
-                "conversation_event_id": "evt-1",
+                "message_id": "evt-1",
                 "thread_id": "thread-1",
                 "user_id": "user-1",
                 "tool_name": "email_send",
@@ -185,7 +185,7 @@ def service(
     return HitlResumeService(
         session=session,
         agent_action_repository=repository,
-        conversation_event_service=events,
+        message_service=events,
         orchestrator=orchestrator,
         action_workflow_service=MagicMock(),
         authorization_service=authorization,
@@ -249,7 +249,7 @@ async def test_resumed_turn_usage_counts_toward_the_users_quota(
     assert (kwargs["input_tokens"], kwargs["output_tokens"]) == (1200, 300)
     # Keyed by the resumed turn's own request id, the one its answer
     # event gets (record() is idempotent per request id).
-    event_request_id = service._conversation_event_service.create.await_args.kwargs["request_id"]
+    event_request_id = service._message_service.create.await_args.kwargs["request_id"]
     assert kwargs["request_id"] == str(event_request_id)
     # Recorded as soon as the resumed graph returns: record() writes on a
     # session of its own, so the turn's own commit is unaffected.

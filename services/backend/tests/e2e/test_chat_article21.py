@@ -13,8 +13,8 @@ from unittest.mock import patch
 import pytest
 from httpx import AsyncClient
 
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.agents.base import BaseAgent
@@ -90,7 +90,7 @@ async def test_chat_article_21_persists_the_answer(
     assert hermetic_llm.groundedness_calls == 1
 
     async with session_factory() as session:
-        events = await ConversationEventRepository(session=session).list(
+        events = await MessageRepository(session=session).list(
             conversation_id=conversation_id,
         )
 
@@ -163,12 +163,12 @@ async def test_chat_article_21_off_corpus_answers_as_labeled_general_knowledge(
     assert hermetic_llm.groundedness_calls == 0
 
     async with session_factory() as session:
-        events = await ConversationEventRepository(session=session).list(
+        events = await MessageRepository(session=session).list(
             conversation_id=conversation_id,
         )
 
     assistant = events[1]
     assert assistant.content == content
-    assert assistant.event_metadata["answer_basis"] == "general_knowledge"
-    assert assistant.event_metadata["answered"] is True
-    assert assistant.event_metadata["termination_reason"] == "completed"
+    assert assistant.message_metadata["answer_basis"] == "general_knowledge"
+    assert assistant.message_metadata["answered"] is True
+    assert assistant.message_metadata["termination_reason"] == "completed"

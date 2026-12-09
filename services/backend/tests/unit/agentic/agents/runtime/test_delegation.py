@@ -192,7 +192,7 @@ class _Runtime:
                 instruction="Answer the user's question about the lease.",
                 arguments={},
                 context=AgentContextDTO(
-                    user_id="u", execution_id="e", thread_id="t", conversation_event_id="c"
+                    user_id="u", execution_id="e", thread_id="t", message_id="c"
                 ),
             ),
         )

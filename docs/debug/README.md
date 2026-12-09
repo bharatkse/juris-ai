@@ -68,7 +68,7 @@ The indexed corpus cannot answer this question: `knowledge_sources` is only `it_
 - Singleton capturing a per-request session: `BudgetGuard` on `AgentExecution` only holds the frozen budget. `AgentState` is created per `start()`.
 - `ContextVar` dropped on a task: the deadline ContextVar was set; the Groq client never read it. That is the secondary bug, not a lost context.
 - `session_factory()` stored once: not on this path. The failure is before another DB write.
-- SQLAlchemy `metadata` column: chat models use `event_metadata` / `chunk_metadata`. No migration error in the log.
+- SQLAlchemy `metadata` column: chat models use `message_metadata` (`event_metadata` before the RN-C1 rename) / `chunk_metadata`. No migration error in the log.
 - Dataclass truthiness: not on the failing line.
 - `AgentExecutionBudget` zeros: defaults are `max_iterations=10`, `max_execution_time_seconds=120`. The log shows the 120s limit, not a zero.
 - Continuation infinite re-gate: the loop did not re-enter `_gate_final`. It stopped on a tool decision with no action.

@@ -19,7 +19,7 @@ from core.enums import ActionTypeEnum, ActorTypeEnum, AgentActionStatusEnum
 
 if TYPE_CHECKING:
     from .approval import Approval
-    from .conversation_event import ConversationEvent
+    from .message import Message
     from .user import User
 
 
@@ -53,8 +53,8 @@ class AgentAction(
     # Execution / traceability
     # ------------------------------------------------------------------
 
-    conversation_event_id: Mapped[str] = mapped_column(
-        ForeignKey("conversation_events.id"),
+    message_id: Mapped[str] = mapped_column(
+        ForeignKey("messages.id"),
         nullable=False,
         index=True,
     )
@@ -219,7 +219,7 @@ class AgentAction(
     # Relationships
     # ------------------------------------------------------------------
 
-    event: Mapped[ConversationEvent] = relationship(
+    message: Mapped[Message] = relationship(
         back_populates="agent_actions",
     )
 
@@ -273,7 +273,7 @@ class AgentAction(
         return cls(
             execution_id=action.execution_id,
             thread_id=action.thread_id,
-            conversation_event_id=action.conversation_event_id,
+            message_id=action.message_id,
             user_id=user_id,
             tenant_id=tenant_id,
             actor_type=action.actor_type,
@@ -299,7 +299,7 @@ class AgentAction(
             action_id=self.id,
             execution_id=self.execution_id,
             thread_id=self.thread_id,
-            conversation_event_id=self.conversation_event_id,
+            message_id=self.message_id,
             agent_id=self.agent_id,
             action_type=self.action_type,
             actor_type=self.actor_type,

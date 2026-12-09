@@ -2,18 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import {
   filterConversations,
-  flattenConversationEvents,
+  flattenConversationMessages,
   flattenConversations,
   formatRelativeTime,
   groupConversationsByRecency,
-  mergeConversationEvents,
+  mergeConversationMessages,
   takeConversationGroups,
 } from "@/features/conversations/queries";
 import {
   buildConversationListUrl,
-  normalizeConversationEvent,
+  normalizeMessage,
 } from "@/features/conversations/api";
-import type { Conversation, ConversationEvent, Paginated } from "@/types/api";
+import type { Conversation, Message, Paginated } from "@/types/api";
 
 const conversation: Conversation = {
   id: "conv_1",
@@ -32,36 +32,40 @@ describe("conversation API helpers", () => {
     );
   });
 
-  it("normalizes either metadata serialization name", () => {
-    const event = normalizeConversationEvent({
-      id: "evt_1",
+  it("keeps status and error_code and fills omitted fields", () => {
+    const message = normalizeMessage({
+      id: "msg_1",
       conversation_id: "conv_1",
-      parent_event_id: null,
       role: "assistant",
-      content: "Answer",
-      event_metadata: { agents: ["legal"] },
+      status: "failed",
+      error_code: "EXECUTION_TIMEOUT",
+      content: "",
       created_at: "2026-09-15T10:00:00Z",
     });
 
-    expect(event.metadata).toEqual({ agents: ["legal"] });
+    expect(message.status).toBe("failed");
+    expect(message.error_code).toBe("EXECUTION_TIMEOUT");
+    expect(message.parent_message_id).toBeNull();
+    expect(message.metadata).toEqual({});
   });
 
   it("copies top-level message citations onto metadata", () => {
-    const event = normalizeConversationEvent({
-      id: "evt_2",
+    const message = normalizeMessage({
+      id: "msg_2",
       conversation_id: "conv_1",
-      parent_event_id: "evt_1",
+      parent_message_id: "msg_1",
       role: "assistant",
+      status: "complete",
       content: "Answer",
       metadata: { agents: ["legal"] },
       citations: [{ title: "Art. 21", source: "Constitution" }],
       sources: [{ title: "Constitution" }],
       created_at: "2026-09-15T10:00:00Z",
     });
-    expect(event.metadata.citations).toEqual([
+    expect(message.metadata.citations).toEqual([
       { title: "Art. 21", source: "Constitution" },
     ]);
-    expect(event.metadata.sources).toEqual([{ title: "Constitution" }]);
+    expect(message.metadata.sources).toEqual([{ title: "Constitution" }]);
   });
 });
 
@@ -84,12 +88,13 @@ describe("conversation query helpers", () => {
     expect(filterConversations([conversation], "contract")).toEqual([]);
   });
 
-  it("sorts event pages chronologically", () => {
-    const event = (id: string, created_at: string): ConversationEvent => ({
+  it("sorts message pages chronologically", () => {
+    const event = (id: string, created_at: string): Message => ({
       id,
       conversation_id: "conv_1",
-      parent_event_id: null,
+      parent_message_id: null,
       role: "user",
+      status: "complete",
       content: id,
       metadata: {},
       created_at,
@@ -103,16 +108,16 @@ describe("conversation query helpers", () => {
           ],
           pagination: { offset: 0, limit: 100, total: 2, has_more: false },
         },
-      ] satisfies Paginated<ConversationEvent>[],
+      ] satisfies Paginated<Message>[],
       pageParams: [0],
     };
 
-    expect(flattenConversationEvents(data).map(({ id }) => id)).toEqual([
+    expect(flattenConversationMessages(data).map(({ id }) => id)).toEqual([
       "earlier",
       "later",
     ]);
     expect(
-      mergeConversationEvents(flattenConversationEvents(data), [
+      mergeConversationMessages(flattenConversationMessages(data), [
         event("newest", "2026-09-15T10:02:00Z"),
         event("later", "2026-09-15T10:01:00Z"),
       ]).map(({ id }) => id),

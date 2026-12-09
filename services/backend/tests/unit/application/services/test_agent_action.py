@@ -26,7 +26,7 @@ def build_agent_action_request() -> AgentActionRequestDTO:
     return AgentActionRequestDTO(
         execution_id="execution-123",
         thread_id="thread-123",
-        conversation_event_id="event-123",
+        message_id="event-123",
         agent_id="agent-123",
         action_type=ActionTypeEnum.TOOL_CALL,
         actor_type=ActorTypeEnum.USER,

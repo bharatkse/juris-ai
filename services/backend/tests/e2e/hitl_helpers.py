@@ -183,8 +183,8 @@ async def start_pending_send(e2e_client, *, user: dict, conversation_id: str) ->
     )
     assert response.status_code == 200, response.text
 
-    assistant_event = response.json()["data"]["assistant_event"]
-    assert PENDING_APPROVAL_TEXT in assistant_event["content"], assistant_event["content"]
-    assert "went wrong" not in assistant_event["content"]
+    assistant_message = response.json()["data"]["assistant_message"]
+    assert PENDING_APPROVAL_TEXT in assistant_message["content"], assistant_message["content"]
+    assert "went wrong" not in assistant_message["content"]
 
-    return assistant_event["event_metadata"]["approval"]
+    return assistant_message["metadata"]["approval"]

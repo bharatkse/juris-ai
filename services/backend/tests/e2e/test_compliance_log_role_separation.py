@@ -69,7 +69,7 @@ def _entry() -> ComplianceLog:
     return ComplianceLog(
         request_id=None,
         conversation_id=None,
-        conversation_event_id=None,
+        message_id=None,
         thread_id=None,
         user_id="user_1",
         tenant_id="user_1",

@@ -12,7 +12,7 @@ from core.dto.tool import ToolFileDTO
 from core.dto.user_memory import UserMemoryContextItem
 from core.enums import AttachmentTypeEnum, RequestSourceEnum
 from core.models.conversation import ConversationMessageSchema
-from core.types import ConversationEventId, ConversationId, UserId
+from core.types import ConversationId, MessageId, UserId
 
 
 class Attachment(BaseModel):
@@ -60,7 +60,7 @@ class OrchestratorRequest(BaseModel):
     request_id: UUID
 
     conversation_id: ConversationId
-    current_event_id: ConversationEventId
+    current_message_id: MessageId
     user_id: UserId
 
     message: str = Field(

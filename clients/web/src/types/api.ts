@@ -67,7 +67,6 @@ export interface ApprovalResponse {
 
 export interface ApprovalDecisionResponse extends ApprovalResponse {
   resume_status?: string | null;
-  resumed_event?: ConversationEvent | null;
 }
 
 export interface Citation {
@@ -100,7 +99,7 @@ export interface ResponseMetadata {
   [key: string]: unknown;
 }
 
-export interface ConversationEventMetadata {
+export interface MessageMetadata {
   agents?: string[];
   workflow?: string | null;
   approval?: ApprovalMetadata | null;
@@ -111,14 +110,22 @@ export interface ConversationEventMetadata {
   [key: string]: unknown;
 }
 
-export interface ConversationEvent {
+/**
+ * `complete` for user messages and finished answers; an answer is
+ * `streaming` while its turn runs, `failed`/`cancelled` (empty content,
+ * with `error_code`) when the turn did not finish.
+ */
+export type MessageStatus = "streaming" | "complete" | "failed" | "cancelled";
+
+export interface Message {
   id: string;
   conversation_id: string;
-  parent_event_id: string | null;
+  parent_message_id: string | null;
   role: ConversationRole;
+  status: MessageStatus;
+  error_code?: string | null;
   content: string;
-  metadata: ConversationEventMetadata;
-  event_metadata?: ConversationEventMetadata;
+  metadata: MessageMetadata;
   created_at: string;
 }
 
@@ -133,8 +140,8 @@ export interface AIResponse {
 export interface ChatResponse {
   conversation_id: string;
   response: AIResponse;
-  user_event: ConversationEvent;
-  assistant_event: ConversationEvent;
+  user_message: Message;
+  assistant_message: Message;
 }
 
 export interface ChatStreamLifecycleMetadata {
@@ -175,8 +182,8 @@ export interface ChatStreamCompleteMetadata {
   response_metadata: ResponseMetadata;
   approval?: ApprovalMetadata | null;
   conversation_id: string;
-  user_event_id: string;
-  assistant_event_id: string;
+  user_message_id: string;
+  assistant_message_id: string;
   [key: string]: unknown;
 }
 

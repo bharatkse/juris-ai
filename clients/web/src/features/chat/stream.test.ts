@@ -22,8 +22,8 @@ const complete = {
     },
     response_metadata: { agents: ["legal"], workflow: "research" },
     conversation_id: "conv_1",
-    user_event_id: "user_event_1",
-    assistant_event_id: "assistant_event_1",
+    user_message_id: "user_message_1",
+    assistant_message_id: "assistant_message_1",
   },
 };
 
@@ -94,7 +94,7 @@ describe("sendChatStream", () => {
 
     expect(drafts).toEqual(["Hi", "Hello", "Hello world"]);
     expect(result.content).toBe("Final canonical answer.");
-    expect(result.metadata.assistant_event_id).toBe("assistant_event_1");
+    expect(result.metadata.assistant_message_id).toBe("assistant_message_1");
   });
 
   it("normalizes HTTP error envelopes and Retry-After", async () => {

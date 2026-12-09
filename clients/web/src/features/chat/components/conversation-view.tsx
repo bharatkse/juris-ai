@@ -18,20 +18,15 @@ import {
 } from "@/features/approvals/queries";
 import { useSendMessage, type SendMessageInput } from "@/features/chat/queries";
 import {
-  flattenConversationEvents,
-  mergeConversationEvents,
+  flattenConversationMessages,
+  mergeConversationMessages,
   useConversation,
   useConversationAnswerDetails,
   useConversationApprovalStates,
   useConversationHistory,
 } from "@/features/conversations/queries";
 import { ApiError } from "@/lib/api/errors";
-import type {
-  ApprovalDecision,
-  Citation,
-  ConversationEvent,
-  Source,
-} from "@/types/api";
+import type { ApprovalDecision, Citation, Message, Source } from "@/types/api";
 
 function ConversationLoading() {
   return (
@@ -63,7 +58,10 @@ function ConversationError({
     <div className="flex min-h-full items-center justify-center px-5 py-12">
       <div className="max-w-md text-center">
         <span className="mx-auto grid size-12 place-items-center rounded-full border border-border bg-surface">
-          <MessageSquareOff className="size-5 text-primary" aria-hidden="true" />
+          <MessageSquareOff
+            className="size-5 text-primary"
+            aria-hidden="true"
+          />
         </span>
         <h1 className="mt-5 text-xl font-semibold">
           {notFound ? "Conversation not found" : "Could not load conversation"}
@@ -91,7 +89,7 @@ function ConversationError({
 }
 
 interface CitationPanelState {
-  eventId: string;
+  messageId: string;
   citations: Citation[];
   sources: Source[];
   selectedIndex: number;
@@ -115,21 +113,22 @@ export function ConversationView({
   const approvalDecision = useApprovalDecision(conversationId);
   const approvalResume = useApprovalResume(conversationId);
   const [userFiles, setUserFiles] = useState<Record<string, File[]>>({});
-  const [recentEvents, setRecentEvents] = useState<ConversationEvent[]>([]);
-  const [citationPanel, setCitationPanel] =
-    useState<CitationPanelState | null>(null);
+  const [recentMessages, setRecentMessages] = useState<Message[]>([]);
+  const [citationPanel, setCitationPanel] = useState<CitationPanelState | null>(
+    null,
+  );
   const [retryBlocked, setRetryBlocked] = useState(false);
   const [composerResetVersion, setComposerResetVersion] = useState(0);
   const [cancelledNotice, setCancelledNotice] = useState<string | null>(null);
   const openCitations = useCallback(
     (
-      eventId: string,
+      messageId: string,
       citations: Citation[],
       sources: Source[],
       index: number,
     ) => {
       setCitationPanel({
-        eventId,
+        messageId,
         citations,
         sources,
         selectedIndex: index,
@@ -160,9 +159,9 @@ export function ConversationView({
     );
   }
 
-  const events = mergeConversationEvents(
-    flattenConversationEvents(history.data),
-    recentEvents,
+  const messages = mergeConversationMessages(
+    flattenConversationMessages(history.data),
+    recentMessages,
   );
   const pending = send.isPending
     ? {
@@ -177,9 +176,7 @@ export function ConversationView({
           message:
             approvalDecision.error.httpStatus === 403
               ? "You are not authorized to decide this approval."
-              : [409, 410, 422].includes(
-                    approvalDecision.error.httpStatus,
-                  )
+              : [409, 410, 422].includes(approvalDecision.error.httpStatus)
                 ? "This approval can no longer be processed. Refresh the conversation."
                 : approvalDecision.error.requestId
                   ? `${approvalDecision.error.message} Request ID ${approvalDecision.error.requestId}.`
@@ -203,14 +200,15 @@ export function ConversationView({
     }
 
     const now = Date.now();
-    const userEvent =
+    const userMessage =
       result.kind === "sync"
-        ? result.response.user_event
+        ? result.response.user_message
         : {
-            id: result.complete.metadata.user_event_id,
+            id: result.complete.metadata.user_message_id,
             conversation_id: result.complete.metadata.conversation_id,
-            parent_event_id: null,
+            parent_message_id: null,
             role: "user" as const,
+            status: "complete" as const,
             content: input.message,
             metadata: {
               attachments: input.files.map((file) => ({
@@ -221,14 +219,15 @@ export function ConversationView({
             },
             created_at: new Date(now).toISOString(),
           };
-    const assistantEvent =
+    const assistantMessage =
       result.kind === "sync"
-        ? result.response.assistant_event
+        ? result.response.assistant_message
         : {
-            id: result.complete.metadata.assistant_event_id,
+            id: result.complete.metadata.assistant_message_id,
             conversation_id: result.complete.metadata.conversation_id,
-            parent_event_id: result.complete.metadata.user_event_id,
+            parent_message_id: result.complete.metadata.user_message_id,
             role: "assistant" as const,
+            status: "complete" as const,
             content: result.complete.content,
             metadata: {
               ...result.complete.metadata.response_metadata,
@@ -242,13 +241,13 @@ export function ConversationView({
             created_at: new Date(now + 1).toISOString(),
           };
 
-    setRecentEvents((current) =>
-      mergeConversationEvents(current, [userEvent, assistantEvent]),
+    setRecentMessages((current) =>
+      mergeConversationMessages(current, [userMessage, assistantMessage]),
     );
     if (input.files.length) {
       setUserFiles((current) => ({
         ...current,
-        [userEvent.id]: input.files,
+        [userMessage.id]: input.files,
       }));
     }
     setComposerResetVersion((current) => current + 1);
@@ -292,7 +291,7 @@ export function ConversationView({
     <div className="flex h-full min-h-0 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <MessageList
-          events={events}
+          messages={messages}
           pending={pending}
           streamProgress={send.streamProgress}
           answerDetails={answerDetails.data}
@@ -308,7 +307,7 @@ export function ConversationView({
           selectedCitation={
             citationPanel
               ? {
-                  eventId: citationPanel.eventId,
+                  messageId: citationPanel.messageId,
                   index: citationPanel.selectedIndex,
                 }
               : undefined

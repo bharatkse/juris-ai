@@ -9,10 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from adapters.persistence.sqlalchemy.models.conversation import Conversation
-from adapters.persistence.sqlalchemy.models.conversation_event import ConversationEvent
+from adapters.persistence.sqlalchemy.models.message import Message
 from core.enums import MessageRoleEnum
 from tests.unit.factories.conversation import ConversationFactory
-from tests.unit.factories.conversation_event import ConversationEventFactory
+from tests.unit.factories.message import MessageFactory
 
 
 @dataclass(slots=True)
@@ -22,8 +22,8 @@ class ChatExchange:
     """
 
     conversation: Conversation
-    user_event: ConversationEvent
-    assistant_event: ConversationEvent
+    user_event: Message
+    assistant_event: Message
 
 
 @dataclass(slots=True)
@@ -33,7 +33,7 @@ class ConversationScenario:
     """
 
     conversation: Conversation
-    events: list[ConversationEvent]
+    events: list[Message]
 
 
 @dataclass(slots=True)
@@ -46,7 +46,7 @@ class ChatConversation:
     """
 
     conversation: Conversation
-    user_event: ConversationEvent
+    user_event: Message
 
 
 def build_chat_conversation(
@@ -60,7 +60,7 @@ def build_chat_conversation(
 
     conversation = conversation or ConversationFactory.build()
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation=conversation,
         role=MessageRoleEnum.USER,
         content=question,
@@ -84,16 +84,16 @@ def build_chat_exchange(
 
     conversation = conversation or ConversationFactory.build()
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation=conversation,
         role=MessageRoleEnum.USER,
         content=question,
     )
 
-    assistant_event = ConversationEventFactory.build(
+    assistant_event = MessageFactory.build(
         conversation=conversation,
         role=MessageRoleEnum.ASSISTANT,
-        parent_event=user_event,
+        parent_message=user_event,
         content=answer,
     )
 
@@ -115,19 +115,19 @@ def build_conversation_history(
 
     conversation = conversation or ConversationFactory.build()
 
-    events: list[ConversationEvent] = []
+    events: list[Message] = []
 
     for turn in range(1, turns + 1):
-        user_event = ConversationEventFactory.build(
+        user_event = MessageFactory.build(
             conversation=conversation,
             role=MessageRoleEnum.USER,
             content=f"Question {turn}",
         )
 
-        assistant_event = ConversationEventFactory.build(
+        assistant_event = MessageFactory.build(
             conversation=conversation,
             role=MessageRoleEnum.ASSISTANT,
-            parent_event=user_event,
+            parent_message=user_event,
             content=f"Answer {turn}",
         )
 
@@ -160,23 +160,23 @@ def build_regenerated_response(
 
     conversation = conversation or ConversationFactory.build()
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation=conversation,
         role=MessageRoleEnum.USER,
         content=question,
     )
 
-    assistant_event = ConversationEventFactory.build(
+    assistant_event = MessageFactory.build(
         conversation=conversation,
         role=MessageRoleEnum.ASSISTANT,
-        parent_event=user_event,
+        parent_message=user_event,
         content=first_answer,
     )
 
-    regenerated_event = ConversationEventFactory.build(
+    regenerated_event = MessageFactory.build(
         conversation=conversation,
         role=MessageRoleEnum.ASSISTANT,
-        parent_event=user_event,
+        parent_message=user_event,
         content=regenerated_answer,
     )
 

@@ -29,8 +29,8 @@ from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
 from adapters.persistence.sqlalchemy.models.system_setting import SystemSetting, SystemSettingAudit
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from adapters.persistence.sqlalchemy.session import dispose_engine, session_factory
 from agentic.agents.base import BaseAgent
@@ -181,9 +181,7 @@ async def _capabilities(client: AsyncClient, user: dict) -> dict:
 
 async def _assistant(conversation_id: str):
     async with session_factory() as session:
-        events = await ConversationEventRepository(session=session).list(
-            conversation_id=conversation_id
-        )
+        events = await MessageRepository(session=session).list(conversation_id=conversation_id)
     assert [event.role for event in events] == [MessageRoleEnum.USER, MessageRoleEnum.ASSISTANT]
     return events[1]
 
@@ -213,9 +211,9 @@ async def test_rag_off_via_the_admin_api_makes_no_rag_calls(
     assert calls.retrieval == []
     assert calls.groq == []
     assistant = await _assistant(conversation_id)
-    assert assistant.event_metadata["answer_basis"] == "general_knowledge"
-    assert assistant.event_metadata["termination_reason"] == "completed"
-    assert assistant.event_metadata["answered"] is True
+    assert assistant.message_metadata["answer_basis"] == "general_knowledge"
+    assert assistant.message_metadata["termination_reason"] == "completed"
+    assert assistant.message_metadata["answered"] is True
 
 
 @pytest.mark.asyncio
@@ -389,7 +387,7 @@ async def test_with_rag_off_an_upload_is_still_read_and_answered_from(
     )
     assert calls.retrieval == []
     assistant = await _assistant(conversation_id)
-    assert assistant.event_metadata["answer_basis"] == "tool_evidence"
+    assert assistant.message_metadata["answer_basis"] == "tool_evidence"
 
 
 # --- Local routing switched without a restart -------------------------------------

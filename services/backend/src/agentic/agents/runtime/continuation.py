@@ -57,7 +57,7 @@ from agentic.tools.result import ToolResult
 from agentic.tools.retrieval import NON_EVIDENCE_CONTENT
 from agentic.tools.runtime.invocation import ToolExecutionService
 from agentic.tools.runtime.result_converter import ToolResultConverter
-from core.dto.agent_action import AgentActionRequestDTO
+from core.dto.agent_action import INTERRUPT_MESSAGE_ID_KEY, AgentActionRequestDTO
 from core.dto.tool import RetrievedContentDTO
 from core.enums import (
     ActionTypeEnum,
@@ -672,7 +672,7 @@ class AgentContinuationService:
             {
                 "execution_id": action.execution_id,
                 "thread_id": action.thread_id,
-                "conversation_event_id": action.conversation_event_id,
+                INTERRUPT_MESSAGE_ID_KEY: action.message_id,
                 "agent_id": action.agent_id,
                 "action_type": action.action_type.value,
                 "actor_type": action.actor_type.value,

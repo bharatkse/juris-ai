@@ -153,6 +153,18 @@ Example:
 conv_0c72a842cf344d52a3dc0a0b9894d7a2
 ```
 
+#### Message ID Format
+
+```text
+msg_<32-character hexadecimal UUID>
+
+Example:
+msg_3f1c0d8e2b8a4a57b0c2a1e9d4f6b7c8
+```
+
+Messages saved before the table was renamed keep their `evnt_...` IDs.
+Both prefixes are accepted wherever a message ID is read.
+
 #### List Conversations
 
 Query parameters: `offset` (integer, default `0`) and `limit` (integer,
@@ -204,10 +216,13 @@ Each item:
 
 | Field             | Description |
 | ----------------- | ----------- |
-| `id`              | Message ID (`evnt_...`) |
+| `id`              | Message ID (`msg_...`, or `evnt_...` for an older message; see [Message ID Format](#message-id-format)) |
 | `conversation_id` | The conversation |
-| `parent_event_id` | The user message an answer replies to. An answer saved after an approval points to the same user message as the reply that asked for the approval. Absent for a user message |
+| `parent_message_id` | The user message an answer replies to. An answer saved after an approval points to the same user message as the reply that asked for the approval. Absent for a user message |
+| `parent_event_id` | **Deprecated:** the same value as `parent_message_id`, kept for older clients |
 | `role`            | `user` or `assistant` |
+| `status`          | `complete` for every user message and every finished answer. With `chat.turn_lifecycle` on, an answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved |
+| `error_code`      | Why a `failed` or `cancelled` answer has no content: the error code the request ended with (for example `PLANNING_TIMEOUT`), or `CLIENT_DISCONNECTED`. Absent otherwise |
 | `content`         | The message text |
 | `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library` or `general_knowledge`) and `answered` (`false` for a turn that produced no answer), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `approval` if it asked for another one |
 | `citations`       | Citations stored with an answer (same shape as in the chat response); `[]` when none |
@@ -217,15 +232,26 @@ Each item:
 As in every response, a field with no value is left out rather than sent
 as `null`.
 
+With the runtime setting `chat.turn_lifecycle` on (off by default; see
+[`configuration.md`](configuration.md)), every turn is saved when it starts,
+so the list also holds turns that didn't produce an answer: a user message
+followed by an assistant message with `status` `failed` or `cancelled`,
+empty `content` and an `error_code`, or `streaming` while the turn is still
+running. Don't assume each user message is followed by a finished answer.
+Those turns are not sent back to the model as conversation history. With
+the setting off, only finished turns are saved and every `status` is
+`complete`.
+
 ```json
 {
   "success": true,
   "data": {
     "items": [
       {
-        "id": "evnt_3f1c0d8e2b8a4a57b0c2a1e9d4f6b7c8",
+        "id": "msg_3f1c0d8e2b8a4a57b0c2a1e9d4f6b7c8",
         "conversation_id": "conv_8d097a58c1c9440e981312e7b58d7f61",
         "role": "user",
+        "status": "complete",
         "content": "What is an FIR?",
         "metadata": {},
         "citations": [],
@@ -233,10 +259,11 @@ as `null`.
         "created_at": "2026-09-29T10:02:11.402117Z"
       },
       {
-        "id": "evnt_9a4e2c7d1f0b4c3e8d5a6b7c8d9e0f1a",
+        "id": "msg_9a4e2c7d1f0b4c3e8d5a6b7c8d9e0f1a",
         "conversation_id": "conv_8d097a58c1c9440e981312e7b58d7f61",
-        "parent_event_id": "evnt_3f1c0d8e2b8a4a57b0c2a1e9d4f6b7c8",
+        "parent_message_id": "msg_3f1c0d8e2b8a4a57b0c2a1e9d4f6b7c8",
         "role": "assistant",
+        "status": "complete",
         "content": "An FIR (First Information Report) is ...",
         "metadata": {
           "agents": ["legal"],
@@ -251,7 +278,8 @@ as `null`.
           }
         ],
         "sources": [],
-        "created_at": "2026-09-29T10:02:15.918554Z"
+        "created_at": "2026-09-29T10:02:15.918554Z",
+        "parent_event_id": "msg_3f1c0d8e2b8a4a57b0c2a1e9d4f6b7c8"
       }
     ],
     "pagination": {
@@ -288,6 +316,22 @@ Requires a bearer token. Both endpoints take `multipart/form-data`.
 | conversation_id | Conversation ID             |    ✅    |
 | message         | string                      |    ✅    |
 | files           | file (repeat for several)   |    ❌    |
+
+#### Chat Response
+
+`POST /chat` returns `data`:
+
+| Field               | Description |
+| ------------------- | ----------- |
+| `conversation_id`   | The conversation |
+| `response`          | The answer: `content`, `citations`, `sources`, `usage`, `metadata` |
+| `user_message`      | The saved user message, in the same shape as a [Conversation Messages](#conversation-messages) item |
+| `assistant_message` | The saved answer, in the same shape |
+| `user_event`        | **Deprecated:** use `user_message`. The pre-rename shape: `id`, `conversation_id`, `parent_event_id`, `role`, `content`, `event_metadata`, `created_at` (no `status`) |
+| `assistant_event`   | **Deprecated:** use `assistant_message`. Same pre-rename shape |
+
+The deprecated fields are marked `deprecated` in OpenAPI and will be
+removed in a later release.
 
 #### Chat Limits
 
@@ -447,8 +491,13 @@ correction, the last draft is the final answer.
 empty when the answer already reached the client (slices, or a draft plus
 any correction), else the whole text (a refusal or fallback). `metadata`:
 `status: "complete"`, `citations`, `sources`, `usage`, `response_metadata`,
-`approval`, `conversation_id`, `user_event_id`, `assistant_event_id`.
-What is saved is always the reviewed answer.
+`approval`, `conversation_id`, `user_message_id`, `assistant_message_id`,
+and the deprecated `user_event_id`, `assistant_event_id` (the same IDs, kept
+for older clients). What is saved is always the reviewed answer. With
+`chat.turn_lifecycle` on, the answer is saved before its first slice is
+sent; a client that disconnects before then leaves a `cancelled` answer,
+and a turn that ends with an `error` event leaves a `failed` one (see
+[Conversation Messages](#conversation-messages)).
 
 Example stream (setting off):
 
@@ -460,7 +509,7 @@ event: message
 data: {"content":"\u201cNo person shall be deprived of his life or ","is_final":false,"metadata":{"status":"streaming","mode":"delta"}}
 
 event: complete
-data: {"content":"","is_final":true,"metadata":{"status":"complete","citations":[],"sources":[],"usage":{...},"response_metadata":{...},"approval":null,"conversation_id":"conv_...","user_event_id":"evnt_...","assistant_event_id":"evnt_..."}}
+data: {"content":"","is_final":true,"metadata":{"status":"complete","citations":[],"sources":[],"usage":{...},"response_metadata":{...},"approval":null,"conversation_id":"conv_...","user_message_id":"msg_...","assistant_message_id":"msg_...","user_event_id":"msg_...","assistant_event_id":"msg_..."}}
 ```
 
 With `chat.provisional_stream` on, the gate replacing the draft:

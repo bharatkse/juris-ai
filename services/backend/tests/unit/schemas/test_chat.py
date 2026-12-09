@@ -17,9 +17,10 @@ from api.schemas.chat import (
     ChatStreamResponse,
     ConversationEventResponse,
 )
+from api.schemas.message import MessageResponse
 from core.enums import MessageRoleEnum
 from tests.builders.api.schemas import build_chat_request
-from tests.unit.factories.conversation_event import ConversationEventFactory
+from tests.unit.factories.message import MessageFactory
 from tests.unit.helpers.identifiers import unknown_conversation_id
 
 
@@ -96,7 +97,7 @@ def test_conversation_event_response_can_be_created_from_entity() -> None:
     It should create a response from a conversation event.
     """
 
-    event = ConversationEventFactory.build()
+    event = MessageFactory.build()
 
     response = ConversationEventResponse.model_validate(
         event,
@@ -104,10 +105,10 @@ def test_conversation_event_response_can_be_created_from_entity() -> None:
 
     assert response.id == event.id
     assert response.conversation_id == event.conversation_id
-    assert response.parent_event_id == event.parent_event_id
+    assert response.parent_event_id == event.parent_message_id
     assert response.role == event.role
     assert response.content == event.content
-    assert response.metadata == event.event_metadata
+    assert response.metadata == event.message_metadata
     assert response.created_at == event.created_at
 
 
@@ -116,7 +117,7 @@ def test_conversation_event_response_serializes_metadata_alias() -> None:
     It should serialize metadata using the event_metadata alias.
     """
 
-    event = ConversationEventFactory.build()
+    event = MessageFactory.build()
 
     response = ConversationEventResponse.model_validate(
         event,
@@ -128,7 +129,7 @@ def test_conversation_event_response_serializes_metadata_alias() -> None:
 
     assert "event_metadata" in data
     assert "metadata" not in data
-    assert data["event_metadata"] == event.event_metadata
+    assert data["event_metadata"] == event.message_metadata
 
 
 def test_conversation_event_response_rejects_extra_fields() -> None:
@@ -140,10 +141,10 @@ def test_conversation_event_response_rejects_extra_fields() -> None:
         ConversationEventResponse(
             id="event_123",
             conversation_id="conv_123",
-            parent_event_id=None,
+            parent_message_id=None,
             role=MessageRoleEnum.USER,
             content="Hello",
-            event_metadata={},
+            message_metadata={},
             created_at=datetime.now(),
             unknown="value",
         )
@@ -238,13 +239,13 @@ def test_chat_response_accepts_valid_response() -> None:
     """
 
     user_event = ConversationEventResponse.model_validate(
-        ConversationEventFactory.build(
+        MessageFactory.build(
             role=MessageRoleEnum.USER,
         ),
     )
 
     assistant_event = ConversationEventResponse.model_validate(
-        ConversationEventFactory.build(
+        MessageFactory.build(
             role=MessageRoleEnum.ASSISTANT,
         ),
     )
@@ -263,9 +264,18 @@ def test_chat_response_accepts_valid_response() -> None:
 
     conversation_id = unknown_conversation_id()
 
+    user_message = MessageResponse.from_message(
+        MessageFactory.build(role=MessageRoleEnum.USER),
+    )
+    assistant_message = MessageResponse.from_message(
+        MessageFactory.build(role=MessageRoleEnum.ASSISTANT),
+    )
+
     response = ChatResponse(
         conversation_id=conversation_id,
         response=ai_response,
+        user_message=user_message,
+        assistant_message=assistant_message,
         user_event=user_event,
         assistant_event=assistant_event,
     )
@@ -282,13 +292,13 @@ def test_chat_response_rejects_extra_fields() -> None:
     """
 
     user_event = ConversationEventResponse.model_validate(
-        ConversationEventFactory.build(
+        MessageFactory.build(
             role=MessageRoleEnum.USER,
         ),
     )
 
     assistant_event = ConversationEventResponse.model_validate(
-        ConversationEventFactory.build(
+        MessageFactory.build(
             role=MessageRoleEnum.ASSISTANT,
         ),
     )

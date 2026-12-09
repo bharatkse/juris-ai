@@ -938,7 +938,7 @@ class AgentExecutionHandle:
             action = AgentActionRequestDTO(
                 execution_id=self._request.context.execution_id,
                 thread_id=self._request.context.thread_id,
-                conversation_event_id=self._request.context.conversation_event_id,
+                message_id=self._request.context.message_id,
                 agent_id=self._agent_id,
                 action_type=(
                     ActionTypeEnum.SEND
@@ -1022,7 +1022,7 @@ class AgentExecutionHandle:
             action = AgentActionRequestDTO(
                 execution_id=self._request.context.execution_id,
                 thread_id=self._request.context.thread_id,
-                conversation_event_id=self._request.context.conversation_event_id,
+                message_id=self._request.context.message_id,
                 agent_id=self._agent_id,
                 action_type=ActionTypeEnum.AGENT_CALL,
                 target_agent_id=delegation.target_agent_id,

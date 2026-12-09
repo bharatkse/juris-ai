@@ -1,0 +1,119 @@
+"""
+Message response schema: one stored message, as returned by POST /chat
+(``user_message``/``assistant_message``) and by
+GET /conversations/{id}/messages.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+from agentic.orchestration.schemas.response import Citation, Source
+from core.enums import MessageRoleEnum, MessageStatusEnum
+from core.types import ConversationId, MessageId
+
+if TYPE_CHECKING:
+    from adapters.persistence.sqlalchemy.models.message import Message
+
+
+class MessageResponse(BaseModel):
+    """
+    A message stored in a conversation: a user's message or an
+    assistant's answer, including an answer saved after an approval
+    was decided.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    id: MessageId
+
+    conversation_id: ConversationId
+
+    parent_message_id: MessageId | None = Field(
+        default=None,
+        description=(
+            "The user message an assistant answer replies to, including an "
+            "answer saved after an approval. Absent for a user message."
+        ),
+    )
+
+    role: MessageRoleEnum
+
+    status: MessageStatusEnum = Field(
+        default=MessageStatusEnum.COMPLETE,
+        description=(
+            "`complete` for every user message and every finished answer. An "
+            "answer is `streaming` while its turn runs, `failed` when the turn "
+            "ended with an error and `cancelled` when the client left before it "
+            "was saved; both then have empty content and an `error_code`."
+        ),
+    )
+
+    error_code: str | None = Field(
+        default=None,
+        description=(
+            "Why a `failed` or `cancelled` answer has no content: the error code "
+            "the request ended with, or `CLIENT_DISCONNECTED`. Absent otherwise."
+        ),
+    )
+
+    content: str
+
+    metadata: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "What was stored with the message. An assistant answer carries the "
+            "agents and workflow that produced it, plus `approval` when it asked "
+            "for one and `guardrail` when a guardrail acted. An answer saved "
+            "after an approval carries `resumed_agent_action_id`."
+        ),
+    )
+
+    citations: list[Citation] = Field(
+        default_factory=list,
+    )
+
+    sources: list[Source] = Field(
+        default_factory=list,
+    )
+
+    created_at: datetime
+
+    @computed_field(  # type: ignore[prop-decorator]
+        description="Deprecated: use `parent_message_id`.",
+        json_schema_extra={"deprecated": True},
+    )
+    @property
+    def parent_event_id(self) -> MessageId | None:
+        return self.parent_message_id
+
+    @classmethod
+    def from_message(
+        cls,
+        message: Message,
+    ) -> MessageResponse:
+        """
+        Build the response from a stored message, whose ``citations``
+        column holds {"citations": [...], "sources": [...]} or None.
+        """
+
+        stored = message.citations or {}
+
+        return cls(
+            id=message.id,
+            conversation_id=message.conversation_id,
+            parent_message_id=message.parent_message_id,
+            role=message.role,
+            status=MessageStatusEnum(message.status or MessageStatusEnum.COMPLETE),
+            error_code=message.error_code,
+            content=message.content,
+            metadata=message.message_metadata or {},
+            citations=stored.get("citations") or [],
+            sources=stored.get("sources") or [],
+            created_at=message.created_at,
+        )

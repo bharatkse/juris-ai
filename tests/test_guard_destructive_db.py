@@ -28,7 +28,7 @@ PG = 'docker exec juris_ai_postgres sh -c \'psql -U "$POSTGRES_USER" -d "$POSTGR
     "command",
     [
         f'{PG} -c \\"DELETE FROM compliance_log\\"\'',
-        'psql -d juris_ai_db -c "TRUNCATE conversation_events"',
+        'psql -d juris_ai_db -c "TRUNCATE messages"',
         'psql -d juris_ai_db -c "drop table roles"',
         "docker exec -i juris_ai_postgres psql -U u -d juris_ai_db <<'SQL'\nDELETE FROM users;\nSQL",
         'psql -c "ALTER TABLE compliance_log DISABLE TRIGGER compliance_log_immutable_guard_trigger"',

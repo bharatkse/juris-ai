@@ -13,7 +13,7 @@ Transaction ownership
 ---------------------
 Building blocks that run inside a larger unit of work (``remember``,
 ``update``, ``supersede``, ``retrieve_for_prompt``) never commit -- the
-calling service owns the transaction, as with ConversationEventService.
+calling service owns the transaction, as with MessageService.
 User-facing operations that are a complete unit on their own
 (``set_consent``, ``delete_memory``, ``delete_all``) commit themselves.
 
@@ -289,7 +289,7 @@ class UserMemoryService(BaseService):
         content: str,
         confidence: float = 1.0,
         source_conversation_id: str | None = None,
-        source_event_id: str | None = None,
+        source_message_id: str | None = None,
     ) -> UserMemory:
         """
         Store a fact, or refresh it if the user already has it.
@@ -354,7 +354,7 @@ class UserMemoryService(BaseService):
                     last_used_at=now,
                     expires_at=expiry_from(now),
                     source_conversation_id=source_conversation_id,
-                    source_event_id=source_event_id,
+                    source_message_id=source_message_id,
                 )
 
         except IntegrityError:
@@ -376,7 +376,7 @@ class UserMemoryService(BaseService):
             content_hash=content_hash,
             kind=kind.value,
             conversation_id=source_conversation_id,
-            conversation_event_id=source_event_id,
+            message_id=source_message_id,
         )
 
         logger.info(
@@ -401,7 +401,7 @@ class UserMemoryService(BaseService):
         content: str,
         confidence: float = 1.0,
         source_conversation_id: str | None = None,
-        source_event_id: str | None = None,
+        source_message_id: str | None = None,
     ) -> UserMemory:
         """
         Rewrite one of the user's memories in place.
@@ -428,7 +428,7 @@ class UserMemoryService(BaseService):
             last_used_at=now,
             expires_at=expiry_from(now),
             source_conversation_id=source_conversation_id,
-            source_event_id=source_event_id,
+            source_message_id=source_message_id,
         )
 
         if memory is None:
@@ -444,7 +444,7 @@ class UserMemoryService(BaseService):
             content_hash=memory.content_hash,
             kind=kind.value,
             conversation_id=source_conversation_id,
-            conversation_event_id=source_event_id,
+            message_id=source_message_id,
         )
 
         return memory
@@ -1014,7 +1014,7 @@ class UserMemoryService(BaseService):
         kind: str | None = None,
         count: int | None = None,
         conversation_id: str | None = None,
-        conversation_event_id: str | None = None,
+        message_id: str | None = None,
     ) -> None:
         """
         Record a memory operation in the compliance log, in the caller's
@@ -1033,7 +1033,7 @@ class UserMemoryService(BaseService):
             kind=kind,
             count=count,
             conversation_id=conversation_id,
-            conversation_event_id=conversation_event_id,
+            message_id=message_id,
         )
 
     async def _embed(

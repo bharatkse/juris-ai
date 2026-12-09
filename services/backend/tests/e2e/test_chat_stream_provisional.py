@@ -18,8 +18,8 @@ from unittest.mock import patch
 import pytest
 from httpx import AsyncClient
 
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.agents.base import BaseAgent
@@ -89,7 +89,7 @@ async def _stream(
 
 async def _assistant_event(conversation_id: str):
     async with session_factory() as session:
-        events = await ConversationEventRepository(session=session).list(
+        events = await MessageRepository(session=session).list(
             conversation_id=conversation_id,
         )
     (assistant,) = (e for e in events if e.role == MessageRoleEnum.ASSISTANT)
@@ -131,7 +131,7 @@ async def test_the_redacted_draft_streams_first_and_stands_when_the_checks_agree
 
     complete = events[-1][1]
     assert complete["content"] == ""
-    assert complete["metadata"]["assistant_event_id"] == str(assistant.id)
+    assert complete["metadata"]["assistant_message_id"] == str(assistant.id)
     assert complete["metadata"]["conversation_id"] == conversation_id
 
 

@@ -127,9 +127,9 @@ class UserMemory(
         nullable=True,
     )
 
-    source_event_id: Mapped[str | None] = mapped_column(
+    source_message_id: Mapped[str | None] = mapped_column(
         ForeignKey(
-            "conversation_events.id",
+            "messages.id",
             ondelete="SET NULL",
         ),
         nullable=True,

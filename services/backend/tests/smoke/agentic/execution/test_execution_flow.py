@@ -242,7 +242,7 @@ def _request() -> AgentRequestDTO:
             user_id="user-smoke",
             execution_id="execution-smoke",
             thread_id="thread-smoke",
-            conversation_event_id="event-smoke",
+            message_id="event-smoke",
         ),
     )
 
@@ -257,7 +257,7 @@ def _action(
     return AgentActionRequestDTO(
         execution_id="execution-smoke",
         thread_id="thread-smoke",
-        conversation_event_id="event-smoke",
+        message_id="event-smoke",
         agent_id="legal",
         action_type=action_type,
         tool_name=tool_name,
@@ -358,7 +358,7 @@ def _graph_state(
             user_id="user-smoke",
             execution_id="execution-smoke",
             thread_id="thread-smoke",
-            conversation_event_id="event-smoke",
+            message_id="event-smoke",
         ),
         "plan": plan
         or ExecutionPlanDTO(

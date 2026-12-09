@@ -2,8 +2,9 @@ import { apiFetch, jsonRequest } from "@/lib/api/client";
 import type {
   Citation,
   Conversation,
-  ConversationEvent,
-  ConversationEventMetadata,
+  Message,
+  MessageMetadata,
+  MessageStatus,
   Paginated,
   Source,
 } from "@/types/api";
@@ -18,42 +19,40 @@ export function buildConversationListUrl(offset = 0, limit = 20): string {
   return `${CONVERSATIONS_ENDPOINT}?${params.toString()}`;
 }
 
-export interface ConversationMessage {
+/** A message as the API returns it; null fields are omitted. */
+export interface MessageResponse {
   id: string;
   conversation_id: string;
-  parent_event_id: string | null;
-  role: ConversationEvent["role"];
+  parent_message_id?: string | null;
+  role: Message["role"];
+  status: MessageStatus;
+  error_code?: string | null;
   content: string;
-  metadata?: ConversationEventMetadata;
-  event_metadata?: ConversationEventMetadata;
+  metadata?: MessageMetadata;
   citations?: Citation[];
   sources?: Source[];
   created_at: string;
 }
 
-export function normalizeConversationEvent(
-  event: ConversationMessage | ConversationEvent,
-): ConversationEvent {
-  const metadata: ConversationEventMetadata = {
-    ...(event.event_metadata ?? {}),
-    ...("metadata" in event && event.metadata ? event.metadata : {}),
-  };
-  const message = event as ConversationMessage;
-  if (message.citations?.length) {
-    metadata.citations = message.citations;
+export function normalizeMessage(response: MessageResponse): Message {
+  const metadata: MessageMetadata = { ...(response.metadata ?? {}) };
+  if (response.citations?.length) {
+    metadata.citations = response.citations;
   }
-  if (message.sources?.length) {
-    metadata.sources = message.sources;
+  if (response.sources?.length) {
+    metadata.sources = response.sources;
   }
 
   return {
-    id: event.id,
-    conversation_id: event.conversation_id,
-    parent_event_id: event.parent_event_id,
-    role: event.role,
-    content: event.content,
+    id: response.id,
+    conversation_id: response.conversation_id,
+    parent_message_id: response.parent_message_id ?? null,
+    role: response.role,
+    status: response.status,
+    error_code: response.error_code ?? null,
+    content: response.content,
     metadata,
-    created_at: event.created_at,
+    created_at: response.created_at,
   };
 }
 
@@ -68,7 +67,9 @@ export async function listConversations(
   );
 }
 
-export async function createConversation(title?: string): Promise<Conversation> {
+export async function createConversation(
+  title?: string,
+): Promise<Conversation> {
   return apiFetch<Conversation>(
     CONVERSATIONS_ENDPOINT,
     jsonRequest(title ? { title } : {}, { method: "POST" }),
@@ -96,29 +97,28 @@ export async function setConversationMemoryDisabled(
 }
 
 export async function archiveConversation(id: string): Promise<void> {
-  return apiFetch<void>(
-    `${CONVERSATIONS_ENDPOINT}/${encodeURIComponent(id)}`,
-    { method: "DELETE" },
-  );
+  return apiFetch<void>(`${CONVERSATIONS_ENDPOINT}/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }
 
-export async function listConversationEvents(
+export async function listConversationMessages(
   id: string,
   offset = 0,
   limit = 100,
   signal?: AbortSignal,
-): Promise<Paginated<ConversationEvent>> {
+): Promise<Paginated<Message>> {
   const params = new URLSearchParams({
     offset: String(offset),
     limit: String(limit),
   });
-  const page = await apiFetch<Paginated<ConversationMessage>>(
+  const page = await apiFetch<Paginated<MessageResponse>>(
     `${CONVERSATIONS_ENDPOINT}/${encodeURIComponent(id)}/messages?${params.toString()}`,
     { signal },
   );
 
   return {
     ...page,
-    items: page.items.map(normalizeConversationEvent),
+    items: page.items.map(normalizeMessage),
   };
 }
