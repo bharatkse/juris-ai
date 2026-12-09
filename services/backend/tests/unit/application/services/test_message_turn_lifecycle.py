@@ -100,14 +100,14 @@ async def test_mark_failed_commits_on_its_own_session() -> None:
     with patch.object(message_module, "MessageRepository") as repository_class:
         repository_class.return_value.mark_failed = AsyncMock(return_value=True)
         await service.mark_failed(
-            message_id="evnt_" + "b" * 32,
+            message_id="msg_" + "b" * 32,
             status=MessageStatusEnum.FAILED,
             error_code="PLANNING_TIMEOUT",
         )
 
     repository_class.assert_called_once_with(session=own_session)
     repository_class.return_value.mark_failed.assert_awaited_once_with(
-        message_id="evnt_" + "b" * 32,
+        message_id="msg_" + "b" * 32,
         status=MessageStatusEnum.FAILED,
         error_code="PLANNING_TIMEOUT",
     )
@@ -129,7 +129,7 @@ async def test_mark_failed_never_raises() -> None:
     )
 
     await service.mark_failed(
-        message_id="evnt_" + "b" * 32,
+        message_id="msg_" + "b" * 32,
         status=MessageStatusEnum.CANCELLED,
         error_code="CLIENT_DISCONNECTED",
     )
@@ -183,12 +183,12 @@ async def test_executor_resume_uses_the_paused_runs_ids(
         approved=False,
         tool_result=None,
         execution_id="e" * 32,
-        message_id="evnt_" + "f" * 32,
+        message_id="msg_" + "f" * 32,
     )
 
     context = mock_session_class.call_args.kwargs["context"]
     assert context.execution_id == "e" * 32
-    assert context.message_id == "evnt_" + "f" * 32
+    assert context.message_id == "msg_" + "f" * 32
 
 
 @pytest.mark.asyncio

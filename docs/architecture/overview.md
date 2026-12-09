@@ -492,7 +492,7 @@ POST /chat
    ▼
 ChatService
    │
-   ├── Create USER event
+   ├── Create USER message
    │
    ▼
 AIOrchestrator
@@ -543,7 +543,7 @@ OrchestratorResponse
    ▼
 ChatService
    │
-   ├── Create ASSISTANT event
+   ├── Create ASSISTANT message
    │
    └── COMMIT
    │

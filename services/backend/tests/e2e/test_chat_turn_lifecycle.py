@@ -31,7 +31,7 @@ from unittest.mock import patch
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 
 import core.runtime_config as runtime_config_module
 from adapters.clients.llm.base import LLMClient
@@ -370,6 +370,27 @@ async def test_an_answer_resumed_after_approval_stores_citations_and_response_re
     assert answer.id in [row.message_id for row in returned]
 
 
+@pytest_asyncio.fixture
+async def long_answer_cleanup(conversation_id: str) -> AsyncIterator[None]:
+    """
+    Delete the over-10,000-character answer this test saves, in this
+    test's own conversation only: left behind, it makes the test database
+    refuse `alembic downgrade` past 75e5a91681de (content back to
+    varchar(10000)).
+    """
+
+    yield
+    async with session_factory() as session:
+        await session.execute(
+            delete(Message).where(
+                Message.conversation_id == conversation_id,
+                Message.role == MessageRoleEnum.ASSISTANT,
+                func.char_length(Message.content) > 10_000,
+            )
+        )
+        await session.commit()
+
+
 @pytest.mark.requires_rag
 @pytest.mark.asyncio
 async def test_an_answer_over_10000_characters_is_saved_whole(
@@ -378,6 +399,7 @@ async def test_an_answer_over_10000_characters_is_saved_whole(
     conversation_id: str,
     statute_evidence: list[str],
     turn_lifecycle: None,
+    long_answer_cleanup: None,
 ) -> None:
     long_answer = (FINAL_ANSWER + " ") * (12_000 // len(FINAL_ANSWER) + 1)
     long_answer = long_answer[:12_000].rstrip()

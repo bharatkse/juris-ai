@@ -122,7 +122,7 @@ class ResponseMetadata(BaseModel):
     # False when the turn produced no answer: a provider failure, a
     # timeout, a budget stop, a quality-gate or no-sources replacement,
     # or the orchestrator's fallback. Persisted with the assistant message
-    # (event_metadata) so ChatService leaves the turn out of the history
+    # (message_metadata) so ChatService leaves the turn out of the history
     # it sends back to the model; older rows without it count as answered.
     answered: bool = True
 
@@ -171,7 +171,7 @@ class GuardrailInfo(BaseModel):
     Deliberately carries only the action taken plus counts/categories
     -- never the matched PII text itself (see agentic.guardrails'
     no-raw-content-in-detections design) -- since this is what gets
-    persisted into assistant_event.metadata (ChatService) and, later,
+    persisted into the assistant message's metadata (ChatService) and, later,
     the compliance log.
     """
 

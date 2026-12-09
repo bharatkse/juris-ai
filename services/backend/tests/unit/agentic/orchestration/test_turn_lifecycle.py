@@ -190,12 +190,12 @@ async def test_resume_hands_the_paused_runs_ids_to_the_executor(
         tool_result=None,
         action_workflow_service=MagicMock(),
         execution_id="e" * 32,
-        message_id="evnt_" + "f" * 32,
+        message_id="msg_" + "f" * 32,
     )
 
     kwargs = orchestrator._executor.resume.await_args.kwargs
     assert kwargs["execution_id"] == "e" * 32
-    assert kwargs["message_id"] == "evnt_" + "f" * 32
+    assert kwargs["message_id"] == "msg_" + "f" * 32
 
 
 @pytest.mark.asyncio

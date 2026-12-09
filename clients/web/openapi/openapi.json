@@ -1095,6 +1095,12 @@
             "type": "string",
             "nullable": true
           },
+          "parent_event_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "Deprecated: use `parent_message_id` (same value).",
+            "deprecated": true
+          },
           "role": {
             "type": "string",
             "enum": ["user", "assistant", "system", "tool"]
@@ -1126,6 +1132,40 @@
             "items": {
               "$ref": "#/components/schemas/Source"
             }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ConversationEventResponse": {
+        "type": "object",
+        "description": "Deprecated: the pre-rename message shape returned as `user_event`/`assistant_event`. Use MessageResponse.",
+        "deprecated": true,
+        "required": ["id", "conversation_id", "role", "content", "created_at"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "parent_event_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "role": {
+            "type": "string",
+            "enum": ["user", "assistant", "system", "tool"]
+          },
+          "content": {
+            "type": "string"
+          },
+          "event_metadata": {
+            "type": "object",
+            "additionalProperties": true
           },
           "created_at": {
             "type": "string",
@@ -1213,7 +1253,9 @@
           "conversation_id",
           "response",
           "user_message",
-          "assistant_message"
+          "assistant_message",
+          "user_event",
+          "assistant_event"
         ],
         "properties": {
           "conversation_id": {
@@ -1227,6 +1269,24 @@
           },
           "assistant_message": {
             "$ref": "#/components/schemas/MessageResponse"
+          },
+          "user_event": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConversationEventResponse"
+              }
+            ],
+            "description": "Deprecated: use `user_message`.",
+            "deprecated": true
+          },
+          "assistant_event": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConversationEventResponse"
+              }
+            ],
+            "description": "Deprecated: use `assistant_message`.",
+            "deprecated": true
           }
         }
       },

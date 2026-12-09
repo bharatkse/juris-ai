@@ -73,7 +73,7 @@ def messages() -> MagicMock:
     messages.get_by_id = AsyncMock(
         return_value=SimpleNamespace(id="evt-1", conversation_id="conv-1")
     )
-    messages.create = AsyncMock(return_value=SimpleNamespace(id="evnt_resumed"))
+    messages.create = AsyncMock(return_value=SimpleNamespace(id="msg_resumed"))
     return messages
 
 
@@ -145,7 +145,7 @@ async def test_resumed_answer_writes_response_returned_in_the_resume_commit(
 
     compliance.record_response_returned.assert_awaited_once()
     returned = compliance.record_response_returned.await_args.kwargs
-    assert returned["message_id"] == "evnt_resumed"
+    assert returned["message_id"] == "msg_resumed"
     assert returned["conversation_id"] == "conv-1"
     assert returned["citation_count"] == 1
     assert returned["action_required"] is False

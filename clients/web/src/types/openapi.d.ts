@@ -428,6 +428,11 @@ export interface components {
             id: string;
             conversation_id: string;
             parent_message_id?: string | null;
+            /**
+             * @deprecated
+             * @description Deprecated: use `parent_message_id` (same value).
+             */
+            parent_event_id?: string | null;
             /** @enum {string} */
             role: "user" | "assistant" | "system" | "tool";
             /**
@@ -442,6 +447,23 @@ export interface components {
             };
             citations?: components["schemas"]["Citation"][];
             sources?: components["schemas"]["Source"][];
+            /** Format: date-time */
+            created_at: string;
+        };
+        /**
+         * @deprecated
+         * @description Deprecated: the pre-rename message shape returned as `user_event`/`assistant_event`. Use MessageResponse.
+         */
+        ConversationEventResponse: {
+            id: string;
+            conversation_id: string;
+            parent_event_id?: string | null;
+            /** @enum {string} */
+            role: "user" | "assistant" | "system" | "tool";
+            content: string;
+            event_metadata?: {
+                [key: string]: unknown;
+            };
             /** Format: date-time */
             created_at: string;
         };
@@ -472,6 +494,16 @@ export interface components {
             response: components["schemas"]["AIResponse"];
             user_message: components["schemas"]["MessageResponse"];
             assistant_message: components["schemas"]["MessageResponse"];
+            /**
+             * @deprecated
+             * @description Deprecated: use `user_message`.
+             */
+            user_event: components["schemas"]["ConversationEventResponse"];
+            /**
+             * @deprecated
+             * @description Deprecated: use `assistant_message`.
+             */
+            assistant_event: components["schemas"]["ConversationEventResponse"];
         };
         MemorySettingsResponse: {
             enabled: boolean;
