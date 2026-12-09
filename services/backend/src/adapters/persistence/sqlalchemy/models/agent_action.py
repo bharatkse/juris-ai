@@ -19,7 +19,7 @@ from core.enums import ActionTypeEnum, ActorTypeEnum, AgentActionStatusEnum
 
 if TYPE_CHECKING:
     from .approval import Approval
-    from .conversation_event import ConversationEvent
+    from .message import Message
     from .user import User
 
 
@@ -219,7 +219,7 @@ class AgentAction(
     # Relationships
     # ------------------------------------------------------------------
 
-    event: Mapped[ConversationEvent] = relationship(
+    event: Mapped[Message] = relationship(
         back_populates="agent_actions",
     )
 

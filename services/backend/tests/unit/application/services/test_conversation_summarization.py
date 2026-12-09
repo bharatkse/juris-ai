@@ -20,7 +20,7 @@ import pytest
 
 from adapters.clients.llm.base import LLMClient
 from application.services.conversation_summarization import (
-    UNSUMMARIZED_EVENT_LIMIT,
+    UNSUMMARIZED_MESSAGE_LIMIT,
     ConversationSummarizationService,
 )
 from core.deadline import deadline_within
@@ -85,10 +85,10 @@ def _events(count: int) -> list[SimpleNamespace]:
 
 def _service(client: LLMClient) -> ConversationSummarizationService:
     event_service = AsyncMock()
-    event_service.list.return_value = _events(UNSUMMARIZED_EVENT_LIMIT + 5)
+    event_service.list.return_value = _events(UNSUMMARIZED_MESSAGE_LIMIT + 5)
     return ConversationSummarizationService(
         session=AsyncMock(),
-        conversation_event_service=event_service,
+        message_service=event_service,
         llm_client=client,
     )
 

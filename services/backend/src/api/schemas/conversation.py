@@ -12,11 +12,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from agentic.orchestration.schemas.response import Citation, Source
 from core.enums import MessageRoleEnum
 from core.models.response import Page
-from core.types import ConversationEventId, ConversationId, UserId
+from core.types import ConversationId, MessageId, UserId
 
 if TYPE_CHECKING:
-    from adapters.persistence.sqlalchemy.models.conversation_event import (
-        ConversationEvent,
+    from adapters.persistence.sqlalchemy.models.message import (
+        Message,
     )
 
 
@@ -105,11 +105,11 @@ class ConversationMessageResponse(BaseModel):
         extra="forbid",
     )
 
-    id: ConversationEventId
+    id: MessageId
 
     conversation_id: ConversationId
 
-    parent_event_id: ConversationEventId | None = Field(
+    parent_event_id: MessageId | None = Field(
         description=(
             "The user message an assistant answer replies to, including an "
             "answer saved after an approval. Absent for a user message."
@@ -141,28 +141,27 @@ class ConversationMessageResponse(BaseModel):
     created_at: datetime
 
     @classmethod
-    def from_event(
+    def from_message(
         cls,
-        event: ConversationEvent,
+        message: Message,
     ) -> ConversationMessageResponse:
         """
-        Build the response from a stored conversation event, whose
-        ``citations`` column holds {"citations": [...], "sources": [...]}
-        or None.
+        Build the response from a stored message, whose ``citations``
+        column holds {"citations": [...], "sources": [...]} or None.
         """
 
-        stored = event.citations or {}
+        stored = message.citations or {}
 
         return cls(
-            id=event.id,
-            conversation_id=event.conversation_id,
-            parent_event_id=event.parent_event_id,
-            role=event.role,
-            content=event.content,
-            metadata=event.event_metadata or {},
+            id=message.id,
+            conversation_id=message.conversation_id,
+            parent_event_id=message.parent_message_id,
+            role=message.role,
+            content=message.content,
+            metadata=message.message_metadata or {},
             citations=stored.get("citations") or [],
             sources=stored.get("sources") or [],
-            created_at=event.created_at,
+            created_at=message.created_at,
         )
 
 

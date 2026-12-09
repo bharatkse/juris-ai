@@ -6,12 +6,12 @@ Conversation row and is never read by any other conversation. It is
 not cross-session memory; nothing here persists facts across
 conversations.
 
-Folds conversation events older than UNSUMMARIZED_EVENT_LIMIT into a
+Folds messages older than UNSUMMARIZED_MESSAGE_LIMIT into a
 compact rolling summary (Conversation.rolling_summary) instead of
 either replaying an ever-growing raw history or silently discarding
 old context. See ChatService._build_chat_request for how the result
 is used: the summary is prepended to history in place of the raw
-events it replaces, then everything still goes through the token
+messages it replaces, then everything still goes through the token
 budget in agentic/agents/prompts/token_budget.py as the final,
 model-real-context-window safety net.
 """
@@ -38,15 +38,15 @@ if TYPE_CHECKING:
     from adapters.persistence.sqlalchemy.models.conversation import (
         Conversation,
     )
-    from adapters.persistence.sqlalchemy.models.conversation_event import (
-        ConversationEvent,
+    from adapters.persistence.sqlalchemy.models.message import (
+        Message,
     )
-    from application.services.conversation_event import ConversationEventService
+    from application.services.message import MessageService
 
 logger = get_logger(__name__)
 
-# Recent events kept verbatim in every prompt; anything older than this
-# many unsummarized events gets folded into rolling_summary instead.
+# Recent messages kept verbatim in every prompt; anything older than this
+# many unsummarized messages gets folded into rolling_summary instead.
 #
 # This is the "20" that used to be chat.py's hardcoded fetch limit,
 # repurposed as the summarization trigger boundary rather than the
@@ -55,7 +55,7 @@ logger = get_logger(__name__)
 # regardless of how history got assembled. The two layer: this decides
 # WHAT gets folded into prose vs kept verbatim; the token budget
 # decides what fits the model actually serving the request.
-UNSUMMARIZED_EVENT_LIMIT = 20
+UNSUMMARIZED_MESSAGE_LIMIT = 20
 
 # Generous DB-fetch cap so a pathologically long, never-summarized
 # conversation doesn't pull unbounded history into memory here. If a
@@ -88,12 +88,12 @@ class ConversationSummarizationService(BaseService):
         self,
         *,
         session: AsyncSession,
-        conversation_event_service: ConversationEventService,
+        message_service: MessageService,
         llm_client: LLMClient,
         inference_policy: InferencePolicy | None = None,
     ) -> None:
         super().__init__(session)
-        self._conversation_event_service = conversation_event_service
+        self._message_service = message_service
         self._llm_client = llm_client
         self._inference_policy = inference_policy or InferencePolicy()
 
@@ -103,7 +103,7 @@ class ConversationSummarizationService(BaseService):
         conversation: Conversation,
     ) -> Conversation:
         """
-        Fold events older than the most recent UNSUMMARIZED_EVENT_LIMIT
+        Fold messages older than the most recent UNSUMMARIZED_MESSAGE_LIMIT
         into conversation.rolling_summary, if there's a large-enough
         unsummarized tail to justify it, and persist the result.
 
@@ -114,26 +114,26 @@ class ConversationSummarizationService(BaseService):
         (see _summarize()).
         """
 
-        events = await self._conversation_event_service.list(
+        messages = await self._message_service.list(
             conversation_id=conversation.id,
             limit=SUMMARIZATION_FETCH_LIMIT,
         )
 
         unsummarized = self._unsummarized_tail(
             conversation=conversation,
-            events=events,
+            messages=messages,
         )
 
-        if len(unsummarized) <= UNSUMMARIZED_EVENT_LIMIT:
+        if len(unsummarized) <= UNSUMMARIZED_MESSAGE_LIMIT:
             return conversation
 
-        to_fold = unsummarized[:-UNSUMMARIZED_EVENT_LIMIT]
-        kept_verbatim = unsummarized[-UNSUMMARIZED_EVENT_LIMIT:]
+        to_fold = unsummarized[:-UNSUMMARIZED_MESSAGE_LIMIT]
+        kept_verbatim = unsummarized[-UNSUMMARIZED_MESSAGE_LIMIT:]
 
         try:
             summary = await self._summarize(
                 previous_summary=conversation.rolling_summary,
-                events=to_fold,
+                messages=to_fold,
             )
 
         except Exception:
@@ -165,24 +165,24 @@ class ConversationSummarizationService(BaseService):
     def _unsummarized_tail(
         *,
         conversation: Conversation,
-        events: list[ConversationEvent],
-    ) -> list[ConversationEvent]:
+        messages: list[Message],
+    ) -> list[Message]:
         anchor = conversation.rolling_summary_through_created_at
 
         if anchor is None:
-            return events
+            return messages
 
         # Events fetched in chronological (ascending) order -- everything
         # at or before the boundary has already been folded in.
-        return [event for event in events if event.created_at > anchor]
+        return [message for message in messages if message.created_at > anchor]
 
     async def _summarize(
         self,
         *,
         previous_summary: str | None,
-        events: list[ConversationEvent],
+        messages: list[Message],
     ) -> str:
-        transcript = "\n".join(f"{event.role.value}: {event.content}" for event in events)
+        transcript = "\n".join(f"{message.role.value}: {message.content}" for message in messages)
 
         user_content = (
             f"Previous summary:\n{previous_summary}\n\n" if previous_summary else ""
@@ -244,7 +244,7 @@ class ConversationSummarizationService(BaseService):
                 "operation": "summarize_conversation",
                 "model": summarization_model,
                 "summary_tokens": count_tokens(summary),
-                "folded_event_count": len(events),
+                "folded_event_count": len(messages),
             },
         )
 

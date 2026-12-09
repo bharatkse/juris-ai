@@ -35,7 +35,7 @@ from core.models.conversation import ConversationMessageSchema
 from tests.builders.agentic.agent import build_agent_context
 from tests.builders.agentic.orchestrator import build_orchestrator_response
 from tests.unit.factories.conversation import ConversationFactory
-from tests.unit.factories.conversation_event import ConversationEventFactory
+from tests.unit.factories.message import MessageFactory
 
 SECRET_MEMORY = "Always draft in British English spelling"
 MODEL = "unit-test-model"
@@ -62,7 +62,7 @@ def _item(content: str = SECRET_MEMORY) -> UserMemoryContextItem:
 def _service(
     mock_async_session: AsyncMock,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_action_workflow_service: MagicMock,
     mock_usage_service: MagicMock,
@@ -73,7 +73,7 @@ def _service(
     return ChatService(
         session=mock_async_session,
         conversation_service=mock_conversation_service,
-        conversation_event_service=mock_conversation_event_service,
+        message_service=mock_message_service,
         orchestrator=mock_orchestrator,
         action_workflow_service=mock_action_workflow_service,
         usage_service=mock_usage_service,
@@ -97,7 +97,7 @@ def scheduler() -> MagicMock:
 def wired(
     mock_async_session: AsyncMock,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_action_workflow_service: MagicMock,
     mock_usage_service: MagicMock,
@@ -108,7 +108,7 @@ def wired(
     return _service(
         mock_async_session,
         mock_conversation_service,
-        mock_conversation_event_service,
+        mock_message_service,
         mock_orchestrator,
         mock_action_workflow_service,
         mock_usage_service,
@@ -121,17 +121,17 @@ def wired(
 def _prime_chat(
     conversation: SimpleNamespace | object,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     request_id = uuid4()
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,  # type: ignore[attr-defined]
         request_id=request_id,
         role=MessageRoleEnum.USER,
         content="Hello",
     )
-    assistant_event = ConversationEventFactory.build(
+    assistant_event = MessageFactory.build(
         conversation_id=conversation.id,  # type: ignore[attr-defined]
         request_id=request_id,
         role=MessageRoleEnum.ASSISTANT,
@@ -139,8 +139,8 @@ def _prime_chat(
     )
 
     mock_conversation_service.get_or_raise = AsyncMock(return_value=conversation)
-    mock_conversation_event_service.create = AsyncMock(side_effect=[user_event, assistant_event])
-    mock_conversation_event_service.list = AsyncMock(return_value=[user_event])
+    mock_message_service.create = AsyncMock(side_effect=[user_event, assistant_event])
+    mock_message_service.list = AsyncMock(return_value=[user_event])
     mock_orchestrator.handle = AsyncMock(
         return_value=build_orchestrator_response(
             conversation_id=conversation.id,  # type: ignore[attr-defined]
@@ -154,14 +154,14 @@ async def test_extraction_is_scheduled_only_after_the_turn_commits(
     scheduler: MagicMock,
     mock_async_session: AsyncMock,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     conversation = ConversationFactory.build(memory_disabled=False)
     _prime_chat(
         conversation,
         mock_conversation_service,
-        mock_conversation_event_service,
+        mock_message_service,
         mock_orchestrator,
     )
 
@@ -188,14 +188,14 @@ async def test_extraction_is_not_scheduled_when_the_turn_fails(
     scheduler: MagicMock,
     mock_async_session: AsyncMock,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     conversation = ConversationFactory.build(memory_disabled=False)
     _prime_chat(
         conversation,
         mock_conversation_service,
-        mock_conversation_event_service,
+        mock_message_service,
         mock_orchestrator,
     )
     mock_async_session.commit.side_effect = RuntimeError("commit failed")
@@ -215,14 +215,14 @@ async def test_extraction_is_not_scheduled_for_a_conversation_with_the_switch_on
     wired: ChatService,
     scheduler: MagicMock,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     conversation = ConversationFactory.build(memory_disabled=True)
     _prime_chat(
         conversation,
         mock_conversation_service,
-        mock_conversation_event_service,
+        mock_message_service,
         mock_orchestrator,
     )
 
@@ -239,14 +239,14 @@ async def test_extraction_is_not_scheduled_for_a_conversation_with_the_switch_on
 async def test_chat_works_without_user_memory_wired(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     conversation = ConversationFactory.build()
     _prime_chat(
         conversation,
         mock_conversation_service,
-        mock_conversation_event_service,
+        mock_message_service,
         mock_orchestrator,
     )
 
@@ -269,7 +269,7 @@ async def test_chat_works_without_user_memory_wired(
 async def test_selected_memories_are_put_on_the_orchestrator_request(
     mock_async_session: AsyncMock,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_action_workflow_service: MagicMock,
     mock_usage_service: MagicMock,
@@ -281,7 +281,7 @@ async def test_selected_memories_are_put_on_the_orchestrator_request(
     service = _service(
         mock_async_session,
         mock_conversation_service,
-        mock_conversation_event_service,
+        mock_message_service,
         mock_orchestrator,
         mock_action_workflow_service,
         mock_usage_service,
@@ -293,7 +293,7 @@ async def test_selected_memories_are_put_on_the_orchestrator_request(
     _prime_chat(
         conversation,
         mock_conversation_service,
-        mock_conversation_event_service,
+        mock_message_service,
         mock_orchestrator,
     )
 
@@ -434,7 +434,7 @@ async def _chat_prompt_contents(
     switch_on: bool,
     mock_async_session: AsyncMock,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_action_workflow_service: MagicMock,
     mock_usage_service: MagicMock,
@@ -445,7 +445,7 @@ async def _chat_prompt_contents(
     service = _service(
         mock_async_session,
         mock_conversation_service,
-        mock_conversation_event_service,
+        mock_message_service,
         mock_orchestrator,
         mock_action_workflow_service,
         mock_usage_service,
@@ -457,7 +457,7 @@ async def _chat_prompt_contents(
     _prime_chat(
         conversation,
         mock_conversation_service,
-        mock_conversation_event_service,
+        mock_message_service,
         mock_orchestrator,
     )
 
@@ -476,7 +476,7 @@ async def _chat_prompt_contents(
 async def test_switch_on_keeps_a_matching_memory_out_of_the_built_prompt(
     mock_async_session: AsyncMock,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_action_workflow_service: MagicMock,
     mock_usage_service: MagicMock,
@@ -486,7 +486,7 @@ async def test_switch_on_keeps_a_matching_memory_out_of_the_built_prompt(
     deps = {
         "mock_async_session": mock_async_session,
         "mock_conversation_service": mock_conversation_service,
-        "mock_conversation_event_service": mock_conversation_event_service,
+        "mock_message_service": mock_message_service,
         "mock_orchestrator": mock_orchestrator,
         "mock_action_workflow_service": mock_action_workflow_service,
         "mock_usage_service": mock_usage_service,

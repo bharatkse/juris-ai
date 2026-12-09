@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, status
 
 from adapters.observability.logger import get_logger
 from api.dependencies.auth import get_current_user
-from api.dependencies.chat import get_conversation_event_service
+from api.dependencies.chat import get_message_service
 from api.dependencies.conversation import get_conversation_service
 from api.schemas.conversation import (
     ConversationListResponse,
@@ -20,7 +20,7 @@ from api.schemas.conversation import (
 )
 from api.utilities.api_response import ApiResponse
 from application.services.conversation import ConversationService
-from application.services.conversation_event import ConversationEventService
+from application.services.message import MessageService
 from core.constants import MAX_PAGE_SIZE
 from core.types import ConversationId
 
@@ -169,8 +169,8 @@ async def list_conversation_messages(
     service: ConversationService = Depends(
         get_conversation_service,
     ),
-    event_service: ConversationEventService = Depends(
-        get_conversation_event_service,
+    event_service: MessageService = Depends(
+        get_message_service,
     ),
 ) -> ApiResponse:
     """
@@ -203,7 +203,7 @@ async def list_conversation_messages(
 
     return ApiResponse(
         data=ConversationMessageListResponse(
-            items=[ConversationMessageResponse.from_event(event) for event in events],
+            items=[ConversationMessageResponse.from_message(event) for event in events],
             pagination={
                 "offset": offset,
                 "limit": limit,

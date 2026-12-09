@@ -9,13 +9,13 @@ from unittest.mock import MagicMock, patch
 from adapters.persistence.sqlalchemy.repositories.conversation import (
     ConversationRepository,
 )
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from api.dependencies.chat import (
     get_chat_service,
-    get_conversation_event_repository,
     get_conversation_repository,
+    get_message_repository,
 )
 
 
@@ -45,13 +45,13 @@ def test_get_conversation_event_repository() -> None:
 
     session = MagicMock()
 
-    repository = get_conversation_event_repository(
+    repository = get_message_repository(
         session=session,
     )
 
     assert isinstance(
         repository,
-        ConversationEventRepository,
+        MessageRepository,
     )
 
     assert repository._session is session
@@ -67,7 +67,7 @@ def test_get_chat_service(
 
     session = MagicMock()
     conversation_service = MagicMock()
-    conversation_event_service = MagicMock()
+    message_service = MagicMock()
     orchestrator = MagicMock()
     action_workflow_service = MagicMock()
     usage_service = MagicMock()
@@ -83,7 +83,7 @@ def test_get_chat_service(
     result = get_chat_service(
         session=session,
         conversation_service=conversation_service,
-        conversation_event_service=conversation_event_service,
+        message_service=message_service,
         orchestrator=orchestrator,
         agent_action_workflow_service=action_workflow_service,
         usage_service=usage_service,
@@ -98,7 +98,7 @@ def test_get_chat_service(
     mock_chat_service.assert_called_once_with(
         session=session,
         conversation_service=conversation_service,
-        conversation_event_service=conversation_event_service,
+        message_service=message_service,
         orchestrator=orchestrator,
         action_workflow_service=action_workflow_service,
         usage_service=usage_service,

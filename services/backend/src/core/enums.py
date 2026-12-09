@@ -52,21 +52,6 @@ class MessageRoleEnum(StrEnum):
     TEST = "test"
 
 
-class EventTypeEnum(StrEnum):
-    """
-    Supported conversation event types.
-    """
-
-    USER = "user"
-    ASSISTANT = "assistant"
-    SYSTEM = "system"
-    TOOL_CALL = "tool_call"
-    TOOL_RESULT = "tool_result"
-    RETRIEVAL = "retrieval"
-    RERANK = "rerank"
-    PLANNER = "planner"
-
-
 class SortOrderEnum(StrEnum):
     ASC = "asc"
     DESC = "desc"

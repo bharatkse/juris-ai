@@ -7,8 +7,8 @@ from __future__ import annotations
 import pytest
 
 from tests.unit.factories.conversation import ConversationFactory
-from tests.unit.factories.conversation_event import ConversationEventFactory
 from tests.unit.factories.library import LibraryFactory
+from tests.unit.factories.message import MessageFactory
 from tests.unit.factories.user import UserFactory
 
 
@@ -23,7 +23,7 @@ def configure_factories(
     factories = (
         UserFactory,
         ConversationFactory,
-        ConversationEventFactory,
+        MessageFactory,
         LibraryFactory,
     )
 

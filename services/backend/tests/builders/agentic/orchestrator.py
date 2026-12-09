@@ -20,7 +20,7 @@ from agentic.orchestration.schemas.response import (
 from core.dto.tool import ToolFileDTO
 from core.enums import AttachmentTypeEnum, MessageRoleEnum, RequestSourceEnum
 from core.models.conversation import ConversationMessageSchema
-from core.types import ConversationEventId, ConversationId, UserId
+from core.types import ConversationId, MessageId, UserId
 from tests.unit.helpers.identifiers import (
     unknown_conversation_event_id,
     unknown_conversation_id,
@@ -203,7 +203,7 @@ def build_orchestrator_request(
     *,
     request_id: str | None = None,
     conversation_id: ConversationId | None = None,
-    current_event_id: ConversationEventId | None = None,
+    current_event_id: MessageId | None = None,
     user_id: UserId | None = None,
     message: str = "Hello",
     history: list[ConversationMessageSchema] | None = None,

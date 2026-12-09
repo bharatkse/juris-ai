@@ -161,12 +161,12 @@ async def test_chat(
     assert mock_model_validate.call_count == 2
 
     mock_model_validate.assert_any_call(
-        result.user_event,
+        result.user_message,
         from_attributes=True,
     )
 
     mock_model_validate.assert_any_call(
-        result.assistant_event,
+        result.assistant_message,
         from_attributes=True,
     )
 

@@ -92,11 +92,11 @@ async def chat(
             conversation_id=result.conversation.id,
             response=response,
             user_event=ConversationEventResponse.model_validate(
-                result.user_event,
+                result.user_message,
                 from_attributes=True,
             ),
             assistant_event=ConversationEventResponse.model_validate(
-                result.assistant_event,
+                result.assistant_message,
                 from_attributes=True,
             ),
         ),

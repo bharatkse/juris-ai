@@ -63,8 +63,8 @@ from adapters.persistence.sqlalchemy.repositories.compliance_log import (
 from adapters.persistence.sqlalchemy.repositories.conversation import (
     ConversationRepository,
 )
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from adapters.persistence.sqlalchemy.repositories.user import UserRepository
 from adapters.persistence.sqlalchemy.repositories.user_memory import (
@@ -74,10 +74,10 @@ from application.services.compliance_log import ComplianceLogService
 from application.services.user_memory import UserMemoryService
 from config.settings import get_settings
 from core.constants import (
-    USER_MEMORY_EXTRACTION_EVENT_MAX_CHARS,
-    USER_MEMORY_EXTRACTION_MAX_EVENTS,
+    USER_MEMORY_EXTRACTION_MAX_MESSAGES,
     USER_MEMORY_EXTRACTION_MAX_OPERATIONS,
     USER_MEMORY_EXTRACTION_MAX_OUTPUT_TOKENS,
+    USER_MEMORY_EXTRACTION_MESSAGE_MAX_CHARS,
     USER_MEMORY_EXTRACTION_TURN_INTERVAL,
     USER_MEMORY_MAX_CONTENT_CHARS,
     USER_MEMORY_MIN_EXTRACTION_CONFIDENCE,
@@ -204,7 +204,7 @@ def build_extraction_messages(
     )
 
     messages_block = "\n".join(
-        f"[{index}] {json.dumps(text[:USER_MEMORY_EXTRACTION_EVENT_MAX_CHARS])}"
+        f"[{index}] {json.dumps(text[:USER_MEMORY_EXTRACTION_MESSAGE_MAX_CHARS])}"
         for index, text in enumerate(user_messages, start=1)
     )
 
@@ -254,7 +254,7 @@ class _PendingBatch:
 
     last_created_at: datetime
 
-    last_event_id: str
+    last_message_id: str
 
     user_messages: list[str]
 
@@ -388,7 +388,7 @@ class UserMemoryExtractor:
     ) -> _PendingBatch | ExtractionOutcome:
         async with self._session_factory() as session:
             conversations = ConversationRepository(session=session)
-            events = ConversationEventRepository(session=session)
+            messages = MessageRepository(session=session)
             memory = self._memory_service(session)
 
             conversation = await conversations.get(
@@ -415,11 +415,11 @@ class UserMemoryExtractor:
                 default=None,
             )
 
-            pending = await events.list_by_role_since(
+            pending = await messages.list_by_role_since(
                 conversation_id=conversation_id,
                 role=MessageRoleEnum.USER,
                 after=floor,
-                limit=USER_MEMORY_EXTRACTION_MAX_EVENTS,
+                limit=USER_MEMORY_EXTRACTION_MAX_MESSAGES,
             )
 
             if len(pending) < USER_MEMORY_EXTRACTION_TURN_INTERVAL:
@@ -430,17 +430,17 @@ class UserMemoryExtractor:
             if await memory.purge_expired(user_id=user_id):
                 await session.commit()
 
-            texts = [event.content for event in pending]
+            texts = [message.content for message in pending]
 
             related = await memory.related_for_extraction(
                 user_id=user_id,
-                text="\n".join(texts)[: USER_MEMORY_EXTRACTION_EVENT_MAX_CHARS * 2],
+                text="\n".join(texts)[: USER_MEMORY_EXTRACTION_MESSAGE_MAX_CHARS * 2],
             )
 
             return _PendingBatch(
                 watermark=watermark,
                 last_created_at=pending[-1].created_at,
-                last_event_id=pending[-1].id,
+                last_message_id=pending[-1].id,
                 user_messages=texts,
                 existing=[(item.id, item.kind, item.content) for item in related],
             )
@@ -559,7 +559,7 @@ class UserMemoryExtractor:
                         session=session,
                         user_id=user_id,
                         conversation_id=conversation_id,
-                        source_event_id=batch.last_event_id,
+                        source_event_id=batch.last_message_id,
                         item=item,
                         outcome=outcome,
                     )

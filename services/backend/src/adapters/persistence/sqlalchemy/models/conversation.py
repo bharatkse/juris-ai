@@ -19,7 +19,7 @@ from core.constants import DEFAULT_CONVERSATION_TITLE
 from core.utils.datetime import utcnow
 
 if TYPE_CHECKING:
-    from .conversation_event import ConversationEvent
+    from .message import Message
     from .user import User
 
 
@@ -52,9 +52,9 @@ class Conversation(
         back_populates="conversations",
     )
 
-    events: Mapped[list["ConversationEvent"]] = relationship(
+    messages: Mapped[list["Message"]] = relationship(
         back_populates="conversation",
-        order_by="ConversationEvent.created_at",
+        order_by="Message.created_at",
     )
 
     library: Mapped[list["Library"]] = relationship(
@@ -67,7 +67,7 @@ class Conversation(
     # own history): a compact summary of events created at or
     # before rolling_summary_through_created_at, folded in by
     # ConversationSummarizationService once the unsummarized tail grows
-    # past UNSUMMARIZED_EVENT_LIMIT. NULL until a conversation is long
+    # past UNSUMMARIZED_MESSAGE_LIMIT. NULL until a conversation is long
     # enough to need it. Prepended to history in place of the raw
     # discarded events it replaces -- see application/services/
     # conversation_summarization.py.

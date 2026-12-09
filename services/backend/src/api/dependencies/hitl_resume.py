@@ -15,13 +15,13 @@ from agentic.orchestration.orchestrator import AIOrchestrator
 from api.dependencies.action_workflow import get_action_workflow_service
 from api.dependencies.agent_action import get_agent_action_repository
 from api.dependencies.authorization import get_authorization_service
-from api.dependencies.chat import get_conversation_event_service
+from api.dependencies.chat import get_message_service
 from api.dependencies.rate_limit import get_usage_service
 from api.dependencies.user_memory import get_memory_extraction_scheduler
 from application.authorization.service import AuthorizationService
 from application.services.action_workflow import ActionWorkflowService
-from application.services.conversation_event import ConversationEventService
 from application.services.hitl_resume import HitlResumeService
+from application.services.message import MessageService
 from application.services.usage import UsageService
 from application.services.user_memory_extraction import MemoryExtractionScheduler
 
@@ -49,8 +49,8 @@ def get_hitl_resume_service(
     agent_action_repository: AgentActionRepository = Depends(
         get_agent_action_repository,
     ),
-    conversation_event_service: ConversationEventService = Depends(
-        get_conversation_event_service,
+    message_service: MessageService = Depends(
+        get_message_service,
     ),
     orchestrator: AIOrchestrator = Depends(
         get_hitl_ai_orchestrator,
@@ -75,7 +75,7 @@ def get_hitl_resume_service(
     return HitlResumeService(
         session=session,
         agent_action_repository=agent_action_repository,
-        conversation_event_service=conversation_event_service,
+        message_service=message_service,
         orchestrator=orchestrator,
         action_workflow_service=action_workflow_service,
         authorization_service=authorization_service,

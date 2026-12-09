@@ -37,8 +37,8 @@ from httpx import AsyncClient
 from adapters.persistence.sqlalchemy.repositories.compliance_log import (
     ComplianceLogRepository,
 )
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from adapters.persistence.sqlalchemy.repositories.usage_record import (
     UsageRecordRepository,
@@ -193,7 +193,7 @@ async def test_stream_chat_completes_end_to_end_with_real_db_rows(
     # --------------------------------------------------------------
 
     async with session_factory() as session:
-        conversation_events = await ConversationEventRepository(session=session).list(
+        conversation_events = await MessageRepository(session=session).list(
             conversation_id=conversation_id,
         )
 
@@ -297,7 +297,7 @@ async def test_stream_chat_redacts_pii_with_zero_raw_pii_reaching_the_client(
     assert "ABCDE1234F" not in raw_body
 
     async with session_factory() as session:
-        conversation_events = await ConversationEventRepository(session=session).list(
+        conversation_events = await MessageRepository(session=session).list(
             conversation_id=conversation_id,
         )
 

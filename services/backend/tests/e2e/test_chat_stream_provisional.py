@@ -18,8 +18,8 @@ from unittest.mock import patch
 import pytest
 from httpx import AsyncClient
 
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.agents.base import BaseAgent
@@ -89,7 +89,7 @@ async def _stream(
 
 async def _assistant_event(conversation_id: str):
     async with session_factory() as session:
-        events = await ConversationEventRepository(session=session).list(
+        events = await MessageRepository(session=session).list(
             conversation_id=conversation_id,
         )
     (assistant,) = (e for e in events if e.role == MessageRoleEnum.ASSISTANT)

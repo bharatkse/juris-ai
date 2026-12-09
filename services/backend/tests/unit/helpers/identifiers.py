@@ -10,9 +10,9 @@ from adapters.persistence.sqlalchemy.mixins import generate_prefixed_uuid_pk
 from core.types import (
     AgentActionId,
     ApprovalId,
-    ConversationEventId,
     ConversationId,
     LibraryId,
+    MessageId,
     UserId,
 )
 
@@ -37,12 +37,12 @@ def unknown_conversation_id() -> ConversationId:
     )
 
 
-def unknown_conversation_event_id() -> ConversationEventId:
+def unknown_conversation_event_id() -> MessageId:
     """
     Return a non-existent conversation event identifier.
     """
 
-    return ConversationEventId(
+    return MessageId(
         generate_prefixed_uuid_pk("evnt"),
     )
 

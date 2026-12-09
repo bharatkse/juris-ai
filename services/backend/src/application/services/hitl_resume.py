@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from agentic.orchestration.orchestrator import AIOrchestrator
     from application.authorization.service import AuthorizationService
     from application.services.action_workflow import ActionWorkflowService
-    from application.services.conversation_event import ConversationEventService
+    from application.services.message import MessageService
     from application.services.usage import UsageService
     from application.services.user_memory_extraction import MemoryExtractionScheduler
     from core.dto.approval import ApprovalResponseDTO
@@ -115,7 +115,7 @@ class HitlResumeService(BaseService):
         *,
         session: AsyncSession,
         agent_action_repository: AgentActionRepository,
-        conversation_event_service: ConversationEventService,
+        message_service: MessageService,
         orchestrator: AIOrchestrator,
         action_workflow_service: ActionWorkflowService,
         authorization_service: AuthorizationService,
@@ -126,7 +126,7 @@ class HitlResumeService(BaseService):
         self._authorization_service = authorization_service
         self._usage_service = usage_service
         self._agent_action_repository = agent_action_repository
-        self._conversation_event_service = conversation_event_service
+        self._message_service = message_service
         self._orchestrator = orchestrator
         self._action_workflow_service = action_workflow_service
         # Optional so the service works with user memory not wired
@@ -246,11 +246,11 @@ class HitlResumeService(BaseService):
 
             plan = deserialize_plan(agent_action.plan_snapshot)
 
-            conversation_event = await self._conversation_event_service.get_by_id(
-                event_id=agent_action.conversation_event_id,
+            originating_message = await self._message_service.get_by_id(
+                message_id=agent_action.conversation_event_id,
             )
 
-            if conversation_event is None:
+            if originating_message is None:
                 raise AgentActionError(
                     "Cannot resume: originating conversation event not found.",
                 )
@@ -278,7 +278,7 @@ class HitlResumeService(BaseService):
                     response = await self._orchestrator.resume(
                         thread_id=agent_action.thread_id,
                         user_id=user_id,
-                        conversation_id=conversation_event.conversation_id,
+                        conversation_id=originating_message.conversation_id,
                         plan=plan,
                         approved=approved,
                         tool_result=tool_result,
@@ -305,27 +305,27 @@ class HitlResumeService(BaseService):
                 # a turn's first one.
                 metadata["approval"] = response.approval.model_dump(mode="json")
 
-            await self._conversation_event_service.create(
-                conversation_id=conversation_event.conversation_id,
+            await self._message_service.create(
+                conversation_id=originating_message.conversation_id,
                 # A fresh UUID, NOT the original request's -- the
                 # original request_id already produced an ASSISTANT
-                # event (the "pending approval" placeholder created by
+                # message (the "pending approval" placeholder created by
                 # ChatService.chat() before this resume ever runs), and
-                # conversation_events enforces at most one event per
+                # the messages table enforces at most one message per
                 # (conversation_id, request_id, role)
                 # (uq_conversation_event_request_role -- see
-                # ConversationEvent's docstring). Reusing the original
+                # Message's docstring). Reusing the original
                 # request_id here violated that constraint on every
                 # real approve/reject resume -- found building the HITL
                 # approve-flow E2E test (tests/e2e/
                 # test_hitl_approval_flow.py), the first thing to
                 # exercise this path against the real constraint. A
-                # resumed turn is logically its own event, triggered by
+                # resumed turn is logically its own message, triggered by
                 # the approval decision rather than a new inbound HTTP
                 # request, so it earns its own request_id rather than
                 # borrowing one that's already spoken for.
                 request_id=resume_request_id,
-                parent_event_id=conversation_event.id,
+                parent_message_id=originating_message.id,
                 role=MessageRoleEnum.ASSISTANT,
                 content=response.content,
                 metadata=metadata,
@@ -340,7 +340,7 @@ class HitlResumeService(BaseService):
             }
             agent_action.executed_at = datetime.now(UTC)
 
-            conversation_id = conversation_event.conversation_id
+            conversation_id = originating_message.conversation_id
 
             await self.commit()
 

@@ -47,7 +47,7 @@ ConversationId: TypeAlias = Annotated[
     prefixed_id_validator("conv"),
 ]
 
-ConversationEventId: TypeAlias = Annotated[
+MessageId: TypeAlias = Annotated[
     str,
     prefixed_id_validator("evnt"),
 ]

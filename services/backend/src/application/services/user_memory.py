@@ -13,7 +13,7 @@ Transaction ownership
 ---------------------
 Building blocks that run inside a larger unit of work (``remember``,
 ``update``, ``supersede``, ``retrieve_for_prompt``) never commit -- the
-calling service owns the transaction, as with ConversationEventService.
+calling service owns the transaction, as with MessageService.
 User-facing operations that are a complete unit on their own
 (``set_consent``, ``delete_memory``, ``delete_all``) commit themselves.
 

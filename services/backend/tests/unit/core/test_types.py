@@ -10,12 +10,12 @@ from pydantic import BaseModel, ValidationError
 from core.types import (
     AgentActionId,
     ApprovalId,
-    ConversationEventId,
     ConversationId,
     KnowledgeChunkId,
     KnowledgeEmbeddingId,
     KnowledgeSourceId,
     LibraryId,
+    MessageId,
     UserId,
     prefixed_id_validator,
 )
@@ -82,7 +82,7 @@ def test_conversation_event_id_accepts_valid_identifier() -> None:
     """
 
     class Model(BaseModel):
-        id: ConversationEventId
+        id: MessageId
 
     model = Model(
         id="evnt_" + "c" * 32,
@@ -116,7 +116,7 @@ def test_library_id_enforces_prefix() -> None:
     [
         (UserId, "user_" + "a" * 32),
         (ConversationId, "conv_" + "b" * 32),
-        (ConversationEventId, "evnt_" + "c" * 32),
+        (MessageId, "evnt_" + "c" * 32),
         (AgentActionId, "actn_" + "d" * 32),
         (ApprovalId, "appr_" + "e" * 32),
         (LibraryId, "liby_" + "f" * 32),
@@ -146,7 +146,7 @@ def test_identifier_accepts_valid_identifier(
     [
         (UserId, "user"),
         (ConversationId, "conv"),
-        (ConversationEventId, "evnt"),
+        (MessageId, "evnt"),
         (AgentActionId, "actn"),
         (ApprovalId, "appr"),
         (LibraryId, "liby"),
@@ -177,7 +177,7 @@ def test_identifier_rejects_wrong_prefix(
     [
         (UserId, "user"),
         (ConversationId, "conv"),
-        (ConversationEventId, "evnt"),
+        (MessageId, "evnt"),
         (AgentActionId, "actn"),
         (ApprovalId, "appr"),
         (LibraryId, "liby"),

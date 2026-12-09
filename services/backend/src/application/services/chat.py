@@ -18,31 +18,31 @@ from agentic.orchestration.schemas.request import OrchestratorRequest
 from agentic.orchestration.schemas.response import Citation, OrchestratorResponse, Source
 from application.services.base import BaseService
 from application.services.conversation_summarization import (
-    UNSUMMARIZED_EVENT_LIMIT,
+    UNSUMMARIZED_MESSAGE_LIMIT,
 )
 from application.services.internal_dto.chat import ChatResultDTO
 from application.services.internal_dto.stream import ChatStreamChunkDTO
 from core.enums import MessageRoleEnum
 from core.exceptions.rate_limit import RequestTokenQuotaExceededError
 from core.models.conversation import ConversationMessageSchema
-from core.types import ConversationEventId, ConversationId, UserId
+from core.types import ConversationId, MessageId, UserId
 from core.usage import UsageMeter, request_token_quota, usage_tally
 
 if TYPE_CHECKING:
     from adapters.persistence.sqlalchemy.models.conversation import (
         Conversation as ConversationModel,
     )
-    from adapters.persistence.sqlalchemy.models.conversation_event import (
-        ConversationEvent,
+    from adapters.persistence.sqlalchemy.models.message import (
+        Message,
     )
     from agentic.orchestration.orchestrator import AIOrchestrator
     from application.services.action_workflow import ActionWorkflowService
     from application.services.compliance_log import ComplianceLogService
     from application.services.conversation import ConversationService
-    from application.services.conversation_event import ConversationEventService
     from application.services.conversation_summarization import (
         ConversationSummarizationService,
     )
+    from application.services.message import MessageService
     from application.services.usage import UsageService
     from application.services.user_memory import UserMemoryService
     from application.services.user_memory_extraction import MemoryExtractionScheduler
@@ -56,23 +56,23 @@ logger = get_logger(__name__)
 _usage_writes: set[asyncio.Future[None]] = set()
 
 
-def _unanswered(event: ConversationEvent) -> bool:
-    """An assistant event persisted as a turn that produced no answer."""
+def _unanswered(message: Message) -> bool:
+    """An assistant message persisted as a turn that produced no answer."""
 
-    metadata = event.event_metadata or {}
-    return event.role == MessageRoleEnum.ASSISTANT and metadata.get("answered") is False
+    metadata = message.message_metadata or {}
+    return message.role == MessageRoleEnum.ASSISTANT and metadata.get("answered") is False
 
 
 def _complete_metadata(
     *,
     response: OrchestratorResponse,
     conversation_id: ConversationId,
-    user_event_id: ConversationEventId,
-    assistant_event_id: ConversationEventId,
+    user_event_id: MessageId,
+    assistant_event_id: MessageId,
 ) -> dict[str, Any]:
     """
     The `complete` event's metadata on /chat/stream: what /chat returns
-    beside the text, and the ids of the two persisted events (the
+    beside the text, and the ids of the two persisted messages (the
     assistant's is committed before this is sent).
     """
 
@@ -96,7 +96,7 @@ class ChatService(BaseService):
     Coordinates chat interactions.
 
     Responsibilities:
-    - Persist conversation events.
+    - Persist messages.
     - Build the orchestration request.
     - Delegate reasoning, planning, execution, and action workflow
       to AIOrchestrator.
@@ -117,7 +117,7 @@ class ChatService(BaseService):
         *,
         session: AsyncSession,
         conversation_service: ConversationService,
-        conversation_event_service: ConversationEventService,
+        message_service: MessageService,
         orchestrator: AIOrchestrator,
         action_workflow_service: ActionWorkflowService,
         usage_service: UsageService,
@@ -128,7 +128,7 @@ class ChatService(BaseService):
     ) -> None:
         super().__init__(session)
         self._conversation_service = conversation_service
-        self._conversation_event_service = conversation_event_service
+        self._message_service = message_service
         self._orchestrator = orchestrator
         self._action_workflow_service = action_workflow_service
         self._usage_service = usage_service
@@ -171,7 +171,7 @@ class ChatService(BaseService):
 
         with usage_tally() as tally:
             try:
-                user_event = await self._persist_user_message(
+                user_message = await self._persist_user_message(
                     conversation=conversation,
                     request_id=request_id,
                     message=message,
@@ -187,7 +187,7 @@ class ChatService(BaseService):
                 ):
                     orchestration_request = await self._build_chat_request(
                         conversation=conversation,
-                        current_event_id=user_event.id,
+                        current_event_id=user_message.id,
                         message=message,
                         request_id=request_id,
                         files=files,
@@ -202,14 +202,14 @@ class ChatService(BaseService):
                         metrics.record_token_quota_rejection(quota="per_request")
                         raise
 
-                # The assistant event is also persisted when HITL approval
+                # The assistant message is also persisted when HITL approval
                 # is required so the approval state is available in
                 # conversation history.
-                assistant_event = await self._persist_assistant_response(
+                assistant_message = await self._persist_assistant_response(
                     user_id=user_id,
                     conversation=conversation,
                     request_id=request_id,
-                    user_event=user_event,
+                    user_message=user_message,
                     response=result,
                 )
 
@@ -220,8 +220,8 @@ class ChatService(BaseService):
                         "request_id": str(request_id),
                         "conversation_id": str(conversation.id),
                         "user_id": str(user_id),
-                        "user_event_id": str(user_event.id),
-                        "assistant_event_id": str(assistant_event.id),
+                        "user_event_id": str(user_message.id),
+                        "assistant_event_id": str(assistant_message.id),
                         "action_required": result.action is not None,
                         "approval_required": result.approval is not None,
                     },
@@ -229,8 +229,8 @@ class ChatService(BaseService):
 
                 return ChatResultDTO(
                     conversation=conversation,
-                    user_event=user_event,
-                    assistant_event=assistant_event,
+                    user_message=user_message,
+                    assistant_message=assistant_message,
                     response=result,
                     approval=result.approval,
                 )
@@ -297,7 +297,7 @@ class ChatService(BaseService):
 
         with usage_tally() as tally:
             try:
-                user_event = await self._persist_user_message(
+                user_message = await self._persist_user_message(
                     conversation=conversation,
                     request_id=request_id,
                     message=message,
@@ -318,7 +318,7 @@ class ChatService(BaseService):
                 ):
                     orchestration_request = await self._build_chat_request(
                         conversation=conversation,
-                        current_event_id=user_event.id,
+                        current_event_id=user_message.id,
                         message=message,
                         request_id=request_id,
                         files=files,
@@ -333,7 +333,7 @@ class ChatService(BaseService):
                         async with aclosing(stream) as chunks:
                             async for chunk in chunks:
                                 if chunk.is_final:
-                                    # Sent after the assistant event is
+                                    # Sent after the assistant message is
                                     # committed, with its id (below).
                                     final_response = chunk.response
                                     final_chunk = chunk
@@ -349,11 +349,11 @@ class ChatService(BaseService):
                         "Streaming completed without a final response.",
                     )
 
-                assistant_event = await self._persist_assistant_response(
+                assistant_message = await self._persist_assistant_response(
                     user_id=user_id,
                     conversation=conversation,
                     request_id=request_id,
-                    user_event=user_event,
+                    user_message=user_message,
                     response=final_response,
                 )
 
@@ -362,8 +362,8 @@ class ChatService(BaseService):
                         "metadata": _complete_metadata(
                             response=final_response,
                             conversation_id=conversation.id,
-                            user_event_id=user_event.id,
-                            assistant_event_id=assistant_event.id,
+                            user_event_id=user_message.id,
+                            assistant_event_id=assistant_message.id,
                         ),
                     },
                 )
@@ -375,8 +375,8 @@ class ChatService(BaseService):
                         "request_id": str(request_id),
                         "conversation_id": str(conversation.id),
                         "user_id": str(user_id),
-                        "user_event_id": str(user_event.id),
-                        "assistant_event_id": str(assistant_event.id),
+                        "user_event_id": str(user_message.id),
+                        "assistant_event_id": str(assistant_message.id),
                         "action_required": final_response.action is not None,
                         "approval_required": final_response.approval is not None,
                     },
@@ -426,9 +426,9 @@ class ChatService(BaseService):
         request_id: UUID,
         message: str,
         user_id: UserId,
-    ) -> ConversationEvent:
+    ) -> Message:
         """
-        Persist the USER conversation event and its matching
+        Persist the USER message and its matching
         compliance log entry -- the "who asked what, when" half of the
         audit trail. Shared by chat() and stream_chat() so both stay
         in parity by construction, rather than by remembering to keep
@@ -436,7 +436,7 @@ class ChatService(BaseService):
         compliance call here entirely).
         """
 
-        user_event = await self._conversation_event_service.create(
+        user_message = await self._message_service.create(
             conversation_id=conversation.id,
             request_id=request_id,
             role=MessageRoleEnum.USER,
@@ -451,11 +451,11 @@ class ChatService(BaseService):
             user_id=str(user_id),
             tenant_id=str(user_id),
             conversation_id=str(conversation.id),
-            conversation_event_id=str(user_event.id),
+            conversation_event_id=str(user_message.id),
             message=message,
         )
 
-        return user_event
+        return user_message
 
     async def _record_usage(
         self,
@@ -497,11 +497,11 @@ class ChatService(BaseService):
         user_id: UserId,
         conversation: ConversationModel,
         request_id: UUID,
-        user_event: ConversationEvent,
+        user_message: Message,
         response: OrchestratorResponse,
-    ) -> ConversationEvent:
+    ) -> Message:
         """
-        Persist the ASSISTANT conversation event, log
+        Persist the ASSISTANT message, log
         the matching compliance entry, and commit -- the "what the
         system decided/returned" half. Shared by chat() and
         stream_chat() for the same reason as _persist_user_message()
@@ -525,10 +525,10 @@ class ChatService(BaseService):
                 mode="json",
             )
 
-        assistant_event = await self._conversation_event_service.create(
+        assistant_message = await self._message_service.create(
             conversation_id=conversation.id,
             request_id=request_id,
-            parent_event_id=user_event.id,
+            parent_message_id=user_message.id,
             role=MessageRoleEnum.ASSISTANT,
             content=response.content,
             metadata=metadata,
@@ -543,7 +543,7 @@ class ChatService(BaseService):
             user_id=str(user_id),
             tenant_id=str(user_id),
             conversation_id=str(conversation.id),
-            conversation_event_id=str(assistant_event.id),
+            conversation_event_id=str(assistant_message.id),
             content=response.content,
             citation_count=len(response.citations),
             action_required=response.action is not None,
@@ -556,7 +556,7 @@ class ChatService(BaseService):
             conversation=conversation,
         )
 
-        return assistant_event
+        return assistant_message
 
     def _schedule_memory_extraction(
         self,
@@ -612,7 +612,7 @@ class ChatService(BaseService):
     ) -> dict[str, Any] | None:
         """
         Build the {"citations": [...], "sources": [...]} payload
-        persisted onto an ASSISTANT conversation_event's ``citations``
+        persisted onto an ASSISTANT message's ``citations``
         column, or None when the answer carried neither -- a plain
         chat turn with nothing to cite shouldn't grow a stored {}.
         """
@@ -629,7 +629,7 @@ class ChatService(BaseService):
         self,
         *,
         conversation: ConversationModel,
-        current_event_id: ConversationEventId,
+        current_event_id: MessageId,
         message: str,
         request_id: UUID,
         files: tuple[ToolFileDTO, ...] = (),
@@ -637,11 +637,11 @@ class ChatService(BaseService):
         """
         Build the orchestration request from conversation history.
 
-        History is capped at UNSUMMARIZED_EVENT_LIMIT recent, verbatim
-        events; anything older has already been folded into
+        History is capped at UNSUMMARIZED_MESSAGE_LIMIT recent, verbatim
+        messages; anything older has already been folded into
         conversation.rolling_summary by
         ConversationSummarizationService.ensure_summarized (called just
-        below), which is prepended in place of the raw events it
+        below), which is prepended in place of the raw messages it
         replaces. This bounds history growth semantically (compression,
         not loss) -- the token budget in agentic/agents/prompts/
         token_budget.py is the separate, final safety net applied
@@ -652,9 +652,9 @@ class ChatService(BaseService):
             conversation=conversation,
         )
 
-        events = await self._conversation_event_service.list(
+        messages = await self._message_service.list(
             conversation_id=conversation.id,
-            limit=UNSUMMARIZED_EVENT_LIMIT,
+            limit=UNSUMMARIZED_MESSAGE_LIMIT,
         )
 
         history: list[ConversationMessageSchema] = []
@@ -678,11 +678,11 @@ class ChatService(BaseService):
         # model to repeat the failure.
         history.extend(
             ConversationMessageSchema(
-                content=event.content,
-                role=event.role,
+                content=message.content,
+                role=message.role,
             )
-            for event in events
-            if event.id != current_event_id and not _unanswered(event)
+            for message in messages
+            if message.id != current_event_id and not _unanswered(message)
         )
 
         return OrchestratorRequest(

@@ -27,7 +27,7 @@ from core.exceptions.httpx import ConversationInactiveError
 from core.exceptions.httpx import NotFoundError as ConversationNotFoundError
 from tests.builders.api.schemas import build_create_conversation_request
 from tests.unit.factories.conversation import ConversationFactory
-from tests.unit.factories.conversation_event import ConversationEventFactory
+from tests.unit.factories.message import MessageFactory
 
 
 @pytest.mark.asyncio
@@ -258,18 +258,18 @@ async def test_list_conversation_messages_checks_ownership_then_lists() -> None:
     current_user = MagicMock()
     current_user.id = conversation.user_id
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation=conversation,
         user_message=True,
         content="Send the summary.",
         created_at=datetime(2026, 1, 1, tzinfo=UTC),
     )
-    resumed_event = ConversationEventFactory.build(
+    resumed_event = MessageFactory.build(
         conversation=conversation,
         assistant_message=True,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         content="Sent.",
-        event_metadata={"resumed_agent_action_id": "actn_1"},
+        message_metadata={"resumed_agent_action_id": "actn_1"},
         created_at=datetime(2026, 1, 1, 0, 1, tzinfo=UTC),
     )
 
@@ -396,7 +396,7 @@ def test_message_response_splits_stored_citations_and_sources() -> None:
     nothing was stored.
     """
 
-    cited = ConversationEventFactory.build(
+    cited = MessageFactory.build(
         assistant_message=True,
         created_at=datetime(2026, 1, 1, tzinfo=UTC),
         citations={
@@ -404,15 +404,15 @@ def test_message_response_splits_stored_citations_and_sources() -> None:
             "sources": [{"title": "IT Act 2000", "uri": None, "type": "act"}],
         },
     )
-    plain = ConversationEventFactory.build(
+    plain = MessageFactory.build(
         user_message=True,
         created_at=datetime(2026, 1, 1, tzinfo=UTC),
-        event_metadata=None,
+        message_metadata=None,
         citations=None,
     )
 
-    cited_response = ConversationMessageResponse.from_event(cited)
-    plain_response = ConversationMessageResponse.from_event(plain)
+    cited_response = ConversationMessageResponse.from_message(cited)
+    plain_response = ConversationMessageResponse.from_message(plain)
 
     assert cited_response.citations[0].title == "IT Act 2000"
     assert cited_response.citations[0].page == 4

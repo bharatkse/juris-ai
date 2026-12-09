@@ -11,8 +11,8 @@ from adapters.clients.llm.base import LLMClient
 from adapters.persistence.sqlalchemy.repositories.conversation import (
     ConversationRepository,
 )
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from adapters.persistence.sqlalchemy.session import get_db_session
 from agentic.orchestration.orchestrator import AIOrchestrator
@@ -28,10 +28,10 @@ from application.services.action_workflow import ActionWorkflowService
 from application.services.chat import ChatService
 from application.services.compliance_log import ComplianceLogService
 from application.services.conversation import ConversationService
-from application.services.conversation_event import ConversationEventService
 from application.services.conversation_summarization import (
     ConversationSummarizationService,
 )
+from application.services.message import MessageService
 from application.services.usage import UsageService
 from application.services.user_memory import UserMemoryService
 from application.services.user_memory_extraction import MemoryExtractionScheduler
@@ -55,16 +55,16 @@ def get_conversation_repository(
     )
 
 
-def get_conversation_event_repository(
+def get_message_repository(
     session: AsyncSession = Depends(
         get_db_session,
     ),
-) -> ConversationEventRepository:
+) -> MessageRepository:
     """
-    Create a ConversationEventRepository.
+    Create a MessageRepository.
     """
 
-    return ConversationEventRepository(
+    return MessageRepository(
         session=session,
     )
 
@@ -92,19 +92,19 @@ def get_conversation_service(
     )
 
 
-def get_conversation_event_service(
+def get_message_service(
     session: AsyncSession = Depends(
         get_db_session,
     ),
-    repository: ConversationEventRepository = Depends(
-        get_conversation_event_repository,
+    repository: MessageRepository = Depends(
+        get_message_repository,
     ),
-) -> ConversationEventService:
+) -> MessageService:
     """
-    Create a ConversationEventService.
+    Create a MessageService.
     """
 
-    return ConversationEventService(
+    return MessageService(
         session=session,
         repository=repository,
     )
@@ -114,8 +114,8 @@ def get_conversation_summarization_service(
     session: AsyncSession = Depends(
         get_db_session,
     ),
-    conversation_event_service: ConversationEventService = Depends(
-        get_conversation_event_service,
+    message_service: MessageService = Depends(
+        get_message_service,
     ),
     llm_client: LLMClient = Depends(
         get_llm_client,
@@ -127,7 +127,7 @@ def get_conversation_summarization_service(
 
     return ConversationSummarizationService(
         session=session,
-        conversation_event_service=conversation_event_service,
+        message_service=message_service,
         llm_client=llm_client,
     )
 
@@ -159,8 +159,8 @@ def get_chat_service(
     conversation_service: ConversationService = Depends(
         get_conversation_service,
     ),
-    conversation_event_service: ConversationEventService = Depends(
-        get_conversation_event_service,
+    message_service: MessageService = Depends(
+        get_message_service,
     ),
     orchestrator: AIOrchestrator = Depends(
         get_ai_orchestrator,
@@ -191,7 +191,7 @@ def get_chat_service(
     return ChatService(
         session=session,
         conversation_service=conversation_service,
-        conversation_event_service=conversation_event_service,
+        message_service=message_service,
         orchestrator=orchestrator,
         action_workflow_service=agent_action_workflow_service,
         usage_service=usage_service,

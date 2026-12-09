@@ -1,5 +1,5 @@
 """
-Conversation event ORM model.
+Message ORM model (table ``conversation_events`` until RN-C1).
 """
 
 from __future__ import annotations
@@ -19,28 +19,19 @@ if TYPE_CHECKING:
     from .conversation import Conversation
 
 
-class ConversationEvent(
+class Message(
     Base,
     PrimaryKeyMixin,
     TimestampMixin,
 ):
     """
-    Conversation event.
+    One message in a conversation: a user message or an assistant answer.
 
-    Represents a single event within a conversation.
+    An assistant message points at the user message it answers through
+    ``parent_message_id``; a resumed HITL answer points at the same user
+    message.
 
-    Examples:
-        - User message
-        - Assistant response
-        - System message
-        - Tool invocation
-        - Tool response
-
-    Events form a tree through ``parent_event_id``, enabling future
-    support for agent execution, branching conversations, tool calls,
-    and regenerated responses.
-
-    A request can produce at most one event per role. This is enforced
+    A request can produce at most one message per role. This is enforced
     by the database using ``conversation_id``, ``request_id``, and
     ``role``.
     """
@@ -69,7 +60,8 @@ class ConversationEvent(
         index=True,
     )
 
-    parent_event_id: Mapped[str | None] = mapped_column(
+    parent_message_id: Mapped[str | None] = mapped_column(
+        "parent_event_id",
         ForeignKey("conversation_events.id"),
         nullable=True,
         index=True,
@@ -89,12 +81,13 @@ class ConversationEvent(
         nullable=False,
     )
 
-    event_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+    message_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        "event_metadata",
         JSON,
         nullable=True,
     )
 
-    # Populated for ASSISTANT events only: {"citations": [...],
+    # Populated for ASSISTANT messages only: {"citations": [...],
     # "sources": [...]} -- the same Citation/Source payloads
     # OrchestratorResponse already carries, mirrored here so a
     # reopened past conversation can show what backed a prior answer.
@@ -108,17 +101,17 @@ class ConversationEvent(
     )
 
     conversation: Mapped[Conversation] = relationship(
-        back_populates="events",
-        foreign_keys="ConversationEvent.conversation_id",
+        back_populates="messages",
+        foreign_keys="Message.conversation_id",
     )
 
-    parent_event: Mapped[ConversationEvent | None] = relationship(
-        back_populates="child_events",
-        remote_side="ConversationEvent.id",
+    parent_message: Mapped[Message | None] = relationship(
+        back_populates="child_messages",
+        remote_side="Message.id",
     )
 
-    child_events: Mapped[list[ConversationEvent]] = relationship(
-        back_populates="parent_event",
+    child_messages: Mapped[list[Message]] = relationship(
+        back_populates="parent_message",
     )
 
     agent_actions: Mapped[list[AgentAction]] = relationship(
@@ -128,7 +121,7 @@ class ConversationEvent(
 
     def __repr__(self) -> str:
         return (
-            "ConversationEvent("
+            "Message("
             f"id={self.id!r}, "
             f"request_id={self.request_id!r}, "
             f"role={self.role.value!r}"

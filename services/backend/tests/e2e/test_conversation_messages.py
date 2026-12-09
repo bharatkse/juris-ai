@@ -21,11 +21,11 @@ import pytest
 import pytest_asyncio
 from httpx import AsyncClient
 
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from adapters.persistence.sqlalchemy.session import session_factory
-from application.services.conversation_event import ConversationEventService
+from application.services.message import MessageService
 from core.enums import ApprovalStatusEnum, MessageRoleEnum
 from tests.e2e.hitl_helpers import (
     CHAT_MESSAGE,
@@ -55,9 +55,9 @@ async def _seed_turns(conversation_id: str, questions: list[str]) -> None:
     """
 
     async with session_factory() as session:
-        service = ConversationEventService(
+        service = MessageService(
             session=session,
-            repository=ConversationEventRepository(session=session),
+            repository=MessageRepository(session=session),
         )
 
         for question in questions:
@@ -71,7 +71,7 @@ async def _seed_turns(conversation_id: str, questions: list[str]) -> None:
             await service.create(
                 conversation_id=conversation_id,
                 request_id=request_id,
-                parent_event_id=user_event.id,
+                parent_message_id=user_event.id,
                 role=MessageRoleEnum.ASSISTANT,
                 content=f"Answer to: {question}",
             )

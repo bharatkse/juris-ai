@@ -29,7 +29,7 @@ from core.models.response import (
     PaginationModel,
 )
 from tests.unit.factories.conversation import ConversationFactory
-from tests.unit.factories.conversation_event import ConversationEventFactory
+from tests.unit.factories.message import MessageFactory
 from tests.unit.factories.user import UserFactory
 from tests.unit.helpers.identifiers import unknown_conversation_id
 
@@ -137,7 +137,7 @@ def build_user_response(
 def build_conversation_event_response(
     **kwargs: Any,
 ) -> ConversationEventResponse:
-    event = ConversationEventFactory.build()
+    event = MessageFactory.build()
 
     data = {
         "id": event.id,
@@ -145,7 +145,7 @@ def build_conversation_event_response(
         "parent_event_id": event.parent_event_id,
         "role": event.role,
         "content": event.content,
-        "metadata": event.event_metadata or {},
+        "metadata": event.message_metadata or {},
         "created_at": event.created_at,
     }
     data.update(kwargs)

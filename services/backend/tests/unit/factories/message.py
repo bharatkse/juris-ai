@@ -9,19 +9,19 @@ from uuid import uuid4
 import factory
 
 from adapters.persistence.sqlalchemy.mixins import generate_prefixed_uuid_pk
-from adapters.persistence.sqlalchemy.models.conversation_event import ConversationEvent
+from adapters.persistence.sqlalchemy.models.message import Message
 from core.enums import MessageRoleEnum
 from tests.unit.factories.base import BaseFactory
 from tests.unit.factories.conversation import ConversationFactory
 
 
-class ConversationEventFactory(BaseFactory):
+class MessageFactory(BaseFactory):
     """
-    Factory for ConversationEvent ORM model.
+    Factory for Message ORM model.
     """
 
     class Meta:
-        model = ConversationEvent
+        model = Message
 
     class Params:
         """
@@ -56,7 +56,7 @@ class ConversationEventFactory(BaseFactory):
         uuid4,
     )
 
-    parent_event = None
+    parent_message = None
 
     role = MessageRoleEnum.USER
 
@@ -64,6 +64,6 @@ class ConversationEventFactory(BaseFactory):
         "sentence",
     )
 
-    event_metadata = factory.LazyFunction(
+    message_metadata = factory.LazyFunction(
         dict,
     )

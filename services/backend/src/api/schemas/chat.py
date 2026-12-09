@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import File, Form, UploadFile
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from agentic.orchestration.schemas.response import (
     Citation,
@@ -17,7 +17,7 @@ from agentic.orchestration.schemas.response import (
     Usage,
 )
 from core.enums import MessageRoleEnum
-from core.types import ConversationEventId, ConversationId
+from core.types import ConversationId, MessageId
 
 
 class ChatRequest(BaseModel):
@@ -66,11 +66,15 @@ class ConversationEventResponse(BaseModel):
         extra="forbid",
     )
 
-    id: ConversationEventId
+    id: MessageId
 
     conversation_id: ConversationId
 
-    parent_event_id: ConversationEventId | None
+    # Read from the ORM's renamed attributes; the wire names stay
+    # until the API stage of the rename.
+    parent_event_id: MessageId | None = Field(
+        validation_alias=AliasChoices("parent_message_id", "parent_event_id"),
+    )
 
     role: MessageRoleEnum
 
@@ -79,6 +83,7 @@ class ConversationEventResponse(BaseModel):
     metadata: dict[str, Any] = Field(
         default_factory=dict,
         alias="event_metadata",
+        validation_alias=AliasChoices("message_metadata", "event_metadata"),
     )
 
     created_at: datetime
@@ -210,8 +215,8 @@ class ChatStreamCompleteMetadata(BaseModel):
     response_metadata: ResponseMetadata
     approval: dict[str, Any] | None = None
     conversation_id: ConversationId
-    user_event_id: ConversationEventId
-    assistant_event_id: ConversationEventId
+    user_event_id: MessageId
+    assistant_event_id: MessageId
 
 
 class ChatStreamCompleteEvent(BaseModel):
