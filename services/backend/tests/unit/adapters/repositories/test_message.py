@@ -12,7 +12,7 @@ import pytest
 from core.enums import MessageRoleEnum
 from tests.unit.factories.conversation import ConversationFactory
 from tests.unit.factories.message import MessageFactory
-from tests.unit.helpers.identifiers import unknown_conversation_event_id
+from tests.unit.helpers.identifiers import unknown_message_id
 
 
 @pytest.mark.asyncio
@@ -173,7 +173,7 @@ async def test_get_returns_none_for_unknown_event(
 
     found = await message_repository.get(
         conversation_id=conversation.id,
-        message_id=unknown_conversation_event_id(),
+        message_id=unknown_message_id(),
     )
 
     assert found is None

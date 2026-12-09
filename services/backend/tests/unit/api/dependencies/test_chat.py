@@ -38,9 +38,9 @@ def test_get_conversation_repository() -> None:
     assert repository._session is session
 
 
-def test_get_conversation_event_repository() -> None:
+def test_get_message_repository() -> None:
     """
-    It should create a conversation event repository.
+    It should create a message repository.
     """
 
     session = MagicMock()

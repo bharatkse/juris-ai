@@ -76,9 +76,9 @@ def test_conversation_id_accepts_valid_identifier() -> None:
     assert model.id == "conv_" + "b" * 32
 
 
-def test_conversation_event_id_accepts_valid_identifier() -> None:
+def test_message_id_accepts_a_pre_rename_identifier() -> None:
     """
-    It should accept a valid conversation event identifier.
+    It should accept an evnt_ message identifier from before the rename.
     """
 
     class Model(BaseModel):

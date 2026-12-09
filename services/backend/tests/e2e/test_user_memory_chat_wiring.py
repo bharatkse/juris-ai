@@ -11,7 +11,7 @@ all through the real dependency-injected app, not test doubles standing
 in for any of those layers.
 
 What's real: FastAPI routing/middleware/DI, JWT auth, Postgres (users,
-conversations, conversation_events, user_memories), the real Postgres-
+conversations, messages, user_memories), the real Postgres-
 backed LangGraph checkpointer, the real execution graph, the real
 UserMemoryService/UserMemoryRepository (real pgvector queries), and the
 real prompt builder (agentic/agents/prompts/base.py's build_messages).

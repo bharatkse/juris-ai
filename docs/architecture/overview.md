@@ -23,7 +23,7 @@
                               │          CHAT SERVICE             │
                               │                                   │
                               │ Conversation lifecycle            │
-                              │ User/Assistant event persistence  │
+                              │ User/Assistant message persistence│
                               │ Transaction boundary              │
                               │ Streaming                         │
                               └────────────────┬──────────────────┘
@@ -465,7 +465,7 @@ Component Owns Must NOT own
 | **Aggregator**               | Merge outputs/provenance      | Planning                |
 | **Validator**                | Validate results              | Generate answers        |
 | **ExecutionMemory**          | Runtime artifacts             | Persistent conversation |
-| **ConversationEventService** | DB event persistence          | AI execution            |
+| **MessageService**           | DB message persistence        | AI execution            |
 | **Observability**            | Logs/traces/metrics           | Business decisions      |
 
 ```
@@ -629,22 +629,41 @@ It does not redesign or reinterpret the plan.
 
 ### Persistence Boundary
 
-`ChatService` owns the conversation-level transaction:
+`ChatService` owns the conversation-level transaction. With
+`chat.turn_lifecycle` off (the default), one commit per turn:
 
 ```text
 ChatService
     │
-    ├── create USER event
+    ├── create USER message
     │
     ├── execute orchestration
     │
-    ├── create ASSISTANT event
+    ├── create ASSISTANT message
     │
     └── COMMIT
 ```
 
-`ConversationEventService` is responsible for event persistence only and
-does not commit independently.
+With `chat.turn_lifecycle` on, two commits per turn (messages design,
+decision 2):
+
+```text
+ChatService
+    │
+    ├── open: USER message (complete) + ASSISTANT message (streaming)
+    ├── COMMIT #1
+    │
+    ├── execute orchestration
+    │
+    ├── finalize: ASSISTANT message -> complete
+    └── COMMIT #2   (on /chat/stream, before the first text slice)
+
+    failure / disconnect: roll back, then mark the ASSISTANT message
+    failed / cancelled (with error_code) in its own shielded session
+```
+
+`MessageService` (table `messages`) is responsible for message persistence
+only and does not commit independently.
 
 ### Provenance
 

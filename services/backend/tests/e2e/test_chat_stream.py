@@ -4,7 +4,7 @@ LangGraph checkpointer, real guardrails -- the final verification pass
 for the whole 5-phase /chat/stream feature.
 
 What's real: FastAPI routing/middleware/DI, JWT auth, Postgres (users,
-conversations, conversation_events, compliance_log), the real Postgres
+conversations, messages, compliance_log), the real Postgres
 -backed LangGraph checkpointer, the real execution graph,
 AIOrchestrator.stream()'s guardrail sequencing, and the real
 OutputGuardrailService (real, local, no-network Presidio PII detection --
@@ -193,13 +193,13 @@ async def test_stream_chat_completes_end_to_end_with_real_db_rows(
     # --------------------------------------------------------------
 
     async with session_factory() as session:
-        conversation_events = await MessageRepository(session=session).list(
+        stored_messages = await MessageRepository(session=session).list(
             conversation_id=conversation_id,
         )
 
-    assistant_events = [e for e in conversation_events if e.role == MessageRoleEnum.ASSISTANT]
-    assert len(assistant_events) == 1, conversation_events
-    assert assistant_events[0].content == streamed_text
+    assistant_messages = [e for e in stored_messages if e.role == MessageRoleEnum.ASSISTANT]
+    assert len(assistant_messages) == 1, stored_messages
+    assert assistant_messages[0].content == streamed_text
 
     async with session_factory() as session:
         compliance_rows = await ComplianceLogRepository(session=session).list_for_user(
@@ -297,10 +297,10 @@ async def test_stream_chat_redacts_pii_with_zero_raw_pii_reaching_the_client(
     assert "ABCDE1234F" not in raw_body
 
     async with session_factory() as session:
-        conversation_events = await MessageRepository(session=session).list(
+        stored_messages = await MessageRepository(session=session).list(
             conversation_id=conversation_id,
         )
 
-    assistant_events = [e for e in conversation_events if e.role == MessageRoleEnum.ASSISTANT]
-    assert len(assistant_events) == 1
-    assert assistant_events[0].content == streamed_text
+    assistant_messages = [e for e in stored_messages if e.role == MessageRoleEnum.ASSISTANT]
+    assert len(assistant_messages) == 1
+    assert assistant_messages[0].content == streamed_text

@@ -227,7 +227,7 @@ async def test_chat_persists_citations_and_sources_when_present(
 ) -> None:
     """
     An answer carrying citations/sources should have them persisted
-    onto the assistant conversation_event's ``citations`` column, so a
+    onto the assistant message's ``citations`` column, so a
     reopened conversation can show what backed a prior answer.
     """
 

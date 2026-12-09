@@ -37,13 +37,13 @@ def unknown_conversation_id() -> ConversationId:
     )
 
 
-def unknown_conversation_event_id() -> MessageId:
+def unknown_message_id() -> MessageId:
     """
-    Return a non-existent conversation event identifier.
+    Return a non-existent message identifier.
     """
 
     return MessageId(
-        generate_prefixed_uuid_pk("evnt"),
+        generate_prefixed_uuid_pk("msg"),
     )
 
 

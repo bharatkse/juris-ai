@@ -199,7 +199,7 @@ def test_a_server_error_hides_its_text_and_details(mock_logger: MagicMock) -> No
         message=INTERNAL_TEXT,
         status_code=500,
         error_code="PERSISTENCE_ERROR",
-        details={"statement": "insert into conversation_events ..."},
+        details={"statement": "insert into messages ..."},
     )
 
     response = app_exception_handler(build_request_with_id(), exception)
