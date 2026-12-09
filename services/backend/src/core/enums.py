@@ -52,6 +52,22 @@ class MessageRoleEnum(StrEnum):
     TEST = "test"
 
 
+class MessageStatusEnum(StrEnum):
+    """
+    Lifecycle of a stored message (messages-design §4.1).
+
+    USER messages are always COMPLETE. An ASSISTANT message is STREAMING
+    from turn start until it is finalized: the turn is in progress (the
+    answer is built whole before it is sent, so there is no partial
+    content). Stored as the value, in a plain varchar column.
+    """
+
+    STREAMING = "streaming"
+    COMPLETE = "complete"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
 class SortOrderEnum(StrEnum):
     ASC = "asc"
     DESC = "desc"

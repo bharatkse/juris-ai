@@ -101,6 +101,7 @@ class ConversationSummarizationService(BaseService):
         self,
         *,
         conversation: Conversation,
+        turn_lifecycle: bool = False,
     ) -> Conversation:
         """
         Fold messages older than the most recent UNSUMMARIZED_MESSAGE_LIMIT
@@ -112,17 +113,29 @@ class ConversationSummarizationService(BaseService):
         rather than a broken request. That includes a call cut off by
         its time limit and one refused by the request's token quota
         (see _summarize()).
+
+        ``turn_lifecycle`` (chat.turn_lifecycle, decided once per turn by
+        ChatService): read only messages that belong in the LLM context
+        (complete, no superseded HITL placeholder, no failed or cancelled
+        turn), with the summary anchor applied in SQL.
         """
 
-        messages = await self._message_service.list(
-            conversation_id=conversation.id,
-            limit=SUMMARIZATION_FETCH_LIMIT,
-        )
+        if turn_lifecycle:
+            unsummarized = await self._message_service.list_unsummarized(
+                conversation_id=conversation.id,
+                after=conversation.rolling_summary_through_created_at,
+                limit=SUMMARIZATION_FETCH_LIMIT,
+            )
+        else:
+            messages = await self._message_service.list(
+                conversation_id=conversation.id,
+                limit=SUMMARIZATION_FETCH_LIMIT,
+            )
 
-        unsummarized = self._unsummarized_tail(
-            conversation=conversation,
-            messages=messages,
-        )
+            unsummarized = self._unsummarized_tail(
+                conversation=conversation,
+                messages=messages,
+            )
 
         if len(unsummarized) <= UNSUMMARIZED_MESSAGE_LIMIT:
             return conversation

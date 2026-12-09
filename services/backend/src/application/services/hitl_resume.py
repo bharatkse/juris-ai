@@ -26,6 +26,7 @@ from application.authorization.approval_lifecycle.verifier import (
     approved_parameters,
 )
 from application.services.base import BaseService
+from application.services.message import citations_payload
 from config.settings import get_settings
 from core.dto.planning import deserialize_plan
 from core.enums import (
@@ -39,6 +40,7 @@ from core.exceptions.approval import (
     ApprovalResumeNeedsConfirmationError,
     ApprovalResumeNotAllowedError,
 )
+from core.runtime_config import current_runtime_config
 from core.usage import usage_tally
 
 if TYPE_CHECKING:
@@ -48,6 +50,7 @@ if TYPE_CHECKING:
     from agentic.orchestration.orchestrator import AIOrchestrator
     from application.authorization.service import AuthorizationService
     from application.services.action_workflow import ActionWorkflowService
+    from application.services.compliance_log import ComplianceLogService
     from application.services.message import MessageService
     from application.services.usage import UsageService
     from application.services.user_memory_extraction import MemoryExtractionScheduler
@@ -121,8 +124,13 @@ class HitlResumeService(BaseService):
         authorization_service: AuthorizationService,
         usage_service: UsageService,
         memory_extraction_scheduler: MemoryExtractionScheduler | None = None,
+        compliance_log_service: ComplianceLogService | None = None,
     ) -> None:
         super().__init__(session)
+        # Writes RESPONSE_RETURNED for the resumed answer, in the resume's
+        # transaction (chat.turn_lifecycle, MSG-5). Optional so the service
+        # still builds without it (api.dependencies.hitl_resume provides it).
+        self._compliance_log_service = compliance_log_service
         self._authorization_service = authorization_service
         self._usage_service = usage_service
         self._agent_action_repository = agent_action_repository
@@ -273,6 +281,19 @@ class HitlResumeService(BaseService):
             resume_request_id = uuid4()
             user_id = agent_action.user_id
 
+            # chat.turn_lifecycle: the resumed run carries the paused
+            # run's execution id and originating message id (R24), and its
+            # answer is stored with citations plus RESPONSE_RETURNED (MSG-5).
+            turn_lifecycle = current_runtime_config().chat_turn_lifecycle
+            run_ids: dict[str, str] = (
+                {
+                    "execution_id": agent_action.execution_id,
+                    "message_id": agent_action.message_id,
+                }
+                if turn_lifecycle
+                else {}
+            )
+
             with usage_tally() as tally:
                 try:
                     response = await self._orchestrator.resume(
@@ -283,6 +304,7 @@ class HitlResumeService(BaseService):
                         approved=approved,
                         tool_result=tool_result,
                         action_workflow_service=self._action_workflow_service,
+                        **run_ids,
                     )
                 finally:
                     # The resumed turn's LLM calls count toward the user's
@@ -305,7 +327,18 @@ class HitlResumeService(BaseService):
                 # a turn's first one.
                 metadata["approval"] = response.approval.model_dump(mode="json")
 
-            await self._message_service.create(
+            parity: dict[str, Any] = (
+                {
+                    "citations": citations_payload(
+                        citations=response.citations,
+                        sources=response.sources,
+                    ),
+                }
+                if turn_lifecycle
+                else {}
+            )
+
+            resumed_message = await self._message_service.create(
                 conversation_id=originating_message.conversation_id,
                 # A fresh UUID, NOT the original request's -- the
                 # original request_id already produced an ASSISTANT
@@ -329,7 +362,20 @@ class HitlResumeService(BaseService):
                 role=MessageRoleEnum.ASSISTANT,
                 content=response.content,
                 metadata=metadata,
+                **parity,
             )
+
+            if turn_lifecycle and self._compliance_log_service is not None:
+                await self._compliance_log_service.record_response_returned(
+                    request_id=resume_request_id,
+                    user_id=str(user_id),
+                    tenant_id=str(user_id),
+                    conversation_id=str(originating_message.conversation_id),
+                    message_id=str(resumed_message.id),
+                    content=response.content,
+                    citation_count=len(response.citations),
+                    action_required=response.action is not None,
+                )
 
             agent_action.status = (
                 AgentActionStatusEnum.COMPLETED if approved else AgentActionStatusEnum.REJECTED

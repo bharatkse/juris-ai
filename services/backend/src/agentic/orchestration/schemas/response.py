@@ -250,3 +250,8 @@ class OrchestratorStreamChunk(BaseModel):
     # everything shown so far (chat.provisional_stream). A final chunk is
     # always sent as "complete".
     event: Literal["message", "correction"] = "message"
+    # "prepared" (chat.turn_lifecycle only): the reviewed answer is final
+    # and carried in ``response``, before any of its text is sent, so
+    # ChatService can save it first (messages-design §4.2). Internal:
+    # ChatService consumes it and never forwards it.
+    kind: Literal["content", "prepared"] = "content"

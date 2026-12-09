@@ -14,7 +14,7 @@ from adapters.persistence.sqlalchemy.repositories.conversation import (
 from adapters.persistence.sqlalchemy.repositories.message import (
     MessageRepository,
 )
-from adapters.persistence.sqlalchemy.session import get_db_session
+from adapters.persistence.sqlalchemy.session import get_db_session, session_factory
 from agentic.orchestration.orchestrator import AIOrchestrator
 from api.dependencies.action_workflow import get_action_workflow_service
 from api.dependencies.compliance_log import get_compliance_log_service
@@ -107,6 +107,7 @@ def get_message_service(
     return MessageService(
         session=session,
         repository=repository,
+        status_session_factory=session_factory,
     )
 
 

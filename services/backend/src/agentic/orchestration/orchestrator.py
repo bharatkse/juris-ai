@@ -11,6 +11,7 @@ import sys
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, ExitStack, aclosing, nullcontext
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
@@ -182,6 +183,18 @@ def _with_usage(response: OrchestratorResponse, meter: UsageMeter) -> Orchestrat
             ),
         },
     )
+
+
+def _execution_id(request: OrchestratorRequest) -> str:
+    """
+    The execution id recorded on the run's agent actions. With
+    chat.turn_lifecycle a fresh id per run (R24); otherwise the user
+    message id, as before.
+    """
+
+    if current_runtime_config().chat_turn_lifecycle:
+        return uuid4().hex
+    return str(request.current_message_id)
 
 
 def _stream_slices(text: str) -> Iterator[str]:
@@ -468,11 +481,23 @@ class AIOrchestrator:
         approved: bool,
         tool_result: ToolResult | None,
         action_workflow_service: ActionWorkflowService,
+        execution_id: str | None = None,
+        message_id: str | None = None,
     ) -> OrchestratorResponse:
         """
         Resume an execution paused for approval (see _resume()). The
         response's usage is every LLM call the resumed turn made.
+
+        ``execution_id``/``message_id`` (chat.turn_lifecycle, R24): the
+        paused run's own execution id and originating user message id,
+        for the resumed run's context. Omitted: placeholders, as before.
         """
+
+        ids: dict[str, str] = {}
+        if execution_id is not None:
+            ids["execution_id"] = execution_id
+        if message_id is not None:
+            ids["message_id"] = message_id
 
         with usage_scope() as meter, runtime_config_scope(await self._turn_config()):
             response = await self._resume(
@@ -483,6 +508,7 @@ class AIOrchestrator:
                 approved=approved,
                 tool_result=tool_result,
                 action_workflow_service=action_workflow_service,
+                **ids,
             )
 
         return _with_usage(response, meter)
@@ -574,6 +600,8 @@ class AIOrchestrator:
         approved: bool,
         tool_result: ToolResult | None,
         action_workflow_service: ActionWorkflowService,
+        execution_id: str | None = None,
+        message_id: str | None = None,
     ) -> OrchestratorResponse:
         """
         Resume an execution previously paused for human approval of a
@@ -600,6 +628,12 @@ class AIOrchestrator:
             },
         )
 
+        ids: dict[str, str] = {}
+        if execution_id is not None:
+            ids["execution_id"] = execution_id
+        if message_id is not None:
+            ids["message_id"] = message_id
+
         execution_result = await self._executor.resume(
             thread_id=thread_id,
             user_id=user_id,
@@ -607,6 +641,7 @@ class AIOrchestrator:
             action_workflow_service=action_workflow_service,
             approved=approved,
             tool_result=tool_result,
+            **ids,
         )
 
         agent_responses = self._extract_agent_responses(
@@ -874,7 +909,7 @@ class AIOrchestrator:
 
                 context = AgentContextDTO(
                     user_id=request.user_id,
-                    execution_id=str(request.current_message_id),
+                    execution_id=_execution_id(request),
                     thread_id=str(request.request_id),
                     message_id=request.current_message_id,
                     uploaded_files=tuple(request.attachments),
@@ -1411,7 +1446,7 @@ class AIOrchestrator:
 
                 context = AgentContextDTO(
                     user_id=request.user_id,
-                    execution_id=str(request.current_message_id),
+                    execution_id=_execution_id(request),
                     thread_id=str(request.request_id),
                     message_id=request.current_message_id,
                     uploaded_files=tuple(request.attachments),
@@ -1678,6 +1713,14 @@ class AIOrchestrator:
                     approval=_to_approval_response(execution_result.approval),
                     guardrail=_build_guardrail_info(guardrail_result),
                 )
+
+                if current_runtime_config().chat_turn_lifecycle:
+                    # Saved by ChatService before any text of it is sent
+                    # (messages-design §4.2); never forwarded.
+                    yield OrchestratorStreamChunk(
+                        kind="prepared",
+                        response=orchestrator_response,
+                    )
 
                 if provisional is not None and provisional.sent is not None:
                     # A PII-redacted draft is already shown: send the

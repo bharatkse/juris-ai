@@ -7,12 +7,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from sqlalchemy import JSON, Enum, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, Enum, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from adapters.persistence.sqlalchemy.base import Base
 from adapters.persistence.sqlalchemy.mixins import PrimaryKeyMixin, TimestampMixin
-from core.enums import MessageRoleEnum
+from core.enums import MessageRoleEnum, MessageStatusEnum
 
 if TYPE_CHECKING:
     from .agent_action import AgentAction
@@ -76,9 +76,28 @@ class Message(
         nullable=False,
     )
 
+    # Uncapped (MSG-1): the API caps user input at 10,000 characters
+    # (api/schemas/chat.py); an answer may be longer.
     content: Mapped[str] = mapped_column(
-        String(10_000),
+        Text,
         nullable=False,
+    )
+
+    # MessageStatusEnum value. Existing rows and USER rows are complete;
+    # with chat.turn_lifecycle an ASSISTANT row is streaming until its
+    # turn is finalized as complete, failed or cancelled.
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=MessageStatusEnum.COMPLETE.value,
+        server_default=MessageStatusEnum.COMPLETE.value,
+    )
+
+    # The failed turn's AppError.error_code, or CLIENT_DISCONNECTED for a
+    # cancelled one. Never exception text.
+    error_code: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
     )
 
     message_metadata: Mapped[dict[str, Any] | None] = mapped_column(

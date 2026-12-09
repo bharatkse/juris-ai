@@ -28,6 +28,9 @@ ERROR_STORAGE = "STORAGE_ERROR"
 ERROR_MESSAGE_QUEUE = "MESSAGE_QUEUE_ERROR"
 ERROR_AI = "AI_ERROR"
 ERROR_INFRASTRUCTURE = "INFRASTRUCTURE_ERROR"
+# Stored as a cancelled turn's error_code (messages-design §4.1); never
+# returned by the API as an error response.
+ERROR_CLIENT_DISCONNECTED = "CLIENT_DISCONNECTED"
 
 # Planning and AI-related errors
 ERROR_PLANNING = "PLANNING_ERROR"
