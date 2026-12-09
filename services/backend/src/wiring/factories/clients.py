@@ -68,12 +68,27 @@ def create_clients(
 
 async def close_clients(clients: ClientContainer) -> None:
     """
-    Close the process-lifetime LLM clients at application shutdown
-    (main.py's lifespan; review R17). The judges share this resolver, so
-    this closes theirs too.
+    Close the process-lifetime HTTP clients at application shutdown
+    (main.py's lifespan): the LLM resolver (review R17; the judges share
+    it, so this closes theirs too), the SearXNG client and the content
+    fetcher. Each is closed on its own: one failing to close is logged
+    and doesn't keep the others open.
     """
 
-    await clients.llm_resolver.aclose()
+    closers = (
+        ("llm_resolver", clients.llm_resolver.aclose),
+        ("searxng_client", clients.searxng_client.close),
+        ("content_fetcher", clients.content_fetcher.close),
+    )
+
+    for name, close in closers:
+        try:
+            await close()
+        except Exception as exc:
+            log.warning(
+                "Failed to close client at shutdown.",
+                extra={"client": name, "error": str(exc)},
+            )
 
 
 async def warm_up_local_llm(clients: ClientContainer) -> None:

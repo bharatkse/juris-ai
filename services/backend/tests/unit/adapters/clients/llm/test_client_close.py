@@ -48,13 +48,32 @@ async def test_the_resolver_closes_every_client_it_holds() -> None:
     local.aclose.assert_awaited_once()
 
 
-async def test_close_clients_closes_the_shared_resolver() -> None:
+def _closable_clients() -> MagicMock:
     clients = MagicMock()
     clients.llm_resolver.aclose = AsyncMock()
+    clients.searxng_client.close = AsyncMock()
+    clients.content_fetcher.close = AsyncMock()
+    return clients
+
+
+async def test_close_clients_closes_the_resolver_and_the_search_clients() -> None:
+    clients = _closable_clients()
 
     await close_clients(clients)
 
     clients.llm_resolver.aclose.assert_awaited_once()
+    clients.searxng_client.close.assert_awaited_once()
+    clients.content_fetcher.close.assert_awaited_once()
+
+
+async def test_one_client_failing_to_close_does_not_keep_the_others_open() -> None:
+    clients = _closable_clients()
+    clients.llm_resolver.aclose.side_effect = RuntimeError("boom")
+
+    await close_clients(clients)
+
+    clients.searxng_client.close.assert_awaited_once()
+    clients.content_fetcher.close.assert_awaited_once()
 
 
 async def test_the_local_client_warms_its_model_up_and_keeps_it_loaded() -> None:

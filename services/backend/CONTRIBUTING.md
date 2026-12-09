@@ -12,7 +12,7 @@ the repo root instead — see the root [README.md](../README.md).
 
 Both `develop` and `main` require every commit to be signed before it
 can merge. Set this up now, before your first commit — see
-[`docs/server/setup/commit-signing.md`](../docs/server/setup/commit-signing.md).
+[`docs/server/setup/commit-signing.md`](../../docs/server/setup/commit-signing.md).
 
 ## Clone the repository
 
@@ -63,7 +63,7 @@ Update the required values in `services/backend/.env` — at minimum `SECRET_KEY
 make install-hooks
 ```
 
-Runs the repo-root [`.pre-commit-config.yaml`](../.pre-commit-config.yaml)
+Runs the repo-root [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml)
 — it covers `services/backend/` and `iac/cloud/` both, not just this directory.
 
 ## Start the full local environment
@@ -79,7 +79,7 @@ single owner of stack lifecycle (install/start/stop/reinstall/cleanup/
 uninstall), not the Makefile. `make dev` then sets up the restricted
 DB role, pulls the Ollama model, runs migrations, and deploys the
 local SAM stack. See
-[`docs/server/README.md`](../docs/server/README.md) for what each
+[`docs/server/README.md`](../../docs/server/README.md) for what each
 step does and the full Makefile command reference — it's long enough
 to warrant its own document rather than duplicating it here.
 

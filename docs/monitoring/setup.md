@@ -306,4 +306,4 @@ Future Agent ─┘
 
 ## Setup LangSmith Project and obtain Key
 
-Visit [README.md](../docs/setup/langsmith.md) for more details
+Visit [langsmith.md](../server/setup/langsmith.md) for more details

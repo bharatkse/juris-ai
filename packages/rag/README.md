@@ -244,7 +244,7 @@ sequenceDiagram
     participant FB as FaithfulnessBackend
     participant Judge as LLM judge (Groq/local)
 
-    Script->>Loader: load(legal_retrieval_gold_v1.json)
+    Script->>Loader: load(legal_retrieval_gold_v2.json)
     Loader-->>Script: GoldenDataset (29 cases)
     Script->>Runner: evaluate(dataset)
     loop each case

@@ -475,3 +475,38 @@ def test_get_settings_returns_cached_instance() -> None:
     settings2 = get_settings()
 
     assert settings1 is settings2
+
+
+def test_cors_origins_default_to_explicit_dev_origins() -> None:
+    """
+    It should default to the web client's dev origins, never "*".
+    """
+    app = AppSettings(ENVIRONMENT=EnvironmentEnum.TESTING)
+
+    assert "*" not in app.CORS_ORIGINS
+    assert "http://localhost:3100" in app.CORS_ORIGINS
+
+
+def test_settings_reject_wildcard_origin_with_credentials() -> None:
+    """
+    It should fail at startup when "*" is combined with credentials (S9).
+    """
+    with pytest.raises(ValidationError, match="CORS_ORIGINS"):
+        AppSettings(
+            ENVIRONMENT=EnvironmentEnum.TESTING,
+            CORS_ORIGINS=["*"],
+            CORS_ALLOW_CREDENTIALS=True,
+        )
+
+
+def test_settings_allow_wildcard_origin_without_credentials() -> None:
+    """
+    It should accept "*" when credentials are off.
+    """
+    app = AppSettings(
+        ENVIRONMENT=EnvironmentEnum.TESTING,
+        CORS_ORIGINS=["*"],
+        CORS_ALLOW_CREDENTIALS=False,
+    )
+
+    assert app.CORS_ORIGINS == ["*"]

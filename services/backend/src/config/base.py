@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from core.constants import DEFAULT_APP_NAME, DEFAULT_APP_VERSION
@@ -34,7 +34,14 @@ class AppSettings(BaseAppSettings):
 
     API_PREFIX: str = "/api/v1"
     ENABLE_DOCS: bool = True
-    CORS_ORIGINS: list[str] = ["*"]
+    # Browser origins allowed to call the API with credentials. Defaults to
+    # the web client's dev origin (clients/web, port 3100); "*" is refused
+    # while CORS_ALLOW_CREDENTIALS is on (review S9).
+    CORS_ORIGINS: list[str] = [
+        "http://localhost:3100",
+        "http://127.0.0.1:3100",
+    ]
+    CORS_ALLOW_CREDENTIALS: bool = True
 
     # OpenTelemetry
     OTEL_TRACING: bool = False
@@ -49,6 +56,15 @@ class AppSettings(BaseAppSettings):
     @property
     def is_development(self) -> bool:
         return self.ENVIRONMENT is EnvironmentEnum.DEVELOPMENT
+
+    @model_validator(mode="after")
+    def reject_wildcard_origin_with_credentials(self) -> AppSettings:
+        if self.CORS_ALLOW_CREDENTIALS and "*" in self.CORS_ORIGINS:
+            raise ValueError(
+                'CORS_ORIGINS must list explicit origins: "*" cannot be '
+                "combined with CORS_ALLOW_CREDENTIALS=true."
+            )
+        return self
 
     @field_validator("PORT")
     @classmethod
