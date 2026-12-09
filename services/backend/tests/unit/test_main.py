@@ -8,6 +8,7 @@ import json
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -67,6 +68,27 @@ def test_create_app_registers_cors_middleware() -> None:
     middleware = {item.cls for item in app.user_middleware}
 
     assert CORSMiddleware in middleware
+
+
+@pytest.mark.asyncio
+async def test_a_disallowed_origin_gets_no_allow_origin_header() -> None:
+    """
+    It should not send Access-Control-Allow-Origin to an origin outside
+    CORS_ORIGINS, and should echo an allowed one (S9).
+    """
+
+    app = main.create_app()
+    allowed = main.settings.app.CORS_ORIGINS[0]
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        denied = await client.get("/", headers={"Origin": "https://evil.example"})
+        accepted = await client.get("/", headers={"Origin": allowed})
+
+    assert "access-control-allow-origin" not in denied.headers
+    assert accepted.headers["access-control-allow-origin"] == allowed
 
 
 def test_create_app_registers_request_context_middleware() -> None:
@@ -162,6 +184,8 @@ async def test_lifespan(
 
     clients = MagicMock()
     clients.llm_resolver.aclose = AsyncMock()
+    clients.searxng_client.close = AsyncMock()
+    clients.content_fetcher.close = AsyncMock()
     clients.rag_runtime.warm_up = AsyncMock()
     mock_create_clients.return_value = clients
 

@@ -60,22 +60,21 @@ juris-ai/
 │   ├── dependencies/   # Postgres, Redis, Floci (local AWS emulator) stacks
 │   ├── development/    # Ollama (local LLM), SearXNG, MCP stacks
 │   ├── observability/  # OTel collector, Prometheus, Tempo, Grafana
-│   └── clients/        # Reserved for future client Docker assets (none yet)
+│   └── clients/        # Web client compose overlay + Dockerfile
 ├── docs/
 │   ├── server/         # Backend architecture, setup guides, API reference
-│   └── clients/        # Reserved for future client docs (none yet)
+│   └── clients/        # Client docs (web API audit, design parity)
 ├── iac/
 │   ├── terraform/      # Multi-cloud IaC (AWS built and parity-tested; GCP/Azure are stubs)
 │   └── cloud/          # AWS SAM/CloudFormation templates (original deploy path)
 ├── legal/              # Commercial licensing terms
-├── sample_data/        # Sample legal acts (PDF)
 ├── tests/              # Repo-level tests (Claude Code hooks) -- `make test-root`
 ├── setup.sh           # Installer and stack lifecycle (install/reinstall/cleanup/uninstall)
 └── Makefile           # Build, test, lint, migrate, deploy -- run `make help` from here
                        # Configuration template: services/backend/env.example
 ```
 
-The web workspace sidebar has New chat, Search, Library, and Projects navigation, an always-visible collapsible Pinned section, and a limited then expandable Chats and tasks history (Yesterday and Previous 7 days headers; today and older items have no label). Only the history list scrolls, and the profile block stays pinned. New chat is lazy: it opens an empty draft and creates a conversation only on the first message. Projects is a single row to `/projects`. Library cards can show a thumbnail when the API provides one; otherwise see [docs/api-requests/library-thumbnails.md](docs/api-requests/library-thumbnails.md). Sidebar behavior is specified in [`docs/design/sidebar-spec.md`](docs/design/sidebar-spec.md); the web client guide is [`clients/web/README.md`](clients/web/README.md).
+The web workspace sidebar has New chat, Search, Library, and Projects navigation, an always-visible collapsible Pinned section, and a limited then expandable Chats and tasks history (Yesterday and Previous 7 days headers; today and older items have no label). Only the history list scrolls, and the profile block stays pinned. New chat is lazy: it opens an empty draft and creates a conversation only on the first message. Projects is a single row to `/projects`. Library cards can show a thumbnail when the API provides one; otherwise see [docs/api-requests/library-thumbnails.md](docs/api-requests/library-thumbnails.md). The web client guide is [`clients/web/README.md`](clients/web/README.md).
 
 ## Data Processing & Privacy
 
@@ -87,7 +86,7 @@ Describes what the code actually does — not a legal privacy policy. If you dep
 | Web search                | **SearXNG** (self-hosted, `docker/development/`), which forwards queries to Google/Bing/Yahoo — only when the web-research tool runs. A Brave client exists but isn't wired in                                                                                                                                                                                                                                                          |
 | Tracing                   | **LangSmith** — off by default; can include conversation content if enabled                                                                                                                                                                                                                                                                                                                                                             |
 | PII redaction             | Presidio-based, on generated output only; custom `IN_PAN`/`IN_AADHAAR` recognizers                                                                                                                                                                                                                                                                                                                                                      |
-| Local data                | Legal corpus is local public-domain PDFs (`sample_data/acts/`; the test/eval copy is `packages/rag/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra                                                                                                                                                                                                                                                              |
+| Local data                | Legal corpus is local public-domain PDFs (`packages/rag/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra                                                                                                                                                                                                                                                              |
 | Retention                 | No automatic deletion — conversations/events persist in Postgres until you remove them                                                                                                                                                                                                                                                                                                                                                  |
 | Cross-conversation memory | Off by default (opt-in). When a user turns it on, short preference/profile facts they state are saved and reused in later conversations, sent to the LLM provider on every request that injects them; turning it off deletes them immediately. Unlike conversation history, saved memories DO expire automatically (sliding retention window). See [`docs/server/architecture/user-memory.md`](docs/server/architecture/user-memory.md) |
 
@@ -117,7 +116,7 @@ failover). Details, precedence, the behaviour matrix and the runbook:
 | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | Compliance logging | Real, DB-trigger-enforced immutability on `compliance_log` — verified by e2e tests against a real Postgres instance |
 | Streaming          | `POST /chat/stream` is covered by end-to-end tests                                                                  |
-| Test suite         | 1,388 unit tests passing (2026-09-23) · coverage via Codecov in CI                                                  |
+| Test suite         | 2,257 backend + 118 `juris_rag` unit tests and 108 smoke tests passing (2026-12-08) · coverage via Codecov in CI    |
 
 ## Contributing
 

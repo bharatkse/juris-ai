@@ -330,7 +330,7 @@ def configure_middleware(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.app.CORS_ORIGINS,
-        allow_credentials=True,
+        allow_credentials=settings.app.CORS_ALLOW_CREDENTIALS,
         allow_methods=["*"],
         allow_headers=["*"],
     )
