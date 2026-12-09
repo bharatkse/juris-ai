@@ -49,6 +49,9 @@ priority = "explicit"
 fastapi = "^0.141.1"
 uvicorn = { extras = ["standard"], version = "^0.31.1" }
 
+# Cancel scopes (application/services/chat.py); Starlette's own range
+anyio = ">=4.0.0,<5"
+
 # Authentication and password hashing
 pwdlib = { extras = ["argon2"], version = "^0.3.0" }
 python-jose = "^3.5.0"
