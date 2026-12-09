@@ -217,3 +217,45 @@ async def test_resume_without_ids_passes_none_on(
     kwargs = orchestrator._executor.resume.await_args.kwargs
     assert "execution_id" not in kwargs
     assert "message_id" not in kwargs
+
+
+def _record_spans(monkeypatch: pytest.MonkeyPatch) -> dict[str, dict]:
+    """Record each orchestrator span's attributes by span name."""
+
+    import agentic.orchestration.orchestrator as module
+
+    recorded: dict[str, dict] = {}
+    real_span = module.span
+
+    def recording_span(name: str, *, attributes: dict | None = None):
+        recorded[name] = dict(attributes or {})
+        return real_span(name, attributes=attributes)
+
+    monkeypatch.setattr(module, "span", recording_span)
+    return recorded
+
+
+@pytest.mark.asyncio
+async def test_orchestration_spans_carry_no_event_id(
+    orchestrator: AIOrchestrator,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R25: the request id is `request.id` only, never `event.id`."""
+
+    recorded = _record_spans(monkeypatch)
+    request = build_orchestrator_request()
+
+    await orchestrator.handle(request=request, action_workflow_service=MagicMock())
+    await _collect(
+        _orchestrator(
+            drafts=[[ANSWER]],
+            results=[build_success_execution_result(content=ANSWER)],
+            reviews=[_clean(ANSWER)],
+            provisional=False,
+        )
+    )
+
+    for name in ("juris_agentic.orchestration", "juris_agentic.orchestration_stream"):
+        assert name in recorded, name
+        assert "event.id" not in recorded[name]
+        assert "request.id" in recorded[name]

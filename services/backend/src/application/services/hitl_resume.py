@@ -260,7 +260,7 @@ class HitlResumeService(BaseService):
 
             if originating_message is None:
                 raise AgentActionError(
-                    "Cannot resume: originating conversation event not found.",
+                    "Cannot resume: originating message not found.",
                 )
 
             tool_result = (

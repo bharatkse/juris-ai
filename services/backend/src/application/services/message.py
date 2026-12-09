@@ -107,11 +107,11 @@ class MessageService(BaseService):
             )
 
             logger.info(
-                "Conversation event created.",
+                "Message created.",
                 extra={
-                    "operation": "create_conversation_event",
+                    "operation": "create_message",
                     "conversation_id": str(conversation_id),
-                    "event_id": str(message.id),
+                    "message_id": str(message.id),
                     "request_id": str(request_id),
                     "role": role.value,
                 },
@@ -121,9 +121,9 @@ class MessageService(BaseService):
 
         except SQLAlchemyError as exc:
             logger.exception(
-                "Database error while creating conversation event.",
+                "Database error while creating message.",
                 extra={
-                    "operation": "create_conversation_event",
+                    "operation": "create_message",
                     "conversation_id": str(conversation_id),
                     "request_id": str(request_id),
                     "role": role.value,
@@ -131,7 +131,7 @@ class MessageService(BaseService):
             )
 
             raise DatabaseError(
-                "Failed to create conversation event.",
+                "Failed to create message.",
             ) from exc
 
     async def list(

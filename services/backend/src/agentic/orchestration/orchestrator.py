@@ -799,7 +799,7 @@ class AIOrchestrator:
                 "request_id": str(request.request_id),
                 "conversation_id": str(request.conversation_id),
                 "user_id": str(request.user_id),
-                "event_id": request.current_message_id,
+                "message_id": request.current_message_id,
             },
         )
 
@@ -810,7 +810,6 @@ class AIOrchestrator:
             attributes={
                 "request.id": str(request.request_id),
                 "conversation.id": str(request.conversation_id),
-                "event.id": request.request_id,
             },
         ) as current_span:
             try:
@@ -1259,7 +1258,7 @@ class AIOrchestrator:
                         "operation": "action_proposed",
                         "request_id": str(request.request_id),
                         "conversation_id": str(request.conversation_id),
-                        "event_id": request.current_message_id,
+                        "message_id": request.current_message_id,
                         "tool_name": action_request.tool_name,
                         "action_type": action_request.action_type.value,
                         "agent_id": action_request.agent_id,
@@ -1348,7 +1347,7 @@ class AIOrchestrator:
                 "request_id": str(request.request_id),
                 "conversation_id": str(request.conversation_id),
                 "user_id": str(request.user_id),
-                "event_id": request.current_message_id,
+                "message_id": request.current_message_id,
             },
         )
 
@@ -1362,7 +1361,6 @@ class AIOrchestrator:
                 attributes={
                     "request.id": str(request.request_id),
                     "conversation.id": str(request.conversation_id),
-                    "event.id": request.request_id,
                 },
             ) as current_span,
         ):

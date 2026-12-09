@@ -164,7 +164,7 @@ class ConversationSummarizationService(BaseService):
         await self.refresh(conversation)
 
         logger.info(
-            "Folded older event(s) into rolling_summary.",
+            "Folded older message(s) into rolling_summary.",
             extra={
                 "conversation_id": str(conversation.id),
                 "folded_count": len(to_fold),
@@ -257,7 +257,7 @@ class ConversationSummarizationService(BaseService):
                 "operation": "summarize_conversation",
                 "model": summarization_model,
                 "summary_tokens": count_tokens(summary),
-                "folded_event_count": len(messages),
+                "folded_message_count": len(messages),
             },
         )
 
