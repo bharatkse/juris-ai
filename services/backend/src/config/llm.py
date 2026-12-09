@@ -192,7 +192,7 @@ class LLMSettings(BaseAppSettings):
     # only because extraction is a low-stakes, temperature-0, structured
     # JSON call, not because extraction quality was measured. There is no
     # extraction-precision eval yet (deferred to Phase 2) -- see
-    # docs/server/architecture/user-memory.md. One config point, easy to
+    # services/backend/docs/user-memory.md. One config point, easy to
     # move up to GPT_OSS_120B if extracted facts turn out noisy.
     MEMORY_EXTRACTION_MODEL: GroqModelEnum = GroqModelEnum.GPT_OSS_20B
     BRAVE_API_KEY: SecretStr | None = None

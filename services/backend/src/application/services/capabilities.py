@@ -27,7 +27,7 @@ class Capabilities:
     rag: str
     routing_provider: str
     # Agent answers always use the default provider; there is no per-role
-    # answer-provider setting (docs/configuration/features.md).
+    # answer-provider setting (services/backend/docs/configuration.md).
     answer_provider: str
     # Saved memory needs embeddings, so it follows rag.enabled.
     memory: bool

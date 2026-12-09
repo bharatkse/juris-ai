@@ -26,10 +26,11 @@ This guide covers **workflow** (commands, environments, troubleshooting). For **
 
 | Document | Authoritative for |
 |---|---|
-| [`docs/server/architecture/overview.md`](architecture/overview.md) | Intended/target design, with inline "Implementation note" callouts describing how the code realizes it |
-| [`docs/server/architecture/api.md`](architecture/api.md) | REST API surface reference |
-| [`docs/server/architecture/user-memory.md`](architecture/user-memory.md) | Cross-conversation user memory: consent/retention model, write/read path design, deliberate behaviours |
+| [`docs/architecture/overview.md`](../architecture/overview.md) | Intended/target design, with inline "Implementation note" callouts describing how the code realizes it |
+| [`services/backend/docs/api.md`](../../services/backend/docs/api.md) | REST API surface reference |
+| [`services/backend/docs/user-memory.md`](../../services/backend/docs/user-memory.md) | Cross-conversation user memory: consent/retention model, write/read path design, deliberate behaviours |
 | [`services/backend/src/agentic/README.md`](../../services/backend/src/agentic/README.md) | Current, real behavior of planning/orchestration/execution/agents/tools — read this to debug a live agent request |
+| [`services/backend/docs/configuration.md`](../../services/backend/docs/configuration.md) | Runtime settings and feature flags |
 | [`packages/rag/README.md`](../../packages/rag/README.md) | Current, real behavior of ingestion/indexing/retrieval/evaluation, the package's public API and how the backend wires it — read this to debug a retrieval-quality issue |
 
 When `overview.md` and a module README disagree, the module README

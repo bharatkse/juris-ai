@@ -12,4 +12,4 @@ alwaysApply: false
 
 OTel: `adapters/observability/telemetry.py`, `metrics.py` (`juris_ai_*` counters/histograms), `tracing.span()`. **TODO: verify** GenAI semantic conventions (`gen_ai.*`) — current spans use app names (`juris-agentic.application`) and custom attributes, not the GenAI spec. Do not log prompts/completions into spans.
 
-LangSmith is configured via env at startup (`LANGSMITH_TRACING`, key, project). Tests disable it. OTel (Prometheus/Tempo/Grafana) and LangSmith are separate on purpose (`docs/server/observability.md`).
+LangSmith is configured via env at startup (`LANGSMITH_TRACING`, key, project). Tests disable it. OTel (Prometheus/Tempo/Grafana) and LangSmith are separate on purpose (`docs/runbooks/monitoring.md`).

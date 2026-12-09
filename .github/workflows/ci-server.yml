@@ -31,7 +31,7 @@ on:
 
   # Manual run of the full pipeline for the selected branch. dry_run=true
   # (default) builds and scans (or, on main, checks the promotion) but
-  # pushes/signs/tags nothing. See docs/release-process.md.
+  # pushes/signs/tags nothing. See docs/runbooks/release-process.md.
   workflow_dispatch:
     inputs:
       dry_run:
@@ -185,7 +185,7 @@ jobs:
 
   # ===========================================================================
   # Image publishing and releases: build once on develop, promote on main.
-  # docs/release-process.md
+  # docs/runbooks/release-process.md
   # ===========================================================================
 
   publish-plan:
@@ -415,7 +415,7 @@ jobs:
           - Image: \`${IMAGE}:${RC}\`
           - Digest: \`${IMAGE}@${DIGEST}\`
 
-          How candidates are built, promoted and verified: docs/release-process.md.
+          How candidates are built, promoted and verified: docs/runbooks/release-process.md.
           EOF
           )
 
@@ -749,7 +749,7 @@ jobs:
             echo "${IMAGE}:${VERSION}"
             echo "${IMAGE}@${DIGEST}"
             echo '```'
-            echo "Verify the signature and SBOM: see docs/release-process.md."
+            echo "Verify the signature and SBOM: see docs/runbooks/release-process.md."
           } >> release-notes.md
           cat release-notes.md
 

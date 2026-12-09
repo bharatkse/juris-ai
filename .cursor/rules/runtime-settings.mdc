@@ -24,4 +24,4 @@ alwaysApply: false
   both RAG modes. Don't add tests to `services/backend/tests/quarantine.yaml` for a mode.
 - Web: gate RAG-dependent UI on `useCapabilities()`
   (`clients/web/src/features/capabilities/queries.ts`), never on a client flag.
-- Docs: `docs/configuration/features.md`.
+- Docs: `services/backend/docs/configuration.md`.

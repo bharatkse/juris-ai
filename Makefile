@@ -332,7 +332,7 @@ docker-ps: ## Show application containers
 docker-exec-app: ## Open shell in application container
 	@$(SERVER_COMPOSE) exec $(API_SERVICE) bash
 
-# Feature profiles (docs/configuration/features.md): bootstrap values for
+# Feature profiles (services/backend/docs/configuration.md): bootstrap values for
 # RAG_ENABLED, ROUTING_LLM_PROVIDER and the other runtime settings, from
 # services/backend/profiles/<name>.profile added after services/backend/.env. Both targets
 # recreate only the API container. Runtime changes go through the admin
@@ -810,10 +810,10 @@ test-e2e: test-db ## Run e2e tests [TARGET=<path>]
 		$(PYTEST) "tests/e2e/$(TARGET)" -v; \
 	fi
 
-test-live-messaging: test-db ## Live email/Slack send tests (sandbox up first; docs/messaging-live-test.md) [TARGET=<path>]
+test-live-messaging: test-db ## Live email/Slack send tests (sandbox up first; services/backend/docs/testing/messaging-live-test.md) [TARGET=<path>]
 	@$(IN_SERVER) RUN_LIVE_MESSAGING=1 $(PYTEST) $(if $(TARGET),"$(TARGET)",tests/e2e/live_messaging) -m live_messaging -v
 
-slack-test-check: ## Check the Slack test bot, token and channel (docs/slack-test-workspace-setup.md)
+slack-test-check: ## Check the Slack test bot, token and channel (services/backend/docs/testing/slack-test-workspace-setup.md)
 	@$(IN_SERVER) $(POETRY) run python scripts/python/slack_test_check.py
 
 test-smoke: test-db ## Run smoke tests [TARGET=<path>]
