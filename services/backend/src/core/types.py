@@ -47,9 +47,14 @@ ConversationId: TypeAlias = Annotated[
     prefixed_id_validator("conv"),
 ]
 
-ConversationEventId: TypeAlias = Annotated[
+# New messages get msg_; messages created before the rename keep their
+# evnt_ ids, which stay valid (rename plan decision 3).
+MessageId: TypeAlias = Annotated[
     str,
-    prefixed_id_validator("evnt"),
+    Field(
+        pattern=r"^(msg|evnt)_[0-9a-f]{32}$",
+        description="Message identifier: msg_..., or evnt_... for a message created before the rename.",
+    ),
 ]
 
 AgentActionId: TypeAlias = Annotated[

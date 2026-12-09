@@ -77,9 +77,7 @@ export function useSendMessage(conversationId: string) {
     },
     onMutate: () => {
       setStreamProgress(
-        streaming
-          ? { status: "connecting", draftContent: "" }
-          : null,
+        streaming ? { status: "connecting", draftContent: "" } : null,
       );
     },
     onSuccess: (result) => {
@@ -90,10 +88,10 @@ export function useSendMessage(conversationId: string) {
         return;
       }
 
-      const assistantEventId =
+      const assistantMessageId =
         result.kind === "stream"
-          ? result.complete.metadata.assistant_event_id
-          : result.response.assistant_event.id;
+          ? result.complete.metadata.assistant_message_id
+          : result.response.assistant_message.id;
       const details =
         result.kind === "stream"
           ? {
@@ -110,7 +108,7 @@ export function useSendMessage(conversationId: string) {
         conversationKeys.answers(conversationId),
         (current = {}) => ({
           ...current,
-          [assistantEventId]: details,
+          [assistantMessageId]: details,
         }),
       );
 

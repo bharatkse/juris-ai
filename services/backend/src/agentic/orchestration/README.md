@@ -85,6 +85,11 @@ replaced with the refusal; the request itself doesn't fail.
   `is_final=True` chunk carries the `OrchestratorResponse`. The streamed
   text is exactly what was reviewed and what `ChatService` persists.
 - BLOCKED: one `is_final=True` chunk carries the refusal.
+- `chat.turn_lifecycle` on: once the reviewed response is built, one
+  `kind="prepared"` chunk carries it before any slice or correction, so
+  `ChatService` saves the answer (`complete`, commit #2) before any text of
+  it is sent. `ChatService` never forwards it; the SSE protocol is
+  unchanged.
 - `chat.provisional_stream` on (`provisional.py`): progress chunks
   (`status: working`, `phase`); `execute()` runs as a task while the
   agent runtime's draft (published through `core/stream_events.py` from

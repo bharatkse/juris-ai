@@ -21,11 +21,11 @@ import pytest
 import pytest_asyncio
 from httpx import AsyncClient
 
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from adapters.persistence.sqlalchemy.session import session_factory
-from application.services.conversation_event import ConversationEventService
+from application.services.message import MessageService
 from core.enums import ApprovalStatusEnum, MessageRoleEnum
 from tests.e2e.hitl_helpers import (
     CHAT_MESSAGE,
@@ -55,9 +55,9 @@ async def _seed_turns(conversation_id: str, questions: list[str]) -> None:
     """
 
     async with session_factory() as session:
-        service = ConversationEventService(
+        service = MessageService(
             session=session,
-            repository=ConversationEventRepository(session=session),
+            repository=MessageRepository(session=session),
         )
 
         for question in questions:
@@ -71,7 +71,7 @@ async def _seed_turns(conversation_id: str, questions: list[str]) -> None:
             await service.create(
                 conversation_id=conversation_id,
                 request_id=request_id,
-                parent_event_id=user_event.id,
+                parent_message_id=user_event.id,
                 role=MessageRoleEnum.ASSISTANT,
                 content=f"Answer to: {question}",
             )
@@ -120,17 +120,17 @@ async def test_a_resumed_answer_can_be_fetched_after_the_approval(
     assert user_message["role"] == "user"
     assert user_message["content"] == CHAT_MESSAGE
     # ApiResponse leaves out null fields.
-    assert "parent_event_id" not in user_message
+    assert "parent_message_id" not in user_message
 
     assert pending["role"] == "assistant"
     assert PENDING_APPROVAL_TEXT in pending["content"]
-    assert pending["parent_event_id"] == user_message["id"]
+    assert pending["parent_message_id"] == user_message["id"]
     assert pending["metadata"]["approval"]["approval_id"] == approval["approval_id"]
 
     assert resumed["role"] == "assistant"
     assert resumed["content"] == FINAL_ANSWER
     # Like the pending reply, the resumed answer answers the user's message.
-    assert resumed["parent_event_id"] == user_message["id"]
+    assert resumed["parent_message_id"] == user_message["id"]
     assert resumed["metadata"]["resumed_agent_action_id"]
     assert resumed["conversation_id"] == conversation_id
 
@@ -166,8 +166,8 @@ async def test_messages_are_paged_oldest_first(
     assert [item["role"] for item in items] == ["user", "assistant", "user", "assistant"]
     assert items[0]["content"] == "What is an FIR?"
     assert items[2]["content"] == "What is bail?"
-    assert items[1]["parent_event_id"] == items[0]["id"]
-    assert items[3]["parent_event_id"] == items[2]["id"]
+    assert items[1]["parent_message_id"] == items[0]["id"]
+    assert items[3]["parent_message_id"] == items[2]["id"]
     assert len({item["id"] for item in items}) == 4
 
 

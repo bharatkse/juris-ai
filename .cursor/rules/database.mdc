@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Database
 
-**Never name a mapped column `metadata`** — SQLAlchemy `Base.metadata` is the registry (`KnowledgeChunk.chunk_metadata`, `ConversationEvent.event_metadata`).
+**Never name a mapped column `metadata`** — SQLAlchemy `Base.metadata` is the registry (`KnowledgeChunk.chunk_metadata`, `Message.message_metadata`).
 
 **Sessions**: process-lifetime services take `session_factory` (the callable), then `async with self._session_factory() as session:` **per operation**. Do not store an `AsyncSession` on a singleton. Request routes use `get_db_session()`. Admin-only: `admin_session_factory` (`DB_USER`); never in request handlers.
 

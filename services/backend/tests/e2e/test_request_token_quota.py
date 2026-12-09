@@ -31,7 +31,7 @@ from sqlalchemy import select
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
-from adapters.persistence.sqlalchemy.models.conversation_event import ConversationEvent
+from adapters.persistence.sqlalchemy.models.message import Message
 from adapters.persistence.sqlalchemy.repositories.usage_record import UsageRecordRepository
 from adapters.persistence.sqlalchemy.session import session_factory
 from config.settings import get_settings
@@ -122,10 +122,10 @@ async def _tokens_today(user_id: str) -> int:
         )
 
 
-async def _events(conversation_id: str) -> list[ConversationEvent]:
+async def _events(conversation_id: str) -> list[Message]:
     async with session_factory() as session:
         result = await session.execute(
-            select(ConversationEvent).where(ConversationEvent.conversation_id == conversation_id)
+            select(Message).where(Message.conversation_id == conversation_id)
         )
         return list(result.scalars())
 

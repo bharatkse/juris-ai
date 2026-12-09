@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from adapters.persistence.sqlalchemy.models.compliance_log import ComplianceLog
 from adapters.persistence.sqlalchemy.models.conversation import Conversation
-from adapters.persistence.sqlalchemy.models.conversation_event import ConversationEvent
+from adapters.persistence.sqlalchemy.models.message import Message
 from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.models.user_memory import UserMemory
 from adapters.persistence.sqlalchemy.repositories.conversation import (
@@ -164,9 +164,7 @@ async def world() -> AsyncIterator[_World]:
         # level (only the ORM relationship cascades), so children go first.
         async with session_factory() as session:
             await session.execute(
-                delete(ConversationEvent).where(
-                    ConversationEvent.conversation_id == ids.conversation_id
-                )
+                delete(Message).where(Message.conversation_id == ids.conversation_id)
             )
             await session.execute(
                 delete(Conversation).where(Conversation.id == ids.conversation_id)
@@ -189,7 +187,7 @@ async def _add_turns(conversation_id: str, count: int, *, prefix: str = "user me
                 (MessageRoleEnum.ASSISTANT, f"{ASSISTANT_CANARY} {index}"),
             ):
                 session.add(
-                    ConversationEvent(
+                    Message(
                         conversation_id=conversation_id,
                         request_id=request_id,
                         role=role,
@@ -216,12 +214,12 @@ async def _last_user_event_time(conversation_id: str) -> datetime:
     async with session_factory() as session:
         return (
             await session.execute(
-                select(ConversationEvent.created_at)
+                select(Message.created_at)
                 .where(
-                    ConversationEvent.conversation_id == conversation_id,
-                    ConversationEvent.role == MessageRoleEnum.USER,
+                    Message.conversation_id == conversation_id,
+                    Message.role == MessageRoleEnum.USER,
                 )
-                .order_by(ConversationEvent.created_at.desc())
+                .order_by(Message.created_at.desc())
                 .limit(1)
             )
         ).scalar_one()

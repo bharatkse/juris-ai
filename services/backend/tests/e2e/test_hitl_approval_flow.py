@@ -33,11 +33,11 @@ import pytest
 import pytest_asyncio
 from httpx import AsyncClient
 
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
 )
 from adapters.persistence.sqlalchemy.session import session_factory
-from application.services.conversation_event import ConversationEventService
+from application.services.message import MessageService
 from core.enums import ApprovalStatusEnum
 from tests.e2e.hitl_helpers import (
     DRAFT,
@@ -63,13 +63,13 @@ async def _resumed_events(conversation_id: str) -> list:
     # Reads the rows HitlResumeService just wrote. Fetching them over
     # HTTP is covered by test_conversation_messages.py.
     async with session_factory() as session:
-        events = await ConversationEventService(
+        events = await MessageService(
             session=session,
-            repository=ConversationEventRepository(session=session),
+            repository=MessageRepository(session=session),
         ).list(conversation_id=conversation_id, limit=20)
 
     return [
-        event for event in events if (event.event_metadata or {}).get("resumed_agent_action_id")
+        event for event in events if (event.message_metadata or {}).get("resumed_agent_action_id")
     ]
 
 

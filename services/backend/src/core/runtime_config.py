@@ -41,6 +41,7 @@ class RuntimeConfig:
     turn_deadline_s: float = 60.0
     turn_answer_reserve_s: float = 15.0
     chat_provisional_stream: bool = False
+    chat_turn_lifecycle: bool = False
 
     @property
     def local_routing(self) -> bool:

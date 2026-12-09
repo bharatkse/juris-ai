@@ -634,7 +634,7 @@ _ALLOWED_AUDIT_KEYS = {
     "kind",
     "count",
     "conversation_id",
-    "conversation_event_id",
+    "message_id",
 }
 
 # Distinctive enough that it cannot appear in a payload by coincidence.

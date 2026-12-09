@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import File, Form, UploadFile
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from agentic.orchestration.schemas.response import (
     Citation,
@@ -16,8 +16,9 @@ from agentic.orchestration.schemas.response import (
     Source,
     Usage,
 )
+from api.schemas.message import MessageResponse
 from core.enums import MessageRoleEnum
-from core.types import ConversationEventId, ConversationId
+from core.types import ConversationId, MessageId
 
 
 class ChatRequest(BaseModel):
@@ -58,7 +59,10 @@ class ChatRequest(BaseModel):
 
 class ConversationEventResponse(BaseModel):
     """
-    Conversation event.
+    Deprecated: the message shape POST /chat returned as ``user_event`` and
+    ``assistant_event`` before they became ``user_message`` and
+    ``assistant_message`` (MessageResponse). Kept unchanged, including the
+    ``event_metadata`` key, for clients that still read it.
     """
 
     model_config = ConfigDict(
@@ -66,11 +70,15 @@ class ConversationEventResponse(BaseModel):
         extra="forbid",
     )
 
-    id: ConversationEventId
+    id: MessageId
 
     conversation_id: ConversationId
 
-    parent_event_id: ConversationEventId | None
+    # Read from the ORM's renamed attributes; the wire names stay
+    # until the API stage of the rename.
+    parent_event_id: MessageId | None = Field(
+        validation_alias=AliasChoices("parent_message_id", "parent_event_id"),
+    )
 
     role: MessageRoleEnum
 
@@ -79,6 +87,7 @@ class ConversationEventResponse(BaseModel):
     metadata: dict[str, Any] = Field(
         default_factory=dict,
         alias="event_metadata",
+        validation_alias=AliasChoices("message_metadata", "event_metadata"),
     )
 
     created_at: datetime
@@ -125,9 +134,19 @@ class ChatResponse(BaseModel):
 
     response: AIResponse
 
-    user_event: ConversationEventResponse
+    user_message: MessageResponse
 
-    assistant_event: ConversationEventResponse
+    assistant_message: MessageResponse
+
+    user_event: ConversationEventResponse = Field(
+        description="Deprecated: use `user_message`.",
+        json_schema_extra={"deprecated": True},
+    )
+
+    assistant_event: ConversationEventResponse = Field(
+        description="Deprecated: use `assistant_message`.",
+        json_schema_extra={"deprecated": True},
+    )
 
 
 class ChatStreamResponse(BaseModel):
@@ -210,13 +229,21 @@ class ChatStreamCompleteMetadata(BaseModel):
     response_metadata: ResponseMetadata
     approval: dict[str, Any] | None = None
     conversation_id: ConversationId
-    user_event_id: ConversationEventId
-    assistant_event_id: ConversationEventId
+    user_message_id: MessageId
+    assistant_message_id: MessageId
+    user_event_id: MessageId = Field(
+        description="Deprecated: use `user_message_id`.",
+        json_schema_extra={"deprecated": True},
+    )
+    assistant_event_id: MessageId = Field(
+        description="Deprecated: use `assistant_message_id`.",
+        json_schema_extra={"deprecated": True},
+    )
 
 
 class ChatStreamCompleteEvent(BaseModel):
     """
-    `complete` event, sent once the assistant event is committed. Its
+    `complete` event, sent once the assistant message is saved. Its
     ``content`` is empty when the answer was streamed (slices, or a draft
     plus any correction), else the whole text (a refusal or fallback).
     """

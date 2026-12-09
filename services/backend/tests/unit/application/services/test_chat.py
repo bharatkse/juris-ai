@@ -22,7 +22,7 @@ from agentic.orchestration.schemas.response import (
 )
 from application.services import chat as chat_module
 from application.services.chat import ChatService
-from application.services.conversation_summarization import UNSUMMARIZED_EVENT_LIMIT
+from application.services.conversation_summarization import UNSUMMARIZED_MESSAGE_LIMIT
 from application.services.internal_dto.chat import ChatResultDTO
 from application.services.internal_dto.stream import ChatStreamChunkDTO
 from core.dto.tool import ToolFileDTO
@@ -30,7 +30,7 @@ from core.enums import ApprovalStatusEnum, MessageRoleEnum
 from core.exceptions.httpx import ConversationInactiveError, NotFoundError
 from tests.builders.agentic.orchestrator import build_orchestrator_response
 from tests.unit.factories.conversation import ConversationFactory
-from tests.unit.factories.conversation_event import ConversationEventFactory
+from tests.unit.factories.message import MessageFactory
 from tests.unit.helpers.identifiers import unknown_conversation_id, unknown_user_id
 
 TEST_MESSAGE = "Hello"
@@ -48,7 +48,7 @@ def _request_id():
 async def test_chat_returns_chat_result(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -58,7 +58,7 @@ async def test_chat_returns_chat_result(
     conversation = ConversationFactory.build()
     request_id = uuid4()
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
@@ -70,13 +70,13 @@ async def test_chat_returns_chat_result(
         content="Hello!",
     )
 
-    assistant_event = ConversationEventFactory.build(
+    assistant_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         role=MessageRoleEnum.ASSISTANT,
         content=response.content,
-        event_metadata=response.metadata.model_dump(
+        message_metadata=response.metadata.model_dump(
             mode="json",
         ),
     )
@@ -85,14 +85,14 @@ async def test_chat_returns_chat_result(
         return_value=conversation,
     )
 
-    mock_conversation_event_service.create = AsyncMock(
+    mock_message_service.create = AsyncMock(
         side_effect=[
             user_event,
             assistant_event,
         ],
     )
 
-    mock_conversation_event_service.list = AsyncMock(
+    mock_message_service.list = AsyncMock(
         return_value=[],
     )
 
@@ -116,8 +116,8 @@ async def test_chat_returns_chat_result(
     )
 
     assert result.conversation is conversation
-    assert result.user_event is user_event
-    assert result.assistant_event is assistant_event
+    assert result.user_message is user_event
+    assert result.assistant_message is assistant_event
     assert result.response is response
 
     mock_conversation_service.get_or_raise.assert_awaited_once_with(
@@ -125,7 +125,7 @@ async def test_chat_returns_chat_result(
         user_id=conversation.user_id,
     )
 
-    mock_conversation_event_service.create.assert_any_await(
+    mock_message_service.create.assert_any_await(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
@@ -148,10 +148,10 @@ async def test_chat_returns_chat_result(
     assert orchestration_request.history == []
     assert orchestration_request.attachments == ()
 
-    mock_conversation_event_service.create.assert_any_await(
+    mock_message_service.create.assert_any_await(
         conversation_id=conversation.id,
         request_id=request_id,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         role=MessageRoleEnum.ASSISTANT,
         content=response.content,
         metadata=response.metadata.model_dump(
@@ -168,7 +168,7 @@ async def test_chat_returns_chat_result(
 async def test_chat_passes_uploaded_files_to_orchestrator(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -182,25 +182,25 @@ async def test_chat_passes_uploaded_files_to_orchestrator(
     request_id = uuid4()
     upload = ToolFileDTO(filename="contract.txt", content=b"terms", content_type="text/plain")
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
         content="Hello",
     )
     response = build_orchestrator_response(conversation_id=conversation.id, content="Hi")
-    assistant_event = ConversationEventFactory.build(
+    assistant_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         role=MessageRoleEnum.ASSISTANT,
         content=response.content,
-        event_metadata=response.metadata.model_dump(mode="json"),
+        message_metadata=response.metadata.model_dump(mode="json"),
     )
 
     mock_conversation_service.get_or_raise = AsyncMock(return_value=conversation)
-    mock_conversation_event_service.create = AsyncMock(side_effect=[user_event, assistant_event])
-    mock_conversation_event_service.list = AsyncMock(return_value=[])
+    mock_message_service.create = AsyncMock(side_effect=[user_event, assistant_event])
+    mock_message_service.list = AsyncMock(return_value=[])
     mock_orchestrator.handle = AsyncMock(return_value=response)
     chat_service.commit = AsyncMock()
     chat_service.rollback = AsyncMock()
@@ -222,19 +222,19 @@ async def test_chat_passes_uploaded_files_to_orchestrator(
 async def test_chat_persists_citations_and_sources_when_present(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
     An answer carrying citations/sources should have them persisted
-    onto the assistant conversation_event's ``citations`` column, so a
+    onto the assistant message's ``citations`` column, so a
     reopened conversation can show what backed a prior answer.
     """
 
     conversation = ConversationFactory.build()
     request_id = uuid4()
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
@@ -260,10 +260,10 @@ async def test_chat_persists_citations_and_sources_when_present(
         sources=[source],
     )
 
-    assistant_event = ConversationEventFactory.build(
+    assistant_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         role=MessageRoleEnum.ASSISTANT,
         content=response.content,
     )
@@ -272,11 +272,11 @@ async def test_chat_persists_citations_and_sources_when_present(
         return_value=conversation,
     )
 
-    mock_conversation_event_service.create = AsyncMock(
+    mock_message_service.create = AsyncMock(
         side_effect=[user_event, assistant_event],
     )
 
-    mock_conversation_event_service.list = AsyncMock(
+    mock_message_service.list = AsyncMock(
         return_value=[],
     )
 
@@ -293,10 +293,10 @@ async def test_chat_persists_citations_and_sources_when_present(
         request_id=request_id,
     )
 
-    mock_conversation_event_service.create.assert_any_await(
+    mock_message_service.create.assert_any_await(
         conversation_id=conversation.id,
         request_id=request_id,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         role=MessageRoleEnum.ASSISTANT,
         content=response.content,
         metadata=response.metadata.model_dump(
@@ -313,7 +313,7 @@ async def test_chat_persists_citations_and_sources_when_present(
 async def test_chat_records_compliance_log_entries(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_compliance_log_service: MagicMock,
 ) -> None:
@@ -327,7 +327,7 @@ async def test_chat_records_compliance_log_entries(
     conversation = ConversationFactory.build()
     request_id = uuid4()
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
@@ -339,19 +339,19 @@ async def test_chat_records_compliance_log_entries(
         content="Hello!",
     )
 
-    assistant_event = ConversationEventFactory.build(
+    assistant_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         role=MessageRoleEnum.ASSISTANT,
         content=response.content,
     )
 
     mock_conversation_service.get_or_raise = AsyncMock(return_value=conversation)
-    mock_conversation_event_service.create = AsyncMock(
+    mock_message_service.create = AsyncMock(
         side_effect=[user_event, assistant_event],
     )
-    mock_conversation_event_service.list = AsyncMock(return_value=[])
+    mock_message_service.list = AsyncMock(return_value=[])
     mock_orchestrator.handle = AsyncMock(return_value=response)
     chat_service.commit = AsyncMock()
 
@@ -367,7 +367,7 @@ async def test_chat_records_compliance_log_entries(
         user_id=str(conversation.user_id),
         tenant_id=str(conversation.user_id),
         conversation_id=str(conversation.id),
-        conversation_event_id=str(user_event.id),
+        message_id=str(user_event.id),
         message=TEST_MESSAGE,
     )
 
@@ -376,7 +376,7 @@ async def test_chat_records_compliance_log_entries(
         user_id=str(conversation.user_id),
         tenant_id=str(conversation.user_id),
         conversation_id=str(conversation.id),
-        conversation_event_id=str(assistant_event.id),
+        message_id=str(assistant_event.id),
         content=response.content,
         citation_count=0,
         action_required=False,
@@ -392,7 +392,7 @@ async def test_chat_records_compliance_log_entries(
 async def test_chat_raises_when_conversation_does_not_exist(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -430,7 +430,7 @@ async def test_chat_raises_when_conversation_does_not_exist(
         user_id=user_id,
     )
 
-    mock_conversation_event_service.create.assert_not_called()
+    mock_message_service.create.assert_not_called()
     mock_orchestrator.handle.assert_not_called()
 
     chat_service.commit.assert_not_awaited()
@@ -441,7 +441,7 @@ async def test_chat_raises_when_conversation_does_not_exist(
 async def test_chat_raises_when_conversation_is_inactive(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -479,7 +479,7 @@ async def test_chat_raises_when_conversation_is_inactive(
         user_id=conversation.user_id,
     )
 
-    mock_conversation_event_service.create.assert_not_called()
+    mock_message_service.create.assert_not_called()
     mock_orchestrator.handle.assert_not_called()
 
     chat_service.commit.assert_not_awaited()
@@ -490,7 +490,7 @@ async def test_chat_raises_when_conversation_is_inactive(
 async def test_chat_rolls_back_when_creating_user_event_fails(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -504,7 +504,7 @@ async def test_chat_rolls_back_when_creating_user_event_fails(
         return_value=conversation,
     )
 
-    mock_conversation_event_service.create = AsyncMock(
+    mock_message_service.create = AsyncMock(
         side_effect=SQLAlchemyError(
             "Failed to create user event.",
         ),
@@ -526,7 +526,7 @@ async def test_chat_rolls_back_when_creating_user_event_fails(
         user_id=conversation.user_id,
     )
 
-    mock_conversation_event_service.create.assert_awaited_once_with(
+    mock_message_service.create.assert_awaited_once_with(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
@@ -543,7 +543,7 @@ async def test_chat_rolls_back_when_creating_user_event_fails(
 async def test_chat_rolls_back_when_agent_fails(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -557,18 +557,18 @@ async def test_chat_rolls_back_when_agent_fails(
         return_value=conversation,
     )
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
         content=TEST_MESSAGE,
     )
 
-    mock_conversation_event_service.create = AsyncMock(
+    mock_message_service.create = AsyncMock(
         return_value=user_event,
     )
 
-    mock_conversation_event_service.list = AsyncMock(
+    mock_message_service.list = AsyncMock(
         return_value=[],
     )
 
@@ -594,7 +594,7 @@ async def test_chat_rolls_back_when_agent_fails(
         user_id=conversation.user_id,
     )
 
-    mock_conversation_event_service.create.assert_awaited_once_with(
+    mock_message_service.create.assert_awaited_once_with(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
@@ -611,7 +611,7 @@ async def test_chat_rolls_back_when_agent_fails(
 async def test_chat_rolls_back_when_creating_assistant_event_fails(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -625,14 +625,14 @@ async def test_chat_rolls_back_when_creating_assistant_event_fails(
         return_value=conversation,
     )
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
         content=TEST_MESSAGE,
     )
 
-    mock_conversation_event_service.create = AsyncMock(
+    mock_message_service.create = AsyncMock(
         side_effect=[
             user_event,
             SQLAlchemyError(
@@ -641,7 +641,7 @@ async def test_chat_rolls_back_when_creating_assistant_event_fails(
         ],
     )
 
-    mock_conversation_event_service.list = AsyncMock(
+    mock_message_service.list = AsyncMock(
         return_value=[],
     )
 
@@ -670,9 +670,9 @@ async def test_chat_rolls_back_when_creating_assistant_event_fails(
         user_id=conversation.user_id,
     )
 
-    assert mock_conversation_event_service.create.await_count == 2
+    assert mock_message_service.create.await_count == 2
 
-    mock_conversation_event_service.create.assert_any_await(
+    mock_message_service.create.assert_any_await(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
@@ -689,7 +689,7 @@ async def test_chat_rolls_back_when_creating_assistant_event_fails(
 async def test_chat_rolls_back_when_commit_fails(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -703,29 +703,29 @@ async def test_chat_rolls_back_when_commit_fails(
         return_value=conversation,
     )
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
         content=TEST_MESSAGE,
     )
 
-    assistant_event = ConversationEventFactory.build(
+    assistant_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         role=MessageRoleEnum.ASSISTANT,
         content="Legal answer",
     )
 
-    mock_conversation_event_service.create = AsyncMock(
+    mock_message_service.create = AsyncMock(
         side_effect=[
             user_event,
             assistant_event,
         ],
     )
 
-    mock_conversation_event_service.list = AsyncMock(
+    mock_message_service.list = AsyncMock(
         return_value=[],
     )
 
@@ -759,7 +759,7 @@ async def test_chat_rolls_back_when_commit_fails(
         user_id=conversation.user_id,
     )
 
-    assert mock_conversation_event_service.create.await_count == 2
+    assert mock_message_service.create.await_count == 2
 
     mock_orchestrator.handle.assert_awaited_once()
 
@@ -771,7 +771,7 @@ async def test_chat_rolls_back_when_commit_fails(
 async def test_stream_chat_raises_when_conversation_does_not_exist(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -808,7 +808,7 @@ async def test_stream_chat_raises_when_conversation_does_not_exist(
         user_id=user_id,
     )
 
-    mock_conversation_event_service.create.assert_not_called()
+    mock_message_service.create.assert_not_called()
     mock_orchestrator.stream.assert_not_called()
 
     chat_service.commit.assert_not_awaited()
@@ -819,7 +819,7 @@ async def test_stream_chat_raises_when_conversation_does_not_exist(
 async def test_stream_chat_raises_when_conversation_is_archived(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -856,7 +856,7 @@ async def test_stream_chat_raises_when_conversation_is_archived(
         user_id=user_id,
     )
 
-    mock_conversation_event_service.create.assert_not_called()
+    mock_message_service.create.assert_not_called()
     mock_orchestrator.stream.assert_not_called()
 
     chat_service.commit.assert_not_awaited()
@@ -867,7 +867,7 @@ async def test_stream_chat_raises_when_conversation_is_archived(
 async def test_stream_chat_rolls_back_when_creating_user_event_fails(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -881,7 +881,7 @@ async def test_stream_chat_rolls_back_when_creating_user_event_fails(
         return_value=conversation,
     )
 
-    mock_conversation_event_service.create = AsyncMock(
+    mock_message_service.create = AsyncMock(
         side_effect=SQLAlchemyError(
             "Failed to create user event.",
         ),
@@ -904,7 +904,7 @@ async def test_stream_chat_rolls_back_when_creating_user_event_fails(
         user_id=conversation.user_id,
     )
 
-    mock_conversation_event_service.create.assert_awaited_once_with(
+    mock_message_service.create.assert_awaited_once_with(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
@@ -921,7 +921,7 @@ async def test_stream_chat_rolls_back_when_creating_user_event_fails(
 async def test_stream_chat_rolls_back_when_agent_fails(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -935,18 +935,18 @@ async def test_stream_chat_rolls_back_when_agent_fails(
         return_value=conversation,
     )
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
         content=TEST_MESSAGE,
     )
 
-    mock_conversation_event_service.create = AsyncMock(
+    mock_message_service.create = AsyncMock(
         return_value=user_event,
     )
 
-    mock_conversation_event_service.list = AsyncMock(
+    mock_message_service.list = AsyncMock(
         return_value=[],
     )
 
@@ -973,16 +973,16 @@ async def test_stream_chat_rolls_back_when_agent_fails(
         user_id=conversation.user_id,
     )
 
-    mock_conversation_event_service.create.assert_awaited_once_with(
+    mock_message_service.create.assert_awaited_once_with(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
         content=TEST_MESSAGE,
     )
 
-    mock_conversation_event_service.list.assert_awaited_once_with(
+    mock_message_service.list.assert_awaited_once_with(
         conversation_id=conversation.id,
-        limit=UNSUMMARIZED_EVENT_LIMIT,
+        limit=UNSUMMARIZED_MESSAGE_LIMIT,
     )
 
     mock_orchestrator.stream.assert_called_once()
@@ -1012,7 +1012,7 @@ def _fake_stream(chunks: list[ChatStreamChunkDTO]):
 async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_compliance_log_service: MagicMock,
     mock_usage_service: MagicMock,
@@ -1036,7 +1036,7 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
     conversation = ConversationFactory.build()
     request_id = _request_id()
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
@@ -1048,19 +1048,19 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
         content="Hello!",
     )
 
-    assistant_event = ConversationEventFactory.build(
+    assistant_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         role=MessageRoleEnum.ASSISTANT,
         content=response.content,
     )
 
     mock_conversation_service.get_or_raise = AsyncMock(return_value=conversation)
-    mock_conversation_event_service.create = AsyncMock(
+    mock_message_service.create = AsyncMock(
         side_effect=[user_event, assistant_event],
     )
-    mock_conversation_event_service.list = AsyncMock(return_value=[])
+    mock_message_service.list = AsyncMock(return_value=[])
 
     chunks = [
         ChatStreamChunkDTO(content="Hello ", is_final=False),
@@ -1109,14 +1109,16 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
         "response_metadata": response.metadata.model_dump(mode="json"),
         "approval": None,
         "conversation_id": str(conversation.id),
+        "user_message_id": str(user_event.id),
+        "assistant_message_id": str(assistant_event.id),
         "user_event_id": str(user_event.id),
         "assistant_event_id": str(assistant_event.id),
     }
 
-    mock_conversation_event_service.create.assert_any_await(
+    mock_message_service.create.assert_any_await(
         conversation_id=conversation.id,
         request_id=request_id,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         role=MessageRoleEnum.ASSISTANT,
         content=response.content,
         metadata=response.metadata.model_dump(mode="json"),
@@ -1128,7 +1130,7 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
         user_id=str(conversation.user_id),
         tenant_id=str(conversation.user_id),
         conversation_id=str(conversation.id),
-        conversation_event_id=str(user_event.id),
+        message_id=str(user_event.id),
         message=TEST_MESSAGE,
     )
 
@@ -1137,7 +1139,7 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
         user_id=str(conversation.user_id),
         tenant_id=str(conversation.user_id),
         conversation_id=str(conversation.id),
-        conversation_event_id=str(assistant_event.id),
+        message_id=str(assistant_event.id),
         content=response.content,
         citation_count=0,
         action_required=False,
@@ -1158,7 +1160,7 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
 async def test_stream_chat_merges_approval_and_guardrail_into_assistant_event_metadata(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -1172,7 +1174,7 @@ async def test_stream_chat_merges_approval_and_guardrail_into_assistant_event_me
     conversation = ConversationFactory.build()
     request_id = _request_id()
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
@@ -1202,19 +1204,19 @@ async def test_stream_chat_merges_approval_and_guardrail_into_assistant_event_me
         },
     )
 
-    assistant_event = ConversationEventFactory.build(
+    assistant_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         role=MessageRoleEnum.ASSISTANT,
         content=response.content,
     )
 
     mock_conversation_service.get_or_raise = AsyncMock(return_value=conversation)
-    mock_conversation_event_service.create = AsyncMock(
+    mock_message_service.create = AsyncMock(
         side_effect=[user_event, assistant_event],
     )
-    mock_conversation_event_service.list = AsyncMock(return_value=[])
+    mock_message_service.list = AsyncMock(return_value=[])
 
     chunks = [
         ChatStreamChunkDTO(content="Redacted answer.", is_final=True, response=response),
@@ -1236,10 +1238,10 @@ async def test_stream_chat_merges_approval_and_guardrail_into_assistant_event_me
     expected_metadata["approval"] = approval.model_dump(mode="json")
     expected_metadata["guardrail"] = guardrail.model_dump(mode="json")
 
-    mock_conversation_event_service.create.assert_any_await(
+    mock_message_service.create.assert_any_await(
         conversation_id=conversation.id,
         request_id=request_id,
-        parent_event_id=user_event.id,
+        parent_message_id=user_event.id,
         role=MessageRoleEnum.ASSISTANT,
         content=response.content,
         metadata=expected_metadata,
@@ -1251,7 +1253,7 @@ async def test_stream_chat_merges_approval_and_guardrail_into_assistant_event_me
 async def test_stream_chat_raises_when_the_stream_never_yields_a_final_chunk(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
 ) -> None:
     """
@@ -1262,7 +1264,7 @@ async def test_stream_chat_raises_when_the_stream_never_yields_a_final_chunk(
     conversation = ConversationFactory.build()
     request_id = _request_id()
 
-    user_event = ConversationEventFactory.build(
+    user_event = MessageFactory.build(
         conversation_id=conversation.id,
         request_id=request_id,
         role=MessageRoleEnum.USER,
@@ -1270,8 +1272,8 @@ async def test_stream_chat_raises_when_the_stream_never_yields_a_final_chunk(
     )
 
     mock_conversation_service.get_or_raise = AsyncMock(return_value=conversation)
-    mock_conversation_event_service.create = AsyncMock(return_value=user_event)
-    mock_conversation_event_service.list = AsyncMock(return_value=[])
+    mock_message_service.create = AsyncMock(return_value=user_event)
+    mock_message_service.list = AsyncMock(return_value=[])
 
     chunks = [ChatStreamChunkDTO(content="incomplete", is_final=False)]
     mock_orchestrator.stream = MagicMock(side_effect=_fake_stream(chunks))
@@ -1337,17 +1339,17 @@ def _quota_refusal():
     )
 
 
-def _arrange_chat(mock_conversation_service, mock_conversation_event_service):
+def _arrange_chat(mock_conversation_service, mock_message_service):
     conversation = ConversationFactory.build()
     mock_conversation_service.get_or_raise = AsyncMock(return_value=conversation)
-    mock_conversation_event_service.create = AsyncMock(
-        return_value=ConversationEventFactory.build(
+    mock_message_service.create = AsyncMock(
+        return_value=MessageFactory.build(
             conversation_id=conversation.id,
             role=MessageRoleEnum.USER,
             content=TEST_MESSAGE,
         ),
     )
-    mock_conversation_event_service.list = AsyncMock(return_value=[])
+    mock_message_service.list = AsyncMock(return_value=[])
     return conversation
 
 
@@ -1355,13 +1357,13 @@ def _arrange_chat(mock_conversation_service, mock_conversation_event_service):
 async def test_chat_runs_the_orchestrator_under_the_request_token_quota(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_usage_service: MagicMock,
 ) -> None:
     from core.usage import usage_scope
 
-    conversation = _arrange_chat(mock_conversation_service, mock_conversation_event_service)
+    conversation = _arrange_chat(mock_conversation_service, mock_message_service)
     mock_usage_service.request_token_quota = MagicMock(return_value=4321)
     quotas: list[int | None] = []
 
@@ -1401,13 +1403,13 @@ async def test_chat_runs_the_orchestrator_under_the_request_token_quota(
 async def test_chat_records_the_usage_of_a_request_the_quota_refused(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_usage_service: MagicMock,
 ) -> None:
     from core.exceptions.rate_limit import RequestTokenQuotaExceededError
 
-    conversation = _arrange_chat(mock_conversation_service, mock_conversation_event_service)
+    conversation = _arrange_chat(mock_conversation_service, mock_message_service)
 
     async def handle(**_kwargs):
         _spend(700, 200)
@@ -1444,14 +1446,14 @@ async def test_chat_records_the_usage_of_a_request_the_quota_refused(
 async def test_stream_chat_records_the_usage_of_a_request_the_quota_refused(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_usage_service: MagicMock,
 ) -> None:
     from core.exceptions.rate_limit import RequestTokenQuotaExceededError
     from core.usage import usage_scope
 
-    conversation = _arrange_chat(mock_conversation_service, mock_conversation_event_service)
+    conversation = _arrange_chat(mock_conversation_service, mock_message_service)
     mock_usage_service.request_token_quota = MagicMock(return_value=1000)
     quotas: list[int | None] = []
 
@@ -1492,7 +1494,7 @@ async def test_stream_chat_records_the_usage_of_a_request_the_quota_refused(
 async def test_a_stream_cancelled_mid_run_records_its_usage(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_usage_service: MagicMock,
 ) -> None:
@@ -1502,7 +1504,7 @@ async def test_a_stream_cancelled_mid_run_records_its_usage(
     once, and the cancellation still propagates.
     """
 
-    conversation = _arrange_chat(mock_conversation_service, mock_conversation_event_service)
+    conversation = _arrange_chat(mock_conversation_service, mock_message_service)
     working = asyncio.Event()
 
     async def stream(**_kwargs):
@@ -1552,7 +1554,7 @@ async def test_a_stream_cancelled_mid_run_records_its_usage(
 async def test_a_stream_closed_between_chunks_records_its_usage(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_usage_service: MagicMock,
 ) -> None:
@@ -1562,7 +1564,7 @@ async def test_a_stream_closed_between_chunks_records_its_usage(
     orchestrator's scope counted before it was closed.
     """
 
-    conversation = _arrange_chat(mock_conversation_service, mock_conversation_event_service)
+    conversation = _arrange_chat(mock_conversation_service, mock_message_service)
 
     async def stream(**_kwargs):
         from core.usage import record_llm_usage, usage_scope
@@ -1622,7 +1624,7 @@ def _summarizing(mock_conversation_summarization_service: MagicMock, seen: dict)
 async def test_chat_summarizes_under_the_request_quota_and_deadline_and_records_it(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_conversation_summarization_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_usage_service: MagicMock,
@@ -1630,7 +1632,7 @@ async def test_chat_summarizes_under_the_request_quota_and_deadline_and_records_
     from core.deadline import deadline_within
     from core.usage import usage_scope
 
-    conversation = _arrange_chat(mock_conversation_service, mock_conversation_event_service)
+    conversation = _arrange_chat(mock_conversation_service, mock_message_service)
     mock_usage_service.request_token_quota = MagicMock(return_value=1000)
     mock_orchestrator.request_deadline = MagicMock(side_effect=lambda: deadline_within(300))
     seen: dict = {}
@@ -1678,14 +1680,14 @@ async def test_chat_summarizes_under_the_request_quota_and_deadline_and_records_
 async def test_stream_chat_summarizes_under_the_request_quota_and_deadline_and_records_it(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
-    mock_conversation_event_service: MagicMock,
+    mock_message_service: MagicMock,
     mock_conversation_summarization_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_usage_service: MagicMock,
 ) -> None:
     from core.deadline import deadline_within
 
-    conversation = _arrange_chat(mock_conversation_service, mock_conversation_event_service)
+    conversation = _arrange_chat(mock_conversation_service, mock_message_service)
     mock_usage_service.request_token_quota = MagicMock(return_value=1000)
     mock_orchestrator.request_deadline = MagicMock(side_effect=lambda: deadline_within(300))
     seen: dict = {}

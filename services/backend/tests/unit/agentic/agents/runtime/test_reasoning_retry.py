@@ -178,7 +178,5 @@ def _request():
         ),
         instruction="Answer the user's question.",
         arguments={},
-        context=AgentContextDTO(
-            user_id="u", execution_id="e", thread_id="t", conversation_event_id="c"
-        ),
+        context=AgentContextDTO(user_id="u", execution_id="e", thread_id="t", message_id="c"),
     )

@@ -58,7 +58,7 @@ def test_the_suites_refuse_the_dev_database() -> None:
     [
         "DELETE FROM compliance_log WHERE created_at < now()",
         "  delete from users",
-        "TRUNCATE conversation_events",
+        "TRUNCATE messages",
         "DROP TABLE roles",
         "ALTER TABLE compliance_log DISABLE TRIGGER compliance_log_immutable_guard_trigger",
     ],

@@ -48,7 +48,7 @@ async function authenticate(page: Page) {
   await page.route("**/api/auth/me", (route) => fulfillJson(route, user));
 }
 
-function conversationPage(items: typeof conversation[] = []) {
+function conversationPage(items: (typeof conversation)[] = []) {
   return {
     items,
     pagination: {
@@ -60,7 +60,7 @@ function conversationPage(items: typeof conversation[] = []) {
   };
 }
 
-function eventPage(items: unknown[]) {
+function messagePage(items: unknown[]) {
   return {
     items,
     pagination: {
@@ -105,7 +105,7 @@ test("creates a thread, sends chat, and opens real citations", async ({
 }) => {
   await authenticate(page);
   let created = false;
-  let events: unknown[] = [];
+  let messages: unknown[] = [];
 
   await page.route("**/api/backend/**", async (route) => {
     const request = route.request();
@@ -136,29 +136,31 @@ test("creates a thread, sends chat, and opens real citations", async ({
       return;
     }
     if (path === `/conversations/${conversation.id}/messages`) {
-      await fulfillJson(route, eventPage(events));
+      await fulfillJson(route, messagePage(messages));
       return;
     }
     if (path === "/chat/stream" && request.method() === "POST") {
-      const userEvent = {
-        id: "event_user",
+      const userMessage = {
+        id: "msg_user",
         conversation_id: conversation.id,
-        parent_event_id: null,
+        parent_message_id: null,
         role: "user",
+        status: "complete",
         content: "Explain Article 21",
         metadata: {},
         created_at: "2026-09-15T10:01:00Z",
       };
-      const assistantEvent = {
-        id: "event_assistant",
+      const assistantMessage = {
+        id: "msg_assistant",
         conversation_id: conversation.id,
-        parent_event_id: userEvent.id,
+        parent_message_id: userMessage.id,
         role: "assistant",
+        status: "complete",
         content: "**Article 21** protects life and personal liberty.",
         metadata: { agents: ["legal"] },
         created_at: "2026-09-15T10:01:01Z",
       };
-      events = [userEvent, assistantEvent];
+      messages = [userMessage, assistantMessage];
       const lifecycle = {
         content: "",
         is_final: false,
@@ -168,7 +170,7 @@ test("creates a thread, sends chat, and opens real citations", async ({
         },
       };
       const completion = {
-        content: assistantEvent.content,
+        content: assistantMessage.content,
         is_final: true,
         metadata: {
           status: "complete",
@@ -178,7 +180,8 @@ test("creates a thread, sends chat, and opens real citations", async ({
               source: "Article 21",
               reference: "Art. 21",
               page: 12,
-              snippet: "No person shall be deprived of his life or personal liberty.",
+              snippet:
+                "No person shall be deprived of his life or personal liberty.",
             },
           ],
           sources: [
@@ -195,8 +198,8 @@ test("creates a thread, sends chat, and opens real citations", async ({
           },
           response_metadata: { agents: ["legal"], workflow: "research" },
           conversation_id: conversation.id,
-          user_event_id: userEvent.id,
-          assistant_event_id: assistantEvent.id,
+          user_message_id: userMessage.id,
+          assistant_message_id: assistantMessage.id,
         },
       };
       await route.fulfill({
@@ -246,15 +249,16 @@ test("creates a thread, sends chat, and opens real citations", async ({
   await expect(citation).toBeFocused();
 });
 
-test("approves an inline action and appends the resumed event", async ({
+test("approves an inline action and appends the resumed message", async ({
   page,
 }) => {
   await authenticate(page);
-  const approvalEvent = {
-    id: "event_approval",
+  const approvalMessage = {
+    id: "msg_approval",
     conversation_id: conversation.id,
-    parent_event_id: null,
+    parent_message_id: null,
     role: "assistant",
+    status: "complete",
     content: "I need your approval before taking this action.",
     metadata: {
       agents: ["legal"],
@@ -266,11 +270,12 @@ test("approves an inline action and appends the resumed event", async ({
     },
     created_at: "2026-09-15T10:02:00Z",
   };
-  const resumedEvent = {
-    id: "event_resumed",
+  const resumedMessage = {
+    id: "msg_resumed",
     conversation_id: conversation.id,
-    parent_event_id: approvalEvent.id,
+    parent_message_id: approvalMessage.id,
     role: "assistant",
+    status: "complete",
     content: "The approved action completed.",
     metadata: {},
     created_at: "2026-09-15T10:02:02Z",
@@ -293,13 +298,13 @@ test("approves an inline action and appends the resumed event", async ({
     if (path === `/conversations/${conversation.id}/messages`) {
       await fulfillJson(
         route,
-        eventPage(
+        messagePage(
           decided
             ? [
                 {
-                  ...approvalEvent,
+                  ...approvalMessage,
                   metadata: {
-                    ...approvalEvent.metadata,
+                    ...approvalMessage.metadata,
                     approval: {
                       approval_id: "approval_e2e",
                       status: "approved",
@@ -307,9 +312,9 @@ test("approves an inline action and appends the resumed event", async ({
                     },
                   },
                 },
-                resumedEvent,
+                resumedMessage,
               ]
-            : [approvalEvent],
+            : [approvalMessage],
         ),
       );
       return;
@@ -359,7 +364,7 @@ test("shows distinct rate-limit and token-quota banners", async ({ page }) => {
       return;
     }
     if (path === `/conversations/${conversation.id}/messages`) {
-      await fulfillJson(route, eventPage([]));
+      await fulfillJson(route, messagePage([]));
       return;
     }
     if (path === "/chat/stream" && request.method() === "POST") {
@@ -469,5 +474,7 @@ test("memory settings load from the API", async ({ page }) => {
   });
 
   await page.goto("/settings/memory");
-  await expect(page.getByText("Prefers Indian Constitution citations")).toBeVisible();
+  await expect(
+    page.getByText("Prefers Indian Constitution citations"),
+  ).toBeVisible();
 });

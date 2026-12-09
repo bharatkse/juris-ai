@@ -190,7 +190,7 @@ def _request() -> AgentRequestDTO:
             user_id="test-user",
             execution_id="test-execution",
             thread_id="test-thread",
-            conversation_event_id="test-event",
+            message_id="test-event",
         ),
     )
 
@@ -923,7 +923,7 @@ async def test_tool_call_records_compliance_log_entries(
             user_id="test-user",
             execution_id="test-execution",
             thread_id="test-thread",
-            conversation_event_id="test-event",
+            message_id="test-event",
             request_id="55673c69-323d-49d2-95c0-c4cba4cbaacc",
         ),
     )
@@ -1015,7 +1015,7 @@ async def test_tool_call_without_evidence_records_tool_call_but_not_retrieval(
             user_id="test-user",
             execution_id="test-execution",
             thread_id="test-thread",
-            conversation_event_id="test-event",
+            message_id="test-event",
             request_id="55673c69-323d-49d2-95c0-c4cba4cbaacc",
         ),
     )

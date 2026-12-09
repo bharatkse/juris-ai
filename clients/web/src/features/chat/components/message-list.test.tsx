@@ -17,7 +17,7 @@ describe("MessageList streaming state", () => {
   it("marks progressive content as a draft without a Stop control", () => {
     render(
       <MessageList
-        events={[]}
+        messages={[]}
         pending={{ content: "Question", files: [] }}
         streamProgress={{
           status: "working",
@@ -46,7 +46,7 @@ describe("MessageList streaming state", () => {
   function renderWith(progress: ChatStreamProgress) {
     return (
       <MessageList
-        events={[]}
+        messages={[]}
         pending={{ content: "Question", files: [] }}
         streamProgress={progress}
         answerDetails={{}}

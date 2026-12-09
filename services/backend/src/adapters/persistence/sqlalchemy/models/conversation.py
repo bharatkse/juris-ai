@@ -19,7 +19,7 @@ from core.constants import DEFAULT_CONVERSATION_TITLE
 from core.utils.datetime import utcnow
 
 if TYPE_CHECKING:
-    from .conversation_event import ConversationEvent
+    from .message import Message
     from .user import User
 
 
@@ -52,9 +52,9 @@ class Conversation(
         back_populates="conversations",
     )
 
-    events: Mapped[list["ConversationEvent"]] = relationship(
+    messages: Mapped[list["Message"]] = relationship(
         back_populates="conversation",
-        order_by="ConversationEvent.created_at",
+        order_by="Message.created_at",
     )
 
     library: Mapped[list["Library"]] = relationship(
@@ -67,16 +67,16 @@ class Conversation(
     # own history): a compact summary of events created at or
     # before rolling_summary_through_created_at, folded in by
     # ConversationSummarizationService once the unsummarized tail grows
-    # past UNSUMMARIZED_EVENT_LIMIT. NULL until a conversation is long
+    # past UNSUMMARIZED_MESSAGE_LIMIT. NULL until a conversation is long
     # enough to need it. Prepended to history in place of the raw
     # discarded events it replaces -- see application/services/
     # conversation_summarization.py.
     #
-    # A plain timestamp, not a FK to conversation_events.id: the
+    # A plain timestamp, not a FK to messages.id: the
     # summarization boundary only needs "events up to this point in
     # time", not a hard reference to one specific event row. An FK here
     # previously created a real circular dependency between
-    # conversations and conversation_events (each referencing the
+    # conversations and messages (each referencing the
     # other), which confused SQLAlchemy's table-sort logic (surfaced as
     # a real SAWarning in the test fixture, not just a theoretical
     # concern) despite being harmless in practice. A timestamp carries
@@ -104,7 +104,7 @@ class Conversation(
     )
 
     # Extraction watermark, same idiom as rolling_summary_through_created_at:
-    # a plain timestamp (not an FK to conversation_events) meaning "USER
+    # a plain timestamp (not an FK to messages) meaning "USER
     # events created at or before this instant have already been considered
     # for memory extraction". NULL until the first extraction pass.
     memory_extracted_through_created_at: Mapped[datetime | None] = mapped_column(

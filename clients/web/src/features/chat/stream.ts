@@ -100,8 +100,8 @@ const completeSchema = z.object({
       response_metadata: responseMetadataSchema,
       approval: approvalSchema.nullish(),
       conversation_id: z.string().min(1),
-      user_event_id: z.string().min(1),
-      assistant_event_id: z.string().min(1),
+      user_message_id: z.string().min(1),
+      assistant_message_id: z.string().min(1),
     })
     .passthrough(),
 });

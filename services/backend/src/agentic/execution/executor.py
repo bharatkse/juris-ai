@@ -133,6 +133,8 @@ class Executor:
         action_workflow_service: ActionWorkflowService,
         approved: bool,
         tool_result: ToolResult | None,
+        execution_id: str = "resume",
+        message_id: str = "resume",
     ) -> ExecutionResultSchema:
         """
         Resume a LangGraph execution paused on a gated (email_send/
@@ -174,9 +176,12 @@ class Executor:
             plan=plan,
             context=AgentContextDTO(
                 user_id=user_id,
-                execution_id="resume",
+                # The paused run's ids when the caller has them
+                # (chat.turn_lifecycle, R24); "resume" placeholders
+                # otherwise, as before.
+                execution_id=execution_id,
                 thread_id=thread_id,
-                conversation_event_id="resume",
+                message_id=message_id,
             ),
             graph_factory=self._graph_factory,
             state_assembler=self._state_assembler,

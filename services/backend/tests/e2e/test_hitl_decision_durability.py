@@ -36,7 +36,7 @@ from adapters.persistence.sqlalchemy.repositories.agent_action import (
 from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.orchestration.orchestrator import AIOrchestrator
-from application.services.conversation_event import ConversationEventService
+from application.services.message import MessageService
 from core.enums import (
     AgentActionStatusEnum,
     ApprovalDecisionEnum,
@@ -271,14 +271,14 @@ async def test_retry_after_the_graph_finished_does_not_rerun_the_turn(
     """
 
     approval_id = pending_approval["approval_id"]
-    original_create = ConversationEventService.create
+    original_create = MessageService.create
 
     async def failing_resumed_event(self, **kwargs):
         if (kwargs.get("metadata") or {}).get("resumed_agent_action_id"):
             raise RuntimeError("event write failed")
         return await original_create(self, **kwargs)
 
-    with patch.object(ConversationEventService, "create", failing_resumed_event):
+    with patch.object(MessageService, "create", failing_resumed_event):
         first = await e2e_client.post(
             f"/api/v1/approvals/{approval_id}",
             json={"decision": "approve"},

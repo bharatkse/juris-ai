@@ -51,6 +51,12 @@ class FeatureSettings(BaseAppSettings):
     # the harmful-content judge), and a `correction` event if those checks
     # change it. false (default): the reviewed answer only, as before.
     CHAT_PROVISIONAL_STREAM: bool = False
+    # Chat turn lifecycle (messages-design §4.2): the user message and a
+    # `streaming` assistant message are committed when the turn opens, and
+    # the assistant message is finalized as complete, failed or cancelled,
+    # so a failed or abandoned turn stays in history. false (default): one
+    # commit at the end, a failed turn is rolled back, as before.
+    CHAT_TURN_LIFECYCLE_ENABLED: bool = False
 
     # Runtime settings (config/runtime_settings.py, system_settings table).
     # Comma-separated registry keys the database may not override, e.g.

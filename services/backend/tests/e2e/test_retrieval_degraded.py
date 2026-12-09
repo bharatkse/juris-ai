@@ -191,7 +191,7 @@ async def test_with_every_component_up_the_answer_is_verified(
     assert response.status_code == 200, response.text
     body = response.json()["data"]
     assert body["response"]["content"] == FINAL_ANSWER
-    assert body["assistant_event"]["event_metadata"].get("termination_reason") not in UNVERIFIED
+    assert body["assistant_message"]["metadata"].get("termination_reason") not in UNVERIFIED
     assert {"vector", "keyword", "rerank"} <= set(components.calls)
 
 
@@ -214,7 +214,7 @@ async def test_with_the_reranker_down_the_fused_order_still_answers(
     assert response.status_code == 200, response.text
     body = response.json()["data"]
     assert body["response"]["content"] == FINAL_ANSWER
-    assert body["assistant_event"]["event_metadata"].get("termination_reason") not in UNVERIFIED
+    assert body["assistant_message"]["metadata"].get("termination_reason") not in UNVERIFIED
     assert hermetic_llm.groundedness_calls >= 1
     assert "rerank" in components.calls
 
@@ -243,9 +243,7 @@ async def test_with_embeddings_down_keyword_search_runs_and_the_gate_fails_safe(
     assert "vector" not in components.calls
     assert body["response"]["content"] == UNVERIFIED_ANSWER_MESSAGE
     assert FINAL_ANSWER not in body["response"]["content"]
-    assert body["assistant_event"]["event_metadata"]["termination_reason"] == (
-        "quality_gate_exhausted"
-    )
+    assert body["assistant_message"]["metadata"]["termination_reason"] == ("quality_gate_exhausted")
 
 
 async def test_with_embeddings_and_keyword_search_down_there_are_no_sources(
@@ -267,7 +265,7 @@ async def test_with_embeddings_and_keyword_search_down_there_are_no_sources(
     assert response.status_code == 200, response.text
     body = response.json()["data"]
     assert body["response"]["content"] == NO_SOURCES_ANSWER_MESSAGE
-    assert body["assistant_event"]["event_metadata"]["termination_reason"] == "no_evidence"
+    assert body["assistant_message"]["metadata"]["termination_reason"] == "no_evidence"
     assert hermetic_llm.groundedness_calls == 0
 
 
@@ -299,4 +297,4 @@ async def test_with_redis_down_the_cache_is_skipped_and_the_answer_is_verified(
     # Query embeddings were computed without the cache: full retrieval ran.
     assert {"vector", "keyword", "rerank"} <= set(components.calls)
     assert body["response"]["content"] == FINAL_ANSWER
-    assert body["assistant_event"]["event_metadata"].get("termination_reason") not in UNVERIFIED
+    assert body["assistant_message"]["metadata"].get("termination_reason") not in UNVERIFIED

@@ -1080,23 +1080,39 @@
           }
         }
       },
-      "ConversationMessageResponse": {
+      "MessageResponse": {
         "type": "object",
         "required": ["id", "conversation_id", "role", "content", "created_at"],
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$"
           },
           "conversation_id": {
             "type": "string"
           },
-          "parent_event_id": {
+          "parent_message_id": {
             "type": "string",
             "nullable": true
+          },
+          "parent_event_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "Deprecated: use `parent_message_id` (same value).",
+            "deprecated": true
           },
           "role": {
             "type": "string",
             "enum": ["user", "assistant", "system", "tool"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["streaming", "complete", "failed", "cancelled"],
+            "default": "complete"
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
           },
           "content": {
             "type": "string"
@@ -1116,6 +1132,40 @@
             "items": {
               "$ref": "#/components/schemas/Source"
             }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ConversationEventResponse": {
+        "type": "object",
+        "description": "Deprecated: the pre-rename message shape returned as `user_event`/`assistant_event`. Use MessageResponse.",
+        "deprecated": true,
+        "required": ["id", "conversation_id", "role", "content", "created_at"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "parent_event_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "role": {
+            "type": "string",
+            "enum": ["user", "assistant", "system", "tool"]
+          },
+          "content": {
+            "type": "string"
+          },
+          "event_metadata": {
+            "type": "object",
+            "additionalProperties": true
           },
           "created_at": {
             "type": "string",
@@ -1202,6 +1252,8 @@
         "required": [
           "conversation_id",
           "response",
+          "user_message",
+          "assistant_message",
           "user_event",
           "assistant_event"
         ],
@@ -1212,11 +1264,29 @@
           "response": {
             "$ref": "#/components/schemas/AIResponse"
           },
+          "user_message": {
+            "$ref": "#/components/schemas/MessageResponse"
+          },
+          "assistant_message": {
+            "$ref": "#/components/schemas/MessageResponse"
+          },
           "user_event": {
-            "$ref": "#/components/schemas/ConversationMessageResponse"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConversationEventResponse"
+              }
+            ],
+            "description": "Deprecated: use `user_message`.",
+            "deprecated": true
           },
           "assistant_event": {
-            "$ref": "#/components/schemas/ConversationMessageResponse"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConversationEventResponse"
+              }
+            ],
+            "description": "Deprecated: use `assistant_message`.",
+            "deprecated": true
           }
         }
       },
@@ -1425,7 +1495,7 @@
               "items": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/ConversationMessageResponse"
+                  "$ref": "#/components/schemas/MessageResponse"
                 }
               },
               "pagination": {
@@ -1831,7 +1901,7 @@
         },
         "type": "object",
         "required": ["content", "metadata"],
-        "description": "`complete` event, sent once the assistant event is committed. Its\n``content`` is empty when the answer was streamed (slices, or a draft\nplus any correction), else the whole text (a refusal or fallback)."
+        "description": "`complete` event, sent once the assistant message is saved. Its\n``content`` is empty when the answer was streamed (slices, or a draft\nplus any correction), else the whole text (a refusal or fallback)."
       },
       "ChatStreamCompleteMetadata": {
         "properties": {
@@ -1868,15 +1938,27 @@
             "pattern": "^conv_[0-9a-f]{32}$",
             "description": "conv identifier."
           },
+          "user_message_id": {
+            "type": "string",
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+            "description": "Message identifier: msg_..., or evnt_... for a message created before the rename."
+          },
+          "assistant_message_id": {
+            "type": "string",
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+            "description": "Message identifier: msg_..., or evnt_... for a message created before the rename."
+          },
           "user_event_id": {
             "type": "string",
-            "pattern": "^evnt_[0-9a-f]{32}$",
-            "description": "evnt identifier."
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+            "description": "Deprecated: use `user_message_id`.",
+            "deprecated": true
           },
           "assistant_event_id": {
             "type": "string",
-            "pattern": "^evnt_[0-9a-f]{32}$",
-            "description": "evnt identifier."
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+            "description": "Deprecated: use `assistant_message_id`.",
+            "deprecated": true
           }
         },
         "additionalProperties": true,
@@ -1885,6 +1967,8 @@
           "usage",
           "response_metadata",
           "conversation_id",
+          "user_message_id",
+          "assistant_message_id",
           "user_event_id",
           "assistant_event_id"
         ]

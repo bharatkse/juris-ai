@@ -57,21 +57,23 @@ const olderHistory = [
   updated_at,
 }));
 
-const userEvent = {
-  id: "design-user-event",
+const userMessage = {
+  id: "design-user-message",
   conversation_id: conversation.id,
-  parent_event_id: null,
+  parent_message_id: null,
   role: "user",
+  status: "complete",
   content: "Explain Article 21 of the Constitution of India.",
   metadata: {},
   created_at: "2026-09-15T10:00:00Z",
 };
 
-const assistantEvent = {
-  id: "design-assistant-event",
+const assistantMessage = {
+  id: "design-assistant-message",
   conversation_id: conversation.id,
-  parent_event_id: userEvent.id,
+  parent_message_id: userMessage.id,
   role: "assistant",
+  status: "complete",
   content:
     "Article 21 protects **life and personal liberty**. The Supreme Court requires any procedure limiting those rights to be fair, just, and reasonable.",
   metadata: {
@@ -116,8 +118,8 @@ const assistantEvent = {
   created_at: "2026-09-15T10:00:01Z",
 };
 
-const approvalEvent = {
-  ...assistantEvent,
+const approvalMessage = {
+  ...assistantMessage,
   id: "design-approval-event",
   content:
     "I drafted the external action and need your approval before it runs.",
@@ -213,8 +215,8 @@ async function installMocks(page: Page, scenario: { current: Scenario }) {
     if (backendPath === `/conversations/${conversation.id}/messages`) {
       const events =
         scenario.current === "hitl"
-          ? [userEvent, approvalEvent]
-          : [userEvent, assistantEvent];
+          ? [userMessage, approvalMessage]
+          : [userMessage, assistantMessage];
       await fulfillEnvelope(route, eventPage(events));
       return;
     }

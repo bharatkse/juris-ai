@@ -121,8 +121,8 @@ class ResponseMetadata(BaseModel):
     answer_basis: str | None = None
     # False when the turn produced no answer: a provider failure, a
     # timeout, a budget stop, a quality-gate or no-sources replacement,
-    # or the orchestrator's fallback. Persisted with the assistant event
-    # (event_metadata) so ChatService leaves the turn out of the history
+    # or the orchestrator's fallback. Persisted with the assistant message
+    # (message_metadata) so ChatService leaves the turn out of the history
     # it sends back to the model; older rows without it count as answered.
     answered: bool = True
 
@@ -171,7 +171,7 @@ class GuardrailInfo(BaseModel):
     Deliberately carries only the action taken plus counts/categories
     -- never the matched PII text itself (see agentic.guardrails'
     no-raw-content-in-detections design) -- since this is what gets
-    persisted into assistant_event.metadata (ChatService) and, later,
+    persisted into the assistant message's metadata (ChatService) and, later,
     the compliance log.
     """
 
@@ -250,3 +250,8 @@ class OrchestratorStreamChunk(BaseModel):
     # everything shown so far (chat.provisional_stream). A final chunk is
     # always sent as "complete".
     event: Literal["message", "correction"] = "message"
+    # "prepared" (chat.turn_lifecycle only): the reviewed answer is final
+    # and carried in ``response``, before any of its text is sent, so
+    # ChatService can save it first (messages-design §4.2). Internal:
+    # ChatService consumes it and never forwards it.
+    kind: Literal["content", "prepared"] = "content"

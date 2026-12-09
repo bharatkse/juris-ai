@@ -7,7 +7,6 @@ from __future__ import annotations
 from core.enums import (
     CacheBackendEnum,
     EnvironmentEnum,
-    EventTypeEnum,
     GenderEnum,
     GroqModelEnum,
     LLMProviderEnum,
@@ -55,21 +54,6 @@ def test_message_role_values() -> None:
     assert MessageRoleEnum.ASSISTANT == "assistant"
     assert MessageRoleEnum.SYSTEM == "system"
     assert MessageRoleEnum.TOOL == "tool"
-
-
-def test_event_type_values() -> None:
-    """
-    It should expose the supported event types.
-    """
-
-    assert EventTypeEnum.USER == "user"
-    assert EventTypeEnum.ASSISTANT == "assistant"
-    assert EventTypeEnum.SYSTEM == "system"
-    assert EventTypeEnum.TOOL_CALL == "tool_call"
-    assert EventTypeEnum.TOOL_RESULT == "tool_result"
-    assert EventTypeEnum.RETRIEVAL == "retrieval"
-    assert EventTypeEnum.RERANK == "rerank"
-    assert EventTypeEnum.PLANNER == "planner"
 
 
 def test_sort_order_values() -> None:

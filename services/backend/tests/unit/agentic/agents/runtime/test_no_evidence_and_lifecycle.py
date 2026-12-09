@@ -90,7 +90,7 @@ def _request() -> AgentRequestDTO:
             user_id="test-user",
             execution_id="test-execution",
             thread_id="test-thread",
-            conversation_event_id="test-event",
+            message_id="test-event",
         ),
     )
 

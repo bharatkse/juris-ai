@@ -19,10 +19,10 @@ from adapters.persistence.sqlalchemy.repositories.compliance_log import (
 from adapters.persistence.sqlalchemy.repositories.conversation import (
     ConversationRepository,
 )
-from adapters.persistence.sqlalchemy.repositories.conversation_event import (
-    ConversationEventRepository,
-)
 from adapters.persistence.sqlalchemy.repositories.library import LibraryRepository
+from adapters.persistence.sqlalchemy.repositories.message import (
+    MessageRepository,
+)
 from adapters.persistence.sqlalchemy.repositories.user import UserRepository
 
 
@@ -40,14 +40,14 @@ def conversation_repository(
 
 
 @pytest.fixture
-def conversation_event_repository(
+def message_repository(
     db_session: AsyncSession,
-) -> ConversationEventRepository:
+) -> MessageRepository:
     """
     Return a conversation event repository.
     """
 
-    return ConversationEventRepository(
+    return MessageRepository(
         session=db_session,
     )
 
@@ -140,13 +140,13 @@ def mock_conversation_repository() -> MagicMock:
 
 
 @pytest.fixture
-def mock_conversation_event_repository() -> MagicMock:
+def mock_message_repository() -> MagicMock:
     """
     Return a mocked conversation event repository.
     """
 
     return MagicMock(
-        spec=ConversationEventRepository,
+        spec=MessageRepository,
     )
 
 

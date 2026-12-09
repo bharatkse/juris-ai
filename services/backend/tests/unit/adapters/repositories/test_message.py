@@ -1,5 +1,5 @@
 """
-Unit tests for ConversationEventRepository.
+Unit tests for MessageRepository.
 """
 
 from __future__ import annotations
@@ -11,27 +11,27 @@ import pytest
 
 from core.enums import MessageRoleEnum
 from tests.unit.factories.conversation import ConversationFactory
-from tests.unit.factories.conversation_event import ConversationEventFactory
-from tests.unit.helpers.identifiers import unknown_conversation_event_id
+from tests.unit.factories.message import MessageFactory
+from tests.unit.helpers.identifiers import unknown_message_id
 
 
 @pytest.mark.asyncio
 async def test_create_user_event(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
     It should create a user event.
     """
 
-    event = ConversationEventFactory.build(
+    event = MessageFactory.build(
         conversation=conversation,
         request_id=uuid4(),
         user_message=True,
         content="Hello",
     )
 
-    created = await conversation_event_repository.create(
+    created = await message_repository.create(
         event,
     )
 
@@ -44,21 +44,21 @@ async def test_create_user_event(
 
 @pytest.mark.asyncio
 async def test_create_assistant_event(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
     It should create an assistant event.
     """
 
-    event = ConversationEventFactory.build(
+    event = MessageFactory.build(
         conversation=conversation,
         request_id=uuid4(),
         assistant_message=True,
         content="Hi!",
     )
 
-    created = await conversation_event_repository.create(
+    created = await message_repository.create(
         event,
     )
 
@@ -71,7 +71,7 @@ async def test_create_assistant_event(
 
 @pytest.mark.asyncio
 async def test_create_sets_parent_event(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
@@ -80,8 +80,8 @@ async def test_create_sets_parent_event(
 
     request_id = uuid4()
 
-    parent = await conversation_event_repository.create(
-        ConversationEventFactory.build(
+    parent = await message_repository.create(
+        MessageFactory.build(
             conversation=conversation,
             request_id=request_id,
             user_message=True,
@@ -89,25 +89,25 @@ async def test_create_sets_parent_event(
         ),
     )
 
-    child = await conversation_event_repository.create(
-        ConversationEventFactory.build(
+    child = await message_repository.create(
+        MessageFactory.build(
             conversation=conversation,
             request_id=request_id,
-            parent_event=parent,
+            parent_message=parent,
             assistant_message=True,
             content="Answer",
         ),
     )
 
     assert child.id is not None
-    assert child.parent_event_id == parent.id
+    assert child.parent_message_id == parent.id
     assert child.request_id == request_id
     assert child.role == MessageRoleEnum.ASSISTANT
 
 
 @pytest.mark.asyncio
 async def test_create_persists_metadata(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
@@ -119,32 +119,32 @@ async def test_create_persists_metadata(
         "model": "llama",
     }
 
-    event = ConversationEventFactory.build(
+    event = MessageFactory.build(
         conversation=conversation,
         request_id=uuid4(),
         user_message=True,
         content="Hello",
-        event_metadata=metadata,
+        message_metadata=metadata,
     )
 
-    created = await conversation_event_repository.create(
+    created = await message_repository.create(
         event,
     )
 
-    assert created.event_metadata == metadata
+    assert created.message_metadata == metadata
 
 
 @pytest.mark.asyncio
 async def test_get_returns_existing_event(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
     It should retrieve an existing event.
     """
 
-    event = await conversation_event_repository.create(
-        ConversationEventFactory.build(
+    event = await message_repository.create(
+        MessageFactory.build(
             conversation=conversation,
             request_id=uuid4(),
             user_message=True,
@@ -152,9 +152,9 @@ async def test_get_returns_existing_event(
         ),
     )
 
-    found = await conversation_event_repository.get(
+    found = await message_repository.get(
         conversation_id=conversation.id,
-        event_id=event.id,
+        message_id=event.id,
     )
 
     assert found is not None
@@ -164,16 +164,16 @@ async def test_get_returns_existing_event(
 
 @pytest.mark.asyncio
 async def test_get_returns_none_for_unknown_event(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
     It should return None for an unknown event.
     """
 
-    found = await conversation_event_repository.get(
+    found = await message_repository.get(
         conversation_id=conversation.id,
-        event_id=unknown_conversation_event_id(),
+        message_id=unknown_message_id(),
     )
 
     assert found is None
@@ -181,7 +181,7 @@ async def test_get_returns_none_for_unknown_event(
 
 @pytest.mark.asyncio
 async def test_list_returns_all_events(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
@@ -190,8 +190,8 @@ async def test_list_returns_all_events(
 
     request_id = uuid4()
 
-    await conversation_event_repository.create(
-        ConversationEventFactory.build(
+    await message_repository.create(
+        MessageFactory.build(
             conversation=conversation,
             request_id=request_id,
             user_message=True,
@@ -199,8 +199,8 @@ async def test_list_returns_all_events(
         ),
     )
 
-    await conversation_event_repository.create(
-        ConversationEventFactory.build(
+    await message_repository.create(
+        MessageFactory.build(
             conversation=conversation,
             request_id=request_id,
             assistant_message=True,
@@ -208,7 +208,7 @@ async def test_list_returns_all_events(
         ),
     )
 
-    events = await conversation_event_repository.list(
+    events = await message_repository.list(
         conversation_id=conversation.id,
     )
 
@@ -219,7 +219,7 @@ async def test_list_returns_all_events(
 
 @pytest.mark.asyncio
 async def test_list_orders_by_created_at(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
@@ -228,8 +228,8 @@ async def test_list_orders_by_created_at(
 
     request_id = uuid4()
 
-    first = await conversation_event_repository.create(
-        ConversationEventFactory.build(
+    first = await message_repository.create(
+        MessageFactory.build(
             conversation=conversation,
             request_id=request_id,
             user_message=True,
@@ -237,8 +237,8 @@ async def test_list_orders_by_created_at(
         ),
     )
 
-    second = await conversation_event_repository.create(
-        ConversationEventFactory.build(
+    second = await message_repository.create(
+        MessageFactory.build(
             conversation=conversation,
             request_id=request_id,
             assistant_message=True,
@@ -246,7 +246,7 @@ async def test_list_orders_by_created_at(
         ),
     )
 
-    events = await conversation_event_repository.list(
+    events = await message_repository.list(
         conversation_id=conversation.id,
     )
 
@@ -257,7 +257,7 @@ async def test_list_orders_by_created_at(
 
 @pytest.mark.asyncio
 async def test_list_respects_limit(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
@@ -265,8 +265,8 @@ async def test_list_respects_limit(
     """
 
     for index in range(5):
-        await conversation_event_repository.create(
-            ConversationEventFactory.build(
+        await message_repository.create(
+            MessageFactory.build(
                 conversation=conversation,
                 request_id=uuid4(),
                 user_message=True,
@@ -274,7 +274,7 @@ async def test_list_respects_limit(
             ),
         )
 
-    events = await conversation_event_repository.list(
+    events = await message_repository.list(
         conversation_id=conversation.id,
         limit=2,
     )
@@ -286,7 +286,7 @@ async def test_list_respects_limit(
 
 @pytest.mark.asyncio
 async def test_list_returns_recent_events_in_chronological_order(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
@@ -294,8 +294,8 @@ async def test_list_returns_recent_events_in_chronological_order(
     """
 
     for index in range(5):
-        await conversation_event_repository.create(
-            ConversationEventFactory.build(
+        await message_repository.create(
+            MessageFactory.build(
                 conversation=conversation,
                 request_id=uuid4(),
                 user_message=True,
@@ -303,7 +303,7 @@ async def test_list_returns_recent_events_in_chronological_order(
             ),
         )
 
-    events = await conversation_event_repository.list(
+    events = await message_repository.list(
         conversation_id=conversation.id,
         limit=3,
     )
@@ -316,7 +316,7 @@ async def test_list_returns_recent_events_in_chronological_order(
 
 @pytest.mark.asyncio
 async def test_list_page_returns_a_page_oldest_first_with_the_total(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
@@ -324,8 +324,8 @@ async def test_list_page_returns_a_page_oldest_first_with_the_total(
     """
 
     for index in range(5):
-        await conversation_event_repository.create(
-            ConversationEventFactory.build(
+        await message_repository.create(
+            MessageFactory.build(
                 conversation=conversation,
                 request_id=uuid4(),
                 user_message=True,
@@ -333,7 +333,7 @@ async def test_list_page_returns_a_page_oldest_first_with_the_total(
             ),
         )
 
-    events, total = await conversation_event_repository.list_page(
+    events, total = await message_repository.list_page(
         conversation_id=conversation.id,
         offset=1,
         limit=2,
@@ -345,7 +345,7 @@ async def test_list_page_returns_a_page_oldest_first_with_the_total(
 
 @pytest.mark.asyncio
 async def test_list_page_breaks_created_at_ties_by_id(
-    conversation_event_repository,
+    message_repository,
     conversation,
 ) -> None:
     """
@@ -356,8 +356,8 @@ async def test_list_page_breaks_created_at_ties_by_id(
     created_at = datetime(2026, 1, 1, tzinfo=UTC)
 
     for index in range(4):
-        await conversation_event_repository.create(
-            ConversationEventFactory.build(
+        await message_repository.create(
+            MessageFactory.build(
                 conversation=conversation,
                 request_id=uuid4(),
                 user_message=True,
@@ -366,12 +366,12 @@ async def test_list_page_breaks_created_at_ties_by_id(
             ),
         )
 
-    first, _ = await conversation_event_repository.list_page(
+    first, _ = await message_repository.list_page(
         conversation_id=conversation.id,
         offset=0,
         limit=2,
     )
-    second, _ = await conversation_event_repository.list_page(
+    second, _ = await message_repository.list_page(
         conversation_id=conversation.id,
         offset=2,
         limit=2,
@@ -385,7 +385,7 @@ async def test_list_page_breaks_created_at_ties_by_id(
 
 @pytest.mark.asyncio
 async def test_list_page_only_returns_the_conversations_own_events(
-    conversation_event_repository,
+    message_repository,
     conversation_repository,
     conversation,
 ) -> None:
@@ -399,8 +399,8 @@ async def test_list_page_only_returns_the_conversations_own_events(
         ),
     )
 
-    await conversation_event_repository.create(
-        ConversationEventFactory.build(
+    await message_repository.create(
+        MessageFactory.build(
             conversation=conversation,
             request_id=uuid4(),
             user_message=True,
@@ -408,8 +408,8 @@ async def test_list_page_only_returns_the_conversations_own_events(
         ),
     )
 
-    await conversation_event_repository.create(
-        ConversationEventFactory.build(
+    await message_repository.create(
+        MessageFactory.build(
             conversation=other,
             request_id=uuid4(),
             user_message=True,
@@ -417,7 +417,7 @@ async def test_list_page_only_returns_the_conversations_own_events(
         ),
     )
 
-    events, total = await conversation_event_repository.list_page(
+    events, total = await message_repository.list_page(
         conversation_id=conversation.id,
         offset=0,
         limit=20,
