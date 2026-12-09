@@ -38,11 +38,11 @@ First run builds the image locally (a few minutes) — this will switch to a fas
 | **1 — `setup.sh`** (Quick Start above) | Auto-generates secrets, prompts only for `GROQ_API_KEY`, waits for a real health check                                                                    | Just want it running                                           |
 | **2 — Manual configuration**           | `cp services/backend/env.example services/backend/.env`, fill in every value yourself, then start the stacks with `./setup.sh --install` (compose files live under `docker/`) | Full control over configuration, or scripting your own install |
 
-Developer setup (running from source, tests) or a cloud deploy (Terraform/AWS SAM)? See [`docs/server/`](docs/server/).
+Developer setup (running from source, tests) or a cloud deploy (Terraform/AWS SAM)? See [`docs/guides/development.md`](docs/guides/development.md).
 
 ## Architecture
 
-Under the hood, a multi-agent system plans, researches, and reasons before answering, with a privacy and safety review stage (harmful-content check, PII redaction) on generated responses; a response the review can't clear, including when the safety check itself can't complete, is regenerated once and otherwise replaced with a fixed refusal. Full technical breakdown: [`docs/server/architecture/overview.md`](docs/server/architecture/overview.md); per-component workflows live in `services/backend/src/agentic/*/README.md` and `packages/rag/README.md`.
+Under the hood, a multi-agent system plans, researches, and reasons before answering, with a privacy and safety review stage (harmful-content check, PII redaction) on generated responses; a response the review can't clear, including when the safety check itself can't complete, is regenerated once and otherwise replaced with a fixed refusal. Full technical breakdown: [`docs/architecture/overview.md`](docs/architecture/overview.md); per-component workflows live in `services/backend/src/agentic/*/README.md` and `packages/rag/README.md`.
 
 ## Repository Map
 
@@ -61,9 +61,7 @@ juris-ai/
 │   ├── development/    # Ollama (local LLM), SearXNG, MCP stacks
 │   ├── observability/  # OTel collector, Prometheus, Tempo, Grafana
 │   └── clients/        # Web client compose overlay + Dockerfile
-├── docs/
-│   ├── server/         # Backend architecture, setup guides, API reference
-│   └── clients/        # Client docs (web API audit, design parity)
+├── docs/               # Project-wide: architecture, guides, runbooks, debug write-ups
 ├── iac/
 │   ├── terraform/      # Multi-cloud IaC (AWS built and parity-tested; GCP/Azure are stubs)
 │   └── cloud/          # AWS SAM/CloudFormation templates (original deploy path)
@@ -74,7 +72,7 @@ juris-ai/
                        # Configuration template: services/backend/env.example
 ```
 
-The web workspace sidebar has New chat, Search, Library, and Projects navigation, an always-visible collapsible Pinned section, and a limited then expandable Chats and tasks history (Yesterday and Previous 7 days headers; today and older items have no label). Only the history list scrolls, and the profile block stays pinned. New chat is lazy: it opens an empty draft and creates a conversation only on the first message. Projects is a single row to `/projects`. Library cards can show a thumbnail when the API provides one; otherwise see [docs/api-requests/library-thumbnails.md](docs/api-requests/library-thumbnails.md). The web client guide is [`clients/web/README.md`](clients/web/README.md).
+The web workspace sidebar has New chat, Search, Library, and Projects navigation, an always-visible collapsible Pinned section, and a limited then expandable Chats and tasks history (Yesterday and Previous 7 days headers; today and older items have no label). Only the history list scrolls, and the profile block stays pinned. New chat is lazy: it opens an empty draft and creates a conversation only on the first message. Projects is a single row to `/projects`. Library cards can show a thumbnail when the API provides one; otherwise see [clients/web/docs/api-requests/library-thumbnails.md](clients/web/docs/api-requests/library-thumbnails.md). The web client guide is [`clients/web/README.md`](clients/web/README.md).
 
 ## Data Processing & Privacy
 
@@ -88,7 +86,7 @@ Describes what the code actually does — not a legal privacy policy. If you dep
 | PII redaction             | Presidio-based, on generated output only; custom `IN_PAN`/`IN_AADHAAR` recognizers                                                                                                                                                                                                                                                                                                                                                      |
 | Local data                | Legal corpus is local public-domain PDFs (`packages/rag/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra                                                                                                                                                                                                                                                              |
 | Retention                 | No automatic deletion — conversations/events persist in Postgres until you remove them                                                                                                                                                                                                                                                                                                                                                  |
-| Cross-conversation memory | Off by default (opt-in). When a user turns it on, short preference/profile facts they state are saved and reused in later conversations, sent to the LLM provider on every request that injects them; turning it off deletes them immediately. Unlike conversation history, saved memories DO expire automatically (sliding retention window). See [`docs/server/architecture/user-memory.md`](docs/server/architecture/user-memory.md) |
+| Cross-conversation memory | Off by default (opt-in). When a user turns it on, short preference/profile facts they state are saved and reused in later conversations, sent to the LLM provider on every request that injects them; turning it off deletes them immediately. Unlike conversation history, saved memories DO expire automatically (sliding retention window). See [`services/backend/docs/user-memory.md`](services/backend/docs/user-memory.md) |
 
 ## Feature configuration
 
@@ -97,7 +95,7 @@ each are supported, and an admin switches them on a running server (Settings
 → System, or the admin settings API), no restart. With nothing configured
 the behaviour is the original one (RAG on, local planner with Groq
 failover). Details, precedence, the behaviour matrix and the runbook:
-[`docs/configuration/features.md`](docs/configuration/features.md).
+[`services/backend/docs/configuration.md`](services/backend/docs/configuration.md).
 
 | Setting | Env bootstrap | Default | Effect |
 | ------- | ------------- | ------- | ------ |

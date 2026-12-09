@@ -1,6 +1,6 @@
 """
 Live messaging suite setup: which MCP servers the app sends through, and
-where delivered messages are counted (docs/messaging-live-test.md).
+where delivered messages are counted (services/backend/docs/testing/messaging-live-test.md).
 
 - Email: MCP_GMAIL_SERVER_URL when set (a real server), else the sandbox
   MCP server (SANDBOX_MCP_URL, default http://localhost:8765/mcp), which
@@ -85,7 +85,7 @@ def _require(url: str, what: str) -> None:
         pytest.fail(
             f"{what} isn't reachable at {url}. Start the sandbox with: docker compose -f "
             "docker/development/docker-compose-messaging-test.yml --profile messaging-test "
-            "up -d --build (see docs/messaging-live-test.md)."
+            "up -d --build (see services/backend/docs/testing/messaging-live-test.md)."
         )
 
 

@@ -123,7 +123,7 @@ sequenceDiagram
 
 Corrective retrieval (`CORRECTIVE_RETRIEVAL_TOP_K = 8`, broader than a
 normal `retriever` call's default `top_k=5`) is not part of the original
-design and does not appear in `docs/server/architecture/overview.md`'s
+design and does not appear in `docs/architecture/overview.md`'s
 diagrams.
 
 ## Rate limiting and token quota

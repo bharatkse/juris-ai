@@ -15,7 +15,7 @@ name: Publish Image
 # carries a signed SPDX SBOM attestation plus Buildx SBOM/provenance, so a
 # promoted release already has all of them.
 #
-# Process doc: docs/release-process.md
+# Process doc: docs/runbooks/release-process.md
 
 on:
   workflow_call:

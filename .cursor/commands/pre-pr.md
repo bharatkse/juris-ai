@@ -26,6 +26,6 @@ Summarize the diff against `.cursor/rules/`:
 - Tools: singleton + ContextVar; `GATED_TOOLS` + `interrupt()` only on sends
 - DB: no `metadata` column; `session_factory()` per op
 - LangChain not introduced on the runtime path
-- Docs that name changed symbols (`docs/server/architecture/api.md`, layer README/CLAUDE)
+- Docs that name changed symbols (`services/backend/docs/api.md`, layer README/CLAUDE)
 
 List test gaps and files that look staged accidentally. Do not `git add` (repo hook blocks it from the agent).

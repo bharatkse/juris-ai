@@ -8,7 +8,7 @@ name: Cut Release
 #
 # The version is whatever promotion would release for develop's HEAD (its
 # release candidate, via .github/scripts/resolve-release.sh), so the PR
-# always matches what merging does. Process doc: docs/release-process.md.
+# always matches what merging does. Process doc: docs/runbooks/release-process.md.
 
 on:
   workflow_dispatch:

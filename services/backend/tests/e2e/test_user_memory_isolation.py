@@ -416,7 +416,7 @@ async def test_deleting_a_user_cascades_to_their_memories(
 
     async with session_factory() as session:
         # conversations.user_id has no ON DELETE CASCADE (documented,
-        # known gap -- see docs/server/architecture/user-memory.md item
+        # known gap -- see services/backend/docs/user-memory.md item
         # 8): a real deletion path must remove conversations first. The
         # `users` fixture gives each user one, so it must go before the
         # user row for this delete to succeed at all.

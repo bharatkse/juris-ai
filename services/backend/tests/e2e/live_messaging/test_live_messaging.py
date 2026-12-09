@@ -1,7 +1,7 @@
 """
 Live messaging: the approved-send path delivers for real, exactly as
 often as the approval flow allows. Run before turning on
-ENABLE_MESSAGING_TOOLS (docs/messaging-live-test.md).
+ENABLE_MESSAGING_TOOLS (services/backend/docs/testing/messaging-live-test.md).
 
 Only the LLM calls are scripted (the planner, the agent's reasoning, the
 answer judge), as in the other HITL e2e tests. The approval API, the

@@ -1,4 +1,4 @@
-# Live messaging test sandbox (docs/messaging-live-test.md).
+# Live messaging test sandbox (services/backend/docs/testing/messaging-live-test.md).
 #
 # Every service is in the `messaging-test` profile, so nothing here starts
 # unless that profile is asked for, and setup.sh never starts this file:

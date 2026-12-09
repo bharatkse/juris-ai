@@ -1,5 +1,5 @@
 # Sandbox messaging MCP server for the live messaging tests
-# (docs/messaging-live-test.md). Test-only; never part of the app image.
+# (services/backend/docs/testing/messaging-live-test.md). Test-only; never part of the app image.
 FROM python:3.11-slim
 
 # Same versions as services/backend/poetry.lock.

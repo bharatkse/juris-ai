@@ -58,7 +58,7 @@ later ones) are masked in API responses, logs and audit rows.
 **Provisional stream** (`chat.provisional_stream`): `/chat/stream` also
 sends progress events and the agent's draft answer, PII-redacted, before the
 answer gate and the harmful-content judge, then a `correction` event if those
-checks change it (event contract: `docs/server/architecture/api.md`). The
+checks change it (event contract: `services/backend/docs/api.md`). The
 draft can be seen briefly before the harmful-content judge has run; a blocked
 draft is withdrawn by a `correction`. Off: only the reviewed answer streams.
 

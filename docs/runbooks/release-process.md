@@ -8,16 +8,16 @@ digest, same signature, same SBOM).
 
 Everything runs in GitHub Actions; nobody pushes images or tags by hand.
 
-- Workflow: [`.github/workflows/ci-server.yml`](../.github/workflows/ci-server.yml)
-- The only image build: [`.github/workflows/publish-image.yaml`](../.github/workflows/publish-image.yaml)
-- Scripts it runs (all runnable locally): [`.github/scripts/`](../.github/scripts/)
+- Workflow: [`.github/workflows/ci-server.yml`](../../.github/workflows/ci-server.yml)
+- The only image build: [`.github/workflows/publish-image.yaml`](../../.github/workflows/publish-image.yaml)
+- Scripts it runs (all runnable locally): [`.github/scripts/`](../../.github/scripts/)
 - Image: `ghcr.io/bharatkse/juris-ai`
 
 > **Temporarily disabled (JA-100).** Every job below that builds, tags or
 > releases runs only while the repo variable `ENABLE_RELEASE_PIPELINE` is
 > `true`; merges to `develop` and `main` currently publish nothing.
 > Re-enable with `gh variable set ENABLE_RELEASE_PIPELINE --body true`.
-> Details: [docs/server/README.md, "Release pipeline"](server/README.md#release-pipeline).
+> Details: [docs/guides/development.md, "Release pipeline"](../guides/development.md#release-pipeline).
 
 ## At a glance
 
@@ -63,7 +63,7 @@ rc.
 ### Smoke and e2e tests on develop
 
 Merges to `develop` also run `services/backend/tests/smoke` and `services/backend/tests/e2e`
-([`integration-tests.yaml`](../.github/workflows/integration-tests.yaml))
+([`integration-tests.yaml`](../../.github/workflows/integration-tests.yaml))
 against service containers matching the local stack: `pgvector/pgvector:pg16`
 with the restricted app role created by the same SQL as
 `docker/dependencies/init/postgres`, and `redis:7-alpine`. LLM and outbound
@@ -94,7 +94,7 @@ is pending, and its version**:
 
 The rc number is then **one more than the highest existing rc of that
 version**, on every develop build
-([`next-rc.sh`](../.github/scripts/next-rc.sh)). So each develop build of a
+([`next-rc.sh`](../../.github/scripts/next-rc.sh)). So each develop build of a
 pending release is its own candidate, docs-only merges included. For
 example:
 
@@ -112,7 +112,7 @@ candidate.)
 
 Squash-merge titles are what count, so PR titles must follow
 `type(scope): summary`, with one of the types above. The **PR Title** check
-([`pr-title.yaml`](../.github/workflows/pr-title.yaml)) enforces this on
+([`pr-title.yaml`](../../.github/workflows/pr-title.yaml)) enforces this on
 every PR into `develop`, including title edits, so a title semantic-release
 can't read is caught before merge. Moving to 1.0 is a deliberate decision, not
 something a commit triggers. The first release is `v0.1.0`, the version
@@ -154,7 +154,7 @@ section).
 ## 3. Cut the release (manual)
 
 When a candidate is good to ship, run **Actions → Cut Release → Run
-workflow** ([`cut-release.yaml`](../.github/workflows/cut-release.yaml)),
+workflow** ([`cut-release.yaml`](../../.github/workflows/cut-release.yaml)),
 from any branch. It:
 
 1. works out what merging would release for `develop`'s HEAD, using the
@@ -293,7 +293,7 @@ push a "bump version" commit. Instead:
 
 Every build is scanned with Trivy **before** anything is pushed, and every
 release candidate is scanned **again** at promotion, with the same gate
-([`trivy-gate.sh`](../.github/scripts/trivy-gate.sh)):
+([`trivy-gate.sh`](../../.github/scripts/trivy-gate.sh)):
 
 - **Blocks:** HIGH or CRITICAL vulnerabilities that have a fixed version.
 - **Doesn't block:** findings with no upstream fix yet. They're still listed

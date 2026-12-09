@@ -13,7 +13,7 @@ MCP servers, with the same names and inputs, over streamable HTTP:
 
 Delivery is real; only the MCP server differs from production. Not
 imported by the application; it runs as its own process or container
-(docs/messaging-live-test.md).
+(services/backend/docs/testing/messaging-live-test.md).
 
 Run on the host: ``python services/mcp-sandbox-messaging/server.py`` (listens on
 ``SANDBOX_MCP_HOST``:``SANDBOX_MCP_PORT``, default 127.0.0.1:8765, path

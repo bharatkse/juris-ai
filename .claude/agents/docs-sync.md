@@ -15,15 +15,15 @@ nothing. With nothing, use `git diff HEAD` plus untracked files
 (`git ls-files --others --exclude-standard`).
 
 ## Which docs to check
-1. Always: `docs/server/architecture/api.md`,
-   `docs/server/architecture/overview.md`,
+1. Always: `services/backend/docs/api.md`,
+   `docs/architecture/overview.md`,
    `services/backend/src/agentic/orchestration/README.md`,
    `services/backend/src/agentic/README.md`, root `README.md`, root `CLAUDE.md`.
 2. For each changed file, every `CLAUDE.md` and `README.md` in its directory
    and each ancestor directory up to the repo root.
 3. Any other `*.md` that greps up a changed symbol (below).
 
-Skip `docs/architecture-review.md` and `docs/agentic-fix-plan.md` unless the
+Skip `docs/architecture/architecture-review.md` and `docs/plans/agentic-fix-plan.md` unless the
 caller gives you a PR number: backlog docs keep their old statuses until a
 PR number exists. With a PR number, check only whether items this change
 closes are marked closed with `(#<PR>)`.
@@ -46,7 +46,7 @@ closes are marked closed with `(#<PR>)`.
 ## Repo rules to respect when suggesting fixes
 - `overview.md`, `api.md` and `user-memory.md` are tracked and public: never
   suggest adding finding IDs (S1, A5, R3, ...), "known issue" callouts or
-  links to the review there (`docs/server/architecture/CLAUDE.md`).
+  links to the review there (`docs/architecture/CLAUDE.md`).
   `overview.md` is the target design; where code differs, the fix is a
   neutral "current implementation" note, not a rewrite.
 - Every `CLAUDE.md` is gitignored (machine-local). Flag stale ones, but say

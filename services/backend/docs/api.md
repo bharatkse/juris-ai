@@ -370,7 +370,7 @@ Requires a bearer token. Both endpoints take `multipart/form-data`.
   is skipped by design, and the invented-citation check still applies
   (`metadata.answer_basis` is `general_knowledge`, or `tool_evidence` for
   an answer built from uploads or tool results). See
-  [`docs/configuration/features.md`](../../configuration/features.md).
+  [`services/backend/docs/configuration.md`](configuration.md).
 - **Failed turns:** a turn that ends without an answer (a provider error
   or limit, a timeout, a step limit) gets a sentence naming the cause
   instead of a generic failure, and is stored with
@@ -489,7 +489,7 @@ data: {"content":"","is_final":true,"metadata":{"status":"complete", ...}}
 Durable, per-user facts (preferences, professional-profile details) that
 persist across conversations. Off by default; every route acts only on
 the authenticated caller's own memories. See
-[`docs/server/architecture/user-memory.md`](user-memory.md) for the
+[`services/backend/docs/user-memory.md`](user-memory.md) for the
 full design, consent, and retention model.
 
 |  Method  | Endpoint               | Description                        |
@@ -703,7 +703,7 @@ secrets.
 Runtime settings (`system_settings`), changed without a restart. Admin
 only: the caller's role must grant `manage_settings` (`403` otherwise,
 `401` without a token). Keys, types, precedence and behaviour:
-[`docs/configuration/features.md`](../../configuration/features.md).
+[`services/backend/docs/configuration.md`](configuration.md).
 
 |  Method  | Endpoint                               | Description |
 | :------: | -------------------------------------- | ----------- |

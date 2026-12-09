@@ -265,13 +265,13 @@ CLAUDE.md
 git-commit.sh
 
 # Local-only review notes (not for the repo)
-/docs/architecture-review.md
-/docs/agentic-fix-plan.md
-/docs/phase-3-report.md
-/docs/phase-4-report.md
-/docs/messages-design.md
-/docs/rename-messages-plan.md
-/docs/roadmap.md
+/docs/architecture/architecture-review.md
+/docs/plans/agentic-fix-plan.md
+/docs/reports/phase-3-report.md
+/docs/reports/phase-4-report.md
+/docs/design/messages-design.md
+/docs/plans/rename-messages-plan.md
+/docs/plans/roadmap.md
 
 .logs/
 

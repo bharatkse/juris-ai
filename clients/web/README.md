@@ -95,19 +95,19 @@ Work, settings, and profile menus are typed in `src/config/navigation.ts`. Rows 
 
 | Feature                     | Default | HTTP today                     | Contract                                                                              |
 | --------------------------- | ------- | ------------------------------ | ------------------------------------------------------------------------------------- |
-| Memory                      | `http`  | settings + list + get + delete | [docs/api-requests/memory.md](../../docs/api-requests/memory.md) (POST/PATCH missing) |
-| Projects                    | `local` | none                           | [docs/api-requests/projects.md](../../docs/api-requests/projects.md)                  |
-| Pins                        | `local` | none                           | [docs/api-requests/pins.md](../../docs/api-requests/pins.md)                          |
-| Library                     | `local` | none                           | [docs/api-requests/documents.md](../../docs/api-requests/documents.md); thumbnails and file bytes: [docs/api-requests/library-thumbnails.md](../../docs/api-requests/library-thumbnails.md) |
-| Preferences / notifications | `local` | none                           | [docs/api-requests/preferences.md](../../docs/api-requests/preferences.md)            |
+| Memory                      | `http`  | settings + list + get + delete | [docs/api-requests/memory.md](docs/api-requests/memory.md) (POST/PATCH missing) |
+| Projects                    | `local` | none                           | [docs/api-requests/projects.md](docs/api-requests/projects.md)                  |
+| Pins                        | `local` | none                           | [docs/api-requests/pins.md](docs/api-requests/pins.md)                          |
+| Library                     | `local` | none                           | [docs/api-requests/documents.md](docs/api-requests/documents.md); thumbnails and file bytes: [docs/api-requests/library-thumbnails.md](docs/api-requests/library-thumbnails.md) |
+| Preferences / notifications | `local` | none                           | [docs/api-requests/preferences.md](docs/api-requests/preferences.md)            |
 | Conversation titles         | `local` | no PATCH route                 | same                                                                                  |
 | Integrations / API keys     | `local` | none                           | same                                                                                  |
 
-Local-backed screens show “Saved on this device”. Proposed OpenAPI-style shapes are in `docs/api-requests/`. Design-parity notes: [docs/clients/web/design-parity.md](../../docs/clients/web/design-parity.md).
+Local-backed screens show “Saved on this device”. Proposed OpenAPI-style shapes are in [`docs/api-requests/`](docs/api-requests/). Design-parity notes: [docs/design-parity.md](docs/design-parity.md).
 
 A hook blocks edits to `clients/web/.env.example`; copy the `NEXT_PUBLIC_FEATURE_*` table above into `.env.local` and pass the same names as Docker **build args**.
 
-Audit vs FastAPI: [`docs/clients/web/api-audit.md`](../../docs/clients/web/api-audit.md).
+Audit vs FastAPI: [`clients/web/docs/api-audit.md`](docs/api-audit.md).
 
 ## Docker
 
@@ -153,7 +153,7 @@ docker/clients/
     ├── Dockerfile
     └── Dockerfile.dockerignore
 
-docs/clients/web/design/     # Figma plugin, tokens, screen manifest
+docs/                        # Client docs: API audit, API requests, design (Figma plugin, tokens)
 ```
 
 Unit tests stay colocated as `src/**/*.test.ts` (Vitest `include`). There is
@@ -184,7 +184,7 @@ TypeScript writes to `.next/cache/tsconfig.tsbuildinfo`.
 
 Modes: **light** and **dark** only (default **light**). `next-themes` sets `class` on `<html>` (`attribute="class"`, `enableSystem={false}`, `disableTransitionOnChange`, storage key `juris-theme`). A blocking script in `src/features/theme/theme-script.tsx` applies the stored value before paint. Stored `system` or unknown values migrate to the env default.
 
-The light page canvas is **pure white** (`--background: 0 0% 100%` / `#FFFFFF`). Semantic tokens live in `src/config/theme.ts` and `src/styles/theme.css`. Tailwind maps them in `tailwind.config.ts` (`darkMode: "class"`). Components use `bg-background`, `bg-hover`, `bg-sidebar` — not hex or `bg-white`. Token table: [`docs/clients/web/design/runtime-tokens.md`](../../docs/clients/web/design/runtime-tokens.md).
+The light page canvas is **pure white** (`--background: 0 0% 100%` / `#FFFFFF`). Semantic tokens live in `src/config/theme.ts` and `src/styles/theme.css`. Tailwind maps them in `tailwind.config.ts` (`darkMode: "class"`). Components use `bg-background`, `bg-hover`, `bg-sidebar` — not hex or `bg-white`. Token table: [`clients/web/docs/design/runtime-tokens.md`](docs/design/runtime-tokens.md).
 
 ### Change the default
 

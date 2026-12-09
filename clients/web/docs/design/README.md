@@ -10,7 +10,7 @@ Use Figma Desktop:
 
 1. Create a dedicated empty Figma Design file.
 2. Choose **Plugins → Development → Import plugin from manifest…**.
-3. Select `docs/clients/web/design/figma-plugin/manifest.json`.
+3. Select `clients/web/docs/design/figma-plugin/manifest.json`.
 4. Run **Juris AI Web v1 Generator** from the Development plugins menu.
 5. Confirm the file contains the seven pages listed in
    `screen-manifest.json`.
@@ -23,7 +23,7 @@ text styles.
 
 1. Install/open the Tokens Studio plugin in the generated Figma file.
 2. In Tokens Studio, choose **Import → JSON**.
-3. Select `docs/clients/web/design/tokens.json`.
+3. Select `clients/web/docs/design/tokens.json`.
 4. Enable DTCG (`$type`/`$value`) parsing if prompted.
 5. Import as local tokens. Preserve aliases such as
    `{color.primitive.paper.50}` rather than resolving them to duplicate values.

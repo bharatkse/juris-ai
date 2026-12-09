@@ -343,7 +343,7 @@ exclude_lines = [
 # by the release job in .github/workflows/ci-server.yml, which runs it
 # with --no-commit/--no-tag/--no-push: main needs signed commits, so the
 # workflow creates the tag + GitHub Release itself and syncs the version
-# and CHANGELOG.md back to develop via a PR. See docs/release-process.md.
+# and CHANGELOG.md back to develop via a PR. See docs/runbooks/release-process.md.
 # -------------------------------------------------
 [tool.semantic_release]
 version_toml = ["pyproject.toml:project.version"]
