@@ -12,7 +12,7 @@ import {
   archiveConversation,
   createConversation,
   getConversation,
-  listConversationEvents,
+  listConversationMessages,
   listConversations,
   setConversationMemoryDisabled,
 } from "@/features/conversations/api";
@@ -20,7 +20,7 @@ import type {
   Conversation,
   ConversationAnswerCache,
   ConversationApprovalCache,
-  ConversationEvent,
+  Message,
   Paginated,
 } from "@/types/api";
 
@@ -56,9 +56,9 @@ export function filterConversations(
   );
 }
 
-export function flattenConversationEvents(
-  data?: InfiniteData<Paginated<ConversationEvent>, unknown>,
-): ConversationEvent[] {
+export function flattenConversationMessages(
+  data?: InfiniteData<Paginated<Message>, unknown>,
+): Message[] {
   return (
     data?.pages
       .flatMap((page) => page.items)
@@ -70,11 +70,11 @@ export function flattenConversationEvents(
   );
 }
 
-export function mergeConversationEvents(
-  history: readonly ConversationEvent[],
-  recent: readonly ConversationEvent[],
-): ConversationEvent[] {
-  const byId = new Map<string, ConversationEvent>();
+export function mergeConversationMessages(
+  history: readonly Message[],
+  recent: readonly Message[],
+): Message[] {
+  const byId = new Map<string, Message>();
   for (const event of [...recent, ...history]) {
     byId.set(event.id, event);
   }
@@ -218,18 +218,23 @@ async function loadHistoryPage(
   id: string,
   page: HistoryPageParam,
   signal?: AbortSignal,
-): Promise<Paginated<ConversationEvent>> {
+): Promise<Paginated<Message>> {
   if (page.offset >= 0) {
-    return listConversationEvents(id, page.offset, page.limit, signal);
+    return listConversationMessages(id, page.offset, page.limit, signal);
   }
 
-  const first = await listConversationEvents(id, 0, HISTORY_PAGE_SIZE, signal);
+  const first = await listConversationMessages(
+    id,
+    0,
+    HISTORY_PAGE_SIZE,
+    signal,
+  );
   if (!first.pagination.has_more) {
     return first;
   }
 
   const latestOffset = Math.max(0, first.pagination.total - HISTORY_PAGE_SIZE);
-  return listConversationEvents(id, latestOffset, HISTORY_PAGE_SIZE, signal);
+  return listConversationMessages(id, latestOffset, HISTORY_PAGE_SIZE, signal);
 }
 
 export function useConversationHistory(id: string) {

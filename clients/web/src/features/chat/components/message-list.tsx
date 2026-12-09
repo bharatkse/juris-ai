@@ -24,7 +24,7 @@ import type {
   ApprovalMetadata,
   AssistantAnswerDetails,
   Citation,
-  ConversationEvent,
+  Message,
   Source,
 } from "@/types/api";
 import { cn } from "@/lib/utils";
@@ -251,7 +251,7 @@ function UserMessage({
 }
 
 function AssistantMessage({
-  event,
+  message,
   details,
   selectedCitation,
   approval,
@@ -261,14 +261,14 @@ function AssistantMessage({
   onApprovalDecision,
   onApprovalResume,
 }: {
-  event: ConversationEvent;
+  message: Message;
   details?: AssistantAnswerDetails;
   selectedCitation?: number;
   approval?: ApprovalMetadata | null;
   approvalPending: boolean;
   approvalError?: string | null;
   onOpenCitations: (
-    eventId: string,
+    messageId: string,
     citations: Citation[],
     sources: Source[],
     index: number,
@@ -287,12 +287,12 @@ function AssistantMessage({
   // citations panel is hidden (GET /capabilities), not shown empty.
   const capabilities = useCapabilities();
   const citations = ragAvailable(capabilities.data)
-    ? (details?.citations ?? event.metadata.citations ?? [])
+    ? (details?.citations ?? message.metadata.citations ?? [])
     : [];
-  const sources = details?.sources ?? event.metadata.sources ?? [];
-  const usage = details?.usage ?? event.metadata.usage;
-  const agents = event.metadata.agents ?? [];
-  const eventApproval = approval ?? event.metadata.approval;
+  const sources = details?.sources ?? message.metadata.sources ?? [];
+  const usage = details?.usage ?? message.metadata.usage;
+  const agents = message.metadata.agents ?? [];
+  const messageApproval = approval ?? message.metadata.approval;
 
   return (
     <div className="group w-full">
@@ -300,7 +300,7 @@ function AssistantMessage({
         className="w-full text-chat-assistant-foreground"
         aria-label="Juris AI response"
       >
-        <AssistantMarkdown content={event.content} />
+        <AssistantMarkdown content={message.content} />
         {citations.length ? (
           <div className="mt-5 border-t border-border pt-4">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -314,7 +314,7 @@ function AssistantMessage({
                   title={citation.title}
                   selected={selectedCitation === index}
                   onClick={() =>
-                    onOpenCitations(event.id, citations, sources, index)
+                    onOpenCitations(message.id, citations, sources, index)
                   }
                 />
               ))}
@@ -326,22 +326,23 @@ function AssistantMessage({
             variant="outline"
             size="sm"
             className="mt-5"
-            onClick={() => onOpenCitations(event.id, [], sources, 0)}
+            onClick={() => onOpenCitations(message.id, [], sources, 0)}
           >
             View {sources.length} source{sources.length === 1 ? "" : "s"}
           </Button>
         ) : null}
-        {eventApproval ? (
+        {messageApproval ? (
           <ApprovalCard
-            approval={eventApproval}
+            approval={messageApproval}
             pending={approvalPending}
             error={approvalError}
             onDecision={(decision, options) =>
-              onApprovalDecision(eventApproval.approval_id, decision, options)
+              onApprovalDecision(messageApproval.approval_id, decision, options)
             }
             onResume={
               onApprovalResume
-                ? (force) => onApprovalResume(eventApproval.approval_id, force)
+                ? (force) =>
+                    onApprovalResume(messageApproval.approval_id, force)
                 : undefined
             }
           />
@@ -357,14 +358,14 @@ function AssistantMessage({
               : ""}
           </p>
         ) : null}
-        <CopyButton text={event.content} />
+        <CopyButton text={message.content} />
       </article>
     </div>
   );
 }
 
-function OperationalMessage({ event }: { event: ConversationEvent }) {
-  const tool = event.role === "tool";
+function OperationalMessage({ message }: { message: Message }) {
+  const tool = message.role === "tool";
   const Icon = TerminalSquare;
   return (
     <div className="mx-auto flex max-w-2xl items-start gap-2 rounded-md border border-border bg-background px-3 py-2 text-xs leading-5 text-muted-foreground">
@@ -376,14 +377,14 @@ function OperationalMessage({ event }: { event: ConversationEvent }) {
         <span className="mr-2 font-semibold uppercase tracking-[0.06em]">
           {tool ? "Tool" : "System"}
         </span>
-        <span className="whitespace-pre-wrap">{event.content}</span>
+        <span className="whitespace-pre-wrap">{message.content}</span>
       </div>
     </div>
   );
 }
 
 export function MessageList({
-  events,
+  messages,
   pending,
   streamProgress,
   answerDetails,
@@ -399,20 +400,20 @@ export function MessageList({
   onApprovalDecision,
   onApprovalResume,
 }: {
-  events: ConversationEvent[];
+  messages: Message[];
   pending?: PendingUserMessage;
   streamProgress?: ChatStreamProgress | null;
   answerDetails: Record<string, AssistantAnswerDetails>;
   approvalStates: Record<string, ApprovalMetadata>;
   approvalPendingId?: string;
   approvalError?: { approvalId: string; message: string } | null;
-  selectedCitation?: { eventId: string; index: number };
+  selectedCitation?: { messageId: string; index: number };
   userFiles: Record<string, File[]>;
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => Promise<unknown> | void;
   onOpenCitations: (
-    eventId: string,
+    messageId: string,
     citations: Citation[],
     sources: Source[],
     index: number,
@@ -431,15 +432,15 @@ export function MessageList({
   const endRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const [showJump, setShowJump] = useState(false);
-  const lastEventId = events.at(-1)?.id;
+  const lastMessageId = messages.at(-1)?.id;
   const hasPendingMessage = Boolean(pending);
-  const virtualized = shouldVirtualizeMessages(events.length);
+  const virtualized = shouldVirtualizeMessages(messages.length);
   const virtualizer = useVirtualizer({
-    count: events.length,
+    count: messages.length,
     getScrollElement: () => scrollRef.current,
-    getItemKey: (index) => events[index]?.id ?? index,
+    getItemKey: (index) => messages[index]?.id ?? index,
     estimateSize: (index) => {
-      const role = events[index]?.role;
+      const role = messages[index]?.role;
       return role === "assistant" ? 260 : role === "user" ? 140 : 90;
     },
     overscan: 8,
@@ -449,7 +450,7 @@ export function MessageList({
   useEffect(() => {
     if (!stickToBottom.current) return;
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [lastEventId, hasPendingMessage, streamProgress?.draftContent.length]);
+  }, [lastMessageId, hasPendingMessage, streamProgress?.draftContent.length]);
 
   async function loadMore() {
     const element = scrollRef.current;
@@ -464,35 +465,35 @@ export function MessageList({
     });
   }
 
-  function messageFor(event: ConversationEvent) {
-    if (event.role === "user") {
+  function messageFor(message: Message) {
+    if (message.role === "user") {
       return (
-        <UserMessage content={event.content} files={userFiles[event.id]} />
+        <UserMessage content={message.content} files={userFiles[message.id]} />
       );
     }
-    if (event.role !== "assistant") {
-      return <OperationalMessage event={event} />;
+    if (message.role !== "assistant") {
+      return <OperationalMessage message={message} />;
     }
     return (
       <AssistantMessage
-        event={event}
-        details={answerDetails[event.id]}
+        message={message}
+        details={answerDetails[message.id]}
         selectedCitation={
-          selectedCitation?.eventId === event.id
+          selectedCitation?.messageId === message.id
             ? selectedCitation.index
             : undefined
         }
         approval={
-          event.metadata.approval
-            ? approvalStates[event.metadata.approval.approval_id]
+          message.metadata.approval
+            ? approvalStates[message.metadata.approval.approval_id]
             : undefined
         }
         approvalPending={
-          approvalPendingId === event.metadata.approval?.approval_id
+          approvalPendingId === message.metadata.approval?.approval_id
         }
         approvalError={
           approvalError &&
-          approvalError.approvalId === event.metadata.approval?.approval_id
+          approvalError.approvalId === message.metadata.approval?.approval_id
             ? approvalError.message
             : null
         }
@@ -538,7 +539,7 @@ export function MessageList({
           </Button>
         ) : null}
 
-        {!events.length && !pending ? (
+        {!messages.length && !pending ? (
           <div className="m-auto max-w-md py-16 text-center">
             <h2 className="text-lg font-semibold">Ask the first question</h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
@@ -562,14 +563,14 @@ export function MessageList({
                     className="absolute left-0 top-0 w-full pb-6"
                     style={{ transform: `translateY(${row.start}px)` }}
                   >
-                    {messageFor(events[row.index])}
+                    {messageFor(messages[row.index])}
                   </div>
                 ))}
               </div>
             ) : (
               <div className="mt-auto space-y-6" data-virtualized="false">
-                {events.map((event) => (
-                  <div key={event.id}>{messageFor(event)}</div>
+                {messages.map((message) => (
+                  <div key={message.id}>{messageFor(message)}</div>
                 ))}
               </div>
             )}

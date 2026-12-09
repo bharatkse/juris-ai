@@ -424,12 +424,18 @@ export interface components {
             uri?: string | null;
             type?: string | null;
         };
-        ConversationMessageResponse: {
+        MessageResponse: {
             id: string;
             conversation_id: string;
-            parent_event_id?: string | null;
+            parent_message_id?: string | null;
             /** @enum {string} */
             role: "user" | "assistant" | "system" | "tool";
+            /**
+             * @default complete
+             * @enum {string}
+             */
+            status: "streaming" | "complete" | "failed" | "cancelled";
+            error_code?: string | null;
             content: string;
             metadata?: {
                 [key: string]: unknown;
@@ -464,8 +470,8 @@ export interface components {
         ChatResponse: {
             conversation_id: string;
             response: components["schemas"]["AIResponse"];
-            user_event: components["schemas"]["ConversationMessageResponse"];
-            assistant_event: components["schemas"]["ConversationMessageResponse"];
+            user_message: components["schemas"]["MessageResponse"];
+            assistant_message: components["schemas"]["MessageResponse"];
         };
         MemorySettingsResponse: {
             enabled: boolean;
@@ -535,7 +541,7 @@ export interface components {
         ConversationMessageListEnvelope: {
             success?: boolean;
             data?: {
-                items?: components["schemas"]["ConversationMessageResponse"][];
+                items?: components["schemas"]["MessageResponse"][];
                 pagination?: components["schemas"]["Pagination"];
             };
         };
@@ -685,7 +691,7 @@ export interface components {
             [key: string]: unknown;
         };
         /**
-         * @description `complete` event, sent once the assistant event is committed. Its
+         * @description `complete` event, sent once the assistant message is saved. Its
          *     ``content`` is empty when the answer was streamed (slices, or a draft
          *     plus any correction), else the whole text (a refusal or fallback).
          */
@@ -713,9 +719,19 @@ export interface components {
             } | null;
             /** @description conv identifier. */
             conversation_id: string;
-            /** @description evnt identifier. */
+            /** @description Message identifier: msg_..., or evnt_... for a message created before the rename. */
+            user_message_id: string;
+            /** @description Message identifier: msg_..., or evnt_... for a message created before the rename. */
+            assistant_message_id: string;
+            /**
+             * @deprecated
+             * @description Deprecated: use `user_message_id`.
+             */
             user_event_id: string;
-            /** @description evnt identifier. */
+            /**
+             * @deprecated
+             * @description Deprecated: use `assistant_message_id`.
+             */
             assistant_event_id: string;
         } & {
             [key: string]: unknown;
