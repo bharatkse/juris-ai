@@ -131,7 +131,7 @@ async def test_the_redacted_draft_streams_first_and_stands_when_the_checks_agree
 
     complete = events[-1][1]
     assert complete["content"] == ""
-    assert complete["metadata"]["assistant_event_id"] == str(assistant.id)
+    assert complete["metadata"]["assistant_message_id"] == str(assistant.id)
     assert complete["metadata"]["conversation_id"] == conversation_id
 
 

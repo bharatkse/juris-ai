@@ -17,6 +17,7 @@ from api.schemas.chat import (
     ChatStreamResponse,
     ConversationEventResponse,
 )
+from api.schemas.message import MessageResponse
 from core.enums import MessageRoleEnum
 from tests.builders.api.schemas import build_chat_request
 from tests.unit.factories.message import MessageFactory
@@ -263,9 +264,18 @@ def test_chat_response_accepts_valid_response() -> None:
 
     conversation_id = unknown_conversation_id()
 
+    user_message = MessageResponse.from_message(
+        MessageFactory.build(role=MessageRoleEnum.USER),
+    )
+    assistant_message = MessageResponse.from_message(
+        MessageFactory.build(role=MessageRoleEnum.ASSISTANT),
+    )
+
     response = ChatResponse(
         conversation_id=conversation_id,
         response=ai_response,
+        user_message=user_message,
+        assistant_message=assistant_message,
         user_event=user_event,
         assistant_event=assistant_event,
     )

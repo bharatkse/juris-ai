@@ -25,6 +25,7 @@ from api.schemas.chat import (
     ChatStreamResponse,
     ConversationEventResponse,
 )
+from api.schemas.message import MessageResponse
 from api.utilities.api_response import ApiResponse
 from api.utilities.streaming import encode_sse_event
 from application.services.chat import ChatService
@@ -85,12 +86,17 @@ async def chat(
         # metadata=result.response.metadata,
     )
 
+    # ChatService always saves the assistant message on this path.
+    assert result.assistant_message is not None
+
     return ApiResponse(
         success=True,
         status_code=status.HTTP_200_OK,
         data=ChatResponse(
             conversation_id=result.conversation.id,
             response=response,
+            user_message=MessageResponse.from_message(result.user_message),
+            assistant_message=MessageResponse.from_message(result.assistant_message),
             user_event=ConversationEventResponse.model_validate(
                 result.user_message,
                 from_attributes=True,

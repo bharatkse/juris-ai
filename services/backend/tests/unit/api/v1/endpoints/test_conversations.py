@@ -14,7 +14,7 @@ from fastapi.routing import APIRoute
 
 from api.dependencies.auth import get_current_user
 from api.dependencies.conversation import get_conversation_service
-from api.schemas.conversation import ConversationMessageResponse
+from api.schemas.message import MessageResponse
 from api.utilities.api_response import ApiResponse
 from api.v1.endpoints.conversations import (
     archive_conversation,
@@ -238,12 +238,12 @@ def _message_services(
     service = MagicMock()
     service.get_or_raise = get_or_raise or AsyncMock()
 
-    event_service = MagicMock()
-    event_service.list_page = AsyncMock(
+    message_service = MagicMock()
+    message_service.list_page = AsyncMock(
         return_value=(events or [], total),
     )
 
-    return service, event_service
+    return service, message_service
 
 
 @pytest.mark.asyncio
@@ -273,7 +273,7 @@ async def test_list_conversation_messages_checks_ownership_then_lists() -> None:
         created_at=datetime(2026, 1, 1, 0, 1, tzinfo=UTC),
     )
 
-    service, event_service = _message_services(
+    service, message_service = _message_services(
         events=[user_event, resumed_event],
         total=3,
     )
@@ -284,14 +284,14 @@ async def test_list_conversation_messages_checks_ownership_then_lists() -> None:
         limit=2,
         current_user=current_user,
         service=service,
-        event_service=event_service,
+        message_service=message_service,
     )
 
     service.get_or_raise.assert_awaited_once_with(
         conversation_id=conversation.id,
         user_id=current_user.id,
     )
-    event_service.list_page.assert_awaited_once_with(
+    message_service.list_page.assert_awaited_once_with(
         conversation_id=conversation.id,
         offset=0,
         limit=2,
@@ -311,8 +311,10 @@ async def test_list_conversation_messages_checks_ownership_then_lists() -> None:
     assert page["items"][1] == {
         "id": resumed_event.id,
         "conversation_id": conversation.id,
+        "parent_message_id": user_event.id,
         "parent_event_id": user_event.id,
         "role": "assistant",
+        "status": "complete",
         "content": "Sent.",
         "metadata": {"resumed_agent_action_id": "actn_1"},
         "citations": [],
@@ -340,7 +342,7 @@ async def test_list_conversation_messages_never_lists_when_ownership_fails(
     current_user = MagicMock()
     current_user.id = "user_1234567890abcdef1234567890abcdef"
 
-    service, event_service = _message_services(
+    service, message_service = _message_services(
         get_or_raise=AsyncMock(side_effect=error),
     )
 
@@ -351,10 +353,10 @@ async def test_list_conversation_messages_never_lists_when_ownership_fails(
             limit=20,
             current_user=current_user,
             service=service,
-            event_service=event_service,
+            message_service=message_service,
         )
 
-    event_service.list_page.assert_not_awaited()
+    message_service.list_page.assert_not_awaited()
 
 
 def test_messages_route_uses_the_same_ownership_dependency_as_get() -> None:
@@ -411,8 +413,8 @@ def test_message_response_splits_stored_citations_and_sources() -> None:
         citations=None,
     )
 
-    cited_response = ConversationMessageResponse.from_message(cited)
-    plain_response = ConversationMessageResponse.from_message(plain)
+    cited_response = MessageResponse.from_message(cited)
+    plain_response = MessageResponse.from_message(plain)
 
     assert cited_response.citations[0].title == "IT Act 2000"
     assert cited_response.citations[0].page == 4

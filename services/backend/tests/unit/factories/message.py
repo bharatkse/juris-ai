@@ -41,7 +41,7 @@ class MessageFactory(BaseFactory):
         )
 
     id = factory.LazyFunction(
-        lambda: generate_prefixed_uuid_pk("evnt"),
+        lambda: generate_prefixed_uuid_pk("msg"),
     )
 
     conversation = factory.SubFactory(

@@ -13,11 +13,11 @@ from api.dependencies.conversation import get_conversation_service
 from api.schemas.conversation import (
     ConversationListResponse,
     ConversationMessageListResponse,
-    ConversationMessageResponse,
     ConversationResponse,
     CreateConversationRequest,
     UpdateConversationMemoryRequest,
 )
+from api.schemas.message import MessageResponse
 from api.utilities.api_response import ApiResponse
 from application.services.conversation import ConversationService
 from application.services.message import MessageService
@@ -169,7 +169,7 @@ async def list_conversation_messages(
     service: ConversationService = Depends(
         get_conversation_service,
     ),
-    event_service: MessageService = Depends(
+    message_service: MessageService = Depends(
         get_message_service,
     ),
 ) -> ApiResponse:
@@ -195,7 +195,7 @@ async def list_conversation_messages(
         user_id=current_user.id,
     )
 
-    events, total = await event_service.list_page(
+    messages, total = await message_service.list_page(
         conversation_id=conversation_id,
         offset=offset,
         limit=limit,
@@ -203,7 +203,7 @@ async def list_conversation_messages(
 
     return ApiResponse(
         data=ConversationMessageListResponse(
-            items=[ConversationMessageResponse.from_message(event) for event in events],
+            items=[MessageResponse.from_message(message) for message in messages],
             pagination={
                 "offset": offset,
                 "limit": limit,

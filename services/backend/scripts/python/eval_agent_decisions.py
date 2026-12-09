@@ -736,7 +736,7 @@ async def _live_runner(
 
         metadata: dict[str, Any] = {}
         if response.status_code == 200:
-            metadata = response.json()["data"]["assistant_event"].get("event_metadata") or {}
+            metadata = response.json()["data"]["assistant_message"].get("metadata") or {}
         termination = metadata.get("termination_reason") or (
             "completed" if response.status_code == 200 else f"http_{response.status_code}"
         )

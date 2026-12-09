@@ -86,8 +86,8 @@ def _complete_metadata(
     *,
     response: OrchestratorResponse,
     conversation_id: ConversationId,
-    user_event_id: MessageId,
-    assistant_event_id: MessageId,
+    user_message_id: MessageId,
+    assistant_message_id: MessageId,
 ) -> dict[str, Any]:
     """
     The `complete` event's metadata on /chat/stream: what /chat returns
@@ -105,8 +105,11 @@ def _complete_metadata(
             response.approval.model_dump(mode="json") if response.approval is not None else None
         ),
         "conversation_id": str(conversation_id),
-        "user_event_id": str(user_event_id),
-        "assistant_event_id": str(assistant_event_id),
+        "user_message_id": str(user_message_id),
+        "assistant_message_id": str(assistant_message_id),
+        # Deprecated aliases of the two above.
+        "user_event_id": str(user_message_id),
+        "assistant_event_id": str(assistant_message_id),
     }
 
 
@@ -411,8 +414,8 @@ class ChatService(BaseService):
                         "metadata": _complete_metadata(
                             response=final_response,
                             conversation_id=conversation.id,
-                            user_event_id=user_message.id,
-                            assistant_event_id=assistant_message.id,
+                            user_message_id=user_message.id,
+                            assistant_message_id=assistant_message.id,
                         ),
                     },
                 )
@@ -850,8 +853,8 @@ class ChatService(BaseService):
                         "metadata": _complete_metadata(
                             response=final_response,
                             conversation_id=conversation_id,
-                            user_event_id=user_message.id,
-                            assistant_event_id=assistant_id,
+                            user_message_id=user_message.id,
+                            assistant_message_id=assistant_id,
                         ),
                     },
                 )

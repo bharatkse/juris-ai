@@ -1109,6 +1109,8 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
         "response_metadata": response.metadata.model_dump(mode="json"),
         "approval": None,
         "conversation_id": str(conversation.id),
+        "user_message_id": str(user_event.id),
+        "assistant_message_id": str(assistant_event.id),
         "user_event_id": str(user_event.id),
         "assistant_event_id": str(assistant_event.id),
     }

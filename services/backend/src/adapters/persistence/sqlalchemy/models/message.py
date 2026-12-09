@@ -47,7 +47,7 @@ class Message(
         ),
     )
 
-    _id_prefix = "evnt"
+    _id_prefix = "msg"
 
     conversation_id: Mapped[str] = mapped_column(
         ForeignKey("conversations.id"),
