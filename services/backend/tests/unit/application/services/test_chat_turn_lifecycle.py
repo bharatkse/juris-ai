@@ -465,3 +465,127 @@ async def test_flag_off_never_forwards_a_prepared_chunk(
 
     assert [c.kind for c in received] == ["content", "content"]
     turn.messages.open_turn.assert_not_awaited()
+
+
+# ----------------------------------------------------------------------
+# A disconnect under Starlette's BaseHTTPMiddleware (what the app runs):
+# the request is cancelled through an anyio cancel scope, which raises
+# CancelledError again at every later await that suspends. The fakes
+# below suspend (asyncio.sleep(0)), as the real session calls do.
+# ----------------------------------------------------------------------
+
+
+def _suspending(turn: _Turn) -> None:
+    """Make the turn's status write and rollback suspend, as real I/O does."""
+
+    def record(name: str):
+        async def call(*_args, **_kwargs):
+            await asyncio.sleep(0)
+            turn.calls.append(name)
+
+        return AsyncMock(side_effect=call)
+
+    turn.messages.mark_failed = record("mark_failed")
+    turn.service.rollback = record("rollback")
+
+
+def _app_under_base_http_middleware(turn: _Turn):
+    from starlette.applications import Starlette
+    from starlette.middleware import Middleware
+    from starlette.middleware.base import BaseHTTPMiddleware
+    from starlette.responses import JSONResponse, StreamingResponse
+    from starlette.routing import Route
+
+    class PassThrough(BaseHTTPMiddleware):
+        async def dispatch(self, request, call_next):
+            return await call_next(request)
+
+    async def chat(_request):
+        await _chat(turn)
+        return JSONResponse({})
+
+    async def stream(_request):
+        async def body():
+            async for chunk in _stream(turn):
+                yield chunk.content
+
+        return StreamingResponse(body())
+
+    return Starlette(
+        routes=[Route("/chat", chat, methods=["POST"]), Route("/stream", stream, methods=["POST"])],
+        middleware=[Middleware(PassThrough)],
+    )
+
+
+async def _disconnect_while_running(turn: _Turn, path: str, reached: asyncio.Event) -> None:
+    from httpx import ASGITransport, AsyncClient
+
+    app = _app_under_base_http_middleware(turn)
+
+    async def client() -> None:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as http:
+            async with http.stream("POST", path) as response:
+                await response.aread()
+
+    task = asyncio.create_task(client())
+    await asyncio.wait_for(reached.wait(), timeout=5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    for _ in range(100):  # the shielded write finishes on its own
+        if "mark_failed" in turn.calls:
+            break
+        await asyncio.sleep(0.01)
+
+
+def _blocking(reached: asyncio.Event):
+    async def wait(**_kwargs):
+        reached.set()
+        await asyncio.Event().wait()
+
+    return wait
+
+
+@pytest.mark.asyncio
+async def test_chat_disconnect_under_base_http_middleware_marks_the_turn_cancelled(
+    turn: _Turn,
+    mock_orchestrator: MagicMock,
+) -> None:
+    _suspending(turn)
+    reached = asyncio.Event()
+    mock_orchestrator.handle = AsyncMock(side_effect=_blocking(reached))
+
+    await _disconnect_while_running(turn, "/chat", reached)
+
+    turn.messages.mark_failed.assert_awaited_once_with(
+        message_id=turn.assistant.id,
+        status=MessageStatusEnum.CANCELLED,
+        error_code="CLIENT_DISCONNECTED",
+    )
+    # The status write first, then the rollback; both ran to the end.
+    assert turn.calls[-2:] == ["mark_failed", "rollback"]
+
+
+@pytest.mark.asyncio
+async def test_stream_disconnect_under_base_http_middleware_marks_the_turn_cancelled(
+    turn: _Turn,
+    mock_orchestrator: MagicMock,
+) -> None:
+    _suspending(turn)
+    reached = asyncio.Event()
+
+    async def stream(**kwargs):
+        yield _progress()
+        await _blocking(reached)(**kwargs)
+
+    mock_orchestrator.stream = stream
+
+    await _disconnect_while_running(turn, "/stream", reached)
+
+    turn.messages.mark_failed.assert_awaited_once_with(
+        message_id=turn.assistant.id,
+        status=MessageStatusEnum.CANCELLED,
+        error_code="CLIENT_DISCONNECTED",
+    )
+    assert turn.calls[-2:] == ["mark_failed", "rollback"]

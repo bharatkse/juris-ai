@@ -10,6 +10,7 @@ from contextlib import aclosing
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+import anyio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adapters.observability.logger import get_logger
@@ -704,15 +705,12 @@ class ChatService(BaseService):
                     approval=result.approval,
                 )
 
-            except asyncio.CancelledError:
-                await self.rollback()
-
-                if assistant_id is not None and not finalized:
-                    await self._end_turn(
-                        message_id=assistant_id,
-                        status=MessageStatusEnum.CANCELLED,
-                        error_code=ERROR_CLIENT_DISCONNECTED,
-                    )
+            except (asyncio.CancelledError, GeneratorExit):
+                # The client went away (cancelled, or the coroutine closed).
+                await self._cancel_turn(
+                    assistant_id=assistant_id,
+                    finalized=finalized,
+                )
 
                 logger.info(
                     "Chat request cancelled.",
@@ -876,14 +874,10 @@ class ChatService(BaseService):
             except (asyncio.CancelledError, GeneratorExit):
                 # The client went away: cancelled while awaiting, or closed
                 # while suspended at a yield.
-                await self.rollback()
-
-                if assistant_id is not None and not finalized:
-                    await self._end_turn(
-                        message_id=assistant_id,
-                        status=MessageStatusEnum.CANCELLED,
-                        error_code=ERROR_CLIENT_DISCONNECTED,
-                    )
+                await self._cancel_turn(
+                    assistant_id=assistant_id,
+                    finalized=finalized,
+                )
 
                 logger.info(
                     "Chat stream cancelled.",
@@ -1005,6 +999,32 @@ class ChatService(BaseService):
         )
 
         return assistant_message
+
+    async def _cancel_turn(
+        self,
+        *,
+        assistant_id: MessageId | None,
+        finalized: bool,
+    ) -> None:
+        """
+        A client that left: mark the unsaved answer cancelled, then roll
+        the request session back. Shielded, because a disconnect under
+        Starlette's BaseHTTPMiddleware cancels through an anyio cancel
+        scope, which raises CancelledError again at every later await:
+        unshielded, the first await (it was the rollback) raised and the
+        answer stayed `streaming`. The status write goes first so nothing
+        can stand in front of it.
+        """
+
+        with anyio.CancelScope(shield=True):
+            if assistant_id is not None and not finalized:
+                await self._end_turn(
+                    message_id=assistant_id,
+                    status=MessageStatusEnum.CANCELLED,
+                    error_code=ERROR_CLIENT_DISCONNECTED,
+                )
+
+            await self.rollback()
 
     async def _end_turn(
         self,
