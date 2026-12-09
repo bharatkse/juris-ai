@@ -54,8 +54,7 @@ class AgentAction(
     # ------------------------------------------------------------------
 
     message_id: Mapped[str] = mapped_column(
-        "conversation_event_id",
-        ForeignKey("conversation_events.id"),
+        ForeignKey("messages.id"),
         nullable=False,
         index=True,
     )

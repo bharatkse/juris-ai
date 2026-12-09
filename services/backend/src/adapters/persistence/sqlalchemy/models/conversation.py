@@ -72,11 +72,11 @@ class Conversation(
     # discarded events it replaces -- see application/services/
     # conversation_summarization.py.
     #
-    # A plain timestamp, not a FK to conversation_events.id: the
+    # A plain timestamp, not a FK to messages.id: the
     # summarization boundary only needs "events up to this point in
     # time", not a hard reference to one specific event row. An FK here
     # previously created a real circular dependency between
-    # conversations and conversation_events (each referencing the
+    # conversations and messages (each referencing the
     # other), which confused SQLAlchemy's table-sort logic (surfaced as
     # a real SAWarning in the test fixture, not just a theoretical
     # concern) despite being harmless in practice. A timestamp carries
@@ -104,7 +104,7 @@ class Conversation(
     )
 
     # Extraction watermark, same idiom as rolling_summary_through_created_at:
-    # a plain timestamp (not an FK to conversation_events) meaning "USER
+    # a plain timestamp (not an FK to messages) meaning "USER
     # events created at or before this instant have already been considered
     # for memory extraction". NULL until the first extraction pass.
     memory_extracted_through_created_at: Mapped[datetime | None] = mapped_column(

@@ -7,7 +7,7 @@ telemetry.py, tracing.py): OTel is debugging/performance instrumentation
 is explicitly fire-and-forget, and meant to be sampled/rolled off. A
 compliance record must never be silently disabled by a tracing flag,
 so it is not built on that infrastructure. Also deliberately separate
-from conversation_events: that table serves the chat UI and is subject
+from messages: that table serves the chat UI and is subject
 to a user's own conversation deletion; a firm's compliance obligations
 must not evaporate when a user deletes their chat history, so this
 table's retention (config.compliance.ComplianceSettings.
@@ -20,7 +20,7 @@ No-raw-content rule: every record_*() method here builds its own
 payload shape and is the ONLY place a ComplianceLog row is ever
 constructed -- callers never hand this service a raw payload dict.
 Message/response text is hashed (sha256) plus length, never stored
-verbatim (it already lives durably in conversation_events -- this
+verbatim (it already lives durably in messages -- this
 table needs enough to correlate/prove, not a second copy). Retrieved
 evidence is stored as identifiers (source, source_name, resource_id),
 never chunk content. A guardrail firing stores category/action/count,

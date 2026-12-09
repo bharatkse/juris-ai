@@ -27,7 +27,7 @@ class ComplianceLog(
 
     Deliberately separate from OpenTelemetry tracing (debugging/perf,
     sampled and togglable via OTEL_TRACING -- see adapters/observability/
-    telemetry.py) and from conversation_events (UI/user-facing chat
+    telemetry.py) and from messages (UI/user-facing chat
     history, subject to conversation deletion). A compliance record
     must never be silently disabled by a tracing flag, and must not be
     coupled to a user's own deletion of their chat history -- see
@@ -84,7 +84,6 @@ class ComplianceLog(
     )
 
     message_id: Mapped[str | None] = mapped_column(
-        "conversation_event_id",
         String(64),
         nullable=True,
     )

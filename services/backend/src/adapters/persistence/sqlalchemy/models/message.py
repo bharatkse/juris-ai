@@ -1,5 +1,5 @@
 """
-Message ORM model (table ``conversation_events`` until RN-C1).
+Message ORM model (table ``messages``; ``conversation_events`` before RN-C1).
 """
 
 from __future__ import annotations
@@ -7,7 +7,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from sqlalchemy import JSON, Enum, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    Enum,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from adapters.persistence.sqlalchemy.base import Base
@@ -36,14 +46,34 @@ class Message(
     ``role``.
     """
 
-    __tablename__ = "conversation_events"
+    __tablename__ = "messages"
 
     __table_args__ = (
         UniqueConstraint(
             "conversation_id",
             "request_id",
             "role",
-            name="uq_conversation_event_request_role",
+            name="uq_messages_request_role",
+        ),
+        # ck_messages_status (naming convention).
+        CheckConstraint(
+            "status IN ('streaming', 'complete', 'failed', 'cancelled')",
+            name="status",
+        ),
+        # History, context, summarization and extraction ordering (MSG-1).
+        # Replaces the single-column conversation_id index: the unique
+        # constraint above also leads with conversation_id.
+        Index(
+            "ix_messages_conversation_created",
+            "conversation_id",
+            "created_at",
+            "id",
+        ),
+        # Turns still in flight, for the stuck-turn sweeper (MSG-1).
+        Index(
+            "ix_messages_streaming_updated_at",
+            "updated_at",
+            postgresql_where=text("status = 'streaming'"),
         ),
     )
 
@@ -52,7 +82,6 @@ class Message(
     conversation_id: Mapped[str] = mapped_column(
         ForeignKey("conversations.id"),
         nullable=False,
-        index=True,
     )
 
     request_id: Mapped[UUID] = mapped_column(
@@ -61,8 +90,7 @@ class Message(
     )
 
     parent_message_id: Mapped[str | None] = mapped_column(
-        "parent_event_id",
-        ForeignKey("conversation_events.id"),
+        ForeignKey("messages.id"),
         nullable=True,
         index=True,
     )
@@ -101,7 +129,6 @@ class Message(
     )
 
     message_metadata: Mapped[dict[str, Any] | None] = mapped_column(
-        "event_metadata",
         JSON,
         nullable=True,
     )

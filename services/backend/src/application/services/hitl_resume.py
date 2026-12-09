@@ -346,7 +346,7 @@ class HitlResumeService(BaseService):
                 # ChatService.chat() before this resume ever runs), and
                 # the messages table enforces at most one message per
                 # (conversation_id, request_id, role)
-                # (uq_conversation_event_request_role -- see
+                # (uq_messages_request_role -- see
                 # Message's docstring). Reusing the original
                 # request_id here violated that constraint on every
                 # real approve/reject resume -- found building the HITL
