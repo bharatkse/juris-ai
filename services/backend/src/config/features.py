@@ -9,7 +9,7 @@ or skipped when the app starts. The defaults (RAG on, default routing)
 are the behaviour the system had before these flags existed.
 
 Both RAG modes are supported product configurations; see
-docs/configuration/features.md. Cross-checks that involve other settings
+services/backend/docs/configuration.md. Cross-checks that involve other settings
 sections are in Settings.validate_feature_flags().
 """
 

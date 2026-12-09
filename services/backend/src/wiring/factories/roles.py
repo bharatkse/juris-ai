@@ -15,7 +15,7 @@ seed_default_agent_policies(), which rewrites its rows on every startup.)
 - reader: research only; requests classified SEND are refused.
 - admin: member's permissions plus manage_settings (the runtime settings
   admin API and UI). Nobody gets it by default: an operator sets
-  users.role = 'admin' (docs/configuration/features.md).
+  users.role = 'admin' (services/backend/docs/configuration.md).
 """
 
 from __future__ import annotations

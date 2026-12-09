@@ -37,8 +37,8 @@ saying so; don't invent findings.
 ### Changed files
 The code and docs lists from step 1, each with a few words on what changed.
 If the doc-sync line was printed, say for each listed doc whether it is
-still accurate or was missed. Backlog docs (`docs/architecture-review.md`,
-`docs/agentic-fix-plan.md`) keep their old statuses until a PR number
+still accurate or was missed. Backlog docs (`docs/architecture/architecture-review.md`,
+`docs/plans/agentic-fix-plan.md`) keep their old statuses until a PR number
 exists; don't list them as missing an update.
 
 ### Needs sign-off

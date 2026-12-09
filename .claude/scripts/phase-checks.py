@@ -36,7 +36,7 @@ CHECKS = {
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # Docs that must change in the same change as the code they describe
 SYNCED_DOCS = [
-    "docs/server/architecture/api.md",
+    "services/backend/docs/api.md",
     "services/backend/src/agentic/orchestration/README.md",
     "services/backend/src/agentic/README.md",
     "README.md",

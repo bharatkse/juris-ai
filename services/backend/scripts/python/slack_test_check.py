@@ -1,6 +1,6 @@
 """
 Check the Slack test bot and channel used by the live messaging suite
-(make slack-test-check; docs/slack-test-workspace-setup.md).
+(make slack-test-check; services/backend/docs/testing/slack-test-workspace-setup.md).
 
 Reads SLACK_TEST_BOT_TOKEN and SLACK_TEST_CHANNEL_ID from the environment,
 or else from services/backend/.env, then:
@@ -30,7 +30,7 @@ SLACK_API = "https://slack.com/api"
 TAG = "[juris-ai setup check]"
 VARIABLES = ("SLACK_TEST_BOT_TOKEN", "SLACK_TEST_CHANNEL_ID")
 ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
-GUIDE = "docs/slack-test-workspace-setup.md"
+GUIDE = "services/backend/docs/testing/slack-test-workspace-setup.md"
 
 # Slack error code -> what to do (the guide's troubleshooting table).
 HINTS: Mapping[str, str] = {

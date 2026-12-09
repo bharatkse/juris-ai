@@ -4,8 +4,8 @@ Focus: $ARGUMENTS (default: agentic + RAG + auth).
 
 ## Sources of truth (read, don't assume)
 
-1. Tracked: `docs/server/architecture/overview.md`, `api.md`, `docs/server/observability.md`, `services/backend/src/**/README.md`, `services/backend/src/**/CLAUDE.md`, root `CLAUDE.md`.
-2. Local-only if present (gitignored): `docs/architecture-review.md`, `docs/agentic-fix-plan.md`, `docs/roadmap.md`.
+1. Tracked: `docs/architecture/overview.md`, `api.md`, `docs/runbooks/monitoring.md`, `services/backend/src/**/README.md`, `services/backend/src/**/CLAUDE.md`, root `CLAUDE.md`.
+2. Local-only if present (gitignored): `docs/architecture/architecture-review.md`, `docs/plans/agentic-fix-plan.md`, `docs/plans/roadmap.md`.
 3. Code: `wiring/composition.py`, orchestrator, executor, continuation, hybrid retriever, authorization facade.
 
 ## Method

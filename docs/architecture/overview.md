@@ -412,15 +412,16 @@ CollaborationBus
 ContractAgent
 ```
 
-- `ExecutionState` tracks step status, retries, and execution
+- `ExecutionStateSchema` tracks step status, retries, and execution
   progress.
-- `ExecutionMemory` stores intermediate results and artifacts.
+- `ExecutionMemorySchema` stores intermediate results and artifacts.
 - `CollaborationBus` provides mediated agent-to-agent communication
   when collaboration is required.
 
-> **Implementation note:** `ExecutionState`, `ExecutionMemory`,
-> and `CollaborationBus` are implemented and owned by the Executor as
-> shown. The `execution mode` field listed above is recorded and surfaced in telemetry
+> **Implementation note:** `ExecutionStateSchema`, `ExecutionMemorySchema`
+> (assembled from LangGraph's `ExecutionGraphState` by
+> `ExecutionStateAssembler`) and `CollaborationBus` are implemented and
+> owned by the Executor as shown. The `execution mode` field listed above is recorded and surfaced in telemetry
 > (`execution/session.py`) but nothing branches on it. The
 > SEQUENTIAL/PARALLEL/HYBRID shape in section 1's diagram is derived
 > structurally from each step's `depends_on` graph
