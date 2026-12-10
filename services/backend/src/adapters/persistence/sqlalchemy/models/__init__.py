@@ -12,6 +12,7 @@ from .knowledge_embedding import KnowledgeEmbedding
 from .knowledge_sources import KnowledgeSource
 from .library import Library
 from .message import Message
+from .refresh_token import RefreshToken
 from .role import PermissionModel, RoleModel
 from .system_setting import SystemSetting, SystemSettingAudit
 from .usage_record import UsageRecord
@@ -38,4 +39,5 @@ __all__ = [
     "UserMemory",
     "SystemSetting",
     "SystemSettingAudit",
+    "RefreshToken",
 ]

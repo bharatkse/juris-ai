@@ -134,12 +134,15 @@ def library_file_service(
 
 @pytest.fixture
 def authentication_service(
+    mock_async_session: AsyncMock,
     mock_user_repository: MagicMock,
     mock_password_service: MagicMock,
 ) -> AuthenticationService:
     return AuthenticationService(
+        session=mock_async_session,
         user_repository=mock_user_repository,
         password_service=mock_password_service,
+        refresh_token_repository=AsyncMock(),
     )
 
 
