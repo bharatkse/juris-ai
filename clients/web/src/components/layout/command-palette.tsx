@@ -10,6 +10,7 @@ import {
   Settings,
 } from "lucide-react";
 
+import { Modal } from "@/components/ui/modal";
 import { ICON_STROKE } from "@/config/navigation";
 import {
   flattenConversations,
@@ -61,98 +62,111 @@ export function CommandPalette({
     [projects.data, q],
   );
 
-  if (!open) return null;
-
   function go(href: string) {
     onClose();
     router.push(href);
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center px-4 pt-[15vh]">
-      <button
-        type="button"
-        className="absolute inset-0 bg-foreground/40"
-        aria-label="Close search"
-        onClick={onClose}
+    <Modal
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title="Search"
+      titleHidden
+      align="top"
+      className="w-[min(92vw,32rem)]"
+      bodyClassName=""
+    >
+      <input
+        autoFocus
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Search chats, projects, and actions"
+        className="h-12 w-full border-b border-border bg-transparent px-4 text-sm outline-none"
+        aria-label="Search workspace"
       />
-      <div
-        role="dialog"
-        aria-label="Search"
-        className="relative z-10 w-full max-w-lg overflow-hidden rounded-xl border border-border bg-surface shadow-sm"
-      >
-        <input
-          autoFocus
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") onClose();
-          }}
-          placeholder="Search chats, projects, and actions"
-          className="h-12 w-full border-b border-border bg-transparent px-4 text-sm outline-none"
-          aria-label="Search workspace"
-        />
-        <div className="max-h-80 overflow-y-auto p-1.5">
+      <div className="p-1.5 sm:max-h-80 sm:overflow-y-auto">
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
+          onClick={() => go("/app")}
+        >
+          <Plus
+            strokeWidth={ICON_STROKE}
+            className="size-4"
+            aria-hidden="true"
+          />
+          New chat
+        </button>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
+          onClick={() => go("/library")}
+        >
+          <BookOpen
+            strokeWidth={ICON_STROKE}
+            className="size-4"
+            aria-hidden="true"
+          />
+          Library
+        </button>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
+          onClick={() => go("/settings/general")}
+        >
+          <Settings
+            strokeWidth={ICON_STROKE}
+            className="size-4"
+            aria-hidden="true"
+          />
+          Settings
+        </button>
+        {projectHits.length ? (
+          <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            Projects
+          </p>
+        ) : null}
+        {projectHits.map((project) => (
           <button
+            key={project.id}
+            type="button"
+            className={cn(
+              "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover",
+            )}
+            onClick={() => go(`/projects/${project.id}`)}
+          >
+            <FolderKanban
+              strokeWidth={ICON_STROKE}
+              className="size-4"
+              aria-hidden="true"
+            />
+            <span className="truncate">{project.name}</span>
+          </button>
+        ))}
+        {chatHits.length ? (
+          <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            Conversations
+          </p>
+        ) : null}
+        {chatHits.map((conversation) => (
+          <button
+            key={conversation.id}
             type="button"
             className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
-            onClick={() => go("/app")}
+            onClick={() => go(`/app/c/${conversation.id}`)}
           >
-            <Plus strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
-            New chat
+            <MessageSquareText
+              strokeWidth={ICON_STROKE}
+              className="size-4"
+              aria-hidden="true"
+            />
+            <span className="truncate">{conversation.label}</span>
           </button>
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
-            onClick={() => go("/library")}
-          >
-            <BookOpen strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
-            Library
-          </button>
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
-            onClick={() => go("/settings/general")}
-          >
-            <Settings strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
-            Settings
-          </button>
-          {projectHits.length ? (
-            <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              Projects
-            </p>
-          ) : null}
-          {projectHits.map((project) => (
-            <button
-              key={project.id}
-              type="button"
-              className={cn(
-                "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover",
-              )}
-              onClick={() => go(`/projects/${project.id}`)}
-            >
-              <FolderKanban strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
-              <span className="truncate">{project.name}</span>
-            </button>
-          ))}
-          {chatHits.length ? (
-            <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              Conversations
-            </p>
-          ) : null}
-          {chatHits.map((conversation) => (
-            <button
-              key={conversation.id}
-              type="button"
-              className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
-              onClick={() => go(`/app/c/${conversation.id}`)}
-            >
-              <MessageSquareText strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
-              <span className="truncate">{conversation.label}</span>
-            </button>
-          ))}
-        </div>
+        ))}
       </div>
-    </div>
+    </Modal>
   );
 }

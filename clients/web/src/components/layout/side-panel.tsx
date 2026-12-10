@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 import { ICON_STROKE } from "@/config/navigation";
@@ -23,6 +23,7 @@ export function SidePanel({
 }) {
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const dragging = useRef(false);
+  const titleId = useId();
 
   useEffect(() => {
     function onMove(event: MouseEvent) {
@@ -56,7 +57,7 @@ export function SidePanel({
       />
       <aside
         role="dialog"
-        aria-label={title}
+        aria-labelledby={titleId}
         className="fixed inset-0 z-[70] flex w-full bg-background md:relative md:inset-auto md:z-auto md:h-full md:w-[var(--panel-w)] md:shrink-0 md:border-l md:border-border"
         style={{ ["--panel-w" as string]: `${width}px` }}
       >
@@ -71,7 +72,9 @@ export function SidePanel({
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="flex h-12 shrink-0 items-center justify-between px-4">
-            <h2 className="text-sm font-semibold">{title}</h2>
+            <h2 id={titleId} className="text-sm font-semibold">
+              {title}
+            </h2>
             <Button
               type="button"
               variant="ghost"

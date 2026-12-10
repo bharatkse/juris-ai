@@ -32,3 +32,7 @@
 | Sidebar expand control | Two expand buttons (rail + header) when collapsed | Rail button only | Fixed |
 | Truncated titles | Ellipsis without the full name | `title` on chat and project rows | Fixed |
 | Profile menu | Upward only; off screen from the mobile header; clipped in the rail | Portal menu: up (sidebar), right (rail), down (mobile header, avatar-only) | Fixed |
+| Modals | Each dialog hand-rolled: palette and shortcuts were divs with no focus trap or title; New project had no Esc; tall forms ran off short screens | One `Modal` shell (`components/ui/modal.tsx`, native `showModal`): focus trap, inert page, Esc, `aria-labelledby` title, `max-h-[calc(100dvh-2rem)]` with internal scroll, full-height sheet under `sm` | Fixed |
+| New project / Library Rename, Add to project | Separate dialog markup per screen | All on `FormDialog` (wraps `Modal`) | Fixed |
+| Search palette / Shortcuts | Backdrop button + div, own Esc handler | `Modal` (palette top-aligned, visually hidden title) | Fixed |
+| Citations panel | `aria-label` only | Non-modal panel labelled by its heading (`aria-labelledby`) | Fixed |

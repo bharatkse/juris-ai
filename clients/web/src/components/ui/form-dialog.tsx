@@ -1,54 +1,35 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
+
+import { Modal } from "@/components/ui/modal";
 
 /**
- * Modal dialog for small forms (rename, move). Uses `showModal()` like
- * ConfirmDialog, so the browser traps focus, Esc closes it, and the rest of
- * the page is inert while it is open.
+ * Modal dialog for small forms (rename, move, new project): the shared
+ * `Modal` shell with a visible title.
  */
 export function FormDialog({
   open,
   onOpenChange,
   title,
+  className,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
+  /** Width override, e.g. `w-[min(92vw,480px)]`. */
+  className?: string;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    else if (!open && dialog.open) dialog.close();
-  }, [open]);
-
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby={titleId}
-      className="m-auto w-[min(92vw,400px)] rounded-lg border border-border bg-surface p-5 text-foreground backdrop:bg-foreground/55"
-      onCancel={() => onOpenChange(false)}
-      onClose={() => {
-        if (open) onOpenChange(false);
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onOpenChange(false);
-      }}
+    <Modal
+      open={open}
+      onOpenChange={onOpenChange}
+      title={title}
+      className={className}
     >
-      {open ? (
-        <>
-          <h2 id={titleId} className="text-lg font-semibold">
-            {title}
-          </h2>
-          {children}
-        </>
-      ) : null}
-    </dialog>
+      {children}
+    </Modal>
   );
 }

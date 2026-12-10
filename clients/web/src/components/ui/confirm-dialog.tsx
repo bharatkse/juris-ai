@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useId } from "react";
 import { TriangleAlert, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { ICON_STROKE } from "@/config/navigation";
 
 export function ConfirmDialog({
   open,
@@ -22,90 +24,76 @@ export function ConfirmDialog({
   onConfirm: () => void;
   loading?: boolean;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
+  const descriptionId = useId();
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="confirm-dialog-title"
-      aria-describedby="confirm-dialog-description"
-      className="m-auto w-[min(92vw,440px)] rounded-lg border border-border bg-surface p-0 text-foreground backdrop:bg-foreground/55"
-      onCancel={(event) => {
-        if (loading) {
-          event.preventDefault();
-          return;
-        }
-        onOpenChange(false);
-      }}
-      onClose={() => {
-        if (open) onOpenChange(false);
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !loading) {
-          onOpenChange(false);
-        }
-      }}
+    <Modal
+      open={open}
+      onOpenChange={onOpenChange}
+      title={title}
+      describedBy={descriptionId}
+      dismissible={!loading}
+      className="w-[min(92vw,440px)]"
+      bodyClassName="p-6"
+      header={(titleId) => (
+        <>
+          <div className="flex items-start justify-between gap-4">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-danger/15 text-danger">
+              <TriangleAlert
+                className="size-5"
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="-mr-2 -mt-2"
+              aria-label="Close dialog"
+              disabled={loading}
+              onClick={() => onOpenChange(false)}
+            >
+              <X
+                className="size-4"
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+            </Button>
+          </div>
+          <h2
+            id={titleId}
+            className="mt-5 text-lg font-semibold tracking-[-0.01em]"
+          >
+            {title}
+          </h2>
+        </>
+      )}
     >
-      <div className="p-6">
-        <div className="flex items-start justify-between gap-4">
-          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-danger/15 text-danger">
-            <TriangleAlert className="size-5" aria-hidden="true" />
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="-mr-2 -mt-2"
-            aria-label="Close dialog"
-            disabled={loading}
-            onClick={() => onOpenChange(false)}
-          >
-            <X className="size-4" aria-hidden="true" />
-          </Button>
-        </div>
-        <h2
-          id="confirm-dialog-title"
-          className="mt-5 text-lg font-semibold tracking-[-0.01em]"
+      <p
+        id={descriptionId}
+        className="mt-2 text-sm leading-6 text-muted-foreground"
+      >
+        {description}
+      </p>
+      <div className="mt-6 flex justify-end gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          autoFocus
+          disabled={loading}
+          onClick={() => onOpenChange(false)}
         >
-          {title}
-        </h2>
-        <p
-          id="confirm-dialog-description"
-          className="mt-2 text-sm leading-6 text-muted-foreground"
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          loading={loading}
+          onClick={onConfirm}
         >
-          {description}
-        </p>
-        <div className="mt-6 flex justify-end gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            autoFocus
-            disabled={loading}
-            onClick={() => onOpenChange(false)}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            loading={loading}
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </Button>
-        </div>
+          {confirmLabel}
+        </Button>
       </div>
-    </dialog>
+    </Modal>
   );
 }

@@ -10,6 +10,7 @@ import { NavIcon } from "@/components/layout/nav-item";
 import { RowMenu } from "@/components/layout/row-menu";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { DeviceHint } from "@/components/ui/device-hint";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -422,13 +423,14 @@ export function LibraryPage() {
         }}
       />
 
-      {renameTarget ? (
-        <dialog
-          open
-          className="m-auto w-[min(92vw,400px)] rounded-lg border border-border bg-surface p-5 text-foreground backdrop:bg-foreground/55"
-          onClose={() => setRenameTarget(null)}
-        >
-          <h2 className="text-lg font-semibold">Rename document</h2>
+      <FormDialog
+        open={Boolean(renameTarget)}
+        onOpenChange={(next) => {
+          if (!next) setRenameTarget(null);
+        }}
+        title="Rename document"
+      >
+        {renameTarget ? (
           <form
             className="mt-4 space-y-4"
             onSubmit={(event) => {
@@ -470,65 +472,64 @@ export function LibraryPage() {
               </Button>
             </div>
           </form>
-        </dialog>
-      ) : null}
+        ) : null}
+      </FormDialog>
 
-      {projectTarget ? (
-        <dialog
-          open
-          className="m-auto w-[min(92vw,400px)] rounded-lg border border-border bg-surface p-5 text-foreground backdrop:bg-foreground/55"
-          onClose={() => setProjectTarget(null)}
-        >
-          <h2 className="text-lg font-semibold">Add to project</h2>
-          {(projects.data ?? []).length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Create a project first.
-            </p>
-          ) : (
-            <form
-              className="mt-4 space-y-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!projectId) return;
-                void attach
-                  .mutateAsync({ projectId, documentId: projectTarget.id })
-                  .then(() => {
-                    setProjectTarget(null);
-                    toast.success("Added to project.");
-                  })
-                  .catch((error: unknown) =>
-                    toast.error(
-                      error instanceof Error ? error.message : "Could not add.",
-                    ),
-                  );
-              }}
+      <FormDialog
+        open={Boolean(projectTarget)}
+        onOpenChange={(next) => {
+          if (!next) setProjectTarget(null);
+        }}
+        title="Add to project"
+      >
+        {!projectTarget ? null : (projects.data ?? []).length === 0 ? (
+          <p className="mt-3 text-sm text-muted-foreground">
+            Create a project first.
+          </p>
+        ) : (
+          <form
+            className="mt-4 space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!projectId) return;
+              void attach
+                .mutateAsync({ projectId, documentId: projectTarget.id })
+                .then(() => {
+                  setProjectTarget(null);
+                  toast.success("Added to project.");
+                })
+                .catch((error: unknown) =>
+                  toast.error(
+                    error instanceof Error ? error.message : "Could not add.",
+                  ),
+                );
+            }}
+          >
+            <select
+              className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
+              value={projectId}
+              aria-label="Project"
+              onChange={(event) => setProjectId(event.target.value)}
             >
-              <select
-                className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
-                value={projectId}
-                aria-label="Project"
-                onChange={(event) => setProjectId(event.target.value)}
+              {(projects.data ?? []).map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setProjectTarget(null)}
               >
-                {(projects.data ?? []).map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setProjectTarget(null)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit">Add</Button>
-              </div>
-            </form>
-          )}
-        </dialog>
-      ) : null}
+                Cancel
+              </Button>
+              <Button type="submit">Add</Button>
+            </div>
+          </form>
+        )}
+      </FormDialog>
     </div>
   );
 }
