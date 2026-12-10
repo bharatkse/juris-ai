@@ -12,6 +12,7 @@ import { ProjectRow } from "@/components/layout/project-row";
 import { NavItem } from "@/components/layout/nav-item";
 import { SidebarSection } from "@/components/layout/sidebar-section";
 import { ProfileMenu } from "@/components/layout/profile-menu";
+import { useRailTooltip } from "@/components/layout/rail-tooltip";
 import {
   dialogOpen,
   openWorkspaceSearch,
@@ -134,6 +135,7 @@ export function ConversationSidebar({
   // Below md the sidebar is an off-canvas drawer: inert while closed, so Tab
   // never lands on links that are off screen.
   const mobile = useMediaQuery("(max-width: 767px)");
+  const railTooltip = useRailTooltip(collapsed && !mobile);
 
   const pinItems = pins.data ?? [];
   const pinnedConversationIds = new Set(
@@ -288,6 +290,7 @@ export function ConversationSidebar({
         )}
         aria-label="Workspace navigation"
         inert={mobile && !open ? true : undefined}
+        {...railTooltip.handlers}
       >
         <div
           className={cn(
@@ -328,10 +331,11 @@ export function ConversationSidebar({
             onClick={onToggleCollapsed}
             aria-label={rail ? "Expand sidebar" : "Collapse sidebar"}
             aria-pressed={rail}
-            title={rail ? "Expand sidebar (⌘B)" : "Collapse sidebar (⌘B)"}
+            data-rail-tip={rail ? "Expand sidebar (⌘B)" : undefined}
+            title={rail ? undefined : "Collapse sidebar (⌘B)"}
           >
             <PanelLeft
-              className="size-4"
+              className="size-nav-icon"
               strokeWidth={ICON_STROKE}
               aria-hidden="true"
             />
@@ -360,47 +364,13 @@ export function ConversationSidebar({
               className="mx-2 my-1 h-px bg-sidebar-border"
               role="separator"
             />
-            <div className="group/rail-pin relative">
-              <NavItem icon={ICONS.pinned} label="Pinned" collapsed />
-              <div className="absolute left-full top-0 z-50 ml-2 hidden w-52 rounded-lg border border-border bg-surface p-1 shadow-sm group-focus-within/rail-pin:block group-hover/rail-pin:block">
-                {pinItems.length === 0 ? (
-                  <p className="px-2.5 py-2 text-xs text-sidebar-muted">
-                    Pin chats and projects from the … menu
-                  </p>
-                ) : (
-                  pinItems.map((pin) => {
-                    const conversation =
-                      pin.type === "conversation"
-                        ? conversationById(pin.id)
-                        : undefined;
-                    const project =
-                      pin.type === "project"
-                        ? projects.data?.find((item) => item.id === pin.id)
-                        : undefined;
-                    const href =
-                      pin.type === "conversation"
-                        ? `/app/c/${pin.id}`
-                        : `/projects/${pin.id}`;
-                    const label =
-                      pin.type === "conversation"
-                        ? conversation
-                          ? titleOf(conversation)
-                          : "Conversation"
-                        : (project?.name ?? "Project");
-                    return (
-                      <Link
-                        key={`${pin.type}:${pin.id}`}
-                        href={href}
-                        onClick={onClose}
-                        className="block truncate rounded-lg px-2.5 py-2 text-sm text-sidebar-muted hover:bg-hover hover:text-sidebar-foreground"
-                      >
-                        {label}
-                      </Link>
-                    );
-                  })
-                )}
-              </div>
-            </div>
+            {/* The rail has no room for the pinned list: expand to show it. */}
+            <NavItem
+              icon={ICONS.pinned}
+              label="Pinned"
+              collapsed
+              onClick={onToggleCollapsed}
+            />
           </div>
         ) : null}
 
@@ -412,8 +382,8 @@ export function ConversationSidebar({
             storageKey={`${SIDEBAR_SECTIONS.pinned.id}:${user?.id ?? "anonymous"}`}
           >
             {pinItems.length === 0 ? (
-              <p className="px-2.5 py-2 text-xs text-sidebar-muted">
-                Pin chats and projects from the … menu
+              <p className="truncate px-2.5 py-2 text-xs text-sidebar-muted">
+                Pin items from their … menu
               </p>
             ) : (
               <ul className="space-y-0.5">
@@ -653,6 +623,12 @@ export function ConversationSidebar({
           </nav>
         </SidebarSection>
 
+        {/* Collapsed rail: the chat list (the flex-1 child) is hidden, so this
+            keeps the profile pinned to the bottom in both states. */}
+        {rail ? (
+          <div className="hidden min-h-0 flex-1 md:block" aria-hidden="true" />
+        ) : null}
+
         <div
           className={cn(
             "shrink-0 border-t border-sidebar-border p-2",
@@ -667,6 +643,8 @@ export function ConversationSidebar({
           />
         </div>
       </aside>
+
+      {railTooltip.tooltip}
 
       <ConfirmDialog
         open={Boolean(archiveTarget)}

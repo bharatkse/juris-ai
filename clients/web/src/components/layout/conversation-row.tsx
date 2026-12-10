@@ -41,6 +41,7 @@ export function ConversationRow({
         href={href}
         onClick={onClick}
         aria-current={active ? "page" : undefined}
+        title={title}
         className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <NavIcon icon={ICONS.conversation} size="menu" />

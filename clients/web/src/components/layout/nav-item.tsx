@@ -102,11 +102,6 @@ export function NavItem({
       {badge != null && !collapsed ? (
         <span className="shrink-0 text-xs text-sidebar-muted">{badge}</span>
       ) : null}
-      {collapsed ? (
-        <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded-md border border-border bg-surface px-2 py-1 text-xs text-foreground opacity-0 shadow-sm transition-opacity delay-300 duration-fast group-hover/nav:opacity-100 group-focus-visible/nav:opacity-100 md:block">
-          {label}
-        </span>
-      ) : null}
     </>
   );
 
@@ -117,7 +112,7 @@ export function NavItem({
         data-nav-id={navId}
         aria-current={active ? "page" : undefined}
         aria-label={label}
-        title={collapsed ? label : undefined}
+        data-rail-tip={collapsed ? label : undefined}
         className={classes}
         onClick={onClick}
       >
@@ -131,7 +126,7 @@ export function NavItem({
       type="button"
       data-nav-id={navId}
       aria-label={label}
-      title={collapsed ? label : undefined}
+      data-rail-tip={collapsed ? label : undefined}
       className={classes}
       disabled={loading}
       onClick={onClick}

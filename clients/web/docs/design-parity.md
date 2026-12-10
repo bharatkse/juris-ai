@@ -27,3 +27,8 @@
 | Failed / cancelled turn | Rendered as an empty answer | "This answer failed" + Retry (latest only), "Stopped", still-working placeholder | Fixed |
 | Composer while streaming | Input disabled | Editable; send stays blocked until the turn ends | Fixed |
 | Citations | Chips under the answer | Unchanged; inline markers wait on K14 | OK |
+| Collapsed rail | Profile jumped up (no flex filler); rail scrolled sideways (clipped `left-full` tooltips/flyout); 16px toggle icon | Filler keeps the profile at the bottom in both states; tooltips render in a portal (`rail-tooltip.tsx`); all rail icons 18px | Fixed |
+| Rail "Pinned" | Hover flyout clipped by the sidebar, never visible | Clicking expands the sidebar to the Pinned section | Fixed |
+| Sidebar expand control | Two expand buttons (rail + header) when collapsed | Rail button only | Fixed |
+| Truncated titles | Ellipsis without the full name | `title` on chat and project rows | Fixed |
+| Profile menu | Upward only; off screen from the mobile header; clipped in the rail | Portal menu: up (sidebar), right (rail), down (mobile header, avatar-only) | Fixed |

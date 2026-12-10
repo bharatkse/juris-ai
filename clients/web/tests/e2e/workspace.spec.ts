@@ -193,7 +193,7 @@ test("projects create flow", async ({ page }) => {
 test("pin from conversation menu", async ({ page }) => {
   await page.goto("/app");
   await expect(
-    page.getByText("Pin chats and projects from the … menu"),
+    page.getByText("Pin items from their … menu"),
   ).toBeVisible();
   await page.getByRole("button", { name: /Actions for Article 21/u }).click();
   await page.getByRole("menuitem", { name: "Pin" }).click();

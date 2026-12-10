@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Brain, Menu, PanelLeft } from "lucide-react";
+import { Brain, Menu } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConversationSidebar } from "@/components/layout/conversation-sidebar";
@@ -181,23 +181,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                 aria-hidden="true"
               />
             </Button>
-            {sidebarCollapsed ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="hidden size-9 md:inline-flex"
-                aria-label="Expand sidebar"
-                title="Expand sidebar (⌘B)"
-                onClick={toggleCollapsed}
-              >
-                <PanelLeft
-                  className="size-4"
-                  strokeWidth={ICON_STROKE}
-                  aria-hidden="true"
-                />
-              </Button>
-            ) : null}
             <span className="truncate px-1.5 text-sm font-medium text-foreground">
               {title}
             </span>
@@ -253,6 +236,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               <ProfileMenu
                 user={user.data}
                 loading={user.isPending}
+                avatarOnly
+                placement="down"
                 capabilities={defaultCapabilities()}
               />
             </div>

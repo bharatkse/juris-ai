@@ -373,7 +373,7 @@ test("capture versioned design references", async ({ page }, testInfo) => {
     }
     await capture(page, `${prefix}-${theme}-chat-empty.png`);
     await expect(
-      page.getByText("Pin chats and projects from the … menu"),
+      page.getByText("Pin items from their … menu"),
     ).toBeVisible();
     await capture(page, `${prefix}-${theme}-sidebar-expanded.png`);
     await capture(page, `${prefix}-${theme}-sidebar-pinned-empty.png`);

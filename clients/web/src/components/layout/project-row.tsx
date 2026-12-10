@@ -70,6 +70,7 @@ export function ProjectRow({
         onClick={onClick}
         className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-current={active ? "page" : undefined}
+        title={project.name}
       >
         <NavIcon icon={ICONS.projects} size="nav" />
         <span className="min-w-0 flex-1 truncate text-left">{project.name}</span>

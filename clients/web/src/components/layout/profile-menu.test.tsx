@@ -33,13 +33,16 @@ const user: User = {
   updated_at: "2026-09-15T10:00:00Z",
 };
 
-function renderMenu(capabilities = { admin: false, permissions: false }) {
+function renderMenu(
+  capabilities = { admin: false, permissions: false },
+  props: { avatarOnly?: boolean; placement?: "up" | "down" } = {},
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <ProfileMenu user={user} capabilities={capabilities} />
+      <ProfileMenu user={user} capabilities={capabilities} {...props} />
     </QueryClientProvider>,
   );
 }
@@ -76,5 +79,21 @@ describe("ProfileMenu", () => {
     await events.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
+  });
+
+  it("opens downward from the header and renders outside the clipped sidebar", async () => {
+    const events = userEvent.setup();
+    const { container } = renderMenu(undefined, {
+      avatarOnly: true,
+      placement: "down",
+    });
+    const trigger = screen.getByRole("button", { name: /legal researcher/iu });
+    expect(trigger).toHaveAttribute("title", "Legal Researcher");
+    await events.click(trigger);
+    const menu = screen.getByRole("menu", { name: "Account" });
+    expect(menu).toHaveAttribute("data-placement", "down");
+    expect(container.contains(menu)).toBe(false);
+    expect(menu.style.top).not.toBe("");
+    expect(menu.style.bottom).toBe("");
   });
 });
