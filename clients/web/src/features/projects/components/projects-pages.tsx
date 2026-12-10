@@ -194,6 +194,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
             variant="ghost"
             size="sm"
             className="text-danger"
+            aria-label="Delete project"
             onClick={() => setConfirmDelete(true)}
           >
             <Trash2

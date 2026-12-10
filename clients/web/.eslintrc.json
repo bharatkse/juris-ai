@@ -6,6 +6,7 @@
   ],
   "ignorePatterns": [
     ".next/",
+    ".next-layout/",
     "coverage/",
     "next-env.d.ts",
     "playwright-report/",

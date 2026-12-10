@@ -13,6 +13,7 @@ export function Logo({
 }) {
   return (
     <span
+      role="img"
       aria-label="Juris AI"
       className={cn(
         "inline-flex items-center gap-2.5 font-semibold",
@@ -30,7 +31,7 @@ export function Logo({
         aria-hidden="true"
       >
         {/* eslint-disable-next-line no-restricted-syntax -- brand mark keeps its own size and stroke */}
-        <Scale className="size-[18px]" strokeWidth={1.8} />
+        <Scale className="size-[18px]" strokeWidth={1.8} data-brand-mark="" />
       </span>
       {!compact ? (
         <span aria-hidden="true" className="tracking-[0.12em]">

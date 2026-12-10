@@ -225,24 +225,29 @@ export function ProfileMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={menuId}
-        aria-label={displayName}
         data-rail-tip={compact ? displayName : undefined}
         title={avatarOnly ? displayName : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="grid size-8 shrink-0 place-items-center rounded-full border border-sidebar-border bg-hover text-caption font-semibold">
+        <span
+          className="grid size-8 shrink-0 place-items-center rounded-full border border-sidebar-border bg-hover text-caption font-semibold"
+          aria-hidden="true"
+        >
           {getInitials(user?.first_name, user?.last_name, user?.email)}
         </span>
         <span
+          // The button's name comes from this text (no aria-label, so axe's
+          // label-content-name-mismatch holds); in the rail and avatar-only
+          // forms it stays for screen readers only.
           className={cn(
             "min-w-0 flex-1 text-left",
-            compact && "md:hidden",
-            avatarOnly && "hidden",
+            compact && "md:sr-only",
+            avatarOnly && "sr-only",
           )}
         >
           <span className="block truncate text-body font-medium leading-5">
             {displayName}
-          </span>
+          </span>{" "}
           <span className="block truncate text-caption leading-4 text-sidebar-muted">
             {user?.email ?? "Signed in"}
           </span>

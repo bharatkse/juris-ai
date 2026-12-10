@@ -62,6 +62,39 @@ From the repo root: `make web-ci` (OpenAPI types check + lint + typecheck + test
 `make web-api-types` regenerates `src/types/openapi.d.ts` from `openapi/openapi.json`.
 `make web-e2e` and `make web-design-capture` run Playwright from the moved configs.
 
+Both Playwright suites import `test` from `tests/support/api-guard.ts`: any
+`/api/**` call a spec doesn't mock gets a 500 and fails the test, so no spec
+reaches a live backend.
+
+### Layout suite (`tests/layout/`)
+
+Every route (the 29 in `navigation.ts` plus `/dashboard` and
+`/settings/appearance`) at 1440, 1024 and 390, light and dark, against a
+production build served by `next start` on port 3140 (built into
+`.next-layout`, so a dev server or another build can't swap the chunks
+mid-run). It checks:
+
+- no horizontal overflow (document and sidebar);
+- the profile stays pinned to the bottom of the sidebar;
+- font sizes, icon sizes and stroke widths come from the tokens;
+- each dialog fits the viewport, is labelled, and closes on Esc;
+- nav links and deep links load;
+- no toast or dialog appears after login or register;
+- each route has exactly one h1;
+- axe finds no serious or critical issues;
+- screenshot baselines match (`__screenshots__/`: 1440 and 390 in light,
+  plus dark for app, chat, library, dashboard and settings).
+
+```bash
+make web-layout-test    # the suite, inside mcr.microsoft.com/playwright at the locked version
+make web-layout-update  # regenerate the baselines; review the PNG diff before committing
+make web-check          # lint + typecheck + unit tests + build + web-layout-test
+```
+
+Screenshots only match inside that image (fonts and rendering vary by host).
+Run on the host, `npx playwright test --config tests/layout/playwright.config.ts`
+skips them and runs everything else.
+
 ## API integration
 
 The browser never talks to FastAPI hosts or ports. It calls same-origin `/api/auth/*` and `/api/backend/*`. `src/lib/api/client.ts` unwraps `ApiResponse`, times out, retries **GET/HEAD** on network/502/503/504, and normalizes `ApiError`. Feature modules live in `src/features/<name>/api.ts` with TanStack Query hooks.
@@ -138,6 +171,8 @@ clients/web/
 ├── src/
 ├── tests/
 │   ├── e2e/                 # Playwright e2e + playwright.config.ts
+│   ├── layout/              # layout/a11y/visual suite, baselines, playwright.config.ts
+│   ├── support/             # api-guard.ts: fails any unmocked /api call
 │   ├── design/              # visual capture spec, PNGs, playwright.config.ts
 │   └── config/              # vitest.config.ts
 ├── .env.example

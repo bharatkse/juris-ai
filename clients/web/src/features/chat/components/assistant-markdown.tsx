@@ -52,7 +52,7 @@ export function AssistantMarkdown({ content }: { content: string }) {
             </a>
           ),
           code: ({ children }) => (
-            <code className="break-words rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.85em] [overflow-wrap:anywhere]">
+            <code className="break-words rounded-sm bg-muted px-1 py-0.5 font-mono text-body [overflow-wrap:anywhere]">
               {children}
             </code>
           ),
@@ -121,7 +121,10 @@ function CodeBlock({ children }: { children: ReactNode }) {
           />
         )}
       </button>
-      <pre className="overflow-x-auto py-4 pl-4 pr-2 font-mono text-body text-code-foreground [&_code]:whitespace-pre [&_code]:bg-transparent [&_code]:p-0 [&_code]:[overflow-wrap:normal]">
+      {/* Focusable so keyboard users can scroll long lines. */}
+      <pre
+        tabIndex={0}
+        className="overflow-x-auto py-4 pl-4 pr-2 font-mono text-body text-code-foreground [&_code]:whitespace-pre [&_code]:bg-transparent [&_code]:p-0 [&_code]:[overflow-wrap:normal]">
         {children}
       </pre>
     </div>

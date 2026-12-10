@@ -308,7 +308,6 @@ export function LibraryPage() {
                   >
                     <Link
                       href={`/library/${document.id}`}
-                      aria-label={document.name}
                       className={cn(
                         "min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         layout === "grid" && "flex flex-1 flex-col p-3",

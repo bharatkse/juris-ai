@@ -110,6 +110,7 @@ export function ProfilePage() {
                 ref={fileRef}
                 type="file"
                 accept="image/*"
+                aria-label="Upload profile photo"
                 className="sr-only"
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -186,7 +187,12 @@ export function ProfilePage() {
             label="Email"
             description="Email comes from your account and cannot be changed here."
           >
-            <Input value={user.data?.email ?? ""} disabled readOnly />
+            <Input
+              aria-label="Email"
+              value={user.data?.email ?? ""}
+              disabled
+              readOnly
+            />
           </SettingRow>
           <SettingRow label="Phone" htmlFor="profile-phone">
             <Input

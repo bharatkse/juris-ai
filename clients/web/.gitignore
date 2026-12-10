@@ -1,6 +1,7 @@
 # Generated — never commit
 node_modules/
 .next/
+.next-layout/
 out/
 coverage/
 playwright-report/

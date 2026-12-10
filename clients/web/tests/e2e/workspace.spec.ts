@@ -1,4 +1,6 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
+
+import { expect, test } from "../support/api-guard";
 
 const user = {
   id: "user_e2e",

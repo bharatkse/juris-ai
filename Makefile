@@ -909,7 +909,8 @@ dev: ## Post-install dev steps (DB role, model pull, migrations, deploy) after s
 
 .PHONY: web-install web-dev web-lint web-typecheck web-test web-test-theme \
 	web-e2e web-design-capture web-build web-docker-build web-up web-up-dev \
-	web-down web-logs web-restart web-shell web-clean web-ci web-api-types
+	web-down web-logs web-restart web-shell web-clean web-ci web-api-types \
+	web-layout-build web-layout-test web-layout-update web-check
 
 web-install: ## Install clients/web npm dependencies from the lockfile
 	@echo '$(CYAN)Installing web dependencies...$(RESET)'
@@ -989,6 +990,43 @@ web-ci: ## Lint, typecheck, test, and build clients/web (pre-PR)
 	@$(MAKE) web-test-theme
 	@$(MAKE) web-build
 	@echo '$(GREEN)Web CI passed$(RESET)'
+
+# Layout suite (clients/web/tests/layout): every route at 1440/1024/390, light
+# and dark, against a production build, inside the official Playwright image at
+# the version package-lock.json pins, so screenshot baselines are byte-stable.
+# It builds into its own dist dir (.next-layout), so a dev server or another
+# build rewriting .next mid-run can't serve it stale chunks.
+WEB_PLAYWRIGHT_VERSION ?= $(shell node -p "require('$(WEB_DIR)/package-lock.json').packages['node_modules/@playwright/test'].version" 2>/dev/null)
+WEB_PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v$(WEB_PLAYWRIGHT_VERSION)-noble
+WEB_LAYOUT_RUN = docker run --rm --init --ipc=host \
+	--user "$$(id -u):$$(id -g)" -e HOME=/tmp -e CI=1 -e LAYOUT_VISUAL=1 \
+	-e NEXT_DIST_DIR=.next-layout \
+	-v "$(WEB_DIR):/work" -w /work $(WEB_PLAYWRIGHT_IMAGE) \
+	npx playwright test --config tests/layout/playwright.config.ts
+
+# next build rewrites next-env.d.ts to point at its dist dir; restore it.
+web-layout-build:
+	@cd $(WEB_DIR) && cp next-env.d.ts .next-env.d.ts.keep \
+		&& NEXT_DIST_DIR=.next-layout npm run build; status=$$?; \
+		mv .next-env.d.ts.keep next-env.d.ts; exit $$status
+
+web-layout-test: web-layout-build ## Layout suite + screenshot baselines in the Playwright image (report: clients/web/playwright-report/layout)
+	@echo '$(CYAN)Running the web layout suite in $(WEB_PLAYWRIGHT_IMAGE)...$(RESET)'
+	@$(WEB_LAYOUT_RUN)
+	@echo '$(GREEN)Web layout suite passed$(RESET)'
+
+web-layout-update: web-layout-build ## Regenerate the layout screenshot baselines (review the PNG diff before committing)
+	@echo '$(CYAN)Updating web layout baselines in $(WEB_PLAYWRIGHT_IMAGE)...$(RESET)'
+	@$(WEB_LAYOUT_RUN) --update-snapshots
+	@echo '$(GREEN)Baselines written to clients/web/tests/layout/__screenshots__$(RESET)'
+
+web-check: ## Lint, typecheck, unit tests, build, and the layout suite for clients/web
+	@$(MAKE) web-lint
+	@$(MAKE) web-typecheck
+	@$(MAKE) web-test
+	@$(MAKE) web-build
+	@$(MAKE) web-layout-test
+	@echo '$(GREEN)Web check passed$(RESET)'
 
 # ===
 # Utilities
