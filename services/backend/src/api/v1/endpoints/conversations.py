@@ -73,8 +73,8 @@ async def create_conversation(
     summary="List conversations",
 )
 async def list_conversations(
-    offset: int = 0,
-    limit: int = 20,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=MAX_PAGE_SIZE),
     current_user=Depends(get_current_user),
     service: ConversationService = Depends(
         get_conversation_service,
