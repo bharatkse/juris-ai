@@ -2,10 +2,13 @@
 
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { MessageList } from "@/features/chat/components/message-list";
 import type { ChatStreamProgress } from "@/features/chat/stream";
+import type { Message } from "@/types/api";
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -107,5 +110,87 @@ describe("MessageList streaming state", () => {
     expect(
       screen.getByText("Updated after checking the answer against the sources"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("MessageList failed and cancelled turns", () => {
+  function row(
+    id: string,
+    role: Message["role"],
+    status: Message["status"],
+    extra: Partial<Message> = {},
+  ): Message {
+    return {
+      id,
+      conversation_id: "c",
+      parent_message_id: null,
+      role,
+      status,
+      content: role === "user" ? `Question ${id}` : "",
+      metadata: {},
+      created_at: "2026-09-15T10:00:00Z",
+      ...extra,
+    };
+  }
+
+  function list(messages: Message[], props: Record<string, unknown> = {}) {
+    // Assistant rows read GET /capabilities; leave it pending (RAG UI shown).
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, enabled: false } },
+    });
+    return (
+      <QueryClientProvider client={client}>
+        <MessageList
+          messages={messages}
+          answerDetails={{}}
+          approvalStates={{}}
+          userFiles={{}}
+          onOpenCitations={vi.fn()}
+          onApprovalDecision={vi.fn()}
+          {...props}
+        />
+      </QueryClientProvider>
+    );
+  }
+
+  it("shows a cancelled turn as stopped and only the latest failure as retryable", async () => {
+    const onRetryTurn = vi.fn();
+    render(
+      list(
+        [
+          row("u1", "user", "complete"),
+          row("a1", "assistant", "cancelled", { parent_message_id: "u1" }),
+          row("u2", "user", "complete"),
+          row("a2", "assistant", "failed", {
+            parent_message_id: "u2",
+            error_code: "EXECUTION_TIMEOUT",
+          }),
+        ],
+        { onRetryTurn },
+      ),
+    );
+
+    expect(screen.getByText("Stopped.")).toBeInTheDocument();
+    expect(screen.getByText("This answer failed")).toBeInTheDocument();
+    expect(
+      screen.getByText("The answer took too long and was stopped."),
+    ).toBeInTheDocument();
+    const retries = screen.getAllByRole("button", { name: "Retry" });
+    expect(retries).toHaveLength(1);
+    await userEvent.setup().click(retries[0]);
+    expect(onRetryTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "u2" }),
+      [],
+    );
+  });
+
+  it("disables retry while a message is sending", () => {
+    render(
+      list([row("u1", "user", "complete"), row("a1", "assistant", "failed")], {
+        onRetryTurn: vi.fn(),
+        retryDisabled: true,
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
   });
 });

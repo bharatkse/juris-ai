@@ -130,7 +130,7 @@ describe("conversation query helpers", () => {
     expect(formatRelativeTime("2026-09-14T10:00:00Z", now)).toBe("1d");
   });
 
-  it("groups local calendar days and leaves today and past-week items unlabeled", () => {
+  it("groups local calendar days under Today, Yesterday, Previous 7 days and Older", () => {
     const now = new Date("2026-09-15T12:00:00").getTime();
     const item = (id: string, updated_at: string): Conversation => ({
       ...conversation,
@@ -155,10 +155,10 @@ describe("conversation query helpers", () => {
       "older",
     ]);
     expect(groups.map((group) => group.label)).toEqual([
-      null,
+      "Today",
       "Yesterday",
       "Previous 7 days",
-      null,
+      "Older",
     ]);
     expect(
       groups
@@ -186,7 +186,7 @@ describe("conversation query helpers", () => {
       ],
       now,
     );
-    expect(groups.map((group) => group.label)).toEqual([null, "Yesterday"]);
+    expect(groups.map((group) => group.label)).toEqual(["Today", "Yesterday"]);
     expect(groupConversationsByRecency([], now)).toEqual([]);
   });
 
@@ -208,7 +208,7 @@ describe("conversation query helpers", () => {
     );
     const limited = takeConversationGroups(groups, 3);
     expect(limited.map((group) => [group.label, group.items.length])).toEqual([
-      [null, 2],
+      ["Today", 2],
       ["Yesterday", 1],
     ]);
     expect(takeConversationGroups(groups, 0)).toEqual([]);
@@ -231,7 +231,10 @@ describe("conversation query helpers", () => {
         ],
         now,
       );
-      expect(groups.map((group) => group.label)).toEqual([null, "Yesterday"]);
+      expect(groups.map((group) => group.label)).toEqual([
+        "Today",
+        "Yesterday",
+      ]);
     } finally {
       if (originalTimezone === undefined) delete process.env.TZ;
       else process.env.TZ = originalTimezone;

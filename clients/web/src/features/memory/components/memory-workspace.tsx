@@ -27,8 +27,13 @@ import {
   useUpdateMemory,
   useUpdateMemorySettings,
 } from "@/features/memory/queries";
-import type { MemoryRecord, MemorySort } from "@/features/memory/types";
+import {
+  memoryText,
+  type MemoryRecord,
+  type MemorySort,
+} from "@/features/memory/types";
 import { cn } from "@/lib/utils";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
 export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
   const router = useRouter();
@@ -77,8 +82,8 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-[-0.02em]">Memory</h1>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+        <h1 className="text-h1 font-semibold">Memory</h1>
+        <p className="mt-2 text-body leading-6 text-muted-foreground">
           Facts the assistant can reuse across conversations.
         </p>
         <DeviceHint persistence={persistence} />
@@ -97,8 +102,8 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3">
         <div>
-          <p className="text-sm font-medium">Use memory in conversations</p>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-body font-medium">Use memory in conversations</p>
+          <p className="text-body text-muted-foreground">
             {memoryAvailable
               ? "Turning this off deletes every saved memory on the server."
               : "Memory needs document search, which isn't enabled in this deployment."}
@@ -141,7 +146,11 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
                   setDraftContent("");
                 }}
               >
-                <Plus className="size-4" aria-hidden="true" />
+                <Plus
+                  className={ICON_SIZES.inline}
+                  strokeWidth={ICON_STROKE}
+                  aria-hidden="true"
+                />
                 Add memory
               </Button>
               <Input
@@ -152,7 +161,7 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
               />
               <div className="flex gap-2">
                 <select
-                  className="h-9 flex-1 rounded-md border border-border bg-surface px-2 text-xs"
+                  className="h-9 flex-1 rounded-md border border-border bg-surface px-2 text-caption"
                   value={sort}
                   onChange={(event) => setSort(event.target.value as MemorySort)}
                   aria-label="Sort memories"
@@ -161,7 +170,7 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
                   <option value="created">Created</option>
                 </select>
                 <select
-                  className="h-9 flex-1 rounded-md border border-border bg-surface px-2 text-xs"
+                  className="h-9 flex-1 rounded-md border border-border bg-surface px-2 text-caption"
                   value={kind}
                   onChange={(event) => setKind(event.target.value)}
                   aria-label="Filter by source"
@@ -184,12 +193,16 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
               ) : memories.error ? (
                 <div className="p-3">
                   <Button type="button" variant="ghost" size="sm" onClick={() => void memories.refetch()}>
-                    <RefreshCw className="size-3.5" aria-hidden="true" />
+                    <RefreshCw
+                      className={ICON_SIZES.chip}
+                      strokeWidth={ICON_STROKE}
+                      aria-hidden="true"
+                    />
                     Retry
                   </Button>
                 </div>
               ) : items.length === 0 ? (
-                <p className="p-4 text-sm text-muted-foreground">No saved memories yet.</p>
+                <p className="p-4 text-body text-muted-foreground">No saved memories yet.</p>
               ) : (
                 <ul>
                   {items.map((item) => (
@@ -201,11 +214,13 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
                           selectedId === item.id && "bg-hover",
                         )}
                       >
-                        <p className="truncate text-sm font-medium">{item.title}</p>
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {item.content}
-                        </p>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
+                        <p className="truncate text-body font-medium">{item.title}</p>
+                        {item.content ? (
+                          <p className="mt-0.5 truncate text-caption text-muted-foreground">
+                            {item.content}
+                          </p>
+                        ) : null}
+                        <p className="mt-1 text-caption text-muted-foreground">
                           {item.kind} · {new Date(item.updated_at).toLocaleDateString()}
                         </p>
                       </Link>
@@ -282,7 +297,7 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
                 onBack={() => router.push("/settings/memory")}
               />
             ) : (
-              <div className="flex h-full items-center justify-center p-8 text-sm text-muted-foreground">
+              <div className="flex h-full items-center justify-center p-8 text-body text-muted-foreground">
                 Select a memory or add one.
               </div>
             )}
@@ -378,7 +393,11 @@ function MemoryEditor({
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" loading={saving} disabled={!content.trim()}>
+        <Button
+          type="submit"
+          loading={saving}
+          disabled={!title.trim() && !content.trim()}
+        >
           Save
         </Button>
       </div>
@@ -428,7 +447,7 @@ function MemoryDetail({
   if (error || !record) {
     return (
       <div className="p-5">
-        <p className="text-sm">Could not load this memory.</p>
+        <p className="text-body">Could not load this memory.</p>
         <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={onBack}>
           Back
         </Button>
@@ -454,19 +473,25 @@ function MemoryDetail({
     <div className="flex h-full flex-col p-5">
       <div className="mb-4 flex items-center gap-2 md:hidden">
         <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft className="size-4" aria-hidden="true" />
+          <ArrowLeft
+            className={ICON_SIZES.inline}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
           Back
         </Button>
       </div>
-      <h2 className="text-lg font-semibold">{record.title}</h2>
-      <p className="mt-1 text-xs text-muted-foreground">
+      <h2 className="text-h2 font-semibold">{record.title}</h2>
+      <p className="mt-1 text-caption text-muted-foreground">
         {record.kind} · updated {new Date(record.updated_at).toLocaleString()}
       </p>
-      <p className="mt-4 whitespace-pre-wrap text-sm leading-6">{record.content}</p>
+      {record.content ? (
+        <p className="mt-4 whitespace-pre-wrap text-body leading-6">{record.content}</p>
+      ) : null}
       {record.source_conversation_id ? (
         <Link
           href={`/app/c/${record.source_conversation_id}`}
-          className="mt-4 text-sm text-primary underline underline-offset-4"
+          className="mt-4 text-body text-primary underline underline-offset-4"
         >
           Open source conversation
         </Link>
@@ -477,18 +502,26 @@ function MemoryDetail({
           variant="outline"
           size="sm"
           onClick={() => {
-            void navigator.clipboard.writeText(record.content);
+            void navigator.clipboard.writeText(memoryText(record));
             toast.success("Copied.");
           }}
         >
-          <Copy className="size-3.5" aria-hidden="true" />
+          <Copy
+            className={ICON_SIZES.chip}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
           Copy
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={onEdit}>
           Edit
         </Button>
         <Button type="button" variant="destructive" size="sm" onClick={onDelete}>
-          <Trash2 className="size-3.5" aria-hidden="true" />
+          <Trash2
+            className={ICON_SIZES.chip}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
           Delete
         </Button>
       </div>

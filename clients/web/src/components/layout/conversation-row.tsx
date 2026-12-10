@@ -5,7 +5,7 @@ import { Check, LoaderCircle } from "lucide-react";
 
 import { NavIcon } from "@/components/layout/nav-item";
 import { RowMenu, type RowMenuAction } from "@/components/layout/row-menu";
-import { ICONS, ICON_STROKE } from "@/config/navigation";
+import { ICONS, ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 
 export function ConversationRow({
@@ -41,10 +41,11 @@ export function ConversationRow({
         href={href}
         onClick={onClick}
         aria-current={active ? "page" : undefined}
+        title={title}
         className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <NavIcon icon={ICONS.conversation} size="menu" />
-        <span className="min-w-0 flex-1 truncate text-left text-sm">
+        <span className="min-w-0 flex-1 truncate text-left text-body">
           {title}
         </span>
         {status ? (
@@ -63,12 +64,12 @@ export function ConversationRow({
             }
           >
             {status === "done" ? (
-              <Check className="size-3.5" strokeWidth={ICON_STROKE} />
+              <Check className={ICON_SIZES.chip} strokeWidth={ICON_STROKE} />
             ) : status === "approval" ? (
               <span className="block size-1.5 rounded-full bg-warning" />
             ) : (
               <LoaderCircle
-                className="size-3.5 animate-spin motion-reduce:animate-none"
+                className={cn(ICON_SIZES.chip, "animate-spin motion-reduce:animate-none")}
                 strokeWidth={ICON_STROKE}
               />
             )}

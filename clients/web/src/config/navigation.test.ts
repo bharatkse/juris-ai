@@ -18,13 +18,19 @@ describe("navigation config", () => {
       expect(item.label.trim().length).toBeGreaterThan(0);
       expect(ICONS[item.icon]).toBeTruthy();
     }
-    expect(WORK_NAV).toHaveLength(4);
+    expect(WORK_NAV).toHaveLength(5);
     expect(WORK_NAV.map((item) => item.id)).toEqual([
       "new-chat",
       "search",
       "library",
       "projects",
+      "dashboard",
     ]);
+    const dashboard = WORK_NAV.find((item) => item.id === "dashboard");
+    expect(dashboard?.href).toBe("/dashboard");
+    expect(dashboard?.match("/dashboard")).toBe(true);
+    expect(dashboard?.match("/app")).toBe(false);
+    expect(SETTINGS_NAV.map((item) => item.id)).toContain("appearance");
     expect(WORK_NAV.find((item) => item.id === "projects")?.href).toBe(
       "/projects",
     );

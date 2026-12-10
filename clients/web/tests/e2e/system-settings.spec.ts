@@ -1,4 +1,6 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
+
+import { expect, test } from "../support/api-guard";
 
 const user = {
   id: "user_admin",
@@ -91,6 +93,16 @@ async function authenticate(page: Page) {
 async function mockBackend(page: Page, { admin = true } = {}) {
   const settings = initialSettings();
   const state = { rag: "enabled" as string };
+
+  // The settings shell loads the conversation list (search palette); without
+  // this mock the request reached the live backend and its 401 redirected to
+  // /login.
+  await page.route("**/api/backend/conversations?*", (route) =>
+    fulfillJson(route, {
+      items: [],
+      pagination: { offset: 0, limit: 20, total: 0, has_more: false },
+    }),
+  );
 
   await page.route("**/api/backend/capabilities", (route) =>
     fulfillJson(route, {

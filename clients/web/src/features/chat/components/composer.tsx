@@ -21,6 +21,7 @@ import {
   validateChatMessage,
 } from "@/features/chat/files";
 import type { SendMessageInput } from "@/features/chat/queries";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 
 export function Composer({
@@ -51,6 +52,10 @@ export function Composer({
   const inputRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // The text last handed to onSend. The input stays editable while a turn
+  // streams, so a reset only clears the box if it still holds that text and
+  // a draft typed in the meantime survives.
+  const lastSentRef = useRef<string | null>(null);
 
   useEffect(() => {
     setMessage(initialPrompt);
@@ -58,7 +63,10 @@ export function Composer({
 
   useEffect(() => {
     if (resetVersion > 0) {
-      setMessage("");
+      const sent = lastSentRef.current;
+      setMessage((current) =>
+        sent === null || current.trim() === sent ? "" : current,
+      );
       setFiles([]);
       setErrors([]);
     }
@@ -92,10 +100,12 @@ export function Composer({
     }
 
     setErrors([]);
+    const text = message.trim();
+    lastSentRef.current = text;
     try {
-      const sent = await onSend({ message: message.trim(), files });
+      const sent = await onSend({ message: text, files });
       if (sent === false) return;
-      setMessage("");
+      setMessage((current) => (current.trim() === text ? "" : current));
       setFiles([]);
     } catch {
       // The mutation error is rendered by the parent; preserve the draft.
@@ -166,9 +176,13 @@ export function Composer({
               {files.map((file, index) => (
                 <span
                   key={`${file.name}-${file.size}-${file.lastModified}`}
-                  className="inline-flex max-w-full items-center gap-2 rounded-md border border-border bg-hover px-2.5 py-1.5 text-xs text-muted-foreground"
+                  className="inline-flex max-w-full items-center gap-2 rounded-md border border-border bg-hover px-2.5 py-1.5 text-caption text-muted-foreground"
                 >
-                  <FileText className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                  <FileText
+                    className={cn(ICON_SIZES.chip, "shrink-0 text-primary")}
+                    strokeWidth={ICON_STROKE}
+                    aria-hidden="true"
+                  />
                   <span className="max-w-48 truncate">{file.name}</span>
                   <span className="shrink-0">{formatFileSize(file.size)}</span>
                   <button
@@ -182,7 +196,11 @@ export function Composer({
                       )
                     }
                   >
-                    <X className="size-3.5" aria-hidden="true" />
+                    <X
+                      className={ICON_SIZES.chip}
+                      strokeWidth={ICON_STROKE}
+                      aria-hidden="true"
+                    />
                   </button>
                 </span>
               ))}
@@ -190,7 +208,7 @@ export function Composer({
           ) : null}
 
           {dragging ? (
-            <div className="pointer-events-none flex min-h-[76px] items-center justify-center text-sm font-medium text-muted-foreground">
+            <div className="pointer-events-none flex min-h-[76px] items-center justify-center text-body font-medium text-muted-foreground">
               Drop files to attach
             </div>
           ) : (
@@ -206,8 +224,8 @@ export function Composer({
               }}
               maxLength={MAX_CHAT_MESSAGE_LENGTH}
               rows={1}
-              disabled={sending}
-              className="max-h-[192px] min-h-[44px] w-full resize-none overflow-y-auto bg-transparent px-1 py-2 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground"
+              aria-describedby={sending ? "composer-sending-hint" : undefined}
+              className="max-h-[192px] min-h-[44px] w-full resize-none overflow-y-auto bg-transparent px-1 py-2 text-body leading-6 text-foreground outline-none placeholder:text-muted-foreground"
               placeholder="Ask a legal question or attach a contract…"
               aria-label="Legal question"
             />
@@ -238,7 +256,11 @@ export function Composer({
                 aria-label="Attach files"
                 onClick={() => inputRef.current?.click()}
               >
-                <Paperclip className="size-4" aria-hidden="true" />
+                <Paperclip
+                  className={ICON_SIZES.inline}
+                  strokeWidth={ICON_STROKE}
+                  aria-hidden="true"
+                />
               </Button>
             </div>
             {sending && onStop ? (
@@ -249,7 +271,11 @@ export function Composer({
                 aria-label="Stop"
                 onClick={onStop}
               >
-                <Square className="size-3 fill-current" aria-hidden="true" />
+                <Square
+                  className={cn(ICON_SIZES.chip, "fill-current")}
+                  strokeWidth={ICON_STROKE}
+                  aria-hidden="true"
+                />
               </Button>
             ) : (
               <Button
@@ -260,11 +286,21 @@ export function Composer({
                 disabled={!message.trim() || sendBlocked}
                 aria-label="Send"
               >
-                <ArrowUp className="size-4" aria-hidden="true" />
+                <ArrowUp
+                  className={ICON_SIZES.inline}
+                  strokeWidth={ICON_STROKE}
+                  aria-hidden="true"
+                />
               </Button>
             )}
           </div>
         </div>
+        {sending ? (
+          <span id="composer-sending-hint" className="sr-only">
+            You can type your next message while this answer is written; send it
+            when it finishes.
+          </span>
+        ) : null}
         <LegalDisclaimer className="mx-auto mt-2 max-w-xl justify-center text-center" />
       </form>
     </div>

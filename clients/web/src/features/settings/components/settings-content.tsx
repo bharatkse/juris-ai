@@ -29,6 +29,8 @@ import {
   currentUserQueryKey,
   useCurrentUser,
 } from "@/features/auth/use-current-user";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
+import { cn } from "@/lib/utils";
 
 export function SettingsContent() {
   const user = useCurrentUser();
@@ -54,13 +56,13 @@ export function SettingsContent() {
   return (
     <div className="mx-auto w-full max-w-5xl px-5 py-10 sm:px-8 sm:py-12">
       <div className="mb-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">
+        <p className="text-label font-semibold uppercase text-primary">
           Account
         </p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em]">
+        <h1 className="mt-2 text-h1 font-semibold">
           Settings
         </h1>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+        <p className="mt-2 text-body leading-6 text-muted-foreground">
           Profile, appearance, memory, and API health. Usage limits are
           enforced on the server; there is no usage read API.
         </p>
@@ -99,7 +101,11 @@ export function SettingsContent() {
 
         <Card>
           <CardHeader>
-            <Brain className="mb-2 size-5 text-primary" aria-hidden="true" />
+            <Brain
+              className={cn(ICON_SIZES.empty, "mb-2 text-primary")}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
             <CardTitle>Memory</CardTitle>
             <CardDescription>
               Account-level memory consent and saved facts.
@@ -114,7 +120,11 @@ export function SettingsContent() {
 
         <Card>
           <CardHeader>
-            <Activity className="mb-2 size-5 text-primary" aria-hidden="true" />
+            <Activity
+              className={cn(ICON_SIZES.empty, "mb-2 text-primary")}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
             <CardTitle>Service</CardTitle>
             <CardDescription>
               Live status from GET /health. Remaining quota is not exposed by
@@ -139,7 +149,7 @@ export function SettingsContent() {
                 </AlertDescription>
               </Alert>
             ) : (
-              <dl className="space-y-3 text-sm">
+              <dl className="space-y-3 text-body">
                 <div className="flex justify-between gap-4 border-b border-border pb-3">
                   <dt className="text-muted-foreground">Status</dt>
                   <dd className="font-medium">{health.data.status}</dd>
@@ -175,7 +185,11 @@ export function SettingsContent() {
               loading={logout.isPending}
               onClick={() => logout.mutate()}
             >
-              <LogOut className="size-4" aria-hidden="true" />
+              <LogOut
+                className={ICON_SIZES.inline}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
               {logout.isPending ? "Logging out…" : "Log out"}
             </Button>
           </CardContent>

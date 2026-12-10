@@ -4,6 +4,8 @@ import { BookOpenCheck, FileLock2, Scale } from "lucide-react";
 
 import { Logo } from "@/components/brand/logo";
 import { LegalDisclaimer } from "@/components/legal-disclaimer";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
+import { cn } from "@/lib/utils";
 
 const assurances = [
   { icon: BookOpenCheck, text: "Answers designed around inspectable sources" },
@@ -19,21 +21,25 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <Logo inverse />
         </Link>
         <div className="max-w-md">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+          <p className="text-label font-semibold uppercase text-primary">
             Your legal workspace
           </p>
-          <h2 className="mt-5 text-3xl font-medium leading-tight tracking-[-0.025em]">
+          <h2 className="mt-5 text-display-lg font-medium">
             Research deliberately. Review the source.
           </h2>
-          <p className="mt-5 text-sm leading-7 text-sidebar-foreground/65">
+          <p className="mt-5 text-body leading-7 text-sidebar-foreground/65">
             Juris AI helps individuals structure legal questions and examine
             grounded responses without pretending to replace counsel.
           </p>
           <ul className="mt-9 space-y-4">
             {assurances.map(({ icon: Icon, text }) => (
-              <li className="flex items-center gap-3 text-sm text-sidebar-foreground/80" key={text}>
+              <li className="flex items-center gap-3 text-body text-sidebar-foreground/80" key={text}>
                 <span className="grid size-8 place-items-center rounded-md border border-sidebar-foreground/15">
-                  <Icon className="size-4 text-primary" aria-hidden="true" />
+                  <Icon
+                    className={cn(ICON_SIZES.inline, "text-primary")}
+                    strokeWidth={ICON_STROKE}
+                    aria-hidden="true"
+                  />
                 </span>
                 {text}
               </li>

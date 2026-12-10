@@ -1,0 +1,167 @@
+import type { Page, Route } from "@playwright/test";
+
+import { expect, test as guarded } from "../support/api-guard";
+import {
+  adminSettings,
+  capabilities,
+  conversations,
+  localStores,
+  memoryItem,
+  messages,
+  NOW,
+  user,
+} from "./data";
+
+export type Theme = "light" | "dark";
+
+export interface LayoutOptions {
+  /** Theme stored before the first paint (`juris-theme`). */
+  theme: Theme;
+}
+
+interface LayoutFixtures {
+  /** Sign in (cookie + mocked backend) and seed device-local data. */
+  signIn: () => Promise<void>;
+}
+
+function envelope(data: unknown, status = 200) {
+  return {
+    status,
+    contentType: "application/json",
+    body: JSON.stringify({ success: true, data, metadata: {} }),
+  };
+}
+
+function page_<T>(items: readonly T[]) {
+  return {
+    items,
+    pagination: { offset: 0, limit: 20, total: items.length, has_more: false },
+  };
+}
+
+/**
+ * Answers every backend call the app makes for the fixed data set. Anything
+ * else falls through to the api-guard catch-all, which fails the test.
+ */
+async function mockBackend(page: Page, signedIn: () => boolean) {
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route: Route) => {
+      const request = route.request();
+      const method = request.method();
+      const path = new URL(request.url()).pathname;
+      const backend = path.replace(/^\/api\/backend/u, "");
+
+      if (path === "/api/auth/me") {
+        return signedIn()
+          ? route.fulfill(envelope(user))
+          : route.fulfill({
+              status: 401,
+              contentType: "application/json",
+              body: JSON.stringify({
+                success: false,
+                error: { code: "AUTH_REQUIRED", message: "Sign in." },
+              }),
+            });
+      }
+      if (path === "/api/auth/login" && method === "POST") {
+        return route.fulfill(envelope({ authenticated: true, user }));
+      }
+      if (path === "/api/auth/register" && method === "POST") {
+        return route.fulfill(envelope({ authenticated: true, user }, 201));
+      }
+      if (path === "/api/auth/logout") {
+        return route.fulfill(envelope({ authenticated: false }));
+      }
+      if (!path.startsWith("/api/backend/") || method !== "GET") {
+        return route.fallback();
+      }
+      if (backend === "/conversations") return route.fulfill(envelope(page_(conversations)));
+      const conversation = conversations.find((c) => backend === `/conversations/${c.id}`);
+      if (conversation) return route.fulfill(envelope(conversation));
+      const history = /^\/conversations\/([^/]+)\/messages$/u.exec(backend);
+      if (history) {
+        return route.fulfill(envelope(page_(history[1] === "t1" ? messages : [])));
+      }
+      if (backend === "/capabilities") return route.fulfill(envelope(capabilities));
+      if (backend === "/memory/settings") {
+        return route.fulfill(
+          envelope({ enabled: true, consent_updated_at: "2026-09-01T00:00:00Z" }),
+        );
+      }
+      if (backend === "/memory/items") return route.fulfill(envelope(page_([memoryItem])));
+      if (backend === `/memory/items/${memoryItem.id}`) {
+        return route.fulfill(envelope(memoryItem));
+      }
+      if (backend === "/admin/settings") return route.fulfill(envelope(adminSettings));
+      if (backend === "/health") {
+        return route.fulfill(envelope({ status: "ok", service: "juris-ai" }));
+      }
+      if (backend === `/users/${user.id}`) return route.fulfill(envelope(user));
+      return route.fallback();
+    },
+  );
+}
+
+export const test = guarded.extend<LayoutOptions & LayoutFixtures>({
+  theme: ["light", { option: true }],
+
+  page: async ({ page, theme }, provide) => {
+    await page.clock.setFixedTime(NOW);
+    await page.addInitScript(
+      ({ theme, uid, stores }) => {
+        localStorage.setItem("juris-theme", theme);
+        for (const [feature, data] of Object.entries(stores)) {
+          localStorage.setItem(
+            `juris:${uid}:${feature}`,
+            JSON.stringify({ version: 1, data }),
+          );
+        }
+      },
+      { theme, uid: user.id, stores: localStores },
+    );
+    await provide(page);
+  },
+
+  signIn: async ({ page, context }, provide) => {
+    let signedIn = false;
+    await mockBackend(page, () => signedIn);
+    await provide(async () => {
+      signedIn = true;
+      const { hostname } = new URL(test.info().project.use.baseURL ?? "http://127.0.0.1");
+      await context.addCookies([
+        {
+          name: "juris_access_token",
+          value: "layout-access-token",
+          domain: hostname,
+          path: "/",
+          httpOnly: true,
+          sameSite: "Lax",
+        },
+      ]);
+    });
+  },
+});
+
+/** Wait for data, fonts and skeletons; freeze animations and the caret. */
+export async function settle(page: Page) {
+  // Redirect routes (/app/documents → /library) may still be navigating:
+  // wait until the URL holds still, then read the page.
+  for (let attempt = 0; ; attempt += 1) {
+    const url = page.url();
+    await page.waitForLoadState("networkidle");
+    try {
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      if (page.url() === url || attempt >= 5) break;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+    }
+  }
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await page.addStyleTag({
+    content:
+      "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}",
+  });
+}
+
+export { expect };

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Inter, Source_Serif_4 } from "next/font/google";
 
+import { SidebarScript } from "@/components/layout/sidebar-script";
 import { Providers } from "@/components/providers";
 import { THEME_BROWSER_COLORS } from "@/config/theme";
 import { ThemeScript } from "@/features/theme/theme-script";
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     >
       <head>
         <ThemeScript />
+        <SidebarScript />
       </head>
       <body className="font-sans">
         <a className="skip-link" href="#main-content">

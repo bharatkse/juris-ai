@@ -1,14 +1,23 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Brain, Ellipsis, Menu, PanelLeft, Pin, PinOff } from "lucide-react";
+import { Brain, Menu } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConversationSidebar } from "@/components/layout/conversation-sidebar";
 import { ProfileMenu } from "@/components/layout/profile-menu";
+import { RowMenu } from "@/components/layout/row-menu";
 import { WorkspaceHotkeys } from "@/components/layout/workspace-hotkeys";
 import { Button } from "@/components/ui/button";
+import { ICONS, ICON_SIZES, ICON_STROKE } from "@/config/navigation";
+import { SIDEBAR_COLLAPSED_KEY, SIDEBAR_TOGGLE_EVENT } from "@/config/sidebar";
 import { AUTH_UNAUTHORIZED_EVENT } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import { defaultCapabilities } from "@/features/auth/capabilities";
@@ -20,12 +29,12 @@ import {
 import { isPinned } from "@/features/pins/order";
 import { usePins, useTogglePin } from "@/features/pins/queries";
 import { displayTitle, useConversationTitles } from "@/features/titles/queries";
-
-const SIDEBAR_COLLAPSED_KEY = "juris-sidebar-collapsed";
+import { rememberWorkspaceRoute } from "@/lib/last-workspace-route";
 
 function pageTitle(pathname: string, conversationTitle?: string): string {
   if (pathname.startsWith("/settings")) return "Settings";
   if (pathname.startsWith("/projects")) return "Projects";
+  if (pathname === "/dashboard") return "Dashboard";
   if (
     pathname === "/library" ||
     pathname.startsWith("/library/") ||
@@ -51,6 +60,7 @@ function readCollapsed(): boolean {
 export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [shellReady, setShellReady] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
@@ -67,10 +77,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     ? displayTitle(conversation.data.id, conversation.data.title, titles.data)
     : undefined;
   const title = pageTitle(pathname, display);
+  const TitleTag = conversationId ? "h1" : "span";
 
-  useEffect(() => {
+  // Before paint: adopt the stored rail state, then release the pre-paint
+  // rail from sidebar-script.tsx (globals.css keys off data-shell-ready).
+  useLayoutEffect(() => {
     setSidebarCollapsed(readCollapsed());
+    setShellReady(true);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!shellReady) return;
+    const root = document.documentElement;
+    root.dataset.shellReady = "1";
+    return () => {
+      delete root.dataset.shellReady;
+    };
+  }, [shellReady]);
 
   useEffect(() => {
     function redirectToLogin() {
@@ -94,11 +117,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     setActionsOpen(false);
   }, [conversationId]);
 
+  // Pathname only: a ?prompt= query must not be replayed on "Back to chat".
+  useEffect(() => {
+    rememberWorkspaceRoute(pathname);
+  }, [pathname]);
+
   useEffect(() => {
     document.title = `${title} | Juris AI`;
   }, [title]);
 
-  function toggleCollapsed() {
+  const toggleCollapsed = useCallback(() => {
     setSidebarCollapsed((current) => {
       const next = !current;
       try {
@@ -109,9 +137,21 @@ export function AppShell({ children }: { children: ReactNode }) {
       } catch {
         /* ignore */
       }
+      if (next) document.documentElement.dataset.sidebar = "collapsed";
+      else delete document.documentElement.dataset.sidebar;
       return next;
     });
-  }
+  }, []);
+
+  // ⌘/Ctrl+B (WorkspaceHotkeys): rail on desktop, drawer on mobile.
+  useEffect(() => {
+    function onToggle() {
+      if (window.matchMedia("(min-width: 768px)").matches) toggleCollapsed();
+      else setSidebarOpen((open) => !open);
+    }
+    window.addEventListener(SIDEBAR_TOGGLE_EVENT, onToggle);
+    return () => window.removeEventListener(SIDEBAR_TOGGLE_EVENT, onToggle);
+  }, [toggleCollapsed]);
 
   const pinTarget = conversationId
     ? { type: "conversation" as const, id: conversationId }
@@ -143,100 +183,70 @@ export function AppShell({ children }: { children: ReactNode }) {
               aria-label="Open sidebar"
               onClick={() => setSidebarOpen(true)}
             >
-              <Menu className="size-5" aria-hidden="true" />
+              <Menu
+                className={ICON_SIZES.nav}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
             </Button>
-            {sidebarCollapsed ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="hidden size-9 md:inline-flex"
-                aria-label="Expand sidebar"
-                onClick={toggleCollapsed}
-              >
-                <PanelLeft className="size-4" aria-hidden="true" />
-              </Button>
-            ) : null}
-            <span className="truncate px-1.5 text-sm font-medium text-foreground">
+            {/* The conversation page has no heading of its own: its title is the h1. */}
+            <TitleTag className="truncate px-1.5 text-body font-medium text-foreground">
               {title}
-            </span>
+            </TitleTag>
           </div>
           <div className="flex items-center gap-1">
             {conversation.data && pinTarget ? (
-              <div className="relative">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-9"
-                  aria-expanded={actionsOpen}
-                  aria-haspopup="menu"
-                  aria-label="Conversation actions"
-                  onClick={() => setActionsOpen((open) => !open)}
-                >
-                  <Ellipsis className="size-4" aria-hidden="true" />
-                </Button>
-                {actionsOpen ? (
-                  <div
-                    role="menu"
-                    className="absolute right-0 z-30 mt-1 w-52 rounded-md border border-border bg-surface p-1 shadow-sm"
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm hover:bg-hover"
-                      onClick={() => {
-                        setActionsOpen(false);
-                        void togglePin.mutateAsync(pinTarget);
-                      }}
-                    >
-                      {pinned ? (
-                        <PinOff className="size-4" aria-hidden="true" />
-                      ) : (
-                        <Pin className="size-4" aria-hidden="true" />
-                      )}
-                      {pinned ? "Unpin" : "Pin"}
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm hover:bg-hover"
-                      onClick={() => {
-                        setActionsOpen(false);
-                        void setMemory
-                          .mutateAsync({
-                            id: conversation.data!.id,
-                            memoryDisabled: !conversation.data!.memory_disabled,
-                          })
-                          .then(() =>
-                            toast.success(
-                              conversation.data?.memory_disabled
-                                ? "Memory allowed for this conversation."
-                                : "New messages will not be saved to memory.",
-                            ),
-                          )
-                          .catch((error: unknown) =>
-                            toast.error(
-                              error instanceof Error
-                                ? error.message
-                                : "Could not update conversation memory.",
-                            ),
-                          );
-                      }}
-                    >
-                      <Brain className="size-4" aria-hidden="true" />
-                      {conversation.data.memory_disabled
-                        ? "Allow memory"
-                        : "Don't remember this"}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
+              <RowMenu
+                variant="toolbar"
+                label={title}
+                triggerLabel="Conversation actions"
+                open={actionsOpen}
+                onOpenChange={setActionsOpen}
+                actions={[
+                  {
+                    icon: pinned ? ICONS.unpin : ICONS.pinned,
+                    label: pinned ? "Unpin" : "Pin",
+                    onClick: () => {
+                      void togglePin.mutateAsync(pinTarget);
+                    },
+                  },
+                  {
+                    icon: Brain,
+                    label: conversation.data.memory_disabled
+                      ? "Allow memory"
+                      : "Don't remember this",
+                    onClick: () => {
+                      const current = conversation.data!;
+                      void setMemory
+                        .mutateAsync({
+                          id: current.id,
+                          memoryDisabled: !current.memory_disabled,
+                        })
+                        .then(() =>
+                          toast.success(
+                            current.memory_disabled
+                              ? "Memory allowed for this conversation."
+                              : "New messages will not be saved to memory.",
+                          ),
+                        )
+                        .catch((error: unknown) =>
+                          toast.error(
+                            error instanceof Error
+                              ? error.message
+                              : "Could not update conversation memory.",
+                          ),
+                        );
+                    },
+                  },
+                ]}
+              />
             ) : null}
             <div className="md:hidden">
               <ProfileMenu
                 user={user.data}
                 loading={user.isPending}
+                avatarOnly
+                placement="down"
                 capabilities={defaultCapabilities()}
               />
             </div>

@@ -9,6 +9,27 @@ describe("settings navigation", () => {
     expect(items.map((item) => item.id)).not.toContain("permissions");
   });
 
+  it("always lists Help; gates Admin and Permissions", () => {
+    const ids = (admin: boolean, permissions: boolean) =>
+      visibleSettingsNav({ admin, permissions }).map((item) => item.id);
+    expect(ids(false, false)).toContain("help");
+    expect(ids(false, false)).not.toContain("admin");
+    expect(ids(false, false)).not.toContain("permissions");
+    expect(ids(true, true)).toEqual(
+      expect.arrayContaining(["help", "admin", "permissions"]),
+    );
+  });
+
+  it("marks gated items active on their own routes", () => {
+    expect(isSettingsPathActive("/settings/admin", "/settings/admin")).toBe(true);
+    expect(
+      isSettingsPathActive("/settings/permissions", "/settings/permissions"),
+    ).toBe(true);
+    expect(isSettingsPathActive("/settings/administer", "/settings/admin")).toBe(
+      false,
+    );
+  });
+
   it("marks memory nested routes active", () => {
     expect(isSettingsPathActive("/settings/memory/abc", "/settings/memory")).toBe(
       true,

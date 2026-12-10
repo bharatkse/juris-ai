@@ -8,6 +8,7 @@ import {
 import {
   filterAndSortMemories,
   memoryItemToRecord,
+  splitMemoryContent,
   type MemoryDraft,
   type MemoryRecord,
   type MemoryRepository,
@@ -51,9 +52,7 @@ export const httpMemoryRepository: MemoryRepository = {
   },
 
   async create(draft: MemoryDraft): Promise<MemoryRecord> {
-    const content = draft.title.trim()
-      ? `${draft.title.trim()}\n\n${draft.content}`
-      : draft.content;
+    const content = joinMemoryContent(draft.title.trim(), draft.content);
     const item = await apiFetch<MemoryItem>(
       ITEMS,
       jsonRequest(
@@ -65,14 +64,16 @@ export const httpMemoryRepository: MemoryRepository = {
   },
 
   async update(id, draft): Promise<MemoryRecord> {
-    const current = await getMemory(id);
-    const title = draft.title ?? titleFromFirstLine(current.content);
-    const body = draft.content ?? stripTitle(current.content);
-    const content = title ? `${title}\n\n${body}` : body;
+    const stored = await getMemory(id);
+    const current = splitMemoryContent(stored.content);
+    const content = joinMemoryContent(
+      (draft.title ?? current.title).trim(),
+      draft.content ?? current.body,
+    );
     const item = await apiFetch<MemoryItem>(
       `${ITEMS}/${encodeURIComponent(id)}`,
       jsonRequest(
-        { content, kind: draft.kind ?? current.kind },
+        { content, kind: draft.kind ?? stored.kind },
         { method: "PATCH" },
       ),
     );
@@ -95,12 +96,8 @@ export const httpMemoryRepository: MemoryRepository = {
   },
 };
 
-function titleFromFirstLine(content: string): string {
-  return content.trim().split(/\n/u)[0] ?? "";
-}
-
-function stripTitle(content: string): string {
-  const lines = content.split(/\n/u);
-  if (lines.length <= 1) return content;
-  return lines.slice(1).join("\n").replace(/^\n/u, "");
+function joinMemoryContent(title: string, body: string): string {
+  const text = body.trim();
+  if (!title) return text;
+  return text ? `${title}\n\n${text}` : title;
 }

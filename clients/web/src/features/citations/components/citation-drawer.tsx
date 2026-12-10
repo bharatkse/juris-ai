@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { ExternalLink, FileText, X } from "lucide-react";
 
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { Button } from "@/components/ui/button";
 import {
   citationIdentity,
@@ -104,14 +105,14 @@ export function CitationDrawer({
                         aria-current={selected ? "true" : undefined}
                         onClick={() => onSelect(index)}
                       >
-                        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
+                        <span className="text-label font-semibold uppercase text-primary">
                           Citation {index + 1}
                         </span>
-                        <span className="mt-1 block text-sm font-semibold leading-5">
+                        <span className="mt-1 block text-body font-semibold leading-5">
                           {citation.title}
                         </span>
                       </button>
-                      <dl className="mt-3 space-y-1.5 text-xs leading-5 text-muted-foreground">
+                      <dl className="mt-3 space-y-1.5 text-caption leading-5 text-muted-foreground">
                         <div className="flex gap-2">
                           <dt className="font-medium text-foreground">Source</dt>
                           <dd>{citation.source}</dd>
@@ -133,7 +134,7 @@ export function CitationDrawer({
                         ) : null}
                       </dl>
                       {citation.snippet ? (
-                        <blockquote className="mt-3 border-l-2 border-primary pl-3 font-serif text-sm leading-6 text-muted-foreground">
+                        <blockquote className="mt-3 border-l-2 border-primary pl-3 font-serif text-body leading-6 text-muted-foreground">
                           {citation.snippet}
                         </blockquote>
                       ) : null}
@@ -142,10 +143,14 @@ export function CitationDrawer({
                           href={uri}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-info underline decoration-primary underline-offset-4"
+                          className="mt-3 inline-flex items-center gap-1.5 text-caption font-semibold text-info underline decoration-primary underline-offset-4"
                         >
                           Open source
-                          <ExternalLink className="size-3" aria-hidden="true" />
+                          <ExternalLink
+                            className={ICON_SIZES.chip}
+                            strokeWidth={ICON_STROKE}
+                            aria-hidden="true"
+                          />
                         </a>
                       ) : null}
                     </article>
@@ -159,7 +164,7 @@ export function CitationDrawer({
             <section aria-labelledby="source-list-title">
               <h3
                 id="source-list-title"
-                className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+                className="text-label font-semibold uppercase text-muted-foreground"
               >
                 Source list
               </h3>
@@ -169,16 +174,16 @@ export function CitationDrawer({
                   return (
                     <li
                       key={`${source.title}-${source.uri ?? source.type ?? index}`}
-                      className="flex items-start gap-2 rounded-md border border-border px-3 py-2.5 text-sm"
+                      className="flex items-start gap-2 rounded-md border border-border px-3 py-2.5 text-body"
                     >
-                      <FileText
-                        className="mt-0.5 size-4 shrink-0 text-primary"
+                      <FileText strokeWidth={ICON_STROKE}
+                        className={cn(ICON_SIZES.inline, "mt-0.5 shrink-0 text-primary")}
                         aria-hidden="true"
                       />
                       <div className="min-w-0 flex-1">
                         <p className="font-medium">{source.title}</p>
                         {source.type ? (
-                          <p className="mt-0.5 text-xs text-muted-foreground">
+                          <p className="mt-0.5 text-caption text-muted-foreground">
                             {source.type}
                           </p>
                         ) : null}
@@ -191,7 +196,11 @@ export function CitationDrawer({
                           aria-label={`Open ${source.title}`}
                           className="rounded-sm p-1 text-info outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <ExternalLink className="size-3.5" aria-hidden="true" />
+                          <ExternalLink
+                            className={ICON_SIZES.chip}
+                            strokeWidth={ICON_STROKE}
+                            aria-hidden="true"
+                          />
                         </a>
                       ) : null}
                     </li>
@@ -241,7 +250,11 @@ export function CitationDrawer({
             aria-label="Close sources"
             onClick={onClose}
           >
-            <X className="size-4" aria-hidden="true" />
+            <X
+              className={ICON_SIZES.inline}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
           </Button>
         </header>
         {body}

@@ -6,7 +6,6 @@ import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert } from "lucide-react";
 import { useForm } from "react-hook-form";
-import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -19,6 +18,8 @@ import {
   loginSchema,
   type LoginValues,
 } from "@/features/auth/schemas";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
+import { cn } from "@/lib/utils";
 
 export function LoginForm({
   nextPath,
@@ -47,7 +48,6 @@ export function LoginForm({
         "/api/auth/login",
         jsonRequest(values, { method: "POST" }),
       );
-      toast.success("Welcome back.");
       router.replace(nextPath);
       router.refresh();
     } catch (error) {
@@ -88,7 +88,11 @@ export function LoginForm({
 
       {formError ? (
         <Alert tone="error" className="flex gap-2.5">
-          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <CircleAlert
+            className={cn(ICON_SIZES.inline, "mt-0.5 shrink-0")}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
           <AlertDescription>{formError}</AlertDescription>
         </Alert>
       ) : null}
@@ -106,7 +110,7 @@ export function LoginForm({
           {...register("email")}
         />
         {errors.email ? (
-          <p id="email-error" className="text-xs text-danger">
+          <p id="email-error" className="text-caption text-danger">
             {errors.email.message}
           </p>
         ) : null}
@@ -124,7 +128,7 @@ export function LoginForm({
           {...register("password")}
         />
         {errors.password ? (
-          <p id="password-error" className="text-xs text-danger">
+          <p id="password-error" className="text-caption text-danger">
             {errors.password.message}
           </p>
         ) : null}
@@ -134,7 +138,7 @@ export function LoginForm({
         {isSubmitting ? "Signing in…" : "Sign in"}
       </Button>
 
-      <p className="text-center text-sm text-muted-foreground">
+      <p className="text-center text-body text-muted-foreground">
         New here?{" "}
         <Link
           href={`/register?next=${encodeURIComponent(nextPath)}`}

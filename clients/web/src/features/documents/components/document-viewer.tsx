@@ -30,7 +30,7 @@ export function DocumentViewer({ documentId }: { documentId: string }) {
     <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto px-4 py-8 sm:px-8">
       <Link
         href="/library"
-        className="text-sm text-muted-foreground hover:text-foreground"
+        className="text-body text-muted-foreground hover:text-foreground"
       >
         Library
       </Link>
@@ -38,7 +38,7 @@ export function DocumentViewer({ documentId }: { documentId: string }) {
         <Skeleton className="mt-6 h-96" />
       ) : !document ? (
         <div className="mt-8">
-          <h1 className="text-xl font-semibold">Document not found</h1>
+          <h1 className="text-h1 font-semibold">Document not found</h1>
           <Button
             type="button"
             variant="ghost"
@@ -50,7 +50,7 @@ export function DocumentViewer({ documentId }: { documentId: string }) {
         </div>
       ) : (
         <>
-          <h1 className="mt-3 text-2xl font-semibold tracking-[-0.02em]">
+          <h1 className="mt-3 text-h1 font-semibold">
             {document.name}
           </h1>
           {url && document.mime === "application/pdf" ? (
@@ -68,7 +68,7 @@ export function DocumentViewer({ documentId }: { documentId: string }) {
               className="mt-6 max-h-[70dvh] rounded-lg border border-border object-contain"
             />
           ) : (
-            <p className="mt-6 text-sm text-muted-foreground">
+            <p className="mt-6 text-body text-muted-foreground">
               {content.data
                 ? "This file type opens from the library card. A preview is not available."
                 : "The file bytes are not on this device. A download endpoint is not available yet."}

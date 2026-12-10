@@ -17,14 +17,14 @@ export function SettingRow({
     <div className="flex flex-col gap-3 border-b border-border py-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
       <div className="min-w-0 flex-1">
         {htmlFor ? (
-          <label htmlFor={htmlFor} className="text-sm font-medium text-foreground">
+          <label htmlFor={htmlFor} className="text-body font-medium text-foreground">
             {label}
           </label>
         ) : (
-          <p className="text-sm font-medium text-foreground">{label}</p>
+          <p className="text-body font-medium text-foreground">{label}</p>
         )}
         {description ? (
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          <p className="mt-1 text-body leading-6 text-muted-foreground">
             {description}
           </p>
         ) : null}
@@ -36,23 +36,34 @@ export function SettingRow({
   );
 }
 
+/**
+ * A titled group of setting rows. `level={1}` marks the section whose title is
+ * the page title (one per page); every other section is an `h2`.
+ */
 export function SettingsSection({
   title,
   description,
   children,
   className,
+  level = 2,
 }: {
   title: string;
   description?: string;
   children: ReactNode;
   className?: string;
+  level?: 1 | 2;
 }) {
+  const Heading = level === 1 ? "h1" : "h2";
   return (
     <section className={cn("space-y-1", className)}>
       <div className="mb-4">
-        <h1 className="text-2xl font-semibold tracking-[-0.02em]">{title}</h1>
+        <Heading
+          className={cn("font-semibold", level === 1 ? "text-h1" : "text-h2")}
+        >
+          {title}
+        </Heading>
         {description ? (
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          <p className="mt-2 text-body leading-6 text-muted-foreground">
             {description}
           </p>
         ) : null}

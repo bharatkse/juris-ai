@@ -5,6 +5,6 @@ export function DeviceHint({
 }) {
   if (persistence !== "local") return null;
   return (
-    <p className="text-[11px] text-muted-foreground">Saved on this device</p>
+    <p className="text-caption text-muted-foreground">Saved on this device</p>
   );
 }

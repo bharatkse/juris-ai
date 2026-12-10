@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
-import { ICON_STROKE } from "@/config/navigation";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 
 const STORAGE_PREFIX = "juris-sidebar-section:";
@@ -76,7 +76,7 @@ export function SidebarSection({
         {collapsible ? (
           <button
             type="button"
-            className="flex h-full min-w-0 flex-1 items-center gap-2 text-left text-xs font-medium text-sidebar-muted outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-full min-w-0 flex-1 items-center gap-2 text-left text-caption font-medium text-sidebar-muted outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring"
             aria-expanded={open}
             aria-controls={id}
             onClick={toggle}
@@ -89,7 +89,7 @@ export function SidebarSection({
           >
             {Icon ? (
               <Icon
-                className="size-4 shrink-0"
+                className={cn(ICON_SIZES.inline, "shrink-0")}
                 strokeWidth={ICON_STROKE}
                 aria-hidden="true"
               />
@@ -97,20 +97,20 @@ export function SidebarSection({
             <span className="min-w-0 flex-1 truncate">{label}</span>
             {open ? (
               <ChevronDown
-                className="size-4 shrink-0"
+                className={cn(ICON_SIZES.inline, "shrink-0")}
                 strokeWidth={ICON_STROKE}
                 aria-hidden="true"
               />
             ) : (
               <ChevronRight
-                className="size-4 shrink-0"
+                className={cn(ICON_SIZES.inline, "shrink-0")}
                 strokeWidth={ICON_STROKE}
                 aria-hidden="true"
               />
             )}
           </button>
         ) : (
-          <p className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-muted">
+          <p className="min-w-0 flex-1 truncate text-caption font-medium text-sidebar-muted">
             {label}
           </p>
         )}

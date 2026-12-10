@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, MessageSquareOff, RefreshCw } from "lucide-react";
 
@@ -12,10 +12,12 @@ import { SidePanel } from "@/components/layout/side-panel";
 import { CitationDrawer } from "@/features/citations/components/citation-drawer";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LegalDisclaimer } from "@/components/legal-disclaimer";
 import {
   useApprovalDecision,
   useApprovalResume,
 } from "@/features/approvals/queries";
+import { takeFirstMessage } from "@/features/chat/first-message";
 import { useSendMessage, type SendMessageInput } from "@/features/chat/queries";
 import {
   flattenConversationMessages,
@@ -25,13 +27,19 @@ import {
   useConversationApprovalStates,
   useConversationHistory,
 } from "@/features/conversations/queries";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { ApiError } from "@/lib/api/errors";
 import type { ApprovalDecision, Citation, Message, Source } from "@/types/api";
+import { cn } from "@/lib/utils";
 
 function ConversationLoading() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="mx-auto w-full max-w-4xl flex-1 space-y-7 px-4 py-8 sm:px-6">
+    <div
+      className="flex h-full min-h-0 flex-col overflow-hidden"
+      aria-busy="true"
+      aria-label="Loading conversation"
+    >
+      <div className="mx-auto min-h-0 w-full max-w-chat flex-1 space-y-7 overflow-hidden px-4 py-8 sm:px-6">
         <div className="flex justify-end">
           <Skeleton className="h-20 w-2/3 max-w-lg" />
         </div>
@@ -40,8 +48,11 @@ function ConversationLoading() {
           <Skeleton className="h-16 w-1/2 max-w-md" />
         </div>
       </div>
-      <div className="border-t border-border p-4">
-        <Skeleton className="mx-auto h-28 max-w-4xl" />
+      <div className="shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4">
+        <div className="mx-auto w-full max-w-chat">
+          <Skeleton className="h-28 rounded-xl" />
+          <LegalDisclaimer className="mx-auto mt-2 max-w-xl justify-center text-center" />
+        </div>
       </div>
     </div>
   );
@@ -59,26 +70,35 @@ function ConversationError({
       <div className="max-w-md text-center">
         <span className="mx-auto grid size-12 place-items-center rounded-full border border-border bg-surface">
           <MessageSquareOff
-            className="size-5 text-primary"
+            className={cn(ICON_SIZES.empty, "text-primary")}
+            strokeWidth={ICON_STROKE}
             aria-hidden="true"
           />
         </span>
-        <h1 className="mt-5 text-xl font-semibold">
+        <h1 className="mt-5 text-h1 font-semibold">
           {notFound ? "Conversation not found" : "Could not load conversation"}
         </h1>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+        <p className="mt-2 text-body leading-6 text-muted-foreground">
           {notFound
             ? "This conversation was archived or does not exist."
             : "The conversation could not be loaded. Check your connection and try again."}
         </p>
         <div className="mt-6 flex justify-center gap-3">
           <Link href="/app" className={buttonVariants({ variant: "outline" })}>
-            <ArrowLeft className="size-4" aria-hidden="true" />
+            <ArrowLeft
+              className={ICON_SIZES.inline}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
             Workspace
           </Link>
           {!notFound ? (
             <Button type="button" onClick={onRetry}>
-              <RefreshCw className="size-4" aria-hidden="true" />
+              <RefreshCw
+                className={ICON_SIZES.inline}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
               Retry
             </Button>
           ) : null}
@@ -86,6 +106,26 @@ function ConversationError({
       </div>
     </div>
   );
+}
+
+/** Sends the message typed on /app once this conversation has loaded. */
+function FirstMessageSender({
+  conversationId,
+  onSend,
+}: {
+  conversationId: string;
+  onSend: (input: SendMessageInput) => Promise<boolean>;
+}) {
+  useEffect(() => {
+    // takeFirstMessage returns it once, so re-runs (new onSend, StrictMode) are no-ops.
+    const first = takeFirstMessage(conversationId);
+    if (first) {
+      void onSend(first).catch(() => {
+        // The send error banner renders the failure and offers Retry.
+      });
+    }
+  }, [conversationId, onSend]);
+  return null;
 }
 
 interface CitationPanelState {
@@ -319,6 +359,15 @@ export function ConversationView({
           onOpenCitations={openCitations}
           onApprovalDecision={decide}
           onApprovalResume={resumeApproval}
+          retryDisabled={send.isPending || retryBlocked}
+          onRetryTurn={(userMessage, files) => {
+            if (send.isPending) return;
+            void sendMessage({ message: userMessage.content, files }).catch(
+              () => {
+                // The send error banner renders the failure.
+              },
+            );
+          }}
         />
         {send.error instanceof ApiError && !send.isPending ? (
           <div className="shrink-0 bg-background px-3 pt-2 sm:px-4">
@@ -334,6 +383,10 @@ export function ConversationView({
             </div>
           </div>
         ) : null}
+        <FirstMessageSender
+          conversationId={conversationId}
+          onSend={sendMessage}
+        />
         <Composer
           initialPrompt={initialPrompt}
           expectsFile={expectsFile}

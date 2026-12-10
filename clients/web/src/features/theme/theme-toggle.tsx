@@ -6,6 +6,7 @@ import { Moon, Sun } from "lucide-react";
 import { DEFAULT_THEME, type ThemeMode } from "@/config/theme";
 import { useTheme } from "@/features/theme/provider";
 import { cn } from "@/lib/utils";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
 export function ThemeToggle({ className }: { className?: string }) {
   const { theme, setTheme, resolvedTheme } = useTheme();
@@ -35,7 +36,11 @@ export function ThemeToggle({ className }: { className?: string }) {
         aria-label="Switch theme"
         disabled
       >
-        <Sun className="size-4" aria-hidden="true" />
+        <Sun
+          className={ICON_SIZES.inline}
+          strokeWidth={ICON_STROKE}
+          aria-hidden="true"
+        />
       </button>
     );
   }
@@ -52,9 +57,17 @@ export function ThemeToggle({ className }: { className?: string }) {
       onClick={() => setTheme(next)}
     >
       {current === "dark" ? (
-        <Sun className="size-4" aria-hidden="true" />
+        <Sun
+          className={ICON_SIZES.inline}
+          strokeWidth={ICON_STROKE}
+          aria-hidden="true"
+        />
       ) : (
-        <Moon className="size-4" aria-hidden="true" />
+        <Moon
+          className={ICON_SIZES.inline}
+          strokeWidth={ICON_STROKE}
+          aria-hidden="true"
+        />
       )}
     </button>
   );

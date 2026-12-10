@@ -10,10 +10,11 @@ import { NavIcon } from "@/components/layout/nav-item";
 import { RowMenu } from "@/components/layout/row-menu";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { DeviceHint } from "@/components/ui/device-hint";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ICON_STROKE, ICONS } from "@/config/navigation";
+import { ICONS, ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { useCurrentUser } from "@/features/auth/use-current-user";
 import { DocumentThumbnail } from "@/features/documents/components/document-thumbnail";
 import {
@@ -114,16 +115,16 @@ export function LibraryPage() {
       <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-[-0.02em]">
+            <h1 className="text-h1 font-semibold">
               Library
             </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-2 text-body text-muted-foreground">
               Documents for this workspace. Chat uploads still travel with POST
               /chat.
             </p>
             <DeviceHint persistence={persistence} />
           </div>
-          <label className="inline-flex cursor-pointer items-center rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">
+          <label className="inline-flex cursor-pointer items-center rounded-md bg-primary px-3 py-2 text-body font-semibold text-primary-foreground">
             {add.isPending ? "Uploading…" : "Upload"}
             <input
               type="file"
@@ -172,10 +173,10 @@ export function LibraryPage() {
             aria-label="Search documents"
             className="max-w-xs"
           />
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <label className="flex items-center gap-2 text-body text-muted-foreground">
             Sort
             <select
-              className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-foreground"
+              className="h-10 rounded-md border border-border bg-surface px-3 text-body text-foreground"
               value={sort}
               aria-label="Sort documents"
               onChange={(event) => setSort(event.target.value as LibrarySort)}
@@ -185,30 +186,30 @@ export function LibraryPage() {
             </select>
           </label>
           <div
-            className="ml-auto flex gap-1"
+            className="ml-auto inline-flex h-10 items-center gap-0.5 rounded-md border border-border bg-surface p-[3px]"
             role="group"
             aria-label="Library layout"
           >
-            <Button
-              type="button"
-              size="icon"
-              variant={layout === "grid" ? "outline" : "ghost"}
-              aria-label="Grid"
-              aria-pressed={layout === "grid"}
-              onClick={() => persistLayout("grid")}
-            >
-              <NavIcon icon={ICONS.grid} size="menu" />
-            </Button>
-            <Button
-              type="button"
-              size="icon"
-              variant={layout === "list" ? "outline" : "ghost"}
-              aria-label="List"
-              aria-pressed={layout === "list"}
-              onClick={() => persistLayout("list")}
-            >
-              <NavIcon icon={ICONS.list} size="menu" />
-            </Button>
+            {(
+              [
+                { value: "grid", label: "Grid", icon: ICONS.grid },
+                { value: "list", label: "List", icon: ICONS.list },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-label={option.label}
+                aria-pressed={layout === option.value}
+                onClick={() => persistLayout(option.value)}
+                className={cn(
+                  "inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-fast hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                  layout === option.value && "bg-muted text-foreground",
+                )}
+              >
+                <NavIcon icon={option.icon} size="menu" />
+              </button>
+            ))}
           </div>
         </div>
 
@@ -227,7 +228,7 @@ export function LibraryPage() {
           </div>
         ) : documents.isError ? (
           <div className="mt-8">
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-muted-foreground">
               Could not load your library.
             </p>
             <Button
@@ -238,7 +239,7 @@ export function LibraryPage() {
               onClick={() => void documents.refetch()}
             >
               <RefreshCw
-                className="size-4"
+                className={ICON_SIZES.inline}
                 strokeWidth={ICON_STROKE}
                 aria-hidden="true"
               />
@@ -248,13 +249,13 @@ export function LibraryPage() {
         ) : (documents.data ?? []).length === 0 ? (
           <div className="mt-16 flex flex-col items-center text-center">
             <span className="text-muted-foreground">
-              <NavIcon icon={ICONS.library} />
+              <NavIcon icon={ICONS.library} size="empty" />
             </span>
-            <p className="mt-3 text-sm font-medium">No documents yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-3 text-body font-medium">No documents yet</p>
+            <p className="mt-1 text-body text-muted-foreground">
               Upload a file to keep it in your library.
             </p>
-            <label className="mt-4 inline-flex cursor-pointer items-center rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">
+            <label className="mt-4 inline-flex cursor-pointer items-center rounded-md bg-primary px-3 py-2 text-body font-semibold text-primary-foreground">
               Upload
               <input
                 type="file"
@@ -275,7 +276,7 @@ export function LibraryPage() {
             </label>
           </div>
         ) : items.length === 0 ? (
-          <p className="mt-8 text-sm text-muted-foreground">
+          <p className="mt-8 text-body text-muted-foreground">
             No documents match that search.
           </p>
         ) : (
@@ -307,7 +308,6 @@ export function LibraryPage() {
                   >
                     <Link
                       href={`/library/${document.id}`}
-                      aria-label={document.name}
                       className={cn(
                         "min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         layout === "grid" && "flex flex-1 flex-col p-3",
@@ -321,10 +321,10 @@ export function LibraryPage() {
                       <div
                         className={cn("min-w-0", layout === "grid" && "mt-3")}
                       >
-                        <p className="line-clamp-2 text-sm font-medium">
+                        <p className="line-clamp-2 text-body font-medium">
                           {document.name}
                         </p>
-                        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <p className="mt-1 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
                           <span className="rounded-md border border-border px-1.5 py-0.5">
                             {fileTypeLabel(document.mime, document.name)}
                           </span>
@@ -422,13 +422,14 @@ export function LibraryPage() {
         }}
       />
 
-      {renameTarget ? (
-        <dialog
-          open
-          className="m-auto w-[min(92vw,400px)] rounded-lg border border-border bg-surface p-5 text-foreground backdrop:bg-foreground/55"
-          onClose={() => setRenameTarget(null)}
-        >
-          <h2 className="text-lg font-semibold">Rename document</h2>
+      <FormDialog
+        open={Boolean(renameTarget)}
+        onOpenChange={(next) => {
+          if (!next) setRenameTarget(null);
+        }}
+        title="Rename document"
+      >
+        {renameTarget ? (
           <form
             className="mt-4 space-y-4"
             onSubmit={(event) => {
@@ -470,65 +471,64 @@ export function LibraryPage() {
               </Button>
             </div>
           </form>
-        </dialog>
-      ) : null}
+        ) : null}
+      </FormDialog>
 
-      {projectTarget ? (
-        <dialog
-          open
-          className="m-auto w-[min(92vw,400px)] rounded-lg border border-border bg-surface p-5 text-foreground backdrop:bg-foreground/55"
-          onClose={() => setProjectTarget(null)}
-        >
-          <h2 className="text-lg font-semibold">Add to project</h2>
-          {(projects.data ?? []).length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Create a project first.
-            </p>
-          ) : (
-            <form
-              className="mt-4 space-y-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!projectId) return;
-                void attach
-                  .mutateAsync({ projectId, documentId: projectTarget.id })
-                  .then(() => {
-                    setProjectTarget(null);
-                    toast.success("Added to project.");
-                  })
-                  .catch((error: unknown) =>
-                    toast.error(
-                      error instanceof Error ? error.message : "Could not add.",
-                    ),
-                  );
-              }}
+      <FormDialog
+        open={Boolean(projectTarget)}
+        onOpenChange={(next) => {
+          if (!next) setProjectTarget(null);
+        }}
+        title="Add to project"
+      >
+        {!projectTarget ? null : (projects.data ?? []).length === 0 ? (
+          <p className="mt-3 text-body text-muted-foreground">
+            Create a project first.
+          </p>
+        ) : (
+          <form
+            className="mt-4 space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!projectId) return;
+              void attach
+                .mutateAsync({ projectId, documentId: projectTarget.id })
+                .then(() => {
+                  setProjectTarget(null);
+                  toast.success("Added to project.");
+                })
+                .catch((error: unknown) =>
+                  toast.error(
+                    error instanceof Error ? error.message : "Could not add.",
+                  ),
+                );
+            }}
+          >
+            <select
+              className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
+              value={projectId}
+              aria-label="Project"
+              onChange={(event) => setProjectId(event.target.value)}
             >
-              <select
-                className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
-                value={projectId}
-                aria-label="Project"
-                onChange={(event) => setProjectId(event.target.value)}
+              {(projects.data ?? []).map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setProjectTarget(null)}
               >
-                {(projects.data ?? []).map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setProjectTarget(null)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit">Add</Button>
-              </div>
-            </form>
-          )}
-        </dialog>
-      ) : null}
+                Cancel
+              </Button>
+              <Button type="submit">Add</Button>
+            </div>
+          </form>
+        )}
+      </FormDialog>
     </div>
   );
 }

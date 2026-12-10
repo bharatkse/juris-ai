@@ -2,29 +2,30 @@
 
 import { useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import ReactMarkdown from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 
 export function AssistantMarkdown({ content }: { content: string }) {
   return (
-    <div className="overflow-x-auto break-words font-serif text-[16px] leading-7 text-foreground">
+    <div className="min-w-0 break-words font-serif text-body-serif leading-7 text-foreground">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeSanitize]}
         components={{
           h1: ({ children }) => (
-            <h1 className="mb-3 mt-5 font-sans text-xl font-semibold first:mt-0">
+            <h1 className="mb-3 mt-5 font-sans text-h1 font-semibold first:mt-0">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="mb-2 mt-5 font-sans text-lg font-semibold first:mt-0">
+            <h2 className="mb-2 mt-5 font-sans text-h2 font-semibold first:mt-0">
               {children}
             </h2>
           ),
           h3: ({ children }) => (
-            <h3 className="mb-2 mt-4 font-sans text-base font-semibold">
+            <h3 className="mb-2 mt-4 font-sans text-h2 font-semibold">
               {children}
             </h3>
           ),
@@ -51,7 +52,7 @@ export function AssistantMarkdown({ content }: { content: string }) {
             </a>
           ),
           code: ({ children }) => (
-            <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.85em]">
+            <code className="break-words rounded-sm bg-muted px-1 py-0.5 font-mono text-body [overflow-wrap:anywhere]">
               {children}
             </code>
           ),
@@ -60,7 +61,7 @@ export function AssistantMarkdown({ content }: { content: string }) {
           ),
           table: ({ children }) => (
             <div className="my-4 overflow-x-auto">
-              <table className="w-full border-collapse font-sans text-sm">
+              <table className="w-full border-collapse font-sans text-body">
                 {children}
               </table>
             </div>
@@ -91,7 +92,7 @@ function CodeBlock({ children }: { children: ReactNode }) {
       : String(children ?? "");
 
   return (
-    <div className="group relative my-4">
+    <div className="group relative my-4 rounded-md bg-code pr-11">
       <button
         type="button"
         className="absolute right-2 top-2 inline-flex size-8 items-center justify-center rounded-md bg-code-foreground/10 text-code-foreground outline-none hover:bg-code-foreground/20 focus-visible:ring-2 focus-visible:ring-ring"
@@ -107,12 +108,23 @@ function CodeBlock({ children }: { children: ReactNode }) {
         }}
       >
         {copied ? (
-          <Check className="size-3.5" aria-hidden="true" />
+          <Check
+            className={ICON_SIZES.chip}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
         ) : (
-          <Copy className="size-3.5" aria-hidden="true" />
+          <Copy
+            className={ICON_SIZES.chip}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
         )}
       </button>
-      <pre className="overflow-x-auto rounded-md bg-code p-4 font-mono text-sm text-code-foreground [&_code]:bg-transparent [&_code]:p-0">
+      {/* Focusable so keyboard users can scroll long lines. */}
+      <pre
+        tabIndex={0}
+        className="overflow-x-auto py-4 pl-4 pr-2 font-mono text-body text-code-foreground [&_code]:whitespace-pre [&_code]:bg-transparent [&_code]:p-0 [&_code]:[overflow-wrap:normal]">
         {children}
       </pre>
     </div>

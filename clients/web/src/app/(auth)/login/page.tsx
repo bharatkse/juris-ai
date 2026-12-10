@@ -19,13 +19,13 @@ export default async function LoginPage({
   return (
     <Card className="animate-fade-in bg-surface">
       <CardHeader className="px-6 pb-3 pt-7 sm:px-8 sm:pt-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">
+        <p className="text-label font-semibold uppercase text-primary">
           Secure access
         </p>
-        <h1 className="pt-2 text-2xl font-semibold tracking-[-0.02em]">
+        <h1 className="pt-2 text-h1 font-semibold">
           Sign in
         </h1>
-        <p className="text-sm leading-6 text-muted-foreground">
+        <p className="text-body leading-6 text-muted-foreground">
           Continue to your legal research workspace.
         </p>
       </CardHeader>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Clock3, RefreshCw } from "lucide-react";
 
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +11,7 @@ import {
   remainingRetrySeconds,
 } from "@/features/chat/quota";
 import { ApiError } from "@/lib/api/errors";
+import { cn } from "@/lib/utils";
 
 export function ChatErrorBanner({
   error,
@@ -51,14 +53,18 @@ export function ChatErrorBanner({
   return (
     <Alert tone={quota ? "warning" : "error"} className="mb-2">
       <div className="flex items-start gap-3">
-        <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <Icon
+          className={cn(ICON_SIZES.inline, "mt-0.5 shrink-0")}
+          strokeWidth={ICON_STROKE}
+          aria-hidden="true"
+        />
         <div className="min-w-0 flex-1">
           <AlertTitle>{presentation.title}</AlertTitle>
           <AlertDescription>
             {presentation.message}
             {blocked ? ` Retry available in ${remaining}s.` : ""}
             {error.requestId ? (
-              <span className="mt-1 block font-mono text-[11px]">
+              <span className="mt-1 block font-mono text-caption">
                 Request ID: {error.requestId}
               </span>
             ) : null}
@@ -74,7 +80,11 @@ export function ChatErrorBanner({
             loading={retrying}
             onClick={onRetry}
           >
-            <RefreshCw className="size-3.5" aria-hidden="true" />
+            <RefreshCw
+              className={ICON_SIZES.chip}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
             {blocked ? `${remaining}s` : "Retry"}
           </Button>
         ) : null}

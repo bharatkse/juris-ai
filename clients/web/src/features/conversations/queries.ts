@@ -88,10 +88,10 @@ export function mergeConversationMessages(
 export type RecencyGroup = "today" | "yesterday" | "week" | "older";
 
 export const RECENCY_LABELS: Record<RecencyGroup, string | null> = {
-  today: null,
+  today: "Today",
   yesterday: "Yesterday",
   week: "Previous 7 days",
-  older: null,
+  older: "Older",
 };
 
 export const RECENCY_ORDER: RecencyGroup[] = [
