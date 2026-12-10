@@ -4,41 +4,23 @@ import { toast } from "sonner";
 
 import { DeviceHint } from "@/components/ui/device-hint";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-row";
-import { Switch } from "@/components/ui/switch";
 import {
   usePreferences,
   usePreferencesPersistence,
   useSavePreferences,
 } from "@/features/preferences/queries";
-import { useTheme } from "@/features/theme/provider";
 
 export function GeneralPage() {
-  const { theme, setTheme, resolvedTheme } = useTheme();
   const prefs = usePreferences();
   const save = useSavePreferences();
   const persistence = usePreferencesPersistence();
-  const current =
-    theme === "dark" || theme === "light"
-      ? theme
-      : resolvedTheme === "dark" || resolvedTheme === "light"
-        ? resolvedTheme
-        : "light";
 
   return (
-    <SettingsSection level={1}
+    <SettingsSection
+      level={1}
       title="General"
-      description="Appearance and locale for this browser."
+      description="Language and time zone for this device."
     >
-      <SettingRow
-        label="Appearance"
-        description="Light uses a pure white canvas. Dark uses a soft charcoal surface."
-      >
-        <Switch
-          checked={current === "dark"}
-          label="Dark theme"
-          onCheckedChange={(checked) => setTheme(checked ? "dark" : "light")}
-        />
-      </SettingRow>
       <SettingRow label="Language" description="UI language for this device.">
         <div className="w-full space-y-1">
           <select

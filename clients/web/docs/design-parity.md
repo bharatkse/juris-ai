@@ -49,3 +49,6 @@
 | Settings nav | No Help; Admin only in the profile menu; mobile select showed the first item on routes not in the list | Help always; Admin and Permissions behind the profile-menu gates, highlighted on their routes; select shows "Choose a section" when nothing matches | Fixed |
 | `/app/approvals` | Heading "Plans" (shell title "Approvals") | Heading "Approvals" | Fixed |
 | Sign in | "Welcome back." toast on every login | No toast: the redirect is the feedback | Fixed |
+| Dashboard | Missing | `/dashboard` sidebar item (nav icon, active state, rail tooltip): recent conversations (`GET /conversations`, newest `updated_at` first), device-local projects ("Saved on this device"), 7-day activity from conversation `updated_at` only; loading, empty and error states per section; no usage numbers. `/app` stays the post-login landing | Fixed |
+| Appearance settings | Theme switch lived in General | `/settings/appearance` holds the existing light/dark switch (no new options); General keeps language and time zone. The switch renders its stored state after mount (it showed "off" in dark before) | Fixed |
+| Sign up | "Your workspace is ready." toast | No toast: the redirect is the feedback | Fixed |

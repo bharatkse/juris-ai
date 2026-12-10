@@ -6,7 +6,6 @@ import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert } from "lucide-react";
 import { useForm } from "react-hook-form";
-import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -59,7 +58,6 @@ export function RegisterForm({ nextPath }: { nextPath: string }) {
       );
 
       if (result.authenticated) {
-        toast.success("Your workspace is ready.");
         router.replace(nextPath);
         router.refresh();
         return;

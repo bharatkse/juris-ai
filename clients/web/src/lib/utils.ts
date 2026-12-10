@@ -34,6 +34,7 @@ export function getSafeNextPath(
       !parsed.pathname.startsWith("/app/") &&
       parsed.pathname !== "/settings" &&
       !parsed.pathname.startsWith("/settings/") &&
+      parsed.pathname !== "/dashboard" &&
       parsed.pathname !== "/projects" &&
       !parsed.pathname.startsWith("/projects/")
     ) {

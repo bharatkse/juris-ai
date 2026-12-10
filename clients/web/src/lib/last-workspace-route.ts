@@ -6,7 +6,13 @@
 export const LAST_WORKSPACE_ROUTE_KEY = "juris:last-workspace-route";
 export const DEFAULT_WORKSPACE_ROUTE = "/app";
 
-const WORKSPACE_PREFIXES = ["/app", "/library", "/documents", "/projects"];
+const WORKSPACE_PREFIXES = [
+  "/app",
+  "/dashboard",
+  "/library",
+  "/documents",
+  "/projects",
+];
 
 export function isWorkspaceRoute(path: string): boolean {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {

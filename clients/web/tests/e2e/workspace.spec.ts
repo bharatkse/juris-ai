@@ -213,7 +213,10 @@ test("sidebar menu clicks never create a conversation", async ({ page }) => {
   await page.getByRole("link", { name: "Library" }).click();
   await expect(page).toHaveURL(/\/library$/u);
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("button", { name: "Close search" }).click();
+  const search = page.getByRole("dialog", { name: "Search" });
+  await expect(search).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeHidden();
   await page
     .getByRole("complementary")
     .getByRole("link", { name: "Projects", exact: true })

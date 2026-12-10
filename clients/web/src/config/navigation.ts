@@ -12,7 +12,9 @@ import {
   List,
   MessageSquare,
   KeyRound,
+  LayoutDashboard,
   Lock,
+  Palette,
   LogOut,
   Moon,
   Pencil,
@@ -58,6 +60,7 @@ export const ICONS = {
   search: Search,
   library: BookOpen,
   projects: FolderKanban,
+  dashboard: LayoutDashboard,
   conversation: MessageSquare,
   pinned: Pin,
   unpin: PinOff,
@@ -67,6 +70,7 @@ export const ICONS = {
   memory: Brain,
   appearanceLight: Sun,
   appearanceDark: Moon,
+  appearance: Palette,
   integrations: Plug,
   permissions: ShieldCheck,
   privacy: Lock,
@@ -92,7 +96,7 @@ export function navIcon(name: IconName): LucideIcon {
 }
 
 export interface WorkNavItem {
-  id: "new-chat" | "search" | "library" | "projects";
+  id: "new-chat" | "search" | "library" | "projects" | "dashboard";
   label: string;
   icon: IconName;
   href?: string;
@@ -136,6 +140,13 @@ export const WORK_NAV: readonly WorkNavItem[] = [
     match: (pathname) =>
       pathname === "/projects" || pathname.startsWith("/projects/"),
   },
+  {
+    id: "dashboard",
+    label: "Dashboard",
+    icon: "dashboard",
+    href: "/dashboard",
+    match: (pathname) => pathname === "/dashboard",
+  },
 ] as const;
 
 export const SIDEBAR_SECTIONS = {
@@ -147,6 +158,7 @@ export interface SettingsNavItem {
   id:
     | "profile"
     | "general"
+    | "appearance"
     | "memory"
     | "notifications"
     | "integrations"
@@ -174,6 +186,12 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
     href: "/settings/general",
     label: "General",
     icon: "settings",
+  },
+  {
+    id: "appearance",
+    href: "/settings/appearance",
+    label: "Appearance",
+    icon: "appearance",
   },
   { id: "memory", href: "/settings/memory", label: "Memory", icon: "memory" },
   {
