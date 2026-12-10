@@ -45,3 +45,7 @@
 | Headings | Settings sections all `h1` (Profile had three); conversation page had none | One `h1` per page: `SettingsSection level={1}` for the page title, `h2` for other sections; the shell header title is the `h1` on `/app/c/{id}` | Fixed |
 | Icons | Mixed sizes (12–20px) and missing strokes (theme toggle, landing, forms) | `ICON_SIZES` roles: nav 18, inline/menu 16, chip 14, empty-state 20; `ICON_STROKE` on every icon. Logo mark unchanged | Fixed |
 | Guard | Nothing stopped off-scale sizes | ESLint `no-restricted-syntax` (`src/**`): raw `text-xs…9xl` / `text-[Npx]`, a `strokeWidth` other than `ICON_STROKE`, a lucide icon without one, a raw `size-*` on an icon | Fixed |
+| Settings "Back to chat" | Always `/app` | Last workspace route of this tab (`sessionStorage`, pathname only, default `/app`, storage errors fall back) | Fixed |
+| Settings nav | No Help; Admin only in the profile menu; mobile select showed the first item on routes not in the list | Help always; Admin and Permissions behind the profile-menu gates, highlighted on their routes; select shows "Choose a section" when nothing matches | Fixed |
+| `/app/approvals` | Heading "Plans" (shell title "Approvals") | Heading "Approvals" | Fixed |
+| Sign in | "Welcome back." toast on every login | No toast: the redirect is the feedback | Fixed |

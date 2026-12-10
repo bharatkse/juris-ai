@@ -154,7 +154,9 @@ export interface SettingsNavItem {
     | "privacy"
     | "usage"
     | "api-keys"
-    | "system";
+    | "system"
+    | "help"
+    | "admin";
   href: string;
   label: string;
   icon: IconName;
@@ -211,13 +213,17 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
     label: "System",
     icon: "system",
   },
+  { id: "help", href: "/settings/help", label: "Help", icon: "help" },
+  { id: "admin", href: "/settings/admin", label: "Admin", icon: "admin" },
 ] as const;
 
 export function visibleSettingsNav(
   capabilities: Capabilities,
 ): SettingsNavItem[] {
   return SETTINGS_NAV.filter((item) => {
+    // Same gates as the profile menu.
     if (item.id === "permissions") return capabilities.permissions;
+    if (item.id === "admin") return capabilities.admin;
     // Runtime settings: only for users whose role grants manage_settings
     // (from GET /capabilities).
     if (item.id === "system") return capabilities.manageSettings === true;
@@ -226,10 +232,7 @@ export function visibleSettingsNav(
 }
 
 export function isSettingsPathActive(pathname: string, href: string): boolean {
-  if (href === "/settings/memory") {
-    return pathname === href || pathname.startsWith("/settings/memory/");
-  }
-  return pathname === href;
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export type ProfileMenuAction =

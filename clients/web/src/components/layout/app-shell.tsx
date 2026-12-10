@@ -29,6 +29,7 @@ import {
 import { isPinned } from "@/features/pins/order";
 import { usePins, useTogglePin } from "@/features/pins/queries";
 import { displayTitle, useConversationTitles } from "@/features/titles/queries";
+import { rememberWorkspaceRoute } from "@/lib/last-workspace-route";
 
 function pageTitle(pathname: string, conversationTitle?: string): string {
   if (pathname.startsWith("/settings")) return "Settings";
@@ -114,6 +115,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     setActionsOpen(false);
   }, [conversationId]);
+
+  // Pathname only: a ?prompt= query must not be replayed on "Back to chat".
+  useEffect(() => {
+    rememberWorkspaceRoute(pathname);
+  }, [pathname]);
 
   useEffect(() => {
     document.title = `${title} | Juris AI`;
