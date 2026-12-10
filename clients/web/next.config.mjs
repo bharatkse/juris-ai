@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The layout suite builds into its own directory (NEXT_DIST_DIR=.next-layout)
+  // so a dev server or another build in .next cannot swap its chunks mid-run.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   output: "standalone",
   poweredByHeader: false,
   reactStrictMode: true,

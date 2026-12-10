@@ -18,13 +18,13 @@ export default async function RegisterPage({
   return (
     <Card className="animate-fade-in bg-surface">
       <CardHeader className="px-6 pb-3 pt-7 sm:px-8 sm:pt-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">
+        <p className="text-label font-semibold uppercase text-primary">
           Individual workspace
         </p>
-        <h1 className="pt-2 text-2xl font-semibold tracking-[-0.02em]">
+        <h1 className="pt-2 text-h1 font-semibold">
           Create an account
         </h1>
-        <p className="text-sm leading-6 text-muted-foreground">
+        <p className="text-body leading-6 text-muted-foreground">
           Start a private workspace for research and document review.
         </p>
       </CardHeader>

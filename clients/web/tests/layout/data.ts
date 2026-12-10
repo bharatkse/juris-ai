@@ -1,0 +1,145 @@
+/** Fixed fixtures for the layout suite: one user, five chats, one project, one document. */
+
+export const NOW = new Date("2026-09-15T12:00:00Z");
+
+export const user = {
+  id: "u1",
+  email: "researcher@example.com",
+  first_name: "Asha",
+  last_name: "Rao",
+  gender: null,
+  phone_number: null,
+  date_of_birth: null,
+  created_at: "2026-09-01T09:00:00Z",
+  updated_at: "2026-09-15T10:00:00Z",
+};
+
+const base = {
+  user_id: user.id,
+  is_active: true,
+  memory_disabled: false,
+  created_at: "2026-09-01T09:00:00Z",
+};
+
+export const conversations = (
+  [
+    ["t1", "Article 21 research", "2026-09-15T10:00:00Z"],
+    [
+      "t2",
+      "Whether a delayed departmental inquiry under Article 311 can proceed after superannuation of the employee",
+      "2026-09-15T08:00:00Z",
+    ],
+    ["t3", "Contract review notes", "2026-09-14T18:00:00Z"],
+    ["t4", "Authority under Article 14", "2026-09-12T10:00:00Z"],
+    ["t5", "Consumer complaint draft", "2026-08-10T11:00:00Z"],
+  ] as const
+).map(([id, title, updated_at]) => ({ ...base, id, title, updated_at }));
+
+const message = (
+  id: string,
+  role: "user" | "assistant",
+  content: string,
+  metadata: Record<string, unknown> = {},
+) => ({
+  id,
+  conversation_id: "t1",
+  parent_message_id: null,
+  role,
+  status: "complete",
+  content,
+  metadata,
+  created_at: "2026-09-15T10:00:00Z",
+});
+
+export const messages = [
+  message("m1", "user", "Explain Article 21."),
+  message(
+    "m2",
+    "assistant",
+    "Article 21 protects **life and personal liberty**. See `article_21_of_the_constitution_of_india_and_its_interpretation_by_the_supreme_court` for the long form.\n\n```\nlong code line long code line long code line long code line long code line long code line long code line\n```",
+    {
+      citations: [
+        {
+          title: "Constitution of India",
+          source: "Article 21",
+          reference: "Art. 21",
+          page: null,
+          snippet: "No person shall be deprived of his life or personal liberty…",
+        },
+      ],
+      sources: [
+        { title: "Constitution of India", uri: "https://example.org/coi", type: "statute" },
+      ],
+      usage: { total_tokens: 842, latency_ms: 1200 },
+    },
+  ),
+];
+
+export const memoryItem = {
+  id: "mem1",
+  kind: "preference",
+  content: "Prefers Indian Constitution citations",
+  status: "active",
+  confidence: 0.9,
+  source_conversation_id: "t1",
+  last_used_at: "2026-09-14T10:00:00Z",
+  expires_at: null,
+  created_at: "2026-09-10T10:00:00Z",
+};
+
+const setting = (key: string, value: unknown, extra: Record<string, unknown> = {}) => ({
+  key,
+  value,
+  default_value: value,
+  value_type: typeof value === "boolean" ? "bool" : "string",
+  description: `${key} description`,
+  source: "default",
+  requires_restart: false,
+  locked: false,
+  version: 0,
+  is_secret: false,
+  choices: [],
+  ...extra,
+});
+
+export const adminSettings = [
+  setting("rag.enabled", true),
+  setting("routing.provider", "default", { value_type: "enum", choices: ["default", "local"] }),
+  setting("llm.local.model", "qwen3:8b", { locked: true }),
+];
+
+export const capabilities = {
+  rag: "enabled",
+  routing_provider: "default",
+  answer_provider: "default",
+  memory: true,
+  can_manage_settings: true,
+};
+
+const seededAt = "2026-09-15T09:00:00Z";
+
+/** Device-local stores (`juris:{uid}:{feature}`), version-1 envelopes. */
+export const localStores = {
+  projects: [
+    {
+      id: "p1",
+      name: "Service law matters with a deliberately long project name for truncation",
+      description: "Disciplinary inquiries",
+      instructions: "",
+      conversation_ids: ["t1"],
+      document_ids: ["doc1"],
+      created_at: seededAt,
+      updated_at: seededAt,
+    },
+  ],
+  documents: [
+    {
+      id: "doc1",
+      name: "Central Civil Services (Conduct) Rules 1964.pdf",
+      mime: "application/pdf",
+      size: 245_760,
+      created_at: seededAt,
+      status: "ready",
+    },
+  ],
+};

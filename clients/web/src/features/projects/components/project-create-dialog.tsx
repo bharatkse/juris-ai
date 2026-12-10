@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useCreateProject } from "@/features/projects/queries";
@@ -22,15 +23,13 @@ export function ProjectCreateDialog({
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
 
-  if (!open) return null;
-
   return (
-    <dialog
-      open
-      className="z-[60] m-auto w-[min(92vw,480px)] rounded-lg border border-border bg-surface p-5 text-foreground backdrop:bg-foreground/55"
-      onClose={() => onOpenChange(false)}
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="New project"
+      className="w-[min(92vw,480px)]"
     >
-      <h2 className="text-lg font-semibold">New project</h2>
       <form
         className="mt-4 space-y-3"
         onSubmit={(event) => {
@@ -59,6 +58,7 @@ export function ProjectCreateDialog({
           placeholder="Name"
           aria-label="Project name"
           required
+          autoFocus
         />
         <Textarea
           value={description}
@@ -87,6 +87,6 @@ export function ProjectCreateDialog({
           </Button>
         </div>
       </form>
-    </dialog>
+    </FormDialog>
   );
 }

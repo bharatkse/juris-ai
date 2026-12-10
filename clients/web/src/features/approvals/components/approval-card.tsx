@@ -28,6 +28,7 @@ import type {
   ApprovalStatus,
 } from "@/types/api";
 import { cn } from "@/lib/utils";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
 const statusConfig: Record<
   Exclude<ApprovalStatus, "waiting">,
@@ -113,14 +114,18 @@ export function ApprovalCard({
     return (
       <div
         className={cn(
-          "mt-5 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2.5 font-sans text-sm",
+          "mt-5 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2.5 font-sans text-body",
           config.className,
         )}
         role="status"
       >
-        <Icon className="size-4 shrink-0" aria-hidden="true" />
+        <Icon
+          className={cn(ICON_SIZES.inline, "shrink-0")}
+          strokeWidth={ICON_STROKE}
+          aria-hidden="true"
+        />
         <span className="font-semibold">{config.label}</span>
-        <span className="text-xs opacity-80">
+        <span className="text-caption opacity-80">
           {status === "approved"
             ? "The external action was authorized."
             : status === "rejected"
@@ -130,7 +135,7 @@ export function ApprovalCard({
                 : "The approval was updated."}
         </span>
         {approval.resume_status ? (
-          <span className="w-full text-xs opacity-80">
+          <span className="w-full text-caption opacity-80">
             Resume: {approval.resume_status}
           </span>
         ) : null}
@@ -143,7 +148,11 @@ export function ApprovalCard({
             loading={pending}
             onClick={() => void onResume(false)}
           >
-            <RefreshCw className="size-3.5" aria-hidden="true" />
+            <RefreshCw
+              className={ICON_SIZES.chip}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
             Retry resume
           </Button>
         ) : null}
@@ -158,24 +167,32 @@ export function ApprovalCard({
     >
       <div className="flex items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-citation text-primary">
-          <ShieldAlert className="size-4" aria-hidden="true" />
+          <ShieldAlert
+            className={ICON_SIZES.inline}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3
               id={`approval-${approval.approval_id}-title`}
-              className="text-sm font-semibold text-foreground"
+              className="text-body font-semibold text-foreground"
             >
               Approval required
             </h3>
             {countdown ? (
-              <span className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
-                <Clock3 className="size-3.5" aria-hidden="true" />
+              <span className="flex items-center gap-1 font-mono text-caption text-muted-foreground">
+                <Clock3
+                  className={ICON_SIZES.chip}
+                  strokeWidth={ICON_STROKE}
+                  aria-hidden="true"
+                />
                 expires in {countdown}
               </span>
             ) : null}
           </div>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          <p className="mt-1 text-caption leading-5 text-muted-foreground">
             Review the exact payload below. Approve runs that payload; Edit
             sends a replacement JSON as <code>edited_payload</code>.
           </p>
@@ -183,11 +200,11 @@ export function ApprovalCard({
       </div>
 
       <div className="mt-4">
-        <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        <p className="mb-1 text-label font-semibold uppercase text-muted-foreground">
           Tool payload
         </p>
         {payload == null && !editing ? (
-          <p className="text-xs leading-5 text-muted-foreground" role="note">
+          <p className="text-caption leading-5 text-muted-foreground" role="note">
             {COPY.approvalPayloadMissing}
           </p>
         ) : editing ? (
@@ -199,15 +216,15 @@ export function ApprovalCard({
               setParseError(null);
             }}
             disabled={pending}
-            className="min-h-32 font-mono text-xs"
+            className="min-h-32 font-mono text-caption"
           />
         ) : (
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-surface p-3 font-mono text-xs leading-5">
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-surface p-3 font-mono text-caption leading-5">
             {prettyPayload(payload)}
           </pre>
         )}
         {parseError ? (
-          <p className="mt-2 text-xs text-danger" role="alert">
+          <p className="mt-2 text-caption text-danger" role="alert">
             {parseError}
           </p>
         ) : null}
@@ -228,8 +245,12 @@ export function ApprovalCard({
       </div>
 
       {error ? (
-        <p className="mt-3 flex items-start gap-1.5 text-xs leading-5 text-danger" role="alert">
-          <Ban className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <p className="mt-3 flex items-start gap-1.5 text-caption leading-5 text-danger" role="alert">
+          <Ban
+            className={cn(ICON_SIZES.chip, "mt-0.5 shrink-0")}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
           {error}
         </p>
       ) : null}
@@ -298,7 +319,11 @@ export function ApprovalCard({
             disabled={pending}
             onClick={() => setEditing(true)}
           >
-            <Pencil className="size-3.5" aria-hidden="true" />
+            <Pencil
+              className={ICON_SIZES.chip}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
             Edit
           </Button>
         )}

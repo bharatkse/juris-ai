@@ -46,11 +46,36 @@ export function titleFromContent(content: string, explicit?: string): string {
   return firstLine.slice(0, 80) || "Untitled memory";
 }
 
+/**
+ * The API stores one `content` string. Memories saved here keep their title
+ * on the first line, then a blank line, then the body; a one-line memory
+ * (most learned ones) is all title with an empty body, so the list and the
+ * detail never show the same text twice and an edit round-trips unchanged.
+ */
+export function splitMemoryContent(content: string): {
+  title: string;
+  body: string;
+} {
+  const trimmed = content.trim();
+  const newline = trimmed.indexOf("\n");
+  if (newline === -1) return { title: trimmed || "Untitled memory", body: "" };
+  return {
+    title: trimmed.slice(0, newline).trim() || "Untitled memory",
+    body: trimmed.slice(newline + 1).replace(/^\n/u, ""),
+  };
+}
+
+/** The text a memory holds, title and body together (copy, export). */
+export function memoryText(record: Pick<MemoryRecord, "title" | "content">) {
+  return record.content ? `${record.title}\n\n${record.content}` : record.title;
+}
+
 export function memoryItemToRecord(item: MemoryItem): MemoryRecord {
+  const { title, body } = splitMemoryContent(item.content);
   return {
     id: item.id,
-    title: titleFromContent(item.content),
-    content: item.content,
+    title,
+    content: body,
     kind: item.kind,
     status: item.status,
     source: item.source_conversation_id ?? null,

@@ -38,6 +38,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@figma/plugin-typings": "^1.138.0",
     "@playwright/test": "^1.55.0",
     "@testing-library/jest-dom": "^6.6.3",

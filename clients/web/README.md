@@ -62,6 +62,39 @@ From the repo root: `make web-ci` (OpenAPI types check + lint + typecheck + test
 `make web-api-types` regenerates `src/types/openapi.d.ts` from `openapi/openapi.json`.
 `make web-e2e` and `make web-design-capture` run Playwright from the moved configs.
 
+Both Playwright suites import `test` from `tests/support/api-guard.ts`: any
+`/api/**` call a spec doesn't mock gets a 500 and fails the test, so no spec
+reaches a live backend.
+
+### Layout suite (`tests/layout/`)
+
+Every route (the 29 in `navigation.ts` plus `/dashboard` and
+`/settings/appearance`) at 1440, 1024 and 390, light and dark, against a
+production build served by `next start` on port 3140 (built into
+`.next-layout`, so a dev server or another build can't swap the chunks
+mid-run). It checks:
+
+- no horizontal overflow (document and sidebar);
+- the profile stays pinned to the bottom of the sidebar;
+- font sizes, icon sizes and stroke widths come from the tokens;
+- each dialog fits the viewport, is labelled, and closes on Esc;
+- nav links and deep links load;
+- no toast or dialog appears after login or register;
+- each route has exactly one h1;
+- axe finds no serious or critical issues;
+- screenshot baselines match (`__screenshots__/`: 1440 and 390 in light,
+  plus dark for app, chat, library, dashboard and settings).
+
+```bash
+make web-layout-test    # the suite, inside mcr.microsoft.com/playwright at the locked version
+make web-layout-update  # regenerate the baselines; review the PNG diff before committing
+make web-check          # lint + typecheck + unit tests + build + web-layout-test
+```
+
+Screenshots only match inside that image (fonts and rendering vary by host).
+Run on the host, `npx playwright test --config tests/layout/playwright.config.ts`
+skips them and runs everything else.
+
 ## API integration
 
 The browser never talks to FastAPI hosts or ports. It calls same-origin `/api/auth/*` and `/api/backend/*`. `src/lib/api/client.ts` unwraps `ApiResponse`, times out, retries **GET/HEAD** on network/502/503/504, and normalizes `ApiError`. Feature modules live in `src/features/<name>/api.ts` with TanStack Query hooks.
@@ -76,14 +109,15 @@ Work, settings, and profile menus are typed in `src/config/navigation.ts`. Rows 
 
 ## Route map
 
-| Path                                                                                                          | Shell             |
-| ------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `/app`, `/app/c/{id}`                                                                                         | Chat sidebar      |
-| `/library` (`/app/documents`, `/documents` redirect)                                                          | Chat sidebar      |
-| `/app/approvals`                                                                                              | Chat sidebar      |
-| `/projects`, `/projects/{id}`                                                                                 | Chat sidebar      |
-| `/settings/{profile,general,memory,notifications,integrations,permissions,privacy,usage,api-keys,help,admin}` | Settings nav only |
-| `/settings/memory/{id}`                                                                                       | Memory detail     |
+| Path                                                                                                                            | Shell             |
+| ------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `/app`, `/app/c/{id}`                                                                                                           | Chat sidebar      |
+| `/library` (`/app/documents`, `/documents` redirect)                                                                            | Chat sidebar      |
+| `/app/approvals`                                                                                                                | Chat sidebar      |
+| `/projects`, `/projects/{id}`                                                                                                   | Chat sidebar      |
+| `/dashboard`                                                                                                                    | Chat sidebar      |
+| `/settings/{profile,general,appearance,memory,notifications,integrations,permissions,privacy,usage,api-keys,system,help,admin}` | Settings nav only |
+| `/settings/memory/{id}`                                                                                                         | Memory detail     |
 
 `/app/settings` and `/app/memory` redirect to `/settings/profile` and `/settings/memory`.
 
@@ -137,6 +171,8 @@ clients/web/
 ├── src/
 ├── tests/
 │   ├── e2e/                 # Playwright e2e + playwright.config.ts
+│   ├── layout/              # layout/a11y/visual suite, baselines, playwright.config.ts
+│   ├── support/             # api-guard.ts: fails any unmocked /api call
 │   ├── design/              # visual capture spec, PNGs, playwright.config.ts
 │   └── config/              # vitest.config.ts
 ├── .env.example
@@ -163,7 +199,7 @@ its tests.
 ### Why these files stay at the package root
 
 | File                                                    | Why it stays                                                                |
-| ------------------------------------------------------- | --------------------------------------------------------------------------- |
+| ------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
 | `package.json`, `package-lock.json`                     | npm / Next package root                                                     |
 | `next.config.mjs`, `next-env.d.ts`                      | Next.js loads them from cwd                                                 |
 | `tsconfig.json`                                         | `tsc` and Next default path                                                 |
@@ -195,7 +231,8 @@ Primary and accent are tokens only; do not edit components to rebrand.
 ## Layout
 
 - **Shell** (`src/components/layout/app-shell.tsx`): `h-dvh`, slim header, left sidebar ~260px.
-- **Sidebar** (`conversation-sidebar.tsx`): New chat, Search, Library, and Projects as matching `NavItem` rows. Projects opens `/projects`. Pinned stays visible and collapsible. Chats and tasks preview 8 items, then Show more. Group labels are Yesterday and Previous 7 days only; today and older items have no header. Each conversation row has a message icon. Only that list scrolls; the profile block stays pinned. Row menus portal to the right of the “…” button. The sidebar collapses to an icon rail on desktop and becomes an overlay drawer below 768px. New chat navigates to `/app` and does not POST a conversation.
+- **Sidebar** (`conversation-sidebar.tsx`): New chat, Search, Library, Projects, and Dashboard as matching `NavItem` rows. Projects opens `/projects`; Dashboard opens `/dashboard`. Pinned stays visible and collapsible. Chats and tasks preview 8 items, then Show more. Group labels are Yesterday and Previous 7 days only; today and older items have no header. Each conversation row has a message icon. Only that list scrolls; the profile block stays pinned. Row menus portal to the right of the “…” button. The sidebar collapses to an icon rail on desktop and becomes an overlay drawer below 768px. New chat navigates to `/app` and does not POST a conversation.
+- **Dashboard** (`/dashboard`): recent conversations (`GET /conversations`, newest `updated_at` first), device-local projects ("Saved on this device"), and a 7-day activity list counted from conversation `updated_at` only (a chat counts once, on its last active day; with more than one page of chats it says how many it is based on). Each section has loading, empty, and error states. No usage or token numbers until the backend has a usage endpoint. Sign-in still lands on `/app`.
 - **Library** (`/library`): responsive document cards with a persisted grid/list toggle, search, sort, upload, and ingestion status. Thumbnails use `thumbnail_url` when the API sends one, otherwise a client-side first-page render for PDFs the browser already has, otherwise a file-type icon. Missing HTTP thumbnail and download routes are listed under Backend gaps.
 - **Chat** (`features/chat/components/`): `max-w-chat` column; assistant prose without a bubble; user bubble `max-w-[80%]`; composer rounded ~24px with circular Send / Stop.
 - **Panel** (`side-panel.tsx`): resizable right rail on desktop, full-screen sheet on mobile (citations / sources).

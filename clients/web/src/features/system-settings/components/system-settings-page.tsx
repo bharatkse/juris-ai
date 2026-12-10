@@ -30,8 +30,8 @@ function Badge({ children, tone = "muted" }: { children: string; tone?: "muted" 
     <span
       className={
         tone === "warning"
-          ? "rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs text-foreground"
-          : "rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground"
+          ? "rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-caption text-foreground"
+          : "rounded-full border border-border px-2 py-0.5 text-caption text-muted-foreground"
       }
     >
       {children}
@@ -109,7 +109,7 @@ function SettingField({ setting, ragStatus }: { setting: SystemSetting; ragStatu
       <select
         id={id}
         aria-label={labelFor(setting.key)}
-        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
+        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
         value={String(setting.value)}
         disabled={disabled}
         onChange={(event) => request(event.target.value)}
@@ -160,10 +160,10 @@ function SettingField({ setting, ragStatus }: { setting: SystemSetting; ragStatu
     <div className="flex flex-col gap-3 border-b border-border py-4 last:border-b-0" data-setting={setting.key}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-8">
         <div className="min-w-0 flex-1">
-          <label htmlFor={id} className="text-sm font-medium text-foreground">
+          <label htmlFor={id} className="text-body font-medium text-foreground">
             {labelFor(setting.key)}
           </label>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">{setting.description}</p>
+          <p className="mt-1 text-body leading-6 text-muted-foreground">{setting.description}</p>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <Badge>{SOURCE_LABEL[setting.source]}</Badge>
             {setting.locked ? <Badge tone="warning">Locked</Badge> : null}
@@ -196,7 +196,7 @@ function SettingField({ setting, ragStatus }: { setting: SystemSetting; ragStatu
         </div>
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-body text-danger">
           {error}
         </p>
       ) : null}
@@ -233,8 +233,8 @@ function TestConnection() {
     <div className="flex flex-col gap-2 py-4">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <p className="text-sm font-medium text-foreground">Test connection</p>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="text-body font-medium text-foreground">Test connection</p>
+          <p className="mt-1 text-body text-muted-foreground">
             Checks the saved Ollama URL and model. Nothing is changed.
           </p>
         </div>
@@ -243,14 +243,14 @@ function TestConnection() {
         </Button>
       </div>
       {result ? (
-        <p role="status" className={result.error ? "text-sm text-danger" : "text-sm text-muted-foreground"}>
+        <p role="status" className={result.error ? "text-body text-danger" : "text-body text-muted-foreground"}>
           {result.error
             ? result.error
             : `Reachable in ${result.latency_ms} ms; the model is available.`}
         </p>
       ) : null}
       {test.error ? (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-body text-danger">
           {errorMessage(test.error)}
         </p>
       ) : null}
@@ -264,13 +264,13 @@ export function SystemSettingsPage() {
   const settings = useSystemSettings(canManage);
 
   if (capabilities.isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
+    return <p className="text-body text-muted-foreground">Loading…</p>;
   }
   if (!canManage) {
     return (
       <div className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-[-0.02em]">System</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-h1 font-semibold">System</h1>
+        <p className="text-body text-muted-foreground">
           Only administrators can manage system settings.
         </p>
       </div>
@@ -282,23 +282,23 @@ export function SystemSettingsPage() {
   return (
     <div className="space-y-10">
       <div>
-        <h1 className="text-2xl font-semibold tracking-[-0.02em]">System</h1>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+        <h1 className="text-h1 font-semibold">System</h1>
+        <p className="mt-2 text-body leading-6 text-muted-foreground">
           Runtime settings for every user. Most apply to the next request without a restart.
         </p>
       </div>
       {settings.isError ? (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-body text-danger">
           {errorMessage(settings.error)}
         </p>
       ) : null}
       {SECTIONS.map((section) => (
         <section key={section.title} aria-labelledby={`section-${section.id}`} className="space-y-3">
           <div>
-            <h2 id={`section-${section.id}`} className="text-base font-semibold">
+            <h2 id={`section-${section.id}`} className="text-h2 font-semibold">
               {section.title}
             </h2>
-            <p className="mt-1 text-sm text-muted-foreground">{section.description}</p>
+            <p className="mt-1 text-body text-muted-foreground">{section.description}</p>
           </div>
           <div className="rounded-lg border border-border bg-surface px-4">
             {section.keys.map((key) => {

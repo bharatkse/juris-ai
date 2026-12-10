@@ -12,7 +12,9 @@ import {
   List,
   MessageSquare,
   KeyRound,
+  LayoutDashboard,
   Lock,
+  Palette,
   LogOut,
   Moon,
   Pencil,
@@ -33,14 +35,32 @@ import {
 
 import type { Capabilities } from "@/features/auth/capabilities";
 
+/** Stroke for every lucide icon (lint-enforced; the logo mark is the one exception). */
 export const ICON_STROKE = 1.75;
 export const ICON_SIZE = 18;
+
+/**
+ * Icon size by role. Use these instead of raw `size-*` classes on icons:
+ * nav 18 (sidebar and app chrome), inline and menu 16 (buttons, menus, text),
+ * chip 14 (chips, badges, small message actions), empty 20 (empty, error and
+ * dialog state glyphs).
+ */
+export const ICON_SIZES = {
+  nav: "size-nav-icon",
+  inline: "size-4",
+  menu: "size-4",
+  chip: "size-3.5",
+  empty: "size-5",
+} as const;
+
+export type IconRole = keyof typeof ICON_SIZES;
 
 export const ICONS = {
   newChat: SquarePen,
   search: Search,
   library: BookOpen,
   projects: FolderKanban,
+  dashboard: LayoutDashboard,
   conversation: MessageSquare,
   pinned: Pin,
   unpin: PinOff,
@@ -50,6 +70,7 @@ export const ICONS = {
   memory: Brain,
   appearanceLight: Sun,
   appearanceDark: Moon,
+  appearance: Palette,
   integrations: Plug,
   permissions: ShieldCheck,
   privacy: Lock,
@@ -75,7 +96,7 @@ export function navIcon(name: IconName): LucideIcon {
 }
 
 export interface WorkNavItem {
-  id: "new-chat" | "search" | "library" | "projects";
+  id: "new-chat" | "search" | "library" | "projects" | "dashboard";
   label: string;
   icon: IconName;
   href?: string;
@@ -119,6 +140,13 @@ export const WORK_NAV: readonly WorkNavItem[] = [
     match: (pathname) =>
       pathname === "/projects" || pathname.startsWith("/projects/"),
   },
+  {
+    id: "dashboard",
+    label: "Dashboard",
+    icon: "dashboard",
+    href: "/dashboard",
+    match: (pathname) => pathname === "/dashboard",
+  },
 ] as const;
 
 export const SIDEBAR_SECTIONS = {
@@ -130,6 +158,7 @@ export interface SettingsNavItem {
   id:
     | "profile"
     | "general"
+    | "appearance"
     | "memory"
     | "notifications"
     | "integrations"
@@ -137,7 +166,9 @@ export interface SettingsNavItem {
     | "privacy"
     | "usage"
     | "api-keys"
-    | "system";
+    | "system"
+    | "help"
+    | "admin";
   href: string;
   label: string;
   icon: IconName;
@@ -155,6 +186,12 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
     href: "/settings/general",
     label: "General",
     icon: "settings",
+  },
+  {
+    id: "appearance",
+    href: "/settings/appearance",
+    label: "Appearance",
+    icon: "appearance",
   },
   { id: "memory", href: "/settings/memory", label: "Memory", icon: "memory" },
   {
@@ -194,13 +231,17 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
     label: "System",
     icon: "system",
   },
+  { id: "help", href: "/settings/help", label: "Help", icon: "help" },
+  { id: "admin", href: "/settings/admin", label: "Admin", icon: "admin" },
 ] as const;
 
 export function visibleSettingsNav(
   capabilities: Capabilities,
 ): SettingsNavItem[] {
   return SETTINGS_NAV.filter((item) => {
+    // Same gates as the profile menu.
     if (item.id === "permissions") return capabilities.permissions;
+    if (item.id === "admin") return capabilities.admin;
     // Runtime settings: only for users whose role grants manage_settings
     // (from GET /capabilities).
     if (item.id === "system") return capabilities.manageSettings === true;
@@ -209,10 +250,7 @@ export function visibleSettingsNav(
 }
 
 export function isSettingsPathActive(pathname: string, href: string): boolean {
-  if (href === "/settings/memory") {
-    return pathname === href || pathname.startsWith("/settings/memory/");
-  }
-  return pathname === href;
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export type ProfileMenuAction =
@@ -263,7 +301,7 @@ export function profileMenuItems(
       kind: "link",
       id: "memory",
       href: "/settings/memory",
-      label: "Memory",
+      label: "Memory settings",
       icon: "memory",
       group: "account",
     },
@@ -314,7 +352,7 @@ export function profileMenuItems(
   items.push({
     kind: "signout",
     id: "signout",
-    label: "Sign out",
+    label: "Log out",
     icon: "signOut",
     group: "session",
   });

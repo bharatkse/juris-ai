@@ -35,6 +35,7 @@ import {
   useUpdateProject,
 } from "@/features/projects/queries";
 import { displayTitle, useConversationTitles } from "@/features/titles/queries";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
 export function ProjectsIndex() {
   const projects = useProjects();
@@ -45,16 +46,20 @@ export function ProjectsIndex() {
     <div className="mx-auto h-full w-full max-w-3xl overflow-y-auto px-4 py-8 sm:px-8">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">
+          <h1 className="text-h1 font-semibold">
             Projects
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-2 text-body text-muted-foreground">
             Group chats, instructions, and knowledge.
           </p>
           <DeviceHint persistence={persistence} />
         </div>
         <Button type="button" onClick={() => setOpen(true)}>
-          <Plus className="size-4" aria-hidden="true" />
+          <Plus
+            className={ICON_SIZES.inline}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
           New project
         </Button>
       </div>
@@ -65,9 +70,9 @@ export function ProjectsIndex() {
           <Skeleton className="h-24" />
         </div>
       ) : projects.error ? (
-        <p className="mt-6 text-sm">Could not load projects.</p>
+        <p className="mt-6 text-body">Could not load projects.</p>
       ) : (projects.data ?? []).length === 0 ? (
-        <p className="mt-8 text-sm text-muted-foreground">No projects yet.</p>
+        <p className="mt-8 text-body text-muted-foreground">No projects yet.</p>
       ) : (
         <ul className="mt-6 space-y-3">
           {(projects.data ?? []).map((project) => (
@@ -78,11 +83,11 @@ export function ProjectsIndex() {
               >
                 <p className="font-medium">{project.name}</p>
                 {project.description ? (
-                  <p className="mt-1 text-sm text-muted-foreground">
+                  <p className="mt-1 text-body text-muted-foreground">
                     {project.description}
                   </p>
                 ) : null}
-                <p className="mt-2 text-xs text-muted-foreground">
+                <p className="mt-2 text-caption text-muted-foreground">
                   {project.conversation_ids.length} chats ·{" "}
                   {project.document_ids.length} documents
                 </p>
@@ -127,10 +132,10 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   if (project.error || !project.data) {
     return (
       <div className="p-8">
-        <h1 className="text-xl font-semibold">Project not found</h1>
+        <h1 className="text-h1 font-semibold">Project not found</h1>
         <Link
           href="/projects"
-          className="mt-3 inline-block text-sm text-primary"
+          className="mt-3 inline-block text-body text-primary"
         >
           Back to projects
         </Link>
@@ -154,16 +159,20 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="mb-1 flex items-center gap-2 text-muted-foreground">
-            <FolderKanban className="size-4" aria-hidden="true" />
-            <Link href="/projects" className="text-sm hover:underline">
+            <FolderKanban
+              className={ICON_SIZES.inline}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
+            <Link href="/projects" className="text-body hover:underline">
               Projects
             </Link>
           </div>
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">
+          <h1 className="text-h1 font-semibold">
             {data.name}
           </h1>
           {data.description ? (
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-2 text-body text-muted-foreground">
               {data.description}
             </p>
           ) : null}
@@ -185,15 +194,20 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
             variant="ghost"
             size="sm"
             className="text-danger"
+            aria-label="Delete project"
             onClick={() => setConfirmDelete(true)}
           >
-            <Trash2 className="size-4" aria-hidden="true" />
+            <Trash2
+              className={ICON_SIZES.inline}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
           </Button>
         </div>
       </div>
 
       <section className="mt-8">
-        <h2 className="text-sm font-semibold">Instructions</h2>
+        <h2 className="text-body font-semibold">Instructions</h2>
         <Textarea
           className="mt-2"
           rows={5}
@@ -221,11 +235,11 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
 
       <section className="mt-8">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Knowledge</h2>
+          <h2 className="text-body font-semibold">Knowledge</h2>
           <DeviceHint persistence={docPersistence} />
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
-          <label className="inline-flex cursor-pointer items-center rounded-md border border-border px-3 py-1.5 text-sm hover:bg-hover">
+          <label className="inline-flex cursor-pointer items-center rounded-md border border-border px-3 py-1.5 text-body hover:bg-hover">
             Upload
             <input
               type="file"
@@ -268,7 +282,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
             ))}
         </div>
         {knowledge.length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">
+          <p className="mt-3 text-body text-muted-foreground">
             No documents yet.
           </p>
         ) : (
@@ -276,7 +290,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
             {knowledge.map((doc) => (
               <li
                 key={doc.id}
-                className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm"
+                className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-body"
               >
                 <span>{doc.name}</span>
                 <Button
@@ -300,9 +314,9 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
       </section>
 
       <section className="mt-8">
-        <h2 className="text-sm font-semibold">Chats</h2>
+        <h2 className="text-body font-semibold">Chats</h2>
         {chats.length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">
+          <p className="mt-3 text-body text-muted-foreground">
             No chats in this project yet.
           </p>
         ) : (
@@ -311,7 +325,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
               <li key={conversation.id}>
                 <Link
                   href={`/app/c/${conversation.id}`}
-                  className="block rounded-md px-2 py-2 text-sm hover:bg-hover"
+                  className="block rounded-md px-2 py-2 text-body hover:bg-hover"
                 >
                   {displayTitle(
                     conversation.id,

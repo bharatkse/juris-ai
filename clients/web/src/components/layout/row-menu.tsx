@@ -10,7 +10,7 @@ import {
   placeRowMenu,
   ROW_MENU_WIDTH_PX,
 } from "@/components/layout/row-menu-position";
-import { ICON_STROKE } from "@/config/navigation";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 
 export interface RowMenuAction {
@@ -26,11 +26,16 @@ export function RowMenu({
   actions,
   open,
   onOpenChange,
+  variant = "row",
+  triggerLabel,
 }: {
   label: string;
   actions: RowMenuAction[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** `row`: hover-revealed sidebar trigger. `toolbar`: always-visible header trigger. */
+  variant?: "row" | "toolbar";
+  triggerLabel?: string;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -72,6 +77,13 @@ export function RowMenu({
   }, [open, actions]);
 
   useEffect(() => {
+    if (!open || !placed) return;
+    menuRef.current
+      ?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')
+      ?.focus();
+  }, [open, placed]);
+
+  useEffect(() => {
     if (!open) return;
 
     function onPointerDown(event: MouseEvent) {
@@ -90,6 +102,31 @@ export function RowMenu({
         event.preventDefault();
         onOpenChange(false);
         triggerRef.current?.focus();
+        return;
+      }
+      const items = Array.from(
+        menuRef.current?.querySelectorAll<HTMLElement>(
+          '[role="menuitem"]:not([disabled])',
+        ) ?? [],
+      );
+      if (items.length === 0) return;
+      const index = items.indexOf(document.activeElement as HTMLElement);
+      const focusAt = (next: number) =>
+        items[(next + items.length) % items.length]?.focus();
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        focusAt(index + 1);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        focusAt(index < 0 ? -1 : index - 1);
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        focusAt(0);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        focusAt(-1);
+      } else if (event.key === "Tab" && index >= 0) {
+        onOpenChange(false);
       }
     }
 
@@ -160,19 +197,24 @@ export function RowMenu({
   ) : null;
 
   return (
-    <div className="relative w-7 shrink-0">
+    <div className={cn("relative shrink-0", variant === "row" ? "w-7" : "w-9")}>
       <button
         ref={triggerRef}
         type="button"
         data-state={open ? "open" : "closed"}
         className={cn(
-          "grid size-7 place-items-center rounded-lg text-sidebar-muted outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring",
-          "opacity-100 [@media(hover:hover)_and_(pointer:fine)]:opacity-0",
-          "[@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100",
-          "[@media(hover:hover)_and_(pointer:fine)]:focus-visible:opacity-100",
-          "[@media(hover:hover)_and_(pointer:fine)]:data-[state=open]:opacity-100",
+          "grid place-items-center rounded-lg outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring",
+          variant === "row"
+            ? [
+                "size-7 text-sidebar-muted",
+                "opacity-100 [@media(hover:hover)_and_(pointer:fine)]:opacity-0",
+                "[@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100",
+                "[@media(hover:hover)_and_(pointer:fine)]:focus-visible:opacity-100",
+                "[@media(hover:hover)_and_(pointer:fine)]:data-[state=open]:opacity-100",
+              ]
+            : "size-9 text-muted-foreground hover:text-foreground",
         )}
-        aria-label={`Actions for ${label}`}
+        aria-label={triggerLabel ?? `Actions for ${label}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -185,7 +227,7 @@ export function RowMenu({
         }}
       >
         <Ellipsis
-          className="size-4"
+          className={ICON_SIZES.menu}
           strokeWidth={ICON_STROKE}
           aria-hidden="true"
         />

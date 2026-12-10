@@ -12,17 +12,17 @@ import { ProjectRow } from "@/components/layout/project-row";
 import { NavItem } from "@/components/layout/nav-item";
 import { SidebarSection } from "@/components/layout/sidebar-section";
 import { ProfileMenu } from "@/components/layout/profile-menu";
-import { openWorkspaceSearch } from "@/components/layout/workspace-hotkeys";
+import { useRailTooltip } from "@/components/layout/rail-tooltip";
+import {
+  dialogOpen,
+  openWorkspaceSearch,
+} from "@/components/layout/workspace-hotkeys";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  ICON_STROKE,
-  ICONS,
-  SIDEBAR_SECTIONS,
-  WORK_NAV,
-} from "@/config/navigation";
+import { ICONS, ICON_SIZES, ICON_STROKE, SIDEBAR_SECTIONS, WORK_NAV } from "@/config/navigation";
 import {
   SIDEBAR_HISTORY_EXPANDED_FEATURE,
   SIDEBAR_HISTORY_PREVIEW_COUNT,
@@ -48,6 +48,7 @@ import {
   useSetConversationTitle,
 } from "@/features/titles/queries";
 import { userStoreKey } from "@/lib/local-store";
+import { useMediaQuery } from "@/lib/use-media-query";
 import type { Conversation, User } from "@/types/api";
 import { cn } from "@/lib/utils";
 
@@ -125,6 +126,11 @@ export function ConversationSidebar({
   const asideRef = useRef<HTMLElement>(null);
   const historyRef = useRef<HTMLElement>(null);
   const scrollTimer = useRef<number | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  // Below md the sidebar is an off-canvas drawer: inert while closed, so Tab
+  // never lands on links that are off screen.
+  const mobile = useMediaQuery("(max-width: 767px)");
+  const railTooltip = useRailTooltip(collapsed && !mobile);
 
   const pinItems = pins.data ?? [];
   const pinnedConversationIds = new Set(
@@ -157,10 +163,29 @@ export function ConversationSidebar({
     setHistoryExpanded(readHistoryExpanded(user?.id));
   }, [user?.id]);
 
+  // Drawer focus: move in on open, return to the opener on close.
+  useEffect(() => {
+    if (!mobile) return;
+    if (open) {
+      returnFocusRef.current = document.activeElement as HTMLElement | null;
+      asideRef.current
+        ?.querySelector<HTMLElement>(
+          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )
+        ?.focus();
+      return;
+    }
+    const target = returnFocusRef.current;
+    returnFocusRef.current = null;
+    if (target?.isConnected) target.focus();
+  }, [open, mobile]);
+
   useEffect(() => {
     if (!open) return;
 
     function onKey(event: KeyboardEvent) {
+      // A modal (rename, delete, search) owns the keyboard while it is open.
+      if (dialogOpen()) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
@@ -259,6 +284,8 @@ export function ConversationSidebar({
             : "-translate-x-full md:translate-x-0",
         )}
         aria-label="Workspace navigation"
+        inert={mobile && !open ? true : undefined}
+        {...railTooltip.handlers}
       >
         <div
           className={cn(
@@ -286,7 +313,7 @@ export function ConversationSidebar({
             aria-label="Close sidebar"
           >
             <X
-              className="size-nav-icon"
+              className={ICON_SIZES.nav}
               strokeWidth={ICON_STROKE}
               aria-hidden="true"
             />
@@ -299,10 +326,11 @@ export function ConversationSidebar({
             onClick={onToggleCollapsed}
             aria-label={rail ? "Expand sidebar" : "Collapse sidebar"}
             aria-pressed={rail}
-            title={rail ? "Expand sidebar" : "Collapse sidebar"}
+            data-rail-tip={rail ? "Expand sidebar (⌘B)" : undefined}
+            title={rail ? undefined : "Collapse sidebar (⌘B)"}
           >
             <PanelLeft
-              className="size-4"
+              className={ICON_SIZES.nav}
               strokeWidth={ICON_STROKE}
               aria-hidden="true"
             />
@@ -331,47 +359,13 @@ export function ConversationSidebar({
               className="mx-2 my-1 h-px bg-sidebar-border"
               role="separator"
             />
-            <div className="group/rail-pin relative">
-              <NavItem icon={ICONS.pinned} label="Pinned" collapsed />
-              <div className="absolute left-full top-0 z-50 ml-2 hidden w-52 rounded-lg border border-border bg-surface p-1 shadow-sm group-focus-within/rail-pin:block group-hover/rail-pin:block">
-                {pinItems.length === 0 ? (
-                  <p className="px-2.5 py-2 text-xs text-sidebar-muted">
-                    Pin chats and projects from the … menu
-                  </p>
-                ) : (
-                  pinItems.map((pin) => {
-                    const conversation =
-                      pin.type === "conversation"
-                        ? conversationById(pin.id)
-                        : undefined;
-                    const project =
-                      pin.type === "project"
-                        ? projects.data?.find((item) => item.id === pin.id)
-                        : undefined;
-                    const href =
-                      pin.type === "conversation"
-                        ? `/app/c/${pin.id}`
-                        : `/projects/${pin.id}`;
-                    const label =
-                      pin.type === "conversation"
-                        ? conversation
-                          ? titleOf(conversation)
-                          : "Conversation"
-                        : (project?.name ?? "Project");
-                    return (
-                      <Link
-                        key={`${pin.type}:${pin.id}`}
-                        href={href}
-                        onClick={onClose}
-                        className="block truncate rounded-lg px-2.5 py-2 text-sm text-sidebar-muted hover:bg-hover hover:text-sidebar-foreground"
-                      >
-                        {label}
-                      </Link>
-                    );
-                  })
-                )}
-              </div>
-            </div>
+            {/* The rail has no room for the pinned list: expand to show it. */}
+            <NavItem
+              icon={ICONS.pinned}
+              label="Pinned"
+              collapsed
+              onClick={onToggleCollapsed}
+            />
           </div>
         ) : null}
 
@@ -383,8 +377,8 @@ export function ConversationSidebar({
             storageKey={`${SIDEBAR_SECTIONS.pinned.id}:${user?.id ?? "anonymous"}`}
           >
             {pinItems.length === 0 ? (
-              <p className="px-2.5 py-2 text-xs text-sidebar-muted">
-                Pin chats and projects from the … menu
+              <p className="truncate px-2.5 py-2 text-caption text-sidebar-muted">
+                Pin items from their … menu
               </p>
             ) : (
               <ul className="space-y-0.5">
@@ -492,7 +486,7 @@ export function ConversationSidebar({
               <ConversationListSkeleton />
             ) : conversations.isError && !conversations.data ? (
               <div className="mx-1 rounded-lg border border-danger/35 bg-danger/10 px-4 py-5 text-center">
-                <p className="text-sm font-medium">
+                <p className="text-body font-medium">
                   Could not load conversations
                 </p>
                 <Button
@@ -503,7 +497,7 @@ export function ConversationSidebar({
                   onClick={() => conversations.refetch()}
                 >
                   <RefreshCw
-                    className="size-4"
+                    className={ICON_SIZES.inline}
                     strokeWidth={ICON_STROKE}
                     aria-hidden="true"
                   />
@@ -512,8 +506,8 @@ export function ConversationSidebar({
               </div>
             ) : loaded.length === 0 ? (
               <div className="flex flex-col items-center px-2.5 py-7 text-center">
-                <p className="mt-3 text-sm font-medium">No threads yet</p>
-                <p className="mt-1 text-xs leading-5 text-sidebar-muted">
+                <p className="mt-3 text-body font-medium">No threads yet</p>
+                <p className="mt-1 text-caption leading-5 text-sidebar-muted">
                   Start your first research thread.
                 </p>
               </div>
@@ -525,7 +519,7 @@ export function ConversationSidebar({
                     className={bucket.label ? undefined : "pt-1 first:pt-0"}
                   >
                     {bucket.label ? (
-                      <p className="flex h-9 items-center px-2.5 text-xs font-medium text-sidebar-muted">
+                      <p className="flex h-9 items-center px-2.5 text-caption font-medium text-sidebar-muted">
                         {bucket.label}
                       </p>
                     ) : null}
@@ -596,18 +590,18 @@ export function ConversationSidebar({
                 {canToggleHistory ? (
                   <button
                     type="button"
-                    className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm font-normal text-sidebar-muted outline-none hover:bg-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring md:h-9"
+                    className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-body font-normal text-sidebar-muted outline-none hover:bg-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring md:h-9"
                     onClick={() => setExpanded(!historyExpanded)}
                   >
                     {historyExpanded ? (
                       <ChevronUp
-                        className="size-4"
+                        className={ICON_SIZES.inline}
                         strokeWidth={ICON_STROKE}
                         aria-hidden="true"
                       />
                     ) : (
                       <ChevronDown
-                        className="size-4"
+                        className={ICON_SIZES.inline}
                         strokeWidth={ICON_STROKE}
                         aria-hidden="true"
                       />
@@ -624,6 +618,12 @@ export function ConversationSidebar({
           </nav>
         </SidebarSection>
 
+        {/* Collapsed rail: the chat list (the flex-1 child) is hidden, so this
+            keeps the profile pinned to the bottom in both states. */}
+        {rail ? (
+          <div className="hidden min-h-0 flex-1 md:block" aria-hidden="true" />
+        ) : null}
+
         <div
           className={cn(
             "shrink-0 border-t border-sidebar-border p-2",
@@ -639,6 +639,8 @@ export function ConversationSidebar({
         </div>
       </aside>
 
+      {railTooltip.tooltip}
+
       <ConfirmDialog
         open={Boolean(archiveTarget)}
         onOpenChange={(nextOpen) => {
@@ -651,13 +653,14 @@ export function ConversationSidebar({
         onConfirm={archiveSelected}
       />
 
-      {renameTarget ? (
-        <dialog
-          open
-          className="m-auto w-[min(92vw,400px)] rounded-lg border border-border bg-surface p-5 text-foreground backdrop:bg-foreground/55"
-          onClose={() => setRenameTarget(null)}
-        >
-          <h2 className="text-lg font-semibold">Rename chat</h2>
+      <FormDialog
+        open={Boolean(renameTarget)}
+        onOpenChange={(next) => {
+          if (!next) setRenameTarget(null);
+        }}
+        title="Rename chat"
+      >
+        {renameTarget ? (
           <form
             className="mt-4 space-y-4"
             onSubmit={(event) => {
@@ -697,70 +700,67 @@ export function ConversationSidebar({
               <Button type="submit">Save</Button>
             </div>
           </form>
-        </dialog>
-      ) : null}
+        ) : null}
+      </FormDialog>
 
-      {moveTarget ? (
-        <dialog
-          open
-          className="m-auto w-[min(92vw,400px)] rounded-lg border border-border bg-surface p-5 text-foreground backdrop:bg-foreground/55"
-          onClose={() => setMoveTarget(null)}
-        >
-          <h2 className="text-lg font-semibold">Move to project</h2>
-          {(projects.data ?? []).length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Create a project first.
-            </p>
-          ) : (
-            <form
-              className="mt-4 space-y-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!moveProjectId) return;
-                void attachToProject
-                  .mutateAsync({
-                    projectId: moveProjectId,
-                    conversationId: moveTarget.id,
-                  })
-                  .then(() => {
-                    toast.success("Moved to project.");
-                    setMoveTarget(null);
-                  })
-                  .catch((error: unknown) =>
-                    toast.error(
-                      error instanceof Error
-                        ? error.message
-                        : "Could not move.",
-                    ),
-                  );
-              }}
+      <FormDialog
+        open={Boolean(moveTarget)}
+        onOpenChange={(next) => {
+          if (!next) setMoveTarget(null);
+        }}
+        title="Move to project"
+      >
+        {!moveTarget ? null : (projects.data ?? []).length === 0 ? (
+          <p className="mt-3 text-body text-muted-foreground">
+            Create a project first.
+          </p>
+        ) : (
+          <form
+            className="mt-4 space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!moveProjectId) return;
+              void attachToProject
+                .mutateAsync({
+                  projectId: moveProjectId,
+                  conversationId: moveTarget.id,
+                })
+                .then(() => {
+                  toast.success("Moved to project.");
+                  setMoveTarget(null);
+                })
+                .catch((error: unknown) =>
+                  toast.error(
+                    error instanceof Error ? error.message : "Could not move.",
+                  ),
+                );
+            }}
+          >
+            <select
+              className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
+              value={moveProjectId}
+              onChange={(event) => setMoveProjectId(event.target.value)}
+              aria-label="Project"
             >
-              <select
-                className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
-                value={moveProjectId}
-                onChange={(event) => setMoveProjectId(event.target.value)}
-                aria-label="Project"
+              {(projects.data ?? []).map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setMoveTarget(null)}
               >
-                {(projects.data ?? []).map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setMoveTarget(null)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit">Move</Button>
-              </div>
-            </form>
-          )}
-        </dialog>
-      ) : null}
+                Cancel
+              </Button>
+              <Button type="submit">Move</Button>
+            </div>
+          </form>
+        )}
+      </FormDialog>
     </>
   );
 }

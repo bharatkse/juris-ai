@@ -1,4 +1,6 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
+
+import { expect, test } from "../support/api-guard";
 
 const user = {
   id: "user_e2e",
@@ -161,7 +163,7 @@ test("profile menu opens settings and hides admin", async ({ page }) => {
   const menu = page.getByRole("menu", { name: "Account" });
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "Admin" })).toHaveCount(0);
-  await menu.getByRole("menuitem", { name: "Settings" }).click();
+  await menu.getByRole("menuitem", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/general/u);
   await expect(page.getByRole("link", { name: "Back to chat" })).toBeVisible();
 });
@@ -193,7 +195,7 @@ test("projects create flow", async ({ page }) => {
 test("pin from conversation menu", async ({ page }) => {
   await page.goto("/app");
   await expect(
-    page.getByText("Pin chats and projects from the … menu"),
+    page.getByText("Pin items from their … menu"),
   ).toBeVisible();
   await page.getByRole("button", { name: /Actions for Article 21/u }).click();
   await page.getByRole("menuitem", { name: "Pin" }).click();
@@ -213,7 +215,10 @@ test("sidebar menu clicks never create a conversation", async ({ page }) => {
   await page.getByRole("link", { name: "Library" }).click();
   await expect(page).toHaveURL(/\/library$/u);
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("button", { name: "Close search" }).click();
+  const search = page.getByRole("dialog", { name: "Search" });
+  await expect(search).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeHidden();
   await page
     .getByRole("complementary")
     .getByRole("link", { name: "Projects", exact: true })
@@ -229,7 +234,7 @@ test("sidebar menu clicks never create a conversation", async ({ page }) => {
       .getByRole("button", { name: "New project" }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: /legal researcher/iu }).click();
-  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/general/u);
   expect(conversationCreateCount).toBe(0);
 });
@@ -257,7 +262,7 @@ test("library is reachable from expanded, rail, and drawer", async ({
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
 });
 
-test("chats and tasks keeps Yesterday and drops Recents and Older labels", async ({
+test("chats and tasks groups history under Today, Yesterday and Older", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -290,8 +295,9 @@ test("chats and tasks keeps Yesterday and drops Recents and Older labels", async
   await page.goto("/app");
   await expect(page.getByText("Chats and tasks")).toBeVisible();
   await expect(page.getByText("Recents", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Today", { exact: true })).toBeVisible();
   await expect(page.getByText("Yesterday", { exact: true })).toBeVisible();
-  await expect(page.getByText("Older", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Older", { exact: true })).toBeVisible();
   const history = page.getByRole("navigation", {
     name: "Conversation history",
   });
@@ -517,10 +523,9 @@ test("library cards, layout toggle, upload, and empty state", async ({
   await expect(page.getByText("Failed", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "List", exact: true }).click();
   await page.reload();
-  await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(
+    page.getByRole("button", { name: "List", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Upload").setInputFiles({
     name: "memo.txt",
     mimeType: "text/plain",

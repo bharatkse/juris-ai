@@ -26,6 +26,7 @@ import {
 import { useUpdateCurrentUser } from "@/features/auth/use-current-user";
 import { ApiError } from "@/lib/api/errors";
 import type { User } from "@/types/api";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
 const profileFields = new Set<keyof ProfileValues>([
   "first_name",
@@ -36,7 +37,7 @@ const profileFields = new Set<keyof ProfileValues>([
 ]);
 
 function FieldError({ message }: { message?: string }) {
-  return message ? <p className="text-xs text-danger">{message}</p> : null;
+  return message ? <p className="text-caption text-danger">{message}</p> : null;
 }
 
 export function ProfileForm({
@@ -92,8 +93,12 @@ export function ProfileForm({
     <Card>
       <CardHeader>
         <div className="mb-3 flex items-center gap-2 text-primary">
-          <UserRound className="size-4" aria-hidden="true" />
-          <span className="text-xs font-semibold uppercase tracking-[0.08em]">
+          <UserRound
+            className={ICON_SIZES.inline}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
+          <span className="text-label font-semibold uppercase">
             Profile
           </span>
         </div>
@@ -173,7 +178,7 @@ export function ProfileForm({
               <select
                 id="settings-gender"
                 disabled={disabled}
-                className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60"
                 {...register("gender")}
               >
                 <option value="">Not provided</option>
@@ -190,7 +195,11 @@ export function ProfileForm({
             loading={update.isPending}
             disabled={disabled || !isDirty}
           >
-            <Save className="size-4" aria-hidden="true" />
+            <Save
+              className={ICON_SIZES.inline}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
             {update.isPending ? "Saving…" : "Save profile"}
           </Button>
         </form>

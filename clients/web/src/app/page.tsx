@@ -12,6 +12,7 @@ import { ThemeToggle } from "@/features/theme/theme-toggle";
 import { LegalDisclaimer } from "@/components/legal-disclaimer";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
 const capabilities = [
   {
@@ -63,14 +64,14 @@ export default function LandingPage() {
       <main id="main-content">
         <section className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-20 sm:px-8 sm:py-28 lg:grid-cols-[1.08fr_0.92fr] lg:py-32">
           <div className="animate-fade-in">
-            <p className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+            <p className="mb-5 flex items-center gap-2 text-label font-semibold uppercase text-primary">
               <span className="h-px w-8 bg-primary" aria-hidden="true" />
               Source-led legal information
             </p>
-            <h1 className="max-w-3xl text-4xl font-medium leading-[1.08] tracking-[-0.035em] text-foreground sm:text-6xl">
+            <h1 className="max-w-3xl text-hero-sm font-medium text-foreground sm:text-hero">
               Legal research with sources you can open.
             </h1>
-            <p className="mt-7 max-w-2xl text-lg leading-8 text-muted-foreground">
+            <p className="mt-7 max-w-2xl text-lead text-muted-foreground">
               Ask focused questions, review contracts, and inspect citations in
               a workspace designed for careful legal work.
             </p>
@@ -80,7 +81,11 @@ export default function LandingPage() {
                 className={buttonVariants({ variant: "primary", size: "lg" })}
               >
                 Create your workspace
-                <ArrowRight className="size-4" aria-hidden="true" />
+                <ArrowRight
+                  className={ICON_SIZES.inline}
+                  strokeWidth={ICON_STROKE}
+                  aria-hidden="true"
+                />
               </Link>
               <Link
                 href="/login"
@@ -89,8 +94,12 @@ export default function LandingPage() {
                 Sign in
               </Link>
             </div>
-            <p className="mt-5 flex items-center gap-2 text-xs text-muted-foreground">
-              <LockKeyhole className="size-3.5 text-primary" aria-hidden="true" />
+            <p className="mt-5 flex items-center gap-2 text-caption text-muted-foreground">
+              <LockKeyhole
+                className={cn(ICON_SIZES.chip, "text-primary")}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
               Your session is kept in secure, httpOnly cookies.
             </p>
           </div>
@@ -100,31 +109,31 @@ export default function LandingPage() {
             aria-hidden="true"
           >
             <div className="absolute left-12 top-0 w-[88%] rounded-lg border border-border bg-surface p-7">
-              <p className="text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+              <p className="text-label font-semibold uppercase text-muted-foreground">
                 Research question
               </p>
-              <p className="mt-3 text-base font-medium leading-7 text-foreground">
+              <p className="mt-3 text-h2 font-medium leading-7 text-foreground">
                 Explain the scope of Article 21 of the Constitution of India.
               </p>
             </div>
             <div className="absolute bottom-0 right-0 w-[90%] rounded-lg border border-border bg-surface p-7">
               <div className="mb-5 flex items-center justify-between">
-                <p className="text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                <p className="text-label font-semibold uppercase text-muted-foreground">
                   Juris AI
                 </p>
-                <span className="rounded-full bg-success/15 px-2.5 py-1 text-[11px] font-medium text-success">
+                <span className="rounded-full bg-success/15 px-2.5 py-1 text-caption font-medium text-success">
                   Sources checked
                 </span>
               </div>
-              <p className="font-serif text-[17px] leading-7 text-foreground">
+              <p className="font-serif text-body-serif leading-7 text-foreground">
                 Article 21 protects life and personal liberty, and its judicial
                 interpretation extends beyond mere physical existence…
               </p>
               <div className="mt-6 flex flex-wrap gap-2">
-                <span className="rounded-full border border-primary/40 bg-citation px-3 py-1.5 text-xs text-foreground">
+                <span className="rounded-full border border-primary/40 bg-citation px-3 py-1.5 text-caption text-foreground">
                   [1] Constitution of India
                 </span>
-                <span className="rounded-full border border-primary/40 bg-citation px-3 py-1.5 text-xs text-foreground">
+                <span className="rounded-full border border-primary/40 bg-citation px-3 py-1.5 text-caption text-foreground">
                   [2] Maneka Gandhi
                 </span>
               </div>
@@ -136,9 +145,13 @@ export default function LandingPage() {
           <div className="mx-auto grid max-w-7xl divide-y divide-border px-5 sm:px-8 lg:grid-cols-3 lg:divide-x lg:divide-y-0">
             {capabilities.map(({ icon: Icon, title, description }) => (
               <article className="py-10 lg:px-9 lg:py-14 first:lg:pl-0" key={title}>
-                <Icon className="size-5 text-primary" aria-hidden="true" />
-                <h2 className="mt-5 text-base font-semibold">{title}</h2>
-                <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">
+                <Icon
+                  className={cn(ICON_SIZES.empty, "text-primary")}
+                  strokeWidth={ICON_STROKE}
+                  aria-hidden="true"
+                />
+                <h2 className="mt-5 text-h2 font-semibold">{title}</h2>
+                <p className="mt-2 max-w-sm text-body leading-6 text-muted-foreground">
                   {description}
                 </p>
               </article>

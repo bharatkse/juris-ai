@@ -1,9 +1,14 @@
 import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
 
 import { COPY } from "@/constants/copy";
+import { FONT_SIZE_TOKENS } from "@/config/typography";
 
 export const LEGAL_DISCLAIMER = COPY.legalDisclaimer;
+
+const twMerge = extendTailwindMerge({
+  extend: { classGroups: { "font-size": [{ text: [...FONT_SIZE_TOKENS] }] } },
+});
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
@@ -29,6 +34,7 @@ export function getSafeNextPath(
       !parsed.pathname.startsWith("/app/") &&
       parsed.pathname !== "/settings" &&
       !parsed.pathname.startsWith("/settings/") &&
+      parsed.pathname !== "/dashboard" &&
       parsed.pathname !== "/projects" &&
       !parsed.pathname.startsWith("/projects/")
     ) {

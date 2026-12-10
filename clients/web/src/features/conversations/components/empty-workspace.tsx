@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { Composer } from "@/features/chat/components/composer";
+import { handOffFirstMessage } from "@/features/chat/first-message";
+import type { SendMessageInput } from "@/features/chat/queries";
 import {
   STARTER_PROMPTS,
   starterConversationTitle,
@@ -21,16 +23,20 @@ export function EmptyWorkspace() {
     prompt,
     title,
     expectsFile = false,
+    send,
   }: {
     prompt?: string;
     title?: string;
     expectsFile?: boolean;
+    /** Sent on the new conversation page (a typed message); a prompt only pre-fills. */
+    send?: SendMessageInput;
   }) {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     try {
       const conversation = await createConversation.mutateAsync(title);
+      if (send) handOffFirstMessage(conversation.id, send);
       const params = new URLSearchParams();
       if (prompt) params.set("prompt", prompt);
       if (expectsFile) params.set("expectsFile", "1");
@@ -49,10 +55,10 @@ export function EmptyWorkspace() {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4">
         <div className="w-full max-w-chat text-center">
-          <h1 className="font-serif text-3xl font-medium tracking-[-0.03em] text-foreground sm:text-4xl">
+          <h1 className="font-serif text-display-lg font-medium text-foreground sm:text-hero-sm">
             What do you want to work on?
           </h1>
-          <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-muted-foreground">
+          <p className="mx-auto mt-3 max-w-md text-body leading-6 text-muted-foreground">
             Answers are legal information, not advice. Name a jurisdiction when
             it matters.
           </p>
@@ -61,7 +67,7 @@ export function EmptyWorkspace() {
               <button
                 type="button"
                 key={starter.id}
-                className="rounded-full border border-border bg-surface px-3 py-1.5 text-sm text-foreground outline-none transition-colors duration-fast hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-full border border-border bg-surface px-3 py-1.5 text-body text-foreground outline-none transition-colors duration-fast hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
                 disabled={createConversation.isPending || busy}
                 onClick={() =>
                   startConversation({
@@ -82,9 +88,8 @@ export function EmptyWorkspace() {
         centered
         onSend={async ({ message, files }) => {
           await startConversation({
-            prompt: message,
             title: message.slice(0, 80),
-            expectsFile: files.length > 0,
+            send: { message, files },
           });
           return false;
         }}

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../support/api-guard";
 
 test.describe("theming", () => {
   test("applies a stored dark preference without a light first paint", async ({
