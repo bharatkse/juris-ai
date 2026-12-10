@@ -25,13 +25,14 @@ import {
   useConversationApprovalStates,
   useConversationHistory,
 } from "@/features/conversations/queries";
+import { ICON_STROKE } from "@/config/navigation";
 import { ApiError } from "@/lib/api/errors";
 import type { ApprovalDecision, Citation, Message, Source } from "@/types/api";
 
 function ConversationLoading() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="mx-auto w-full max-w-4xl flex-1 space-y-7 px-4 py-8 sm:px-6">
+      <div className="mx-auto w-full max-w-chat flex-1 space-y-7 px-4 py-8 sm:px-6">
         <div className="flex justify-end">
           <Skeleton className="h-20 w-2/3 max-w-lg" />
         </div>
@@ -41,7 +42,7 @@ function ConversationLoading() {
         </div>
       </div>
       <div className="border-t border-border p-4">
-        <Skeleton className="mx-auto h-28 max-w-4xl" />
+        <Skeleton className="mx-auto h-28 max-w-chat" />
       </div>
     </div>
   );
@@ -60,6 +61,7 @@ function ConversationError({
         <span className="mx-auto grid size-12 place-items-center rounded-full border border-border bg-surface">
           <MessageSquareOff
             className="size-5 text-primary"
+            strokeWidth={ICON_STROKE}
             aria-hidden="true"
           />
         </span>
@@ -73,12 +75,20 @@ function ConversationError({
         </p>
         <div className="mt-6 flex justify-center gap-3">
           <Link href="/app" className={buttonVariants({ variant: "outline" })}>
-            <ArrowLeft className="size-4" aria-hidden="true" />
+            <ArrowLeft
+              className="size-4"
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
             Workspace
           </Link>
           {!notFound ? (
             <Button type="button" onClick={onRetry}>
-              <RefreshCw className="size-4" aria-hidden="true" />
+              <RefreshCw
+                className="size-4"
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
               Retry
             </Button>
           ) : null}
@@ -319,6 +329,15 @@ export function ConversationView({
           onOpenCitations={openCitations}
           onApprovalDecision={decide}
           onApprovalResume={resumeApproval}
+          retryDisabled={send.isPending || retryBlocked}
+          onRetryTurn={(userMessage, files) => {
+            if (send.isPending) return;
+            void sendMessage({ message: userMessage.content, files }).catch(
+              () => {
+                // The send error banner renders the failure.
+              },
+            );
+          }}
         />
         {send.error instanceof ApiError && !send.isPending ? (
           <div className="shrink-0 bg-background px-3 pt-2 sm:px-4">

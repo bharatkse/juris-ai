@@ -10,6 +10,7 @@ import {
   Settings,
 } from "lucide-react";
 
+import { ICON_STROKE } from "@/config/navigation";
 import {
   flattenConversations,
   useConversations,
@@ -97,7 +98,7 @@ export function CommandPalette({
             className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
             onClick={() => go("/app")}
           >
-            <Plus className="size-4" aria-hidden="true" />
+            <Plus strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
             New chat
           </button>
           <button
@@ -105,7 +106,7 @@ export function CommandPalette({
             className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
             onClick={() => go("/library")}
           >
-            <BookOpen className="size-4" aria-hidden="true" />
+            <BookOpen strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
             Library
           </button>
           <button
@@ -113,7 +114,7 @@ export function CommandPalette({
             className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
             onClick={() => go("/settings/general")}
           >
-            <Settings className="size-4" aria-hidden="true" />
+            <Settings strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
             Settings
           </button>
           {projectHits.length ? (
@@ -130,7 +131,7 @@ export function CommandPalette({
               )}
               onClick={() => go(`/projects/${project.id}`)}
             >
-              <FolderKanban className="size-4" aria-hidden="true" />
+              <FolderKanban strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
               <span className="truncate">{project.name}</span>
             </button>
           ))}
@@ -146,7 +147,7 @@ export function CommandPalette({
               className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
               onClick={() => go(`/app/c/${conversation.id}`)}
             >
-              <MessageSquareText className="size-4" aria-hidden="true" />
+              <MessageSquareText strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
               <span className="truncate">{conversation.label}</span>
             </button>
           ))}

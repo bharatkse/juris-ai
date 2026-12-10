@@ -236,7 +236,7 @@ export function ProfileMenu({
                       <MenuItem
                         key={item.id}
                         icon={ICONS[item.icon]}
-                        label={logout.isPending ? "Signing out…" : item.label}
+                        label={logout.isPending ? "Logging out…" : item.label}
                         disabled={logout.isPending}
                         onClick={() => logout.mutate()}
                       />

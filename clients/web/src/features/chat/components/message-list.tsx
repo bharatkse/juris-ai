@@ -2,11 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowDown,
   Check,
+  CircleSlash,
   Copy,
   FileText,
   LoaderCircle,
+  RefreshCw,
   TerminalSquare,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -15,10 +18,13 @@ import { ApprovalCard } from "@/features/approvals/components/approval-card";
 import { AssistantMarkdown } from "@/features/chat/components/assistant-markdown";
 import { ragAvailable, useCapabilities } from "@/features/capabilities/queries";
 import { CitationChip } from "@/features/citations/components/citation-chip";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ICON_STROKE } from "@/config/navigation";
 import { formatFileSize } from "@/features/chat/files";
 import { shouldVirtualizeMessages } from "@/features/chat/virtualization";
 import type { ChatStreamProgress } from "@/features/chat/stream";
+import { retryableTurn, turnStatusCopy } from "@/features/chat/turn-status";
 import type {
   ApprovalDecision,
   ApprovalMetadata,
@@ -183,9 +189,17 @@ function CopyButton({ text }: { text: string }) {
       }}
     >
       {copied ? (
-        <Check className="size-3.5" aria-hidden="true" />
+        <Check
+          strokeWidth={ICON_STROKE}
+          className="size-3.5"
+          aria-hidden="true"
+        />
       ) : (
-        <Copy className="size-3.5" aria-hidden="true" />
+        <Copy
+          strokeWidth={ICON_STROKE}
+          className="size-3.5"
+          aria-hidden="true"
+        />
       )}
     </Button>
   );
@@ -200,7 +214,11 @@ function AttachedFiles({ files }: { files: readonly File[] }) {
           key={`${file.name}-${file.size}-${file.lastModified}`}
           className="inline-flex items-center gap-1.5 rounded-md border border-chat-user-foreground/20 bg-chat-user-foreground/10 px-2.5 py-1 text-xs text-chat-user-foreground"
         >
-          <FileText className="size-3.5" aria-hidden="true" />
+          <FileText
+            strokeWidth={ICON_STROKE}
+            className="size-3.5"
+            aria-hidden="true"
+          />
           <span className="max-w-44 truncate">{file.name}</span>
           <span className="text-chat-user-foreground/55">
             {formatFileSize(file.size)}
@@ -237,6 +255,7 @@ function UserMessage({
           {pending ? (
             <span className="mt-2 flex items-center justify-end gap-1.5 text-[11px] text-muted-foreground">
               <LoaderCircle
+                strokeWidth={ICON_STROKE}
                 className="size-3 animate-spin"
                 aria-hidden="true"
               />
@@ -246,6 +265,82 @@ function UserMessage({
         </article>
         {!pending ? <CopyButton text={content} /> : null}
       </div>
+    </div>
+  );
+}
+
+export interface TurnRetry {
+  onRetry: () => void;
+  disabled: boolean;
+  /** Why retry is unavailable (e.g. attachments are no longer in memory). */
+  hint?: string;
+}
+
+function TurnStatusNotice({
+  message,
+  retry,
+}: {
+  message: Message;
+  retry?: TurnRetry;
+}) {
+  const copy = turnStatusCopy(message);
+  if (!copy) return null;
+  if (copy.tone === "error") {
+    return (
+      // role="status", not "alert": history rows must not interrupt on load.
+      <Alert tone="error" role="status" data-turn-status={message.status}>
+        <div className="flex items-start gap-3">
+          <AlertTriangle
+            className="mt-0.5 size-4 shrink-0"
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
+          <div className="min-w-0 flex-1">
+            <AlertTitle>{copy.title}</AlertTitle>
+            <AlertDescription>
+              {copy.message}
+              {retry?.hint ? (
+                <span className="mt-1 block">{retry.hint}</span>
+              ) : null}
+            </AlertDescription>
+          </div>
+          {retry ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              disabled={retry.disabled}
+              onClick={retry.onRetry}
+            >
+              <RefreshCw
+                className="size-3.5"
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+              Retry
+            </Button>
+          ) : null}
+        </div>
+      </Alert>
+    );
+  }
+  const Icon = message.status === "streaming" ? LoaderCircle : CircleSlash;
+  return (
+    <div
+      role="status"
+      data-turn-status={message.status}
+      className="flex items-start gap-3 rounded-lg border border-border bg-muted px-4 py-3 text-sm text-muted-foreground"
+    >
+      <Icon
+        className="mt-0.5 size-4 shrink-0"
+        strokeWidth={ICON_STROKE}
+        aria-hidden="true"
+      />
+      <p>
+        <span className="font-medium text-foreground">{copy.title}.</span>{" "}
+        {copy.message}
+      </p>
     </div>
   );
 }
@@ -260,8 +355,10 @@ function AssistantMessage({
   onOpenCitations,
   onApprovalDecision,
   onApprovalResume,
+  retry,
 }: {
   message: Message;
+  retry?: TurnRetry;
   details?: AssistantAnswerDetails;
   selectedCitation?: number;
   approval?: ApprovalMetadata | null;
@@ -300,7 +397,10 @@ function AssistantMessage({
         className="w-full text-chat-assistant-foreground"
         aria-label="Juris AI response"
       >
-        <AssistantMarkdown content={message.content} />
+        {message.content ? (
+          <AssistantMarkdown content={message.content} />
+        ) : null}
+        <TurnStatusNotice message={message} retry={retry} />
         {citations.length ? (
           <div className="mt-5 border-t border-border pt-4">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -358,7 +458,7 @@ function AssistantMessage({
               : ""}
           </p>
         ) : null}
-        <CopyButton text={message.content} />
+        {message.content ? <CopyButton text={message.content} /> : null}
       </article>
     </div>
   );
@@ -399,6 +499,8 @@ export function MessageList({
   onOpenCitations,
   onApprovalDecision,
   onApprovalResume,
+  onRetryTurn,
+  retryDisabled = false,
 }: {
   messages: Message[];
   pending?: PendingUserMessage;
@@ -427,6 +529,9 @@ export function MessageList({
     },
   ) => Promise<void>;
   onApprovalResume?: (approvalId: string, force?: boolean) => Promise<void>;
+  /** Re-send the user message of the latest failed turn (design decision 3). */
+  onRetryTurn?: (userMessage: Message, files: File[]) => void;
+  retryDisabled?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -435,6 +540,23 @@ export function MessageList({
   const lastMessageId = messages.at(-1)?.id;
   const hasPendingMessage = Boolean(pending);
   const virtualized = shouldVirtualizeMessages(messages.length);
+  const retryTarget = onRetryTurn ? retryableTurn(messages) : null;
+
+  function retryFor(message: Message): TurnRetry | undefined {
+    if (!retryTarget || retryTarget.assistant.id !== message.id)
+      return undefined;
+    const { user } = retryTarget;
+    const files = userFiles[user.id] ?? [];
+    const attached = user.metadata.attachments?.length ?? 0;
+    const missingFiles = attached > 0 && files.length < attached;
+    return {
+      disabled: retryDisabled || Boolean(pending) || missingFiles,
+      hint: missingFiles
+        ? "Attach the files again and resend to retry this question."
+        : undefined,
+      onRetry: () => onRetryTurn?.(user, files),
+    };
+  }
   const virtualizer = useVirtualizer({
     count: messages.length,
     getScrollElement: () => scrollRef.current,
@@ -477,6 +599,7 @@ export function MessageList({
     return (
       <AssistantMessage
         message={message}
+        retry={retryFor(message)}
         details={answerDetails[message.id]}
         selectedCitation={
           selectedCitation?.messageId === message.id
@@ -531,6 +654,7 @@ export function MessageList({
           >
             {loadingMore ? (
               <LoaderCircle
+                strokeWidth={ICON_STROKE}
                 className="size-3.5 animate-spin"
                 aria-hidden="true"
               />
@@ -605,7 +729,11 @@ export function MessageList({
             setShowJump(false);
           }}
         >
-          <ArrowDown className="size-4" aria-hidden="true" />
+          <ArrowDown
+            strokeWidth={ICON_STROKE}
+            className="size-4"
+            aria-hidden="true"
+          />
         </Button>
       ) : null}
     </div>

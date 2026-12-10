@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 
+import { ICON_STROKE } from "@/config/navigation";
 import { Button } from "@/components/ui/button";
 
 const MIN_WIDTH = 280;
@@ -79,7 +80,7 @@ export function SidePanel({
               aria-label="Close panel"
               onClick={onClose}
             >
-              <X className="size-4" aria-hidden="true" />
+              <X strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
             </Button>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">{children}</div>

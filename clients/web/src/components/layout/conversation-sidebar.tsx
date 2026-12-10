@@ -12,9 +12,13 @@ import { ProjectRow } from "@/components/layout/project-row";
 import { NavItem } from "@/components/layout/nav-item";
 import { SidebarSection } from "@/components/layout/sidebar-section";
 import { ProfileMenu } from "@/components/layout/profile-menu";
-import { openWorkspaceSearch } from "@/components/layout/workspace-hotkeys";
+import {
+  dialogOpen,
+  openWorkspaceSearch,
+} from "@/components/layout/workspace-hotkeys";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -48,6 +52,7 @@ import {
   useSetConversationTitle,
 } from "@/features/titles/queries";
 import { userStoreKey } from "@/lib/local-store";
+import { useMediaQuery } from "@/lib/use-media-query";
 import type { Conversation, User } from "@/types/api";
 import { cn } from "@/lib/utils";
 
@@ -125,6 +130,10 @@ export function ConversationSidebar({
   const asideRef = useRef<HTMLElement>(null);
   const historyRef = useRef<HTMLElement>(null);
   const scrollTimer = useRef<number | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  // Below md the sidebar is an off-canvas drawer: inert while closed, so Tab
+  // never lands on links that are off screen.
+  const mobile = useMediaQuery("(max-width: 767px)");
 
   const pinItems = pins.data ?? [];
   const pinnedConversationIds = new Set(
@@ -157,10 +166,29 @@ export function ConversationSidebar({
     setHistoryExpanded(readHistoryExpanded(user?.id));
   }, [user?.id]);
 
+  // Drawer focus: move in on open, return to the opener on close.
+  useEffect(() => {
+    if (!mobile) return;
+    if (open) {
+      returnFocusRef.current = document.activeElement as HTMLElement | null;
+      asideRef.current
+        ?.querySelector<HTMLElement>(
+          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )
+        ?.focus();
+      return;
+    }
+    const target = returnFocusRef.current;
+    returnFocusRef.current = null;
+    if (target?.isConnected) target.focus();
+  }, [open, mobile]);
+
   useEffect(() => {
     if (!open) return;
 
     function onKey(event: KeyboardEvent) {
+      // A modal (rename, delete, search) owns the keyboard while it is open.
+      if (dialogOpen()) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
@@ -259,6 +287,7 @@ export function ConversationSidebar({
             : "-translate-x-full md:translate-x-0",
         )}
         aria-label="Workspace navigation"
+        inert={mobile && !open ? true : undefined}
       >
         <div
           className={cn(
@@ -299,7 +328,7 @@ export function ConversationSidebar({
             onClick={onToggleCollapsed}
             aria-label={rail ? "Expand sidebar" : "Collapse sidebar"}
             aria-pressed={rail}
-            title={rail ? "Expand sidebar" : "Collapse sidebar"}
+            title={rail ? "Expand sidebar (⌘B)" : "Collapse sidebar (⌘B)"}
           >
             <PanelLeft
               className="size-4"
@@ -651,13 +680,14 @@ export function ConversationSidebar({
         onConfirm={archiveSelected}
       />
 
-      {renameTarget ? (
-        <dialog
-          open
-          className="m-auto w-[min(92vw,400px)] rounded-lg border border-border bg-surface p-5 text-foreground backdrop:bg-foreground/55"
-          onClose={() => setRenameTarget(null)}
-        >
-          <h2 className="text-lg font-semibold">Rename chat</h2>
+      <FormDialog
+        open={Boolean(renameTarget)}
+        onOpenChange={(next) => {
+          if (!next) setRenameTarget(null);
+        }}
+        title="Rename chat"
+      >
+        {renameTarget ? (
           <form
             className="mt-4 space-y-4"
             onSubmit={(event) => {
@@ -697,70 +727,67 @@ export function ConversationSidebar({
               <Button type="submit">Save</Button>
             </div>
           </form>
-        </dialog>
-      ) : null}
+        ) : null}
+      </FormDialog>
 
-      {moveTarget ? (
-        <dialog
-          open
-          className="m-auto w-[min(92vw,400px)] rounded-lg border border-border bg-surface p-5 text-foreground backdrop:bg-foreground/55"
-          onClose={() => setMoveTarget(null)}
-        >
-          <h2 className="text-lg font-semibold">Move to project</h2>
-          {(projects.data ?? []).length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Create a project first.
-            </p>
-          ) : (
-            <form
-              className="mt-4 space-y-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!moveProjectId) return;
-                void attachToProject
-                  .mutateAsync({
-                    projectId: moveProjectId,
-                    conversationId: moveTarget.id,
-                  })
-                  .then(() => {
-                    toast.success("Moved to project.");
-                    setMoveTarget(null);
-                  })
-                  .catch((error: unknown) =>
-                    toast.error(
-                      error instanceof Error
-                        ? error.message
-                        : "Could not move.",
-                    ),
-                  );
-              }}
+      <FormDialog
+        open={Boolean(moveTarget)}
+        onOpenChange={(next) => {
+          if (!next) setMoveTarget(null);
+        }}
+        title="Move to project"
+      >
+        {!moveTarget ? null : (projects.data ?? []).length === 0 ? (
+          <p className="mt-3 text-sm text-muted-foreground">
+            Create a project first.
+          </p>
+        ) : (
+          <form
+            className="mt-4 space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!moveProjectId) return;
+              void attachToProject
+                .mutateAsync({
+                  projectId: moveProjectId,
+                  conversationId: moveTarget.id,
+                })
+                .then(() => {
+                  toast.success("Moved to project.");
+                  setMoveTarget(null);
+                })
+                .catch((error: unknown) =>
+                  toast.error(
+                    error instanceof Error ? error.message : "Could not move.",
+                  ),
+                );
+            }}
+          >
+            <select
+              className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
+              value={moveProjectId}
+              onChange={(event) => setMoveProjectId(event.target.value)}
+              aria-label="Project"
             >
-              <select
-                className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
-                value={moveProjectId}
-                onChange={(event) => setMoveProjectId(event.target.value)}
-                aria-label="Project"
+              {(projects.data ?? []).map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setMoveTarget(null)}
               >
-                {(projects.data ?? []).map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setMoveTarget(null)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit">Move</Button>
-              </div>
-            </form>
-          )}
-        </dialog>
-      ) : null}
+                Cancel
+              </Button>
+              <Button type="submit">Move</Button>
+            </div>
+          </form>
+        )}
+      </FormDialog>
     </>
   );
 }

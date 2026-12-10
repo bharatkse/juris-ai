@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { CommandPalette } from "@/components/layout/command-palette";
 import { ShortcutsDialog } from "@/components/layout/shortcuts-dialog";
+import { SIDEBAR_TOGGLE_EVENT } from "@/config/sidebar";
 
 function typingInField(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -17,6 +18,13 @@ function typingInField(target: EventTarget | null): boolean {
 }
 
 export const OPEN_SEARCH_EVENT = "juris:open-search";
+
+/** True while any modal surface is open: ⌘/Ctrl+B must not move the shell under it. */
+export function dialogOpen(root: ParentNode = document): boolean {
+  return Boolean(
+    root.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]'),
+  );
+}
 
 export function openWorkspaceSearch(): void {
   window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
@@ -42,6 +50,17 @@ export function WorkspaceHotkeys() {
         event.preventDefault();
         setShortcutsOpen(false);
         setSearchOpen((open) => !open);
+        return;
+      }
+      if (
+        meta &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "b"
+      ) {
+        event.preventDefault();
+        if (!dialogOpen())
+          window.dispatchEvent(new Event(SIDEBAR_TOGGLE_EVENT));
         return;
       }
       if (event.key === "?" && !meta && !typingInField(event.target)) {

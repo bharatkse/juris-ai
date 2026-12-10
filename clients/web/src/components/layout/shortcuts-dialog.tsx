@@ -2,6 +2,7 @@
 
 const SHORTCUTS = [
   { keys: "⌘ K", action: "Search chats and projects" },
+  { keys: "⌘ B", action: "Show or hide the sidebar" },
   { keys: "?", action: "Keyboard shortcuts" },
   { keys: "Enter", action: "Send message" },
   { keys: "Shift + Enter", action: "New line in composer" },

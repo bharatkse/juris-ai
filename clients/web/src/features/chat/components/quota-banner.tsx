@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Clock3, RefreshCw } from "lucide-react";
 
+import { ICON_STROKE } from "@/config/navigation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -74,7 +75,7 @@ export function ChatErrorBanner({
             loading={retrying}
             onClick={onRetry}
           >
-            <RefreshCw className="size-3.5" aria-hidden="true" />
+            <RefreshCw strokeWidth={ICON_STROKE} className="size-3.5" aria-hidden="true" />
             {blocked ? `${remaining}s` : "Retry"}
           </Button>
         ) : null}

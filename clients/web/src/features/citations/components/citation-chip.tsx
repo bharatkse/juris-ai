@@ -1,5 +1,6 @@
 import { BookOpenText } from "lucide-react";
 
+import { ICON_STROKE } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 
 export function CitationChip({
@@ -26,7 +27,7 @@ export function CitationChip({
       )}
       onClick={onClick}
     >
-      <BookOpenText className="size-3.5 shrink-0" aria-hidden="true" />
+      <BookOpenText strokeWidth={ICON_STROKE} className="size-3.5 shrink-0" aria-hidden="true" />
       <span className="truncate">
         [{index + 1}] {title}
       </span>

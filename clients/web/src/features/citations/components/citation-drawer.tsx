@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { ExternalLink, FileText, X } from "lucide-react";
 
+import { ICON_STROKE } from "@/config/navigation";
 import { Button } from "@/components/ui/button";
 import {
   citationIdentity,
@@ -145,7 +146,7 @@ export function CitationDrawer({
                           className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-info underline decoration-primary underline-offset-4"
                         >
                           Open source
-                          <ExternalLink className="size-3" aria-hidden="true" />
+                          <ExternalLink strokeWidth={ICON_STROKE} className="size-3" aria-hidden="true" />
                         </a>
                       ) : null}
                     </article>
@@ -171,7 +172,7 @@ export function CitationDrawer({
                       key={`${source.title}-${source.uri ?? source.type ?? index}`}
                       className="flex items-start gap-2 rounded-md border border-border px-3 py-2.5 text-sm"
                     >
-                      <FileText
+                      <FileText strokeWidth={ICON_STROKE}
                         className="mt-0.5 size-4 shrink-0 text-primary"
                         aria-hidden="true"
                       />
@@ -191,7 +192,7 @@ export function CitationDrawer({
                           aria-label={`Open ${source.title}`}
                           className="rounded-sm p-1 text-info outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <ExternalLink className="size-3.5" aria-hidden="true" />
+                          <ExternalLink strokeWidth={ICON_STROKE} className="size-3.5" aria-hidden="true" />
                         </a>
                       ) : null}
                     </li>
@@ -241,7 +242,7 @@ export function CitationDrawer({
             aria-label="Close sources"
             onClick={onClose}
           >
-            <X className="size-4" aria-hidden="true" />
+            <X strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
           </Button>
         </header>
         {body}

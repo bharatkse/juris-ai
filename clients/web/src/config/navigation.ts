@@ -263,7 +263,7 @@ export function profileMenuItems(
       kind: "link",
       id: "memory",
       href: "/settings/memory",
-      label: "Memory",
+      label: "Memory settings",
       icon: "memory",
       group: "account",
     },
@@ -314,7 +314,7 @@ export function profileMenuItems(
   items.push({
     kind: "signout",
     id: "signout",
-    label: "Sign out",
+    label: "Log out",
     icon: "signOut",
     group: "session",
   });

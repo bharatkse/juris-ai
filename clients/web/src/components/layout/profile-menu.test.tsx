@@ -50,10 +50,18 @@ describe("ProfileMenu", () => {
   it("opens upward and hides role-gated items", async () => {
     const events = userEvent.setup();
     renderMenu();
-    await events.click(screen.getByRole("button", { name: /legal researcher/iu }));
+    await events.click(
+      screen.getByRole("button", { name: /legal researcher/iu }),
+    );
     expect(screen.getByRole("menu", { name: "Account" })).toBeVisible();
     expect(screen.getByRole("menuitem", { name: "Settings" })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: "Admin" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Memory settings" }),
+    ).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Log out" })).toBeVisible();
+    expect(
+      screen.queryByRole("menuitem", { name: "Admin" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("menuitem", { name: "Permissions" }),
     ).not.toBeInTheDocument();

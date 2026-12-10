@@ -439,7 +439,7 @@ test("capture versioned design references", async ({ page }, testInfo) => {
     await expect(
       page.getByText("Previous 7 days", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("Older", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Older", { exact: true })).toBeVisible();
     await capture(page, `${prefix}-${theme}-sidebar-long-history.png`);
     await capture(page, `${prefix}-${theme}-sidebar-history-scroll.png`);
     const longConversationMenu = page.getByRole("button", {

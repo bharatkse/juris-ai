@@ -80,3 +80,18 @@ select {
 .sidebar-scroll[data-scrolling="true"]::-webkit-scrollbar-thumb {
   background: hsl(var(--sidebar-muted) / 0.55);
 }
+
+/* Pre-hydration collapsed rail (see components/layout/sidebar-script.tsx):
+   until AppShell sets data-shell-ready, draw the rail width with its contents
+   hidden, so a collapsed sidebar never flashes expanded. */
+@media (min-width: 768px) {
+  html[data-sidebar="collapsed"]:not([data-shell-ready]) #conversation-sidebar {
+    width: theme("width.sidebar-rail");
+  }
+
+  html[data-sidebar="collapsed"]:not([data-shell-ready])
+    #conversation-sidebar
+    > * {
+    visibility: hidden;
+  }
+}

@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
+import { ICON_STROKE } from "@/config/navigation";
 import ReactMarkdown from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -107,9 +108,9 @@ function CodeBlock({ children }: { children: ReactNode }) {
         }}
       >
         {copied ? (
-          <Check className="size-3.5" aria-hidden="true" />
+          <Check strokeWidth={ICON_STROKE} className="size-3.5" aria-hidden="true" />
         ) : (
-          <Copy className="size-3.5" aria-hidden="true" />
+          <Copy strokeWidth={ICON_STROKE} className="size-3.5" aria-hidden="true" />
         )}
       </button>
       <pre className="overflow-x-auto rounded-md bg-code p-4 font-mono text-sm text-code-foreground [&_code]:bg-transparent [&_code]:p-0">
