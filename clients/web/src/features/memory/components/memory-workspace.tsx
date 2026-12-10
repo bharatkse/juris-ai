@@ -27,7 +27,11 @@ import {
   useUpdateMemory,
   useUpdateMemorySettings,
 } from "@/features/memory/queries";
-import type { MemoryRecord, MemorySort } from "@/features/memory/types";
+import {
+  memoryText,
+  type MemoryRecord,
+  type MemorySort,
+} from "@/features/memory/types";
 import { cn } from "@/lib/utils";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
@@ -211,9 +215,11 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
                         )}
                       >
                         <p className="truncate text-body font-medium">{item.title}</p>
-                        <p className="mt-0.5 truncate text-caption text-muted-foreground">
-                          {item.content}
-                        </p>
+                        {item.content ? (
+                          <p className="mt-0.5 truncate text-caption text-muted-foreground">
+                            {item.content}
+                          </p>
+                        ) : null}
                         <p className="mt-1 text-caption text-muted-foreground">
                           {item.kind} · {new Date(item.updated_at).toLocaleDateString()}
                         </p>
@@ -387,7 +393,11 @@ function MemoryEditor({
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" loading={saving} disabled={!content.trim()}>
+        <Button
+          type="submit"
+          loading={saving}
+          disabled={!title.trim() && !content.trim()}
+        >
           Save
         </Button>
       </div>
@@ -475,7 +485,9 @@ function MemoryDetail({
       <p className="mt-1 text-caption text-muted-foreground">
         {record.kind} · updated {new Date(record.updated_at).toLocaleString()}
       </p>
-      <p className="mt-4 whitespace-pre-wrap text-body leading-6">{record.content}</p>
+      {record.content ? (
+        <p className="mt-4 whitespace-pre-wrap text-body leading-6">{record.content}</p>
+      ) : null}
       {record.source_conversation_id ? (
         <Link
           href={`/app/c/${record.source_conversation_id}`}
@@ -490,7 +502,7 @@ function MemoryDetail({
           variant="outline"
           size="sm"
           onClick={() => {
-            void navigator.clipboard.writeText(record.content);
+            void navigator.clipboard.writeText(memoryText(record));
             toast.success("Copied.");
           }}
         >

@@ -226,7 +226,10 @@ test("creates a thread, sends chat, and opens real citations", async ({
 
   await page.getByLabel("Legal question").fill("Explain Article 21");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page).toHaveURL(new RegExp(`/app/c/${conversation.id}`, "u"));
+  // The first visit to /app/c/[id] compiles the route under `next dev`.
+  await expect(page).toHaveURL(new RegExp(`/app/c/${conversation.id}`, "u"), {
+    timeout: 30_000,
+  });
   expect(created).toBe(true);
 
   const citation = page.getByRole("button", {

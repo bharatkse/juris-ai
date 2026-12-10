@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { Composer } from "@/features/chat/components/composer";
+import { handOffFirstMessage } from "@/features/chat/first-message";
+import type { SendMessageInput } from "@/features/chat/queries";
 import {
   STARTER_PROMPTS,
   starterConversationTitle,
@@ -21,16 +23,20 @@ export function EmptyWorkspace() {
     prompt,
     title,
     expectsFile = false,
+    send,
   }: {
     prompt?: string;
     title?: string;
     expectsFile?: boolean;
+    /** Sent on the new conversation page (a typed message); a prompt only pre-fills. */
+    send?: SendMessageInput;
   }) {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     try {
       const conversation = await createConversation.mutateAsync(title);
+      if (send) handOffFirstMessage(conversation.id, send);
       const params = new URLSearchParams();
       if (prompt) params.set("prompt", prompt);
       if (expectsFile) params.set("expectsFile", "1");
@@ -82,9 +88,8 @@ export function EmptyWorkspace() {
         centered
         onSend={async ({ message, files }) => {
           await startConversation({
-            prompt: message,
             title: message.slice(0, 80),
-            expectsFile: files.length > 0,
+            send: { message, files },
           });
           return false;
         }}

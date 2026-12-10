@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, MessageSquareOff, RefreshCw } from "lucide-react";
 
@@ -17,6 +17,7 @@ import {
   useApprovalDecision,
   useApprovalResume,
 } from "@/features/approvals/queries";
+import { takeFirstMessage } from "@/features/chat/first-message";
 import { useSendMessage, type SendMessageInput } from "@/features/chat/queries";
 import {
   flattenConversationMessages,
@@ -105,6 +106,26 @@ function ConversationError({
       </div>
     </div>
   );
+}
+
+/** Sends the message typed on /app once this conversation has loaded. */
+function FirstMessageSender({
+  conversationId,
+  onSend,
+}: {
+  conversationId: string;
+  onSend: (input: SendMessageInput) => Promise<boolean>;
+}) {
+  useEffect(() => {
+    // takeFirstMessage returns it once, so re-runs (new onSend, StrictMode) are no-ops.
+    const first = takeFirstMessage(conversationId);
+    if (first) {
+      void onSend(first).catch(() => {
+        // The send error banner renders the failure and offers Retry.
+      });
+    }
+  }, [conversationId, onSend]);
+  return null;
 }
 
 interface CitationPanelState {
@@ -362,6 +383,10 @@ export function ConversationView({
             </div>
           </div>
         ) : null}
+        <FirstMessageSender
+          conversationId={conversationId}
+          onSend={sendMessage}
+        />
         <Composer
           initialPrompt={initialPrompt}
           expectsFile={expectsFile}
