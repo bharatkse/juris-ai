@@ -6,10 +6,8 @@ import {
   authenticatedBackendFetch,
   bffError,
   clearSessionCookies,
-  extractTokenPayload,
-  fetchBackend,
-  readBackendPayload,
   REFRESH_TOKEN_COOKIE,
+  refreshTokens,
   relayBackendResponse,
   serviceUnavailable,
   setSessionCookies,
@@ -18,21 +16,6 @@ import {
 import { userIdFromAccessToken } from "@/lib/server/jwt";
 
 export const dynamic = "force-dynamic";
-
-async function refreshTokens(refreshToken: string): Promise<TokenPayload | null> {
-  const response = await fetchBackend("/auth/access-token", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
-  if (!response.ok) {
-    return null;
-  }
-  return extractTokenPayload(await readBackendPayload(response));
-}
 
 export async function GET(): Promise<NextResponse> {
   const cookieStore = await cookies();
