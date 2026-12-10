@@ -354,3 +354,42 @@ async def test_get_current_user_raises_unauthorized_when_token_subject_is_empty(
     assert exc_info.value.detail == "Could not validate credentials"
 
     repository.get.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_current_user_rejects_a_real_refresh_token() -> None:
+    """
+    A signed refresh token is never accepted as an access token (no mocks
+    on the JWT path: the real claim check decides).
+    """
+
+    from datetime import UTC, datetime, timedelta
+
+    from adapters.security.jwt import create_refresh_token
+
+    settings = MagicMock()
+    settings.security.jwt_secret_key = "unit-test-secret"
+    settings.security.JWT_ALGORITHM = "HS256"
+
+    user = build_user()
+    repository = MagicMock()
+    repository.get = AsyncMock(return_value=user)
+    now = datetime.now(UTC)
+
+    with patch("adapters.security.jwt.get_settings", return_value=settings):
+        token = create_refresh_token(
+            user_id=str(user.id),
+            jti="rtok_unit",
+            family_id="family",
+            issued_at=now,
+            expires_at=now + timedelta(hours=1),
+        )
+
+        with pytest.raises(HTTPException) as exc_info:
+            await get_current_user(
+                token=token,
+                user_repository=repository,
+            )
+
+    assert exc_info.value.status_code == 401
+    repository.get.assert_not_awaited()

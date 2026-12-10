@@ -7,6 +7,7 @@ import {
   clearSessionCookies,
   fetchBackend,
   isSameOriginRequest,
+  REFRESH_TOKEN_COOKIE,
 } from "@/lib/server/auth";
 
 export const dynamic = "force-dynamic";
@@ -18,12 +19,23 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const cookieStore = await cookies();
   const accessToken = cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
+  const refreshToken = cookieStore.get(REFRESH_TOKEN_COOKIE)?.value;
 
   if (accessToken) {
     try {
       await fetchBackend(
         "/auth/logout",
-        { method: "POST", headers: { Accept: "application/json" } },
+        {
+          method: "POST",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          // Revokes the refresh token server-side so it can't be replayed.
+          body: JSON.stringify(
+            refreshToken ? { refresh_token: refreshToken } : {},
+          ),
+        },
         accessToken,
       );
     } catch {

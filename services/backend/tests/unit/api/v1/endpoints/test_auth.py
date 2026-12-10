@@ -11,9 +11,23 @@ import pytest
 from fastapi import HTTPException
 from fastapi.security import OAuth2PasswordRequestForm
 
-from api.schemas.auth import RefreshTokenRequest
+from api.schemas.auth import LogoutRequest, RefreshTokenRequest
 from api.v1.endpoints.auth import access_token, login, logout
+from application.services.auth import TokenPair
 from tests.unit.factories.user import UserFactory
+
+
+def _pair(
+    *,
+    access_token: str = "access-token",
+    refresh_token: str = "refresh-token",
+) -> TokenPair:
+    return TokenPair(
+        access_token=access_token,
+        expires_in=3600,
+        refresh_token=refresh_token,
+        refresh_expires_in=604800,
+    )
 
 
 def build_form_data(
@@ -47,9 +61,8 @@ async def test_login_returns_authentication_response() -> None:
         return_value=user,
     )
 
-    service.create_access_token.return_value = (
-        "access-token",
-        3600,
+    service.issue_tokens = AsyncMock(
+        return_value=_pair(),
     )
 
     response = await login(
@@ -60,13 +73,15 @@ async def test_login_returns_authentication_response() -> None:
     assert response.access_token == "access-token"
     assert response.token_type == "bearer"
     assert response.expires_in == 3600
+    assert response.refresh_token == "refresh-token"
+    assert response.refresh_expires_in == 604800
 
     service.authenticate.assert_awaited_once_with(
         email="user@example.com",
         password="password",
     )
 
-    service.create_access_token.assert_called_once_with(
+    service.issue_tokens.assert_awaited_once_with(
         user=user,
     )
 
@@ -102,7 +117,7 @@ async def test_login_raises_unauthorized_for_invalid_credentials() -> None:
         password="password",
     )
 
-    service.create_access_token.assert_not_called()
+    service.issue_tokens.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -128,7 +143,7 @@ async def test_login_raises_for_inactive_user() -> None:
     assert exc_info.value.status_code == 403
     assert exc_info.value.detail == "User account is inactive"
 
-    service.create_access_token.assert_not_called()
+    service.issue_tokens.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -157,7 +172,7 @@ async def test_login_returns_unauthorized_when_password_is_invalid() -> None:
     assert exc_info.value.status_code == 401
     assert exc_info.value.detail == "Invalid email or password"
 
-    service.create_access_token.assert_not_called()
+    service.issue_tokens.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -183,7 +198,7 @@ async def test_login_returns_internal_server_error_for_unexpected_error() -> Non
     assert exc_info.value.status_code == 500
     assert exc_info.value.detail == "Authentication failed"
 
-    service.create_access_token.assert_not_called()
+    service.issue_tokens.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -202,8 +217,10 @@ async def test_login_returns_internal_server_error_when_token_creation_fails() -
         return_value=user,
     )
 
-    service.create_access_token.side_effect = RuntimeError(
-        "token generation failed",
+    service.issue_tokens = AsyncMock(
+        side_effect=RuntimeError(
+            "token generation failed",
+        ),
     )
 
     with pytest.raises(HTTPException) as exc_info:
@@ -220,7 +237,7 @@ async def test_login_returns_internal_server_error_when_token_creation_fails() -
         password="password",
     )
 
-    service.create_access_token.assert_called_once_with(
+    service.issue_tokens.assert_awaited_once_with(
         user=user,
     )
 
@@ -231,13 +248,47 @@ async def test_logout_returns_success_response() -> None:
     It should return a successful logout response.
     """
 
-    response = await logout()
+    service = MagicMock()
+    service.revoke_refresh_token = AsyncMock(return_value=True)
+    user = UserFactory.build()
+
+    response = await logout(
+        request=None,
+        current_user=user,
+        service=service,
+    )
 
     response = json.loads(response.body)
 
     assert response["message"] == "Logout successful."
 
     assert response["success"] is True
+
+    service.revoke_refresh_token.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_logout_revokes_the_given_refresh_token() -> None:
+    """
+    It should revoke the refresh token in the body, for the caller.
+    """
+
+    service = MagicMock()
+    service.revoke_refresh_token = AsyncMock(return_value=True)
+    user = UserFactory.build()
+
+    response = await logout(
+        request=LogoutRequest(refresh_token="refresh-token"),
+        current_user=user,
+        service=service,
+    )
+
+    assert json.loads(response.body)["success"] is True
+
+    service.revoke_refresh_token.assert_awaited_once_with(
+        refresh_token="refresh-token",
+        user_id=str(user.id),
+    )
 
 
 @pytest.mark.asyncio
@@ -248,10 +299,10 @@ async def test_access_token_returns_new_access_token() -> None:
 
     service = MagicMock()
 
-    service.refresh_access_token = AsyncMock(
-        return_value=(
-            "new-access-token",
-            3600,
+    service.rotate_refresh_token = AsyncMock(
+        return_value=_pair(
+            access_token="new-access-token",
+            refresh_token="new-refresh-token",
         ),
     )
 
@@ -271,8 +322,10 @@ async def test_access_token_returns_new_access_token() -> None:
 
     assert response["data"]["access_token"] == "new-access-token"
     assert response["data"]["expires_in"] == 3600
+    assert response["data"]["refresh_token"] == "new-refresh-token"
+    assert response["data"]["refresh_expires_in"] == 604800
 
-    service.refresh_access_token.assert_awaited_once_with(
+    service.rotate_refresh_token.assert_awaited_once_with(
         refresh_token="refresh-token",
     )
 
@@ -285,7 +338,7 @@ async def test_access_token_raises_unauthorized_for_invalid_refresh_token() -> N
 
     service = MagicMock()
 
-    service.refresh_access_token = AsyncMock(
+    service.rotate_refresh_token = AsyncMock(
         side_effect=ValueError(
             "Invalid refresh token",
         ),
@@ -308,7 +361,7 @@ async def test_access_token_raises_unauthorized_for_invalid_refresh_token() -> N
         "WWW-Authenticate": "Bearer",
     }
 
-    service.refresh_access_token.assert_awaited_once_with(
+    service.rotate_refresh_token.assert_awaited_once_with(
         refresh_token="invalid-token",
     )
 
@@ -321,7 +374,7 @@ async def test_access_token_raises_unauthorized_when_token_type_is_invalid() -> 
 
     service = MagicMock()
 
-    service.refresh_access_token = AsyncMock(
+    service.rotate_refresh_token = AsyncMock(
         side_effect=ValueError(
             "Invalid token type",
         ),
@@ -353,7 +406,7 @@ async def test_access_token_raises_unauthorized_when_user_is_unavailable() -> No
 
     service = MagicMock()
 
-    service.refresh_access_token = AsyncMock(
+    service.rotate_refresh_token = AsyncMock(
         side_effect=ValueError(
             "User is not available",
         ),
@@ -385,7 +438,7 @@ async def test_access_token_returns_internal_server_error_for_unexpected_error()
 
     service = MagicMock()
 
-    service.refresh_access_token = AsyncMock(
+    service.rotate_refresh_token = AsyncMock(
         side_effect=RuntimeError(
             "database unavailable",
         ),
@@ -404,6 +457,6 @@ async def test_access_token_returns_internal_server_error_for_unexpected_error()
     assert exc_info.value.status_code == 500
     assert exc_info.value.detail == "Unable to refresh access token"
 
-    service.refresh_access_token.assert_awaited_once_with(
+    service.rotate_refresh_token.assert_awaited_once_with(
         refresh_token="refresh-token",
     )

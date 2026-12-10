@@ -56,9 +56,9 @@ authentication.
 
 | Method | Endpoint             | Description                                  | Bearer token |
 | :----: | -------------------- | -------------------------------------------- | :----------: |
-| `POST` | `/auth/login`        | Exchange email and password for an access token |      ❌      |
-| `POST` | `/auth/access-token` | Exchange a refresh token for a new access token |      ❌      |
-| `POST` | `/auth/logout`       | Log out the current client                    |      ✅      |
+| `POST` | `/auth/login`        | Exchange email and password for an access and a refresh token |      ❌      |
+| `POST` | `/auth/access-token` | Exchange a refresh token for a new access and refresh token   |      ❌      |
+| `POST` | `/auth/logout`       | Log out the current client, revoking its refresh token        |      ✅      |
 
 #### Login
 
@@ -78,27 +78,46 @@ envelope):
 {
   "access_token": "<JWT>",
   "token_type": "bearer",
-  "expires_in": 3600
+  "expires_in": 3600,
+  "refresh_token": "<JWT>",
+  "refresh_expires_in": 604800
 }
 ```
 
-`expires_in` is in seconds (default 60 minutes). Status codes: `200`
+`expires_in` is in seconds (default 60 minutes). `refresh_expires_in` is
+the refresh token's lifetime in seconds (`REFRESH_TOKEN_TTL`, default 7
+days). Each login starts a new token *family* (one per signed-in client). Status codes: `200`
 authenticated; `401` invalid email or password (`{"detail": "Invalid email or password"}`);
 `403` inactive account; `422` missing form field.
 
 #### Access Token (refresh)
 
-JSON body `{"refresh_token": "<JWT>"}`. The token must be a JWT of type
-`refresh` for an active user; the response is the standard envelope with
-`data: {"access_token": ..., "token_type": "bearer", "expires_in": ...}`.
-`/auth/login` returns an access token only; refresh tokens are not issued
-by this API. Status codes: `200`; `401` invalid or non-refresh token
-(`{"detail": "Invalid refresh token"}` / `{"detail": "Invalid token type"}`);
-`422` missing `refresh_token`.
+JSON body `{"refresh_token": "<JWT>"}`. The token must be a refresh token
+issued by this API (an access token is refused, and a refresh token is
+never accepted as a bearer token) for an active user. The response is the
+standard envelope with `data` shaped like the login response: a new access
+token **and a new refresh token**.
+
+Refresh tokens rotate: each one can be exchanged once, and the client must
+keep the new one.
+
+- Presenting an already-exchanged token again within 10 seconds of its
+  exchange returns the same new pair again, without changing anything
+  (parallel requests from one client).
+- Presenting it later is treated as reuse of a stolen token: every token
+  of that login's family is revoked, the call returns `401`, and that
+  client has to sign in again. The user's other logins are unaffected.
+
+Status codes: `200`; `401` invalid, expired, revoked, reused or
+non-refresh token, or an unavailable user (`{"detail": "Invalid refresh token"}`,
+`{"detail": "Invalid token type"}`, `{"detail": "Refresh token reuse detected"}`,
+`{"detail": "User is not available"}`); `422` missing `refresh_token`.
 
 #### Logout
 
-No body. Returns
+Optional JSON body `{"refresh_token": "<JWT>"}`: that refresh token is
+revoked, so it can't be exchanged again. A token that is invalid, expired
+or belongs to another user is ignored; logout always succeeds. Returns
 `{"success": true, "data": {"message": "Successfully logged out"}, "message": "Logout successful.", ...}`.
 Access tokens are stateless JWTs and are not revoked server-side: the
 client discards its token, which otherwise remains valid until it
@@ -167,8 +186,9 @@ Both prefixes are accepted wherever a message ID is read.
 
 #### List Conversations
 
-Query parameters: `offset` (integer, default `0`) and `limit` (integer,
-default `20`); a non-integer value returns `422`.
+Query parameters: `offset` (integer, default `0`, at least `0`) and
+`limit` (integer, default `20`, `1` to `100`); a value outside these
+bounds, or a non-integer, returns `422`.
 
 ```json
 {

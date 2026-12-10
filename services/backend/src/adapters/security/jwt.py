@@ -5,6 +5,7 @@ JWT token utilities.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -36,6 +37,7 @@ def create_access_token(
         "sub": str(user.id),
         "email": user.email,
         "type": "access",
+        "jti": uuid.uuid4().hex,
         "iat": now,
         "exp": expires_at,
     }
@@ -60,6 +62,47 @@ def create_access_token(
     )
 
     return token, expires_in
+
+
+def create_refresh_token(
+    *,
+    user_id: str,
+    jti: str,
+    family_id: str,
+    issued_at: datetime,
+    expires_at: datetime,
+) -> str:
+    """
+    Sign a refresh token for a stored ``refresh_tokens`` row.
+
+    Deterministic for one row (same ``jti``, ``iat`` and ``exp``), so the
+    reuse grace window can hand back the successor a parallel request
+    already received.
+    """
+
+    settings = get_settings()
+
+    payload = {
+        "sub": str(user_id),
+        "type": "refresh",
+        "jti": jti,
+        "fam": family_id,
+        "iat": issued_at,
+        "exp": expires_at,
+    }
+
+    try:
+        return jwt.encode(
+            payload,
+            settings.security.jwt_secret_key,
+            algorithm=settings.security.JWT_ALGORITHM,
+        )
+    except Exception:
+        logger.exception(
+            "Failed to create refresh token user_id=%s",
+            user_id,
+        )
+        raise
 
 
 def decode_token(
@@ -120,6 +163,22 @@ def is_token_type(
         return False
 
     return True
+
+
+def get_claim(
+    payload: dict[str, Any],
+    name: str,
+) -> str | None:
+    """
+    Return a non-empty string claim, or None.
+    """
+
+    value = payload.get(name)
+
+    if not value:
+        return None
+
+    return str(value)
 
 
 def get_subject(

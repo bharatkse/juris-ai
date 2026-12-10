@@ -3,7 +3,10 @@ from __future__ import annotations
 from pydantic import Field, SecretStr, field_validator
 
 from config.base import BaseAppSettings
-from core.constants import DEFAULT_JWT_ACCESS_TOKEN_EXPIRE_MINUTES
+from core.constants import (
+    DEFAULT_JWT_ACCESS_TOKEN_EXPIRE_MINUTES,
+    DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
+)
 from core.enums import CacheBackendEnum, JWTAlgorithmEnum
 
 
@@ -17,6 +20,10 @@ class SecuritySettings(BaseAppSettings):
 
     JWT_ALGORITHM: str = JWTAlgorithmEnum.HS256
     access_token_expire_minutes: int = DEFAULT_JWT_ACCESS_TOKEN_EXPIRE_MINUTES
+    REFRESH_TOKEN_TTL: int = Field(
+        default=DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
+        description="Refresh-token lifetime in seconds; each rotation starts a new one.",
+    )
     JWT_SECRET_KEY: SecretStr
 
     # Cache
@@ -64,6 +71,13 @@ class SecuritySettings(BaseAppSettings):
     # `--maxmemory 256mb --maxmemory-policy allkeys-lru`
     # (deploy/docker/docker-compose.yml) does the actual bounding.
     CACHE_TTL_SECONDS: int = 604_800
+
+    @field_validator("REFRESH_TOKEN_TTL")
+    @classmethod
+    def validate_refresh_token_ttl(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("REFRESH_TOKEN_TTL must be greater than zero.")
+        return value
 
     @field_validator("CACHE_TTL", "CACHE_TTL_SECONDS")
     @classmethod

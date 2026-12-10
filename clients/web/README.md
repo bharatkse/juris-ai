@@ -33,6 +33,7 @@ Open [http://127.0.0.1:3100](http://127.0.0.1:3100). Port 3100 avoids Grafana on
 | Variable                                  | Where                | Default                        | Notes                                                                                |
 | ----------------------------------------- | -------------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
 | `BACKEND_API_URL`                         | server only          | `http://127.0.0.1:8001/api/v1` | FastAPI base. Never prefix with `NEXT_PUBLIC_`. In Docker: `http://api:8000/api/v1`. |
+| `AUTH_COOKIE_INSECURE_DEV`                | server only          | `false`                        | `true` drops `Secure` from the session cookies, for Safari on plain-http localhost. Refused (the BFF throws) when `NODE_ENV=production`. |
 | `NEXT_PUBLIC_CHAT_STREAMING`              | browser              | `true`                         | Set `false` to use synchronous `POST /chat`.                                         |
 | `NEXT_PUBLIC_FEATURE_CONVERSATION_RENAME` | browser              | `false`                        | Unused for titles; titles use the titles backend below.                              |
 | `NEXT_PUBLIC_FEATURE_*_BACKEND`           | browser (build-time) | see below                      | `http` or `local` adapter for that feature.                                          |
@@ -44,6 +45,17 @@ Open [http://127.0.0.1:3100](http://127.0.0.1:3100). Port 3100 avoids Grafana on
 | `NEXT_PUBLIC_DEFAULT_THEME`               | browser (build-time) | `light`                        | `light` or `dark` only. Inlined by Next; pass as a Docker **build arg**.             |
 
 Copy `.env.example` to `.env.local` for local Next.js. Access/refresh tokens stay in `httpOnly` cookies; browser JS never sees them.
+
+Session cookies are `httpOnly`, `Secure` and `SameSite=Lax` in every
+environment. Chromium and Firefox accept `Secure` cookies on
+`http://localhost` and `http://127.0.0.1`; Safari doesn't, so sign-in there
+loops back to the login page. For Safari on plain-http localhost, set
+`AUTH_COOKIE_INSECURE_DEV=true` in `.env.local` (dev server only; never in
+production, where the BFF refuses it).
+
+The refresh token rotates on every use. The BFF shares one refresh between
+parallel requests that got a `401` (per server process), and logout sends
+the refresh token to `POST /auth/logout` so the backend revokes it.
 
 ## Scripts
 

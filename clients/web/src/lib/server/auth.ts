@@ -2,7 +2,7 @@ import type { ZodError } from "zod";
 import { z } from "zod";
 import { NextResponse } from "next/server";
 
-import { backendApiUrl } from "@/config/server";
+import { authCookieSecure, backendApiUrl } from "@/config/server";
 
 export const ACCESS_TOKEN_COOKIE = "juris_access_token";
 export const REFRESH_TOKEN_COOKIE = "juris_refresh_token";
@@ -94,7 +94,7 @@ export function extractTokenPayload(payload: unknown): TokenPayload | null {
   return parsed.success ? parsed.data : null;
 }
 
-async function refreshAccessToken(
+async function exchangeRefreshToken(
   refreshToken: string,
 ): Promise<TokenPayload | null> {
   const response = await fetchBackend("/auth/access-token", {
@@ -111,6 +111,31 @@ async function refreshAccessToken(
   }
 
   return extractTokenPayload(await readBackendPayload(response));
+}
+
+const refreshesInFlight = new Map<string, Promise<TokenPayload | null>>();
+
+/**
+ * Exchange a refresh token for a new pair, once per token per process.
+ *
+ * Refresh tokens rotate: parallel requests that all got a 401 share the one
+ * exchange instead of each presenting the same token (the backend would
+ * treat a late second use as reuse and revoke the session). The backend's
+ * 10 s grace window covers requests that land on another process.
+ */
+export function refreshTokens(
+  refreshToken: string,
+): Promise<TokenPayload | null> {
+  const pending = refreshesInFlight.get(refreshToken);
+  if (pending) {
+    return pending;
+  }
+
+  const exchange = exchangeRefreshToken(refreshToken).finally(() => {
+    refreshesInFlight.delete(refreshToken);
+  });
+  refreshesInFlight.set(refreshToken, exchange);
+  return exchange;
 }
 
 export async function authenticatedBackendFetch({
@@ -135,7 +160,7 @@ export async function authenticatedBackendFetch({
     };
   }
 
-  const refreshedTokens = await refreshAccessToken(refreshToken);
+  const refreshedTokens = await refreshTokens(refreshToken);
   if (!refreshedTokens) {
     return { response, clearSession: true };
   }
@@ -154,25 +179,27 @@ export async function authenticatedBackendFetch({
   };
 }
 
-const cookieOptions = {
-  httpOnly: true,
-  sameSite: "lax" as const,
-  secure: process.env.NODE_ENV === "production",
-  path: "/",
-};
+function cookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: authCookieSecure(),
+    path: "/",
+  };
+}
 
 export function setSessionCookies(
   response: NextResponse,
   tokens: TokenPayload,
 ): void {
   response.cookies.set(ACCESS_TOKEN_COOKIE, tokens.access_token, {
-    ...cookieOptions,
+    ...cookieOptions(),
     maxAge: Math.floor(tokens.expires_in ?? DEFAULT_ACCESS_MAX_AGE),
   });
 
   if (tokens.refresh_token) {
     response.cookies.set(REFRESH_TOKEN_COOKIE, tokens.refresh_token, {
-      ...cookieOptions,
+      ...cookieOptions(),
       maxAge: Math.floor(
         tokens.refresh_expires_in ?? DEFAULT_REFRESH_MAX_AGE,
       ),
@@ -182,12 +209,12 @@ export function setSessionCookies(
 
 export function clearSessionCookies(response: NextResponse): void {
   response.cookies.set(ACCESS_TOKEN_COOKIE, "", {
-    ...cookieOptions,
+    ...cookieOptions(),
     expires: new Date(0),
     maxAge: 0,
   });
   response.cookies.set(REFRESH_TOKEN_COOKIE, "", {
-    ...cookieOptions,
+    ...cookieOptions(),
     expires: new Date(0),
     maxAge: 0,
   });
