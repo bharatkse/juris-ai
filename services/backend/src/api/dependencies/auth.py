@@ -9,6 +9,9 @@ from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from adapters.persistence.sqlalchemy.repositories.refresh_token import (
+    RefreshTokenRepository,
+)
 from adapters.persistence.sqlalchemy.repositories.user import UserRepository
 from adapters.persistence.sqlalchemy.session import get_db_session
 from adapters.security.jwt import decode_token, get_subject, is_token_type
@@ -94,6 +97,10 @@ def get_authentication_service(
     )
 
     return AuthenticationService(
+        session=db,
         password_service=password_service,
         user_repository=user_repository,
+        refresh_token_repository=RefreshTokenRepository(
+            session=db,
+        ),
     )

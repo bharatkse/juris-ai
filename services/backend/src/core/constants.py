@@ -233,6 +233,13 @@ TEST_DB_URL = "sqlite+aiosqlite:///./pytests.db"
 
 # Default Auth Configuration
 DEFAULT_JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+# Refresh-token lifetime in seconds (REFRESH_TOKEN_TTL overrides it). Each
+# rotation issues a successor with a fresh lifetime.
+DEFAULT_REFRESH_TOKEN_TTL_SECONDS: int = 7 * 24 * 60 * 60
+# A rotated refresh token presented again within this many seconds of its
+# rotation re-issues the same successor pair (parallel requests from one
+# browser); later, it counts as reuse and revokes the token's family.
+REFRESH_TOKEN_REUSE_GRACE_SECONDS: int = 10
 
 # RBAC role given to every user unless changed in the database (the
 # users.role column default). What a role grants is data, in the roles

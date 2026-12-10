@@ -12,7 +12,9 @@ from jose import JWTError, jwt
 
 from adapters.security.jwt import (
     create_access_token,
+    create_refresh_token,
     decode_token,
+    get_claim,
     get_subject,
     is_token_type,
 )
@@ -443,3 +445,55 @@ def test_get_subject_returns_none_when_subject_is_none() -> None:
         )
         is None
     )
+
+
+def test_create_access_token_carries_a_unique_jti() -> None:
+    """
+    Each access token gets its own jti.
+    """
+
+    user = MagicMock()
+    user.id = "user_123"
+    user.email = "user@example.com"
+
+    with patch("adapters.security.jwt.get_settings", return_value=_build_mock_settings()):
+        first, _ = create_access_token(user)
+        second, _ = create_access_token(user)
+
+    first_jti = jwt.get_unverified_claims(first)["jti"]
+    second_jti = jwt.get_unverified_claims(second)["jti"]
+    assert first_jti and second_jti and first_jti != second_jti
+
+
+def test_create_refresh_token_has_refresh_claims_and_is_deterministic() -> None:
+    """
+    A refresh token carries type, jti and family; re-signing the same row
+    gives the same token (what the reuse grace window relies on).
+    """
+
+    now = datetime.now(UTC).replace(microsecond=0)
+    kwargs = {
+        "user_id": "user_123",
+        "jti": "rtok_abc",
+        "family_id": "fam_1",
+        "issued_at": now,
+        "expires_at": now + timedelta(days=7),
+    }
+
+    with patch("adapters.security.jwt.get_settings", return_value=_build_mock_settings()):
+        token = create_refresh_token(**kwargs)
+        again = create_refresh_token(**kwargs)
+        payload = decode_token(token)
+
+    assert token == again
+    assert payload["type"] == "refresh"
+    assert payload["sub"] == "user_123"
+    assert payload["jti"] == "rtok_abc"
+    assert payload["fam"] == "fam_1"
+    assert payload["exp"] == int((now + timedelta(days=7)).timestamp())
+
+
+def test_get_claim_returns_none_for_missing_or_empty() -> None:
+    assert get_claim({"jti": "abc"}, "jti") == "abc"
+    assert get_claim({"jti": ""}, "jti") is None
+    assert get_claim({}, "jti") is None

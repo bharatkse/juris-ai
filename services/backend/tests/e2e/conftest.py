@@ -317,8 +317,8 @@ async def registered_user(e2e_client: AsyncClient) -> dict:
     Register and log in a fresh user through the real HTTP API --
     the same path any real client takes, not a DB shortcut.
 
-    Returns {"user_id", "email", "headers"} -- "headers" is ready to
-    merge into any authenticated request.
+    Returns {"user_id", "email", "password", "refresh_token", "headers"} --
+    "headers" is ready to merge into any authenticated request.
     """
 
     return await _register_and_login(e2e_client)
@@ -368,9 +368,17 @@ async def _register_and_login(e2e_client: AsyncClient) -> dict:
         else login_body["access_token"]
     )
 
+    refresh_token = (
+        login_body["data"]["refresh_token"]
+        if "data" in login_body and login_body["data"]
+        else login_body["refresh_token"]
+    )
+
     return {
         "user_id": user_id,
         "email": email,
+        "password": password,
+        "refresh_token": refresh_token,
         "headers": {"Authorization": f"Bearer {access_token}"},
     }
 
