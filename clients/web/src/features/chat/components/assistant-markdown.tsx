@@ -9,7 +9,7 @@ import remarkGfm from "remark-gfm";
 
 export function AssistantMarkdown({ content }: { content: string }) {
   return (
-    <div className="overflow-x-auto break-words font-serif text-[16px] leading-7 text-foreground">
+    <div className="min-w-0 break-words font-serif text-[16px] leading-7 text-foreground">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeSanitize]}
@@ -52,7 +52,7 @@ export function AssistantMarkdown({ content }: { content: string }) {
             </a>
           ),
           code: ({ children }) => (
-            <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.85em]">
+            <code className="break-words rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.85em] [overflow-wrap:anywhere]">
               {children}
             </code>
           ),
@@ -92,7 +92,7 @@ function CodeBlock({ children }: { children: ReactNode }) {
       : String(children ?? "");
 
   return (
-    <div className="group relative my-4">
+    <div className="group relative my-4 rounded-md bg-code pr-11">
       <button
         type="button"
         className="absolute right-2 top-2 inline-flex size-8 items-center justify-center rounded-md bg-code-foreground/10 text-code-foreground outline-none hover:bg-code-foreground/20 focus-visible:ring-2 focus-visible:ring-ring"
@@ -113,7 +113,7 @@ function CodeBlock({ children }: { children: ReactNode }) {
           <Copy strokeWidth={ICON_STROKE} className="size-3.5" aria-hidden="true" />
         )}
       </button>
-      <pre className="overflow-x-auto rounded-md bg-code p-4 font-mono text-sm text-code-foreground [&_code]:bg-transparent [&_code]:p-0">
+      <pre className="overflow-x-auto py-4 pl-4 pr-2 font-mono text-sm text-code-foreground [&_code]:whitespace-pre [&_code]:bg-transparent [&_code]:p-0 [&_code]:[overflow-wrap:normal]">
         {children}
       </pre>
     </div>

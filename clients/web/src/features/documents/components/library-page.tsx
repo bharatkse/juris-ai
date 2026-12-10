@@ -186,30 +186,30 @@ export function LibraryPage() {
             </select>
           </label>
           <div
-            className="ml-auto flex gap-1"
+            className="ml-auto inline-flex h-10 items-center gap-0.5 rounded-md border border-border bg-surface p-[3px]"
             role="group"
             aria-label="Library layout"
           >
-            <Button
-              type="button"
-              size="icon"
-              variant={layout === "grid" ? "outline" : "ghost"}
-              aria-label="Grid"
-              aria-pressed={layout === "grid"}
-              onClick={() => persistLayout("grid")}
-            >
-              <NavIcon icon={ICONS.grid} size="menu" />
-            </Button>
-            <Button
-              type="button"
-              size="icon"
-              variant={layout === "list" ? "outline" : "ghost"}
-              aria-label="List"
-              aria-pressed={layout === "list"}
-              onClick={() => persistLayout("list")}
-            >
-              <NavIcon icon={ICONS.list} size="menu" />
-            </Button>
+            {(
+              [
+                { value: "grid", label: "Grid", icon: ICONS.grid },
+                { value: "list", label: "List", icon: ICONS.list },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-label={option.label}
+                aria-pressed={layout === option.value}
+                onClick={() => persistLayout(option.value)}
+                className={cn(
+                  "inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-fast hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                  layout === option.value && "bg-muted text-foreground",
+                )}
+              >
+                <NavIcon icon={option.icon} size="menu" />
+              </button>
+            ))}
           </div>
         </div>
 

@@ -12,6 +12,7 @@ import { SidePanel } from "@/components/layout/side-panel";
 import { CitationDrawer } from "@/features/citations/components/citation-drawer";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LegalDisclaimer } from "@/components/legal-disclaimer";
 import {
   useApprovalDecision,
   useApprovalResume,
@@ -31,8 +32,12 @@ import type { ApprovalDecision, Citation, Message, Source } from "@/types/api";
 
 function ConversationLoading() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="mx-auto w-full max-w-chat flex-1 space-y-7 px-4 py-8 sm:px-6">
+    <div
+      className="flex h-full min-h-0 flex-col overflow-hidden"
+      aria-busy="true"
+      aria-label="Loading conversation"
+    >
+      <div className="mx-auto min-h-0 w-full max-w-chat flex-1 space-y-7 overflow-hidden px-4 py-8 sm:px-6">
         <div className="flex justify-end">
           <Skeleton className="h-20 w-2/3 max-w-lg" />
         </div>
@@ -41,8 +46,11 @@ function ConversationLoading() {
           <Skeleton className="h-16 w-1/2 max-w-md" />
         </div>
       </div>
-      <div className="border-t border-border p-4">
-        <Skeleton className="mx-auto h-28 max-w-chat" />
+      <div className="shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4">
+        <div className="mx-auto w-full max-w-chat">
+          <Skeleton className="h-28 rounded-xl" />
+          <LegalDisclaimer className="mx-auto mt-2 max-w-xl justify-center text-center" />
+        </div>
       </div>
     </div>
   );

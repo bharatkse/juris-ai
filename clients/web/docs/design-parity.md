@@ -36,3 +36,7 @@
 | New project / Library Rename, Add to project | Separate dialog markup per screen | All on `FormDialog` (wraps `Modal`) | Fixed |
 | Search palette / Shortcuts | Backdrop button + div, own Esc handler | `Modal` (palette top-aligned, visually hidden title) | Fixed |
 | Citations panel | `aria-label` only | Non-modal panel labelled by its heading (`aria-labelledby`) | Fixed |
+| Answer markdown | Whole answer scrolled sideways (`overflow-x-auto`); long inline code widened it | Inline code wraps (`break-words`, `overflow-wrap:anywhere`); only `pre` and tables scroll | Fixed |
+| Code block | Copy button sat over the first line of long code | Button in its own right gutter outside the scrolling `pre` | Fixed |
+| Conversation loading | Skeleton composer floated mid-page and was shorter than the real one | Skeleton fills the height chain; composer card + disclaimer match the real one (no jump on load) | Fixed |
+| Library layout toggle | Selected = outline button, other = ghost; misaligned with Sort | One segmented control (`aria-pressed`), 40px high like the Sort select | Fixed |
