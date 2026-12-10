@@ -14,7 +14,7 @@ import { FormDialog } from "@/components/ui/form-dialog";
 import { DeviceHint } from "@/components/ui/device-hint";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ICON_STROKE, ICONS } from "@/config/navigation";
+import { ICONS, ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { useCurrentUser } from "@/features/auth/use-current-user";
 import { DocumentThumbnail } from "@/features/documents/components/document-thumbnail";
 import {
@@ -115,16 +115,16 @@ export function LibraryPage() {
       <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-[-0.02em]">
+            <h1 className="text-h1 font-semibold">
               Library
             </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-2 text-body text-muted-foreground">
               Documents for this workspace. Chat uploads still travel with POST
               /chat.
             </p>
             <DeviceHint persistence={persistence} />
           </div>
-          <label className="inline-flex cursor-pointer items-center rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">
+          <label className="inline-flex cursor-pointer items-center rounded-md bg-primary px-3 py-2 text-body font-semibold text-primary-foreground">
             {add.isPending ? "Uploading…" : "Upload"}
             <input
               type="file"
@@ -173,10 +173,10 @@ export function LibraryPage() {
             aria-label="Search documents"
             className="max-w-xs"
           />
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <label className="flex items-center gap-2 text-body text-muted-foreground">
             Sort
             <select
-              className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-foreground"
+              className="h-10 rounded-md border border-border bg-surface px-3 text-body text-foreground"
               value={sort}
               aria-label="Sort documents"
               onChange={(event) => setSort(event.target.value as LibrarySort)}
@@ -228,7 +228,7 @@ export function LibraryPage() {
           </div>
         ) : documents.isError ? (
           <div className="mt-8">
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-muted-foreground">
               Could not load your library.
             </p>
             <Button
@@ -239,7 +239,7 @@ export function LibraryPage() {
               onClick={() => void documents.refetch()}
             >
               <RefreshCw
-                className="size-4"
+                className={ICON_SIZES.inline}
                 strokeWidth={ICON_STROKE}
                 aria-hidden="true"
               />
@@ -249,13 +249,13 @@ export function LibraryPage() {
         ) : (documents.data ?? []).length === 0 ? (
           <div className="mt-16 flex flex-col items-center text-center">
             <span className="text-muted-foreground">
-              <NavIcon icon={ICONS.library} />
+              <NavIcon icon={ICONS.library} size="empty" />
             </span>
-            <p className="mt-3 text-sm font-medium">No documents yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-3 text-body font-medium">No documents yet</p>
+            <p className="mt-1 text-body text-muted-foreground">
               Upload a file to keep it in your library.
             </p>
-            <label className="mt-4 inline-flex cursor-pointer items-center rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">
+            <label className="mt-4 inline-flex cursor-pointer items-center rounded-md bg-primary px-3 py-2 text-body font-semibold text-primary-foreground">
               Upload
               <input
                 type="file"
@@ -276,7 +276,7 @@ export function LibraryPage() {
             </label>
           </div>
         ) : items.length === 0 ? (
-          <p className="mt-8 text-sm text-muted-foreground">
+          <p className="mt-8 text-body text-muted-foreground">
             No documents match that search.
           </p>
         ) : (
@@ -322,10 +322,10 @@ export function LibraryPage() {
                       <div
                         className={cn("min-w-0", layout === "grid" && "mt-3")}
                       >
-                        <p className="line-clamp-2 text-sm font-medium">
+                        <p className="line-clamp-2 text-body font-medium">
                           {document.name}
                         </p>
-                        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <p className="mt-1 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
                           <span className="rounded-md border border-border px-1.5 py-0.5">
                             {fileTypeLabel(document.mime, document.name)}
                           </span>
@@ -483,7 +483,7 @@ export function LibraryPage() {
         title="Add to project"
       >
         {!projectTarget ? null : (projects.data ?? []).length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">
+          <p className="mt-3 text-body text-muted-foreground">
             Create a project first.
           </p>
         ) : (
@@ -506,7 +506,7 @@ export function LibraryPage() {
             }}
           >
             <select
-              className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
+              className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
               value={projectId}
               aria-label="Project"
               onChange={(event) => setProjectId(event.target.value)}

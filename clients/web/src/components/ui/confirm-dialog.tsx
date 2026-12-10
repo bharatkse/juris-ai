@@ -5,7 +5,7 @@ import { TriangleAlert, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { ICON_STROKE } from "@/config/navigation";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
 export function ConfirmDialog({
   open,
@@ -39,7 +39,7 @@ export function ConfirmDialog({
           <div className="flex items-start justify-between gap-4">
             <span className="grid size-10 shrink-0 place-items-center rounded-full bg-danger/15 text-danger">
               <TriangleAlert
-                className="size-5"
+                className={ICON_SIZES.empty}
                 strokeWidth={ICON_STROKE}
                 aria-hidden="true"
               />
@@ -54,7 +54,7 @@ export function ConfirmDialog({
               onClick={() => onOpenChange(false)}
             >
               <X
-                className="size-4"
+                className={ICON_SIZES.inline}
                 strokeWidth={ICON_STROKE}
                 aria-hidden="true"
               />
@@ -62,7 +62,7 @@ export function ConfirmDialog({
           </div>
           <h2
             id={titleId}
-            className="mt-5 text-lg font-semibold tracking-[-0.01em]"
+            className="mt-5 text-h2 font-semibold"
           >
             {title}
           </h2>
@@ -71,7 +71,7 @@ export function ConfirmDialog({
     >
       <p
         id={descriptionId}
-        className="mt-2 text-sm leading-6 text-muted-foreground"
+        className="mt-2 text-body leading-6 text-muted-foreground"
       >
         {description}
       </p>

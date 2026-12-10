@@ -20,7 +20,7 @@ import { ragAvailable, useCapabilities } from "@/features/capabilities/queries";
 import { CitationChip } from "@/features/citations/components/citation-chip";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { ICON_STROKE } from "@/config/navigation";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { formatFileSize } from "@/features/chat/files";
 import { shouldVirtualizeMessages } from "@/features/chat/virtualization";
 import type { ChatStreamProgress } from "@/features/chat/stream";
@@ -86,7 +86,7 @@ function WorkingIndicator({
 
   return (
     <div
-      className="flex max-w-xl items-center gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-sm text-muted-foreground"
+      className="flex max-w-xl items-center gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-body text-muted-foreground"
       role="status"
       aria-live="polite"
     >
@@ -101,7 +101,7 @@ function WorkingIndicator({
       </span>
       <span>{lifecycleLabel(progress)}</span>
       <span
-        className="ml-auto font-mono text-xs text-muted-foreground"
+        className="ml-auto font-mono text-caption text-muted-foreground"
         aria-hidden="true"
       >
         {minutes}:{seconds}
@@ -155,7 +155,7 @@ function StreamingAssistantDraft({
       }
     >
       <p
-        className="mb-2 text-[11px] font-medium text-muted-foreground"
+        className="mb-2 text-caption font-medium text-muted-foreground"
         aria-live="polite"
       >
         {draftLabel(progress)}
@@ -191,13 +191,13 @@ function CopyButton({ text }: { text: string }) {
       {copied ? (
         <Check
           strokeWidth={ICON_STROKE}
-          className="size-3.5"
+          className={ICON_SIZES.chip}
           aria-hidden="true"
         />
       ) : (
         <Copy
           strokeWidth={ICON_STROKE}
-          className="size-3.5"
+          className={ICON_SIZES.chip}
           aria-hidden="true"
         />
       )}
@@ -212,11 +212,11 @@ function AttachedFiles({ files }: { files: readonly File[] }) {
       {files.map((file) => (
         <span
           key={`${file.name}-${file.size}-${file.lastModified}`}
-          className="inline-flex items-center gap-1.5 rounded-md border border-chat-user-foreground/20 bg-chat-user-foreground/10 px-2.5 py-1 text-xs text-chat-user-foreground"
+          className="inline-flex items-center gap-1.5 rounded-md border border-chat-user-foreground/20 bg-chat-user-foreground/10 px-2.5 py-1 text-caption text-chat-user-foreground"
         >
           <FileText
             strokeWidth={ICON_STROKE}
-            className="size-3.5"
+            className={ICON_SIZES.chip}
             aria-hidden="true"
           />
           <span className="max-w-44 truncate">{file.name}</span>
@@ -249,14 +249,14 @@ function UserMessage({
           aria-label={pending ? "Sending message" : "Your message"}
         >
           <AttachedFiles files={files} />
-          <p className="whitespace-pre-wrap break-words text-sm leading-6">
+          <p className="whitespace-pre-wrap break-words text-body leading-6">
             {content}
           </p>
           {pending ? (
-            <span className="mt-2 flex items-center justify-end gap-1.5 text-[11px] text-muted-foreground">
+            <span className="mt-2 flex items-center justify-end gap-1.5 text-caption text-muted-foreground">
               <LoaderCircle
                 strokeWidth={ICON_STROKE}
-                className="size-3 animate-spin"
+                className={cn(ICON_SIZES.chip, "animate-spin")}
                 aria-hidden="true"
               />
               Sending
@@ -291,7 +291,7 @@ function TurnStatusNotice({
       <Alert tone="error" role="status" data-turn-status={message.status}>
         <div className="flex items-start gap-3">
           <AlertTriangle
-            className="mt-0.5 size-4 shrink-0"
+            className={cn(ICON_SIZES.inline, "mt-0.5 shrink-0")}
             strokeWidth={ICON_STROKE}
             aria-hidden="true"
           />
@@ -314,7 +314,7 @@ function TurnStatusNotice({
               onClick={retry.onRetry}
             >
               <RefreshCw
-                className="size-3.5"
+                className={ICON_SIZES.chip}
                 strokeWidth={ICON_STROKE}
                 aria-hidden="true"
               />
@@ -330,10 +330,10 @@ function TurnStatusNotice({
     <div
       role="status"
       data-turn-status={message.status}
-      className="flex items-start gap-3 rounded-lg border border-border bg-muted px-4 py-3 text-sm text-muted-foreground"
+      className="flex items-start gap-3 rounded-lg border border-border bg-muted px-4 py-3 text-body text-muted-foreground"
     >
       <Icon
-        className="mt-0.5 size-4 shrink-0"
+        className={cn(ICON_SIZES.inline, "mt-0.5 shrink-0")}
         strokeWidth={ICON_STROKE}
         aria-hidden="true"
       />
@@ -403,7 +403,7 @@ function AssistantMessage({
         <TurnStatusNotice message={message} retry={retry} />
         {citations.length ? (
           <div className="mt-5 border-t border-border pt-4">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            <p className="mb-2 text-label font-semibold uppercase text-muted-foreground">
               Citations
             </p>
             <div className="flex flex-wrap gap-2">
@@ -448,7 +448,7 @@ function AssistantMessage({
           />
         ) : null}
         {agents.length || usage?.total_tokens ? (
-          <p className="mt-4 font-sans text-[11px] text-muted-foreground">
+          <p className="mt-4 font-sans text-caption text-muted-foreground">
             {agents.length ? agents.join(", ") : "Juris AI"}
             {usage?.latency_ms
               ? ` · ${(usage.latency_ms / 1000).toFixed(1)}s`
@@ -468,13 +468,13 @@ function OperationalMessage({ message }: { message: Message }) {
   const tool = message.role === "tool";
   const Icon = TerminalSquare;
   return (
-    <div className="mx-auto flex max-w-2xl items-start gap-2 rounded-md border border-border bg-background px-3 py-2 text-xs leading-5 text-muted-foreground">
+    <div className="mx-auto flex max-w-2xl items-start gap-2 rounded-md border border-border bg-background px-3 py-2 text-caption leading-5 text-muted-foreground">
       <Icon
-        className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-        aria-hidden="true"
+        className={cn(ICON_SIZES.chip, "mt-0.5 shrink-0 text-muted-foreground")}
+        aria-hidden="true" strokeWidth={ICON_STROKE}
       />
       <div>
-        <span className="mr-2 font-semibold uppercase tracking-[0.06em]">
+        <span className="mr-2 text-label font-semibold uppercase">
           {tool ? "Tool" : "System"}
         </span>
         <span className="whitespace-pre-wrap">{message.content}</span>
@@ -655,7 +655,7 @@ export function MessageList({
             {loadingMore ? (
               <LoaderCircle
                 strokeWidth={ICON_STROKE}
-                className="size-3.5 animate-spin"
+                className={cn(ICON_SIZES.chip, "animate-spin")}
                 aria-hidden="true"
               />
             ) : null}
@@ -665,8 +665,8 @@ export function MessageList({
 
         {!messages.length && !pending ? (
           <div className="m-auto max-w-md py-16 text-center">
-            <h2 className="text-lg font-semibold">Ask the first question</h2>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            <h2 className="text-h2 font-semibold">Ask the first question</h2>
+            <p className="mt-2 text-body leading-6 text-muted-foreground">
               Add context, name the jurisdiction, or attach a document for
               review.
             </p>
@@ -731,7 +731,7 @@ export function MessageList({
         >
           <ArrowDown
             strokeWidth={ICON_STROKE}
-            className="size-4"
+            className={ICON_SIZES.inline}
             aria-hidden="true"
           />
         </Button>

@@ -24,7 +24,7 @@ describe("getSafeNextPath", () => {
 
 describe("utility helpers", () => {
   it("merges conflicting Tailwind classes", () => {
-    expect(cn("px-2 text-sm", false, "px-4")).toBe("text-sm px-4");
+    expect(cn("px-2 text-body", false, "px-4")).toBe("text-body px-4");
   });
 
   it("builds initials with an email fallback", () => {

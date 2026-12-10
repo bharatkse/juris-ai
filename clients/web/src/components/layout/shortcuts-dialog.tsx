@@ -31,10 +31,10 @@ export function ShortcutsDialog({
         {SHORTCUTS.map((item) => (
           <li
             key={item.keys}
-            className="flex items-center justify-between gap-4 text-sm"
+            className="flex items-center justify-between gap-4 text-body"
           >
             <span>{item.action}</span>
-            <kbd className="rounded-md border border-border bg-hover px-2 py-0.5 text-xs">
+            <kbd className="rounded-md border border-border bg-hover px-2 py-0.5 text-caption">
               {item.keys}
             </kbd>
           </li>

@@ -19,6 +19,8 @@ import {
 import { apiFetch, jsonRequest } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import type { AuthResult } from "@/types/api";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
+import { cn } from "@/lib/utils";
 
 const formFields = new Set<keyof RegisterValues>([
   "first_name",
@@ -92,7 +94,11 @@ export function RegisterForm({ nextPath }: { nextPath: string }) {
     <form className="space-y-5" onSubmit={handleSubmit(onSubmit)} noValidate>
       {formError ? (
         <Alert tone="error" className="flex gap-2.5">
-          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <CircleAlert
+            className={cn(ICON_SIZES.inline, "mt-0.5 shrink-0")}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
           <AlertDescription>{formError}</AlertDescription>
         </Alert>
       ) : null}
@@ -108,7 +114,7 @@ export function RegisterForm({ nextPath }: { nextPath: string }) {
             {...register("first_name")}
           />
           {errors.first_name ? (
-            <p className="text-xs text-danger">{errors.first_name.message}</p>
+            <p className="text-caption text-danger">{errors.first_name.message}</p>
           ) : null}
         </div>
         <div className="space-y-2">
@@ -121,7 +127,7 @@ export function RegisterForm({ nextPath }: { nextPath: string }) {
             {...register("last_name")}
           />
           {errors.last_name ? (
-            <p className="text-xs text-danger">{errors.last_name.message}</p>
+            <p className="text-caption text-danger">{errors.last_name.message}</p>
           ) : null}
         </div>
       </div>
@@ -138,7 +144,7 @@ export function RegisterForm({ nextPath }: { nextPath: string }) {
           {...register("email")}
         />
         {errors.email ? (
-          <p className="text-xs text-danger">{errors.email.message}</p>
+          <p className="text-caption text-danger">{errors.email.message}</p>
         ) : null}
       </div>
 
@@ -155,7 +161,7 @@ export function RegisterForm({ nextPath }: { nextPath: string }) {
         />
         <p
           id="password-help"
-          className={errors.password ? "text-xs text-danger" : "text-xs text-muted-foreground"}
+          className={errors.password ? "text-caption text-danger" : "text-caption text-muted-foreground"}
         >
           {errors.password?.message ?? "At least 8 characters."}
         </p>
@@ -172,7 +178,7 @@ export function RegisterForm({ nextPath }: { nextPath: string }) {
           {...register("confirm_password")}
         />
         {errors.confirm_password ? (
-          <p className="text-xs text-danger">
+          <p className="text-caption text-danger">
             {errors.confirm_password.message}
           </p>
         ) : null}
@@ -182,7 +188,7 @@ export function RegisterForm({ nextPath }: { nextPath: string }) {
         {isSubmitting ? "Creating account…" : "Create account"}
       </Button>
 
-      <p className="text-center text-sm text-muted-foreground">
+      <p className="text-center text-body text-muted-foreground">
         Already have an account?{" "}
         <Link
           href={`/login?next=${encodeURIComponent(nextPath)}`}

@@ -25,7 +25,7 @@ export function NotificationsPage() {
   const persistence = usePreferencesPersistence();
   if (!prefs.data) return null;
   return (
-    <SettingsSection
+    <SettingsSection level={1}
       title="Notifications"
       description="Alerts for this device until a notification API exists."
     >
@@ -72,12 +72,12 @@ export function IntegrationsPage() {
     enabled: Boolean(repo),
   });
   return (
-    <SettingsSection
+    <SettingsSection level={1}
       title="Integrations"
       description="MCP connectors. None are registered until the backend exposes them."
     >
       {list.data && list.data.length === 0 ? (
-        <p className="py-6 text-sm text-muted-foreground">
+        <p className="py-6 text-body text-muted-foreground">
           No connectors yet. Saved connectors will appear here.
         </p>
       ) : (
@@ -100,11 +100,11 @@ export function IntegrationsPage() {
 
 export function PermissionsPage() {
   return (
-    <SettingsSection
+    <SettingsSection level={1}
       title="Permissions"
       description="Role assignments stay on the server. There is no capabilities API yet."
     >
-      <p className="py-6 text-sm text-muted-foreground">
+      <p className="py-6 text-body text-muted-foreground">
         You can view this page because the permissions flag is on. Managing
         roles requires a backend endpoint that is not shipped.
       </p>
@@ -114,7 +114,7 @@ export function PermissionsPage() {
 
 export function PrivacyPage() {
   return (
-    <SettingsSection
+    <SettingsSection level={1}
       title="Data & privacy"
       description="Export and account deletion need dedicated API routes."
     >
@@ -149,12 +149,12 @@ export function UsagePage() {
     queryFn: ({ signal }) => getBackendHealth(signal),
   });
   return (
-    <SettingsSection
+    <SettingsSection level={1}
       title="Usage"
       description="Token and cost totals are not exposed by FastAPI. Service health is below."
     >
       <SettingRow label="API status">
-        <p className="text-sm">
+        <p className="text-body">
           {health.isPending
             ? "Loading…"
             : health.error
@@ -163,7 +163,7 @@ export function UsagePage() {
         </p>
       </SettingRow>
       <SettingRow label="Tokens this period">
-        <p className="text-sm text-muted-foreground">Not provided by the API</p>
+        <p className="text-body text-muted-foreground">Not provided by the API</p>
       </SettingRow>
     </SettingsSection>
   );
@@ -181,7 +181,7 @@ export function ApiKeysPage() {
   const [secret, setSecret] = useState<string | null>(null);
 
   return (
-    <SettingsSection
+    <SettingsSection level={1}
       title="API keys"
       description="Device-local keys until FastAPI exposes a key registry. Copy a secret once."
     >
@@ -206,7 +206,7 @@ export function ApiKeysPage() {
         </Button>
       </div>
       {secret ? (
-        <p className="pb-3 text-sm">
+        <p className="pb-3 text-body">
           Secret (shown once): <code>{secret}</code>
         </p>
       ) : null}
@@ -232,15 +232,15 @@ export function ApiKeysPage() {
 
 export function HelpPage() {
   return (
-    <SettingsSection title="Help" description="Documentation and shortcuts.">
+    <SettingsSection level={1} title="Help" description="Documentation and shortcuts.">
       <SettingRow label="Documentation">
-        <p className="text-sm text-muted-foreground">clients/web/README.md</p>
+        <p className="text-body text-muted-foreground">clients/web/README.md</p>
       </SettingRow>
       <SettingRow
         label="Keyboard shortcuts"
         description="Press ? anywhere in the workspace."
       >
-        <kbd className="rounded-md border border-border px-2 py-0.5 text-xs">?</kbd>
+        <kbd className="rounded-md border border-border px-2 py-0.5 text-caption">?</kbd>
       </SettingRow>
     </SettingsSection>
   );
@@ -248,11 +248,11 @@ export function HelpPage() {
 
 export function AdminPage() {
   return (
-    <SettingsSection
+    <SettingsSection level={1}
       title="Admin"
       description="Visible only when NEXT_PUBLIC_FEATURE_ADMIN=true."
     >
-      <p className="py-6 text-sm text-muted-foreground">
+      <p className="py-6 text-body text-muted-foreground">
         No admin API is wired. This page is a placeholder for future operators
         tools.
       </p>

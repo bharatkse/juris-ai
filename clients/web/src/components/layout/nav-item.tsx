@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { LoaderCircle } from "lucide-react";
 
-import { ICON_STROKE } from "@/config/navigation";
+import { ICON_SIZES, ICON_STROKE, type IconRole } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 
 export const NAV_ICON_SLOT =
@@ -16,12 +16,12 @@ export function NavIcon({
   size = "nav",
 }: {
   icon: LucideIcon;
-  size?: "nav" | "menu";
+  size?: IconRole;
 }) {
   return (
     <span className={NAV_ICON_SLOT} aria-hidden="true">
       <Icon
-        className={size === "nav" ? "size-nav-icon" : "size-4"}
+        className={ICON_SIZES[size]}
         strokeWidth={ICON_STROKE}
       />
     </span>
@@ -45,7 +45,7 @@ export function GroupHeader({
     );
   }
   return (
-    <p className="flex h-9 items-center pr-2.5 pl-10 text-xs font-medium text-sidebar-muted">
+    <p className="flex h-9 items-center pr-2.5 pl-10 text-caption font-medium text-sidebar-muted">
       {children}
     </p>
   );
@@ -53,7 +53,7 @@ export function GroupHeader({
 
 const rowClass = (active: boolean, collapsed: boolean) =>
   cn(
-    "group/nav relative flex h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none transition-colors duration-fast md:h-9",
+    "group/nav relative flex h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-body outline-none transition-colors duration-fast md:h-9",
     "focus-visible:ring-2 focus-visible:ring-ring",
     collapsed && "md:size-10 md:justify-center md:px-0",
     active
@@ -89,7 +89,7 @@ export function NavItem({
       {loading ? (
         <span className={NAV_ICON_SLOT} aria-hidden="true">
           <LoaderCircle
-            className="size-4 animate-spin"
+            className={cn(ICON_SIZES.inline, "animate-spin")}
             strokeWidth={ICON_STROKE}
           />
         </span>
@@ -100,7 +100,7 @@ export function NavItem({
         {label}
       </span>
       {badge != null && !collapsed ? (
-        <span className="shrink-0 text-xs text-sidebar-muted">{badge}</span>
+        <span className="shrink-0 text-caption text-sidebar-muted">{badge}</span>
       ) : null}
     </>
   );

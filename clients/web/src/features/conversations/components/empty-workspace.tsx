@@ -49,10 +49,10 @@ export function EmptyWorkspace() {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4">
         <div className="w-full max-w-chat text-center">
-          <h1 className="font-serif text-3xl font-medium tracking-[-0.03em] text-foreground sm:text-4xl">
+          <h1 className="font-serif text-display-lg font-medium text-foreground sm:text-hero-sm">
             What do you want to work on?
           </h1>
-          <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-muted-foreground">
+          <p className="mx-auto mt-3 max-w-md text-body leading-6 text-muted-foreground">
             Answers are legal information, not advice. Name a jurisdiction when
             it matters.
           </p>
@@ -61,7 +61,7 @@ export function EmptyWorkspace() {
               <button
                 type="button"
                 key={starter.id}
-                className="rounded-full border border-border bg-surface px-3 py-1.5 text-sm text-foreground outline-none transition-colors duration-fast hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-full border border-border bg-surface px-3 py-1.5 text-body text-foreground outline-none transition-colors duration-fast hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
                 disabled={createConversation.isPending || busy}
                 onClick={() =>
                   startConversation({

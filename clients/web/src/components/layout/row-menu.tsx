@@ -10,7 +10,7 @@ import {
   placeRowMenu,
   ROW_MENU_WIDTH_PX,
 } from "@/components/layout/row-menu-position";
-import { ICON_STROKE } from "@/config/navigation";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 
 export interface RowMenuAction {
@@ -227,7 +227,7 @@ export function RowMenu({
         }}
       >
         <Ellipsis
-          className="size-4"
+          className={ICON_SIZES.menu}
           strokeWidth={ICON_STROKE}
           aria-hidden="true"
         />

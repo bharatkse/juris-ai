@@ -68,7 +68,7 @@ export function ProjectRow({
       <Link
         href={`/projects/${project.id}`}
         onClick={onClick}
-        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-body outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-current={active ? "page" : undefined}
         title={project.name}
       >

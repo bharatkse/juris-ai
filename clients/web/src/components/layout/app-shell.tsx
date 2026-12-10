@@ -16,7 +16,7 @@ import { ProfileMenu } from "@/components/layout/profile-menu";
 import { RowMenu } from "@/components/layout/row-menu";
 import { WorkspaceHotkeys } from "@/components/layout/workspace-hotkeys";
 import { Button } from "@/components/ui/button";
-import { ICON_STROKE, ICONS } from "@/config/navigation";
+import { ICONS, ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { SIDEBAR_COLLAPSED_KEY, SIDEBAR_TOGGLE_EVENT } from "@/config/sidebar";
 import { AUTH_UNAUTHORIZED_EVENT } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
@@ -75,6 +75,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     ? displayTitle(conversation.data.id, conversation.data.title, titles.data)
     : undefined;
   const title = pageTitle(pathname, display);
+  const TitleTag = conversationId ? "h1" : "span";
 
   // Before paint: adopt the stored rail state, then release the pre-paint
   // rail from sidebar-script.tsx (globals.css keys off data-shell-ready).
@@ -176,14 +177,15 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={() => setSidebarOpen(true)}
             >
               <Menu
-                className="size-5"
+                className={ICON_SIZES.nav}
                 strokeWidth={ICON_STROKE}
                 aria-hidden="true"
               />
             </Button>
-            <span className="truncate px-1.5 text-sm font-medium text-foreground">
+            {/* The conversation page has no heading of its own: its title is the h1. */}
+            <TitleTag className="truncate px-1.5 text-body font-medium text-foreground">
               {title}
-            </span>
+            </TitleTag>
           </div>
           <div className="flex items-center gap-1">
             {conversation.data && pinTarget ? (

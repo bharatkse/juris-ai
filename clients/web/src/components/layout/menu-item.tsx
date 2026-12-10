@@ -8,7 +8,7 @@ import { NavIcon } from "@/components/layout/nav-item";
 import { cn } from "@/lib/utils";
 
 const itemClass =
-  "flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-ring";
+  "flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-body outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-ring";
 
 export function MenuItem({
   icon,
@@ -35,7 +35,7 @@ export function MenuItem({
       <NavIcon icon={icon} size="menu" />
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       {trailing ? (
-        <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+        <span className="ml-auto shrink-0 text-caption text-muted-foreground">
           {trailing}
         </span>
       ) : null}

@@ -1,6 +1,32 @@
 import type { Config } from "tailwindcss";
 
+import tokens from "./docs/design/tokens.json";
+
 const hsl = (token: string) => `hsl(var(--${token}) / <alpha-value>)`;
+
+type TypeToken = {
+  $value: { fontSize: string; lineHeight: string; letterSpacing: string };
+};
+
+// `text-<token>` sets size and line height (and letter spacing when the token
+// has one). Weight and family stay separate utilities so children keep
+// inheriting them.
+const fontSize = Object.fromEntries(
+  Object.entries(tokens.type as Record<string, TypeToken>).map(
+    ([name, { $value }]) => [
+      name,
+      [
+        $value.fontSize,
+        $value.letterSpacing === "0em"
+          ? { lineHeight: $value.lineHeight }
+          : {
+              lineHeight: $value.lineHeight,
+              letterSpacing: $value.letterSpacing,
+            },
+      ],
+    ],
+  ),
+) as NonNullable<Config["theme"]>["fontSize"];
 
 const config: Config = {
   darkMode: "class",
@@ -9,6 +35,8 @@ const config: Config = {
     "./src/**/*.{js,ts,jsx,tsx,mdx}",
   ],
   theme: {
+    // Replaces Tailwind's scale: only the token sizes exist.
+    fontSize,
     extend: {
       colors: {
         background: hsl("background"),

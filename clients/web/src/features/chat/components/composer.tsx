@@ -21,7 +21,7 @@ import {
   validateChatMessage,
 } from "@/features/chat/files";
 import type { SendMessageInput } from "@/features/chat/queries";
-import { ICON_STROKE } from "@/config/navigation";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 
 export function Composer({
@@ -176,10 +176,10 @@ export function Composer({
               {files.map((file, index) => (
                 <span
                   key={`${file.name}-${file.size}-${file.lastModified}`}
-                  className="inline-flex max-w-full items-center gap-2 rounded-md border border-border bg-hover px-2.5 py-1.5 text-xs text-muted-foreground"
+                  className="inline-flex max-w-full items-center gap-2 rounded-md border border-border bg-hover px-2.5 py-1.5 text-caption text-muted-foreground"
                 >
                   <FileText
-                    className="size-3.5 shrink-0 text-primary"
+                    className={cn(ICON_SIZES.chip, "shrink-0 text-primary")}
                     strokeWidth={ICON_STROKE}
                     aria-hidden="true"
                   />
@@ -197,7 +197,7 @@ export function Composer({
                     }
                   >
                     <X
-                      className="size-3.5"
+                      className={ICON_SIZES.chip}
                       strokeWidth={ICON_STROKE}
                       aria-hidden="true"
                     />
@@ -208,7 +208,7 @@ export function Composer({
           ) : null}
 
           {dragging ? (
-            <div className="pointer-events-none flex min-h-[76px] items-center justify-center text-sm font-medium text-muted-foreground">
+            <div className="pointer-events-none flex min-h-[76px] items-center justify-center text-body font-medium text-muted-foreground">
               Drop files to attach
             </div>
           ) : (
@@ -225,7 +225,7 @@ export function Composer({
               maxLength={MAX_CHAT_MESSAGE_LENGTH}
               rows={1}
               aria-describedby={sending ? "composer-sending-hint" : undefined}
-              className="max-h-[192px] min-h-[44px] w-full resize-none overflow-y-auto bg-transparent px-1 py-2 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground"
+              className="max-h-[192px] min-h-[44px] w-full resize-none overflow-y-auto bg-transparent px-1 py-2 text-body leading-6 text-foreground outline-none placeholder:text-muted-foreground"
               placeholder="Ask a legal question or attach a contract…"
               aria-label="Legal question"
             />
@@ -257,7 +257,7 @@ export function Composer({
                 onClick={() => inputRef.current?.click()}
               >
                 <Paperclip
-                  className="size-4"
+                  className={ICON_SIZES.inline}
                   strokeWidth={ICON_STROKE}
                   aria-hidden="true"
                 />
@@ -272,7 +272,7 @@ export function Composer({
                 onClick={onStop}
               >
                 <Square
-                  className="size-3 fill-current"
+                  className={cn(ICON_SIZES.chip, "fill-current")}
                   strokeWidth={ICON_STROKE}
                   aria-hidden="true"
                 />
@@ -287,7 +287,7 @@ export function Composer({
                 aria-label="Send"
               >
                 <ArrowUp
-                  className="size-4"
+                  className={ICON_SIZES.inline}
                   strokeWidth={ICON_STROKE}
                   aria-hidden="true"
                 />

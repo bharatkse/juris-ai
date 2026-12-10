@@ -22,12 +22,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  ICON_STROKE,
-  ICONS,
-  SIDEBAR_SECTIONS,
-  WORK_NAV,
-} from "@/config/navigation";
+import { ICONS, ICON_SIZES, ICON_STROKE, SIDEBAR_SECTIONS, WORK_NAV } from "@/config/navigation";
 import {
   SIDEBAR_HISTORY_EXPANDED_FEATURE,
   SIDEBAR_HISTORY_PREVIEW_COUNT,
@@ -318,7 +313,7 @@ export function ConversationSidebar({
             aria-label="Close sidebar"
           >
             <X
-              className="size-nav-icon"
+              className={ICON_SIZES.nav}
               strokeWidth={ICON_STROKE}
               aria-hidden="true"
             />
@@ -335,7 +330,7 @@ export function ConversationSidebar({
             title={rail ? undefined : "Collapse sidebar (⌘B)"}
           >
             <PanelLeft
-              className="size-nav-icon"
+              className={ICON_SIZES.nav}
               strokeWidth={ICON_STROKE}
               aria-hidden="true"
             />
@@ -382,7 +377,7 @@ export function ConversationSidebar({
             storageKey={`${SIDEBAR_SECTIONS.pinned.id}:${user?.id ?? "anonymous"}`}
           >
             {pinItems.length === 0 ? (
-              <p className="truncate px-2.5 py-2 text-xs text-sidebar-muted">
+              <p className="truncate px-2.5 py-2 text-caption text-sidebar-muted">
                 Pin items from their … menu
               </p>
             ) : (
@@ -491,7 +486,7 @@ export function ConversationSidebar({
               <ConversationListSkeleton />
             ) : conversations.isError && !conversations.data ? (
               <div className="mx-1 rounded-lg border border-danger/35 bg-danger/10 px-4 py-5 text-center">
-                <p className="text-sm font-medium">
+                <p className="text-body font-medium">
                   Could not load conversations
                 </p>
                 <Button
@@ -502,7 +497,7 @@ export function ConversationSidebar({
                   onClick={() => conversations.refetch()}
                 >
                   <RefreshCw
-                    className="size-4"
+                    className={ICON_SIZES.inline}
                     strokeWidth={ICON_STROKE}
                     aria-hidden="true"
                   />
@@ -511,8 +506,8 @@ export function ConversationSidebar({
               </div>
             ) : loaded.length === 0 ? (
               <div className="flex flex-col items-center px-2.5 py-7 text-center">
-                <p className="mt-3 text-sm font-medium">No threads yet</p>
-                <p className="mt-1 text-xs leading-5 text-sidebar-muted">
+                <p className="mt-3 text-body font-medium">No threads yet</p>
+                <p className="mt-1 text-caption leading-5 text-sidebar-muted">
                   Start your first research thread.
                 </p>
               </div>
@@ -524,7 +519,7 @@ export function ConversationSidebar({
                     className={bucket.label ? undefined : "pt-1 first:pt-0"}
                   >
                     {bucket.label ? (
-                      <p className="flex h-9 items-center px-2.5 text-xs font-medium text-sidebar-muted">
+                      <p className="flex h-9 items-center px-2.5 text-caption font-medium text-sidebar-muted">
                         {bucket.label}
                       </p>
                     ) : null}
@@ -595,18 +590,18 @@ export function ConversationSidebar({
                 {canToggleHistory ? (
                   <button
                     type="button"
-                    className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm font-normal text-sidebar-muted outline-none hover:bg-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring md:h-9"
+                    className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-body font-normal text-sidebar-muted outline-none hover:bg-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring md:h-9"
                     onClick={() => setExpanded(!historyExpanded)}
                   >
                     {historyExpanded ? (
                       <ChevronUp
-                        className="size-4"
+                        className={ICON_SIZES.inline}
                         strokeWidth={ICON_STROKE}
                         aria-hidden="true"
                       />
                     ) : (
                       <ChevronDown
-                        className="size-4"
+                        className={ICON_SIZES.inline}
                         strokeWidth={ICON_STROKE}
                         aria-hidden="true"
                       />
@@ -716,7 +711,7 @@ export function ConversationSidebar({
         title="Move to project"
       >
         {!moveTarget ? null : (projects.data ?? []).length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">
+          <p className="mt-3 text-body text-muted-foreground">
             Create a project first.
           </p>
         ) : (
@@ -742,7 +737,7 @@ export function ConversationSidebar({
             }}
           >
             <select
-              className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
+              className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
               value={moveProjectId}
               onChange={(event) => setMoveProjectId(event.target.value)}
               aria-label="Project"

@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 
-import { ICON_STROKE } from "@/config/navigation";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { Button } from "@/components/ui/button";
 
 const MIN_WIDTH = 280;
@@ -72,7 +72,7 @@ export function SidePanel({
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="flex h-12 shrink-0 items-center justify-between px-4">
-            <h2 id={titleId} className="text-sm font-semibold">
+            <h2 id={titleId} className="text-body font-semibold">
               {title}
             </h2>
             <Button
@@ -83,7 +83,11 @@ export function SidePanel({
               aria-label="Close panel"
               onClick={onClose}
             >
-              <X strokeWidth={ICON_STROKE} className="size-4" aria-hidden="true" />
+              <X
+                className={ICON_SIZES.inline}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
             </Button>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">{children}</div>

@@ -91,12 +91,13 @@ export function ProfilePage() {
   return (
     <div className="space-y-10">
       <SettingsSection
+        level={1}
         title="Profile"
         description="How you appear in this workspace."
       >
         <SettingRow label="Avatar" description="Initials are used when no image is set.">
           <div className="flex items-center gap-3">
-            <span className="grid size-12 place-items-center overflow-hidden rounded-full border border-border bg-hover text-sm font-semibold">
+            <span className="grid size-12 place-items-center overflow-hidden rounded-full border border-border bg-hover text-body font-semibold">
               {avatar ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={avatar} alt="" className="size-full object-cover" />
@@ -171,7 +172,7 @@ export function ProfilePage() {
             />
           </SettingRow>
           {errors.first_name ? (
-            <p className="pb-3 text-xs text-danger">{errors.first_name.message}</p>
+            <p className="pb-3 text-caption text-danger">{errors.first_name.message}</p>
           ) : null}
           <SettingRow label="Last name" htmlFor="profile-last-name">
             <Input
@@ -204,17 +205,17 @@ export function ProfilePage() {
             />
           </SettingRow>
           <SettingRow label="Member since">
-            <p className="text-sm">
+            <p className="text-body">
               {user.data?.created_at
                 ? new Date(user.data.created_at).toLocaleDateString()
                 : "—"}
             </p>
           </SettingRow>
           <SettingRow label="Workspace">
-            <p className="text-sm">Juris AI</p>
+            <p className="text-body">Juris AI</p>
           </SettingRow>
           <SettingRow label="Role">
-            <p className="text-sm">Member</p>
+            <p className="text-body">Member</p>
           </SettingRow>
         </SettingsSection>
         {isDirty ? (

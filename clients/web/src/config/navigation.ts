@@ -33,8 +33,25 @@ import {
 
 import type { Capabilities } from "@/features/auth/capabilities";
 
+/** Stroke for every lucide icon (lint-enforced; the logo mark is the one exception). */
 export const ICON_STROKE = 1.75;
 export const ICON_SIZE = 18;
+
+/**
+ * Icon size by role. Use these instead of raw `size-*` classes on icons:
+ * nav 18 (sidebar and app chrome), inline and menu 16 (buttons, menus, text),
+ * chip 14 (chips, badges, small message actions), empty 20 (empty, error and
+ * dialog state glyphs).
+ */
+export const ICON_SIZES = {
+  nav: "size-nav-icon",
+  inline: "size-4",
+  menu: "size-4",
+  chip: "size-3.5",
+  empty: "size-5",
+} as const;
+
+export type IconRole = keyof typeof ICON_SIZES;
 
 export const ICONS = {
   newChat: SquarePen,

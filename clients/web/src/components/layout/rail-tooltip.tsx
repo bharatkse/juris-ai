@@ -70,7 +70,7 @@ export function useRailTooltip(enabled: boolean): {
       ? createPortal(
           <span
             role="tooltip"
-            className="pointer-events-none fixed z-[90] -translate-y-1/2 whitespace-nowrap rounded-md border border-border bg-surface px-2 py-1 text-xs text-foreground shadow-sm"
+            className="pointer-events-none fixed z-[90] -translate-y-1/2 whitespace-nowrap rounded-md border border-border bg-surface px-2 py-1 text-caption text-foreground shadow-sm"
             style={{ top: tip.top, left: tip.left }}
           >
             {tip.label}

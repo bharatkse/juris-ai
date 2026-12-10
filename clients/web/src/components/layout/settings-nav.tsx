@@ -5,12 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { NavItem } from "@/components/layout/nav-item";
-import {
-  ICON_STROKE,
-  ICONS,
-  isSettingsPathActive,
-  visibleSettingsNav,
-} from "@/config/navigation";
+import { ICONS, ICON_SIZES, ICON_STROKE, isSettingsPathActive, visibleSettingsNav } from "@/config/navigation";
 import { defaultCapabilities } from "@/features/auth/capabilities";
 import { useCapabilities } from "@/features/capabilities/queries";
 
@@ -28,9 +23,13 @@ export function SettingsNav() {
       <div className="px-2 py-4">
         <Link
           href="/app"
-          className="inline-flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-body text-muted-foreground outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <ArrowLeft className="size-4" strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <ArrowLeft
+            className={ICON_SIZES.inline}
+            strokeWidth={ICON_STROKE}
+            aria-hidden="true"
+          />
           Back to chat
         </Link>
       </div>
@@ -51,7 +50,7 @@ export function SettingsNav() {
         </label>
         <select
           id="settings-mobile-nav"
-          className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
+          className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
           value={
             items.find((item) => isSettingsPathActive(pathname, item.href))
               ?.href ?? items[0]?.href

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 
 import { Modal } from "@/components/ui/modal";
-import { ICON_STROKE } from "@/config/navigation";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import {
   flattenConversations,
   useConversations,
@@ -84,48 +84,48 @@ export function CommandPalette({
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         placeholder="Search chats, projects, and actions"
-        className="h-12 w-full border-b border-border bg-transparent px-4 text-sm outline-none"
+        className="h-12 w-full border-b border-border bg-transparent px-4 text-body outline-none"
         aria-label="Search workspace"
       />
       <div className="p-1.5 sm:max-h-80 sm:overflow-y-auto">
         <button
           type="button"
-          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
+          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-body hover:bg-hover"
           onClick={() => go("/app")}
         >
           <Plus
             strokeWidth={ICON_STROKE}
-            className="size-4"
+            className={ICON_SIZES.menu}
             aria-hidden="true"
           />
           New chat
         </button>
         <button
           type="button"
-          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
+          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-body hover:bg-hover"
           onClick={() => go("/library")}
         >
           <BookOpen
             strokeWidth={ICON_STROKE}
-            className="size-4"
+            className={ICON_SIZES.menu}
             aria-hidden="true"
           />
           Library
         </button>
         <button
           type="button"
-          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
+          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-body hover:bg-hover"
           onClick={() => go("/settings/general")}
         >
           <Settings
             strokeWidth={ICON_STROKE}
-            className="size-4"
+            className={ICON_SIZES.menu}
             aria-hidden="true"
           />
           Settings
         </button>
         {projectHits.length ? (
-          <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          <p className="px-3 pb-1 pt-3 text-label font-semibold uppercase text-muted-foreground">
             Projects
           </p>
         ) : null}
@@ -134,20 +134,20 @@ export function CommandPalette({
             key={project.id}
             type="button"
             className={cn(
-              "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover",
+              "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-body hover:bg-hover",
             )}
             onClick={() => go(`/projects/${project.id}`)}
           >
             <FolderKanban
               strokeWidth={ICON_STROKE}
-              className="size-4"
+              className={ICON_SIZES.menu}
               aria-hidden="true"
             />
             <span className="truncate">{project.name}</span>
           </button>
         ))}
         {chatHits.length ? (
-          <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          <p className="px-3 pb-1 pt-3 text-label font-semibold uppercase text-muted-foreground">
             Conversations
           </p>
         ) : null}
@@ -155,12 +155,12 @@ export function CommandPalette({
           <button
             key={conversation.id}
             type="button"
-            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
+            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-body hover:bg-hover"
             onClick={() => go(`/app/c/${conversation.id}`)}
           >
             <MessageSquareText
               strokeWidth={ICON_STROKE}
-              className="size-4"
+              className={ICON_SIZES.menu}
               aria-hidden="true"
             />
             <span className="truncate">{conversation.label}</span>

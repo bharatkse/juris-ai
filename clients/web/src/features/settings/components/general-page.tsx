@@ -25,7 +25,7 @@ export function GeneralPage() {
         : "light";
 
   return (
-    <SettingsSection
+    <SettingsSection level={1}
       title="General"
       description="Appearance and locale for this browser."
     >
@@ -42,7 +42,7 @@ export function GeneralPage() {
       <SettingRow label="Language" description="UI language for this device.">
         <div className="w-full space-y-1">
           <select
-            className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
+            className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
             value={prefs.data?.language ?? "en"}
             onChange={(event) => {
               if (!prefs.data) return;
@@ -61,7 +61,7 @@ export function GeneralPage() {
       <SettingRow label="Time zone">
         <div className="w-full space-y-1">
           <select
-            className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
+            className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
             value={prefs.data?.timezone ?? "Asia/Kolkata"}
             onChange={(event) => {
               if (!prefs.data) return;

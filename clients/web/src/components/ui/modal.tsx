@@ -93,7 +93,7 @@ export function Modal({
           ) : (
             <h2
               id={titleId}
-              className={cn("text-lg font-semibold", titleHidden && "sr-only")}
+              className={cn("text-h2 font-semibold", titleHidden && "sr-only")}
             >
               {title}
             </h2>

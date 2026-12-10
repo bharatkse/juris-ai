@@ -19,7 +19,12 @@ import { MenuItem } from "@/components/layout/menu-item";
 import { NavIcon } from "@/components/layout/nav-item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { ICON_STROKE, ICONS, profileMenuItems } from "@/config/navigation";
+import {
+  ICON_SIZES,
+  ICON_STROKE,
+  ICONS,
+  profileMenuItems,
+} from "@/config/navigation";
 import {
   defaultCapabilities,
   type Capabilities,
@@ -225,7 +230,7 @@ export function ProfileMenu({
         title={avatarOnly ? displayName : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="grid size-8 shrink-0 place-items-center rounded-full border border-sidebar-border bg-hover text-xs font-semibold">
+        <span className="grid size-8 shrink-0 place-items-center rounded-full border border-sidebar-border bg-hover text-caption font-semibold">
           {getInitials(user?.first_name, user?.last_name, user?.email)}
         </span>
         <span
@@ -235,16 +240,17 @@ export function ProfileMenu({
             avatarOnly && "hidden",
           )}
         >
-          <span className="block truncate text-sm font-medium leading-5">
+          <span className="block truncate text-body font-medium leading-5">
             {displayName}
           </span>
-          <span className="block truncate text-xs leading-4 text-sidebar-muted">
+          <span className="block truncate text-caption leading-4 text-sidebar-muted">
             {user?.email ?? "Signed in"}
           </span>
         </span>
         <ChevronRight
           className={cn(
-            "size-4 shrink-0 text-sidebar-muted",
+            ICON_SIZES.menu,
+            "shrink-0 text-sidebar-muted",
             compact && "md:hidden",
             avatarOnly && "hidden",
           )}
@@ -268,9 +274,9 @@ export function ProfileMenu({
               }}
             >
               <div className="border-b border-border px-2.5 py-2">
-                <p className="truncate text-sm font-medium">{displayName}</p>
+                <p className="truncate text-body font-medium">{displayName}</p>
                 {user?.email ? (
-                  <p className="truncate text-xs text-muted-foreground">
+                  <p className="truncate text-caption text-muted-foreground">
                     {user.email}
                   </p>
                 ) : null}
@@ -295,7 +301,7 @@ export function ProfileMenu({
                             className="flex h-9 items-center gap-2.5 rounded-lg px-2.5"
                           >
                             <NavIcon icon={AppearanceIcon} size="menu" />
-                            <span className="min-w-0 flex-1 truncate text-sm">
+                            <span className="min-w-0 flex-1 truncate text-body">
                               {item.label}
                             </span>
                             <Switch

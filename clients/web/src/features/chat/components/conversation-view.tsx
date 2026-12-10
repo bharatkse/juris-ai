@@ -26,9 +26,10 @@ import {
   useConversationApprovalStates,
   useConversationHistory,
 } from "@/features/conversations/queries";
-import { ICON_STROKE } from "@/config/navigation";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { ApiError } from "@/lib/api/errors";
 import type { ApprovalDecision, Citation, Message, Source } from "@/types/api";
+import { cn } from "@/lib/utils";
 
 function ConversationLoading() {
   return (
@@ -68,15 +69,15 @@ function ConversationError({
       <div className="max-w-md text-center">
         <span className="mx-auto grid size-12 place-items-center rounded-full border border-border bg-surface">
           <MessageSquareOff
-            className="size-5 text-primary"
+            className={cn(ICON_SIZES.empty, "text-primary")}
             strokeWidth={ICON_STROKE}
             aria-hidden="true"
           />
         </span>
-        <h1 className="mt-5 text-xl font-semibold">
+        <h1 className="mt-5 text-h1 font-semibold">
           {notFound ? "Conversation not found" : "Could not load conversation"}
         </h1>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+        <p className="mt-2 text-body leading-6 text-muted-foreground">
           {notFound
             ? "This conversation was archived or does not exist."
             : "The conversation could not be loaded. Check your connection and try again."}
@@ -84,7 +85,7 @@ function ConversationError({
         <div className="mt-6 flex justify-center gap-3">
           <Link href="/app" className={buttonVariants({ variant: "outline" })}>
             <ArrowLeft
-              className="size-4"
+              className={ICON_SIZES.inline}
               strokeWidth={ICON_STROKE}
               aria-hidden="true"
             />
@@ -93,7 +94,7 @@ function ConversationError({
           {!notFound ? (
             <Button type="button" onClick={onRetry}>
               <RefreshCw
-                className="size-4"
+                className={ICON_SIZES.inline}
                 strokeWidth={ICON_STROKE}
                 aria-hidden="true"
               />

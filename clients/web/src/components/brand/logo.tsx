@@ -29,6 +29,7 @@ export function Logo({
         )}
         aria-hidden="true"
       >
+        {/* eslint-disable-next-line no-restricted-syntax -- brand mark keeps its own size and stroke */}
         <Scale className="size-[18px]" strokeWidth={1.8} />
       </span>
       {!compact ? (
