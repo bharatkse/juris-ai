@@ -144,7 +144,7 @@ Work, settings, and profile menus are typed in `src/config/navigation.ts`. Rows 
 
 | Feature                     | Default | HTTP today                     | Contract                                                                              |
 | --------------------------- | ------- | ------------------------------ | ------------------------------------------------------------------------------------- |
-| Memory                      | `http`  | settings + list + get + delete | [docs/api-requests/memory.md](docs/api-requests/memory.md) (POST/PATCH missing) |
+| Memory                      | `http`  | all (settings, list, get, add, edit, delete, clear all) | [docs/api-requests/memory.md](docs/api-requests/memory.md) |
 | Projects                    | `local` | none                           | [docs/api-requests/projects.md](docs/api-requests/projects.md)                  |
 | Pins                        | `local` | none                           | [docs/api-requests/pins.md](docs/api-requests/pins.md)                          |
 | Library                     | `local` | none                           | [docs/api-requests/documents.md](docs/api-requests/documents.md); thumbnails and file bytes: [docs/api-requests/library-thumbnails.md](docs/api-requests/library-thumbnails.md) |

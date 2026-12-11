@@ -49,6 +49,9 @@ Auth: JWT bearer (except register, login, health, root). Roles are DB-backed on 
 | GET | `/memory/items` | List memories | user | offset/limit | Page | no | yes | Memory |
 | GET | `/memory/items/{id}` | One memory | user | — | MemoryItem | no | yes | Memory detail |
 | DELETE | `/memory/items/{id}` | Delete one | user | — | 204 | no | yes | Memory |
+| POST | `/memory/items` | Add a memory | user | `{content, kind?}` | MemoryItem (201, or 200 if you had it) | no | yes | Memory |
+| PATCH | `/memory/items/{id}` | Edit a memory | user | `{content?, kind?}` | MemoryItem | no | yes | Memory |
+| DELETE | `/memory/items` | Clear all | user | — | 204 | no | yes | Memory |
 | POST | `/approvals/{id}` | Decide HITL | requester | `{decision, edited_payload?, decision_reason?}` | ApprovalResponse + resume_status | no | yes | Approval card |
 | POST | `/approvals/{id}/resume` | Retry resume | requester | `force?` | ApprovalResponse | no | yes | Approval card |
 | GET | `/capabilities` | What this deployment allows the user | user | — | `{rag, routing_provider, answer_provider, memory, can_manage_settings}` | no | yes | Navigation, feature gating |
@@ -68,7 +71,7 @@ Auth: JWT bearer (except register, login, health, root). Roles are DB-backed on 
 |---|---|
 | GET `/health` | Settings service card |
 | PUT `/conversations/{id}/memory` | Header toggle |
-| GET/PUT `/memory/settings`, GET/DELETE `/memory/items` | `/app/memory` |
+| GET/PUT `/memory/settings`, GET/POST/DELETE `/memory/items`, PATCH `/memory/items/{id}` | `/app/memory` |
 | GET `/memory/items/{id}` | Detail in list (same page) |
 | POST `/approvals/{id}` `edit` + `edited_payload` | Approval card |
 | POST `/approvals/{id}/resume` | Retry on card |

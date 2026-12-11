@@ -884,6 +884,79 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Save a memory",
+        "description": "Save a memory the authenticated user wrote. 201 when it is new; 200\nwith the existing memory when the user already had the same text.\n\nNeeds memory on (409 `MEMORY_DISABLED`). Content goes through the same\nlength check and PII guard as memories the assistant saves (422).",
+        "operationId": "create_memory",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMemoryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_MemoryItemResponse_"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "You already had this memory: it was refreshed, not duplicated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_MemoryItemResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Delete all saved memories",
+        "description": "Permanently delete every memory the authenticated user has, in one\ntransaction. The memory setting is left as it is. Works with memory\noff too.",
+        "operationId": "delete_all_memories",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
       }
     },
     "/memory/items/{memory_id}": {
@@ -935,12 +1008,70 @@
           }
         }
       },
+      "patch": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Edit a saved memory",
+        "description": "Change the text and/or kind of one of the authenticated user's saved\nmemories. Another user's id, an expired memory and a replaced memory\nare all simply \"not found\".\n\nNeeds memory on (409 `MEMORY_DISABLED`). New text goes through the\nsame checks as a new memory (422); text matching another of your\nmemories is 409 `MEMORY_DUPLICATE`.",
+        "operationId": "update_memory",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^umem_[0-9a-f]{32}$",
+              "description": "umem identifier.",
+              "title": "Memory Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemoryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_MemoryItemResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "Memory"
         ],
         "summary": "Delete a saved memory",
-        "description": "Permanently delete one of the authenticated user's saved memories.",
+        "description": "Permanently delete one of the authenticated user's saved memories.\nWorks with memory off too.",
         "operationId": "delete_memory",
         "security": [
           {
@@ -3095,6 +3226,27 @@
         "title": "CreateConversationRequest",
         "description": "Request payload for creating a conversation."
       },
+      "CreateMemoryRequest": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "title": "Content",
+            "description": "One short, durable fact. Whitespace is collapsed before it is checked and stored; at most 300 characters after that. Identifiers, contact details and person or organization names are rejected (422 MEMORY_CONTENT_REJECTED)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/UserMemoryKindEnum",
+            "description": "What sort of fact this is. Defaults to fact.",
+            "default": "fact"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "title": "CreateMemoryRequest",
+        "description": "Request payload for saving a memory the user wrote."
+      },
       "ErrorDetailModel": {
         "properties": {
           "code": {
@@ -4029,6 +4181,37 @@
         ],
         "title": "UpdateConversationMemoryRequest",
         "description": "Request payload for the per-conversation \"don't remember this\" switch."
+      },
+      "UpdateMemoryRequest": {
+        "properties": {
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content",
+            "description": "One short, durable fact. Whitespace is collapsed before it is checked and stored; at most 300 characters after that. Identifiers, contact details and person or organization names are rejected (422 MEMORY_CONTENT_REJECTED)."
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserMemoryKindEnum"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What sort of fact this is."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "UpdateMemoryRequest",
+        "description": "Request payload for editing a memory. At least one field is required;\na field left out keeps its current value."
       },
       "UpdateMemorySettingsRequest": {
         "properties": {

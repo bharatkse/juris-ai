@@ -15,9 +15,11 @@ from adapters.observability.logger import get_logger
 from api.dependencies.auth import get_current_user
 from api.dependencies.user_memory import get_user_memory_service
 from api.schemas.memory import (
+    CreateMemoryRequest,
     MemoryItemResponse,
     MemoryListResponse,
     MemorySettingsResponse,
+    UpdateMemoryRequest,
     UpdateMemorySettingsRequest,
 )
 from api.utilities.api_response import ApiResponse
@@ -135,6 +137,75 @@ async def list_memories(
     )
 
 
+@router.post(
+    "/items",
+    response_model=ApiResponseModel[MemoryItemResponse],
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_200_OK: {
+            "model": ApiResponseModel[MemoryItemResponse],
+            "description": "You already had this memory: it was refreshed, not duplicated.",
+        },
+    },
+    summary="Save a memory",
+)
+async def create_memory(
+    request: CreateMemoryRequest,
+    current_user=Depends(get_current_user),
+    service: UserMemoryService = Depends(
+        get_user_memory_service,
+    ),
+) -> ApiResponse:
+    """
+    Save a memory the authenticated user wrote. 201 when it is new; 200
+    with the existing memory when the user already had the same text.
+
+    Needs memory on (409 `MEMORY_DISABLED`). Content goes through the same
+    length check and PII guard as memories the assistant saves (422).
+    """
+
+    memory, created = await service.create_memory(
+        user_id=current_user.id,
+        content=request.content,
+        kind=request.kind,
+    )
+
+    return ApiResponse(
+        data=MemoryItemResponse.model_validate(
+            memory,
+            from_attributes=True,
+        ),
+        status_code=(status.HTTP_201_CREATED if created else status.HTTP_200_OK),
+        message="Memory saved." if created else "You already had this memory.",
+    )
+
+
+@router.delete(
+    "/items",
+    response_model=None,
+    response_class=Response,
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete all saved memories",
+)
+async def delete_all_memories(
+    current_user=Depends(get_current_user),
+    service: UserMemoryService = Depends(
+        get_user_memory_service,
+    ),
+) -> Response:
+    """
+    Permanently delete every memory the authenticated user has, in one
+    transaction. The memory setting is left as it is. Works with memory
+    off too.
+    """
+
+    await service.delete_all(
+        user_id=current_user.id,
+    )
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get(
     "/items/{memory_id}",
     response_model=ApiResponseModel[MemoryItemResponse],
@@ -165,6 +236,45 @@ async def get_memory(
     )
 
 
+@router.patch(
+    "/items/{memory_id}",
+    response_model=ApiResponseModel[MemoryItemResponse],
+    summary="Edit a saved memory",
+)
+async def update_memory(
+    memory_id: UserMemoryId,
+    request: UpdateMemoryRequest,
+    current_user=Depends(get_current_user),
+    service: UserMemoryService = Depends(
+        get_user_memory_service,
+    ),
+) -> ApiResponse:
+    """
+    Change the text and/or kind of one of the authenticated user's saved
+    memories. Another user's id, an expired memory and a replaced memory
+    are all simply "not found".
+
+    Needs memory on (409 `MEMORY_DISABLED`). New text goes through the
+    same checks as a new memory (422); text matching another of your
+    memories is 409 `MEMORY_DUPLICATE`.
+    """
+
+    memory = await service.edit_memory(
+        user_id=current_user.id,
+        memory_id=memory_id,
+        content=request.content,
+        kind=request.kind,
+    )
+
+    return ApiResponse(
+        data=MemoryItemResponse.model_validate(
+            memory,
+            from_attributes=True,
+        ),
+        message="Memory updated.",
+    )
+
+
 @router.delete(
     "/items/{memory_id}",
     response_model=None,
@@ -181,6 +291,7 @@ async def delete_memory(
 ) -> Response:
     """
     Permanently delete one of the authenticated user's saved memories.
+    Works with memory off too.
     """
 
     await service.delete_memory(

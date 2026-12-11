@@ -580,12 +580,70 @@ full design, consent, and retention model.
 |  `GET`   | `/memory/settings`      | Get the long-term memory setting   |
 |  `PUT`   | `/memory/settings`      | Turn long-term memory on or off    |
 |  `GET`   | `/memory/items`         | List saved memories (paginated)    |
+|  `POST`  | `/memory/items`         | Save a memory you wrote            |
+| `DELETE` | `/memory/items`         | Delete all saved memories          |
 |  `GET`   | `/memory/items/{memory_id}` | Retrieve a saved memory        |
+| `PATCH`  | `/memory/items/{memory_id}` | Edit a saved memory            |
 | `DELETE` | `/memory/items/{memory_id}` | Delete a saved memory          |
 
 With `rag.enabled=false`, saved memory needs embeddings that aren't
-loaded: `PUT /memory/settings` with `enabled: true` is `409`
-`RAG_DISABLED`; listing and deleting existing memories still work.
+loaded: `PUT /memory/settings` with `enabled: true`, `POST /memory/items`
+and `PATCH /memory/items/{memory_id}` are `409` `RAG_DISABLED`; listing
+and deleting existing memories still work.
+
+#### Add and Edit a Memory
+
+`POST /memory/items` takes `{"content": "...", "kind": "fact"}`; `kind` is
+`preference`, `profile` or `fact` (the default). `PATCH
+/memory/items/{memory_id}` takes `content`, `kind` or both; a field left
+out keeps its value, and at least one is required.
+
+- Content is one short fact. Whitespace is collapsed before it is checked
+  and stored, and it may then be at most 300 characters.
+- Content goes through the same checks as memories the assistant saves:
+  identifiers (Aadhaar, PAN, IFSC, account or card numbers), contact
+  details, and person or organization names are rejected. The error never
+  repeats the text; `details.reasons` lists only the categories found.
+- `POST` returns `201` with the new memory. If you already have a memory
+  with the same text (ignoring case and spacing), that memory is refreshed
+  instead and returned with `200`.
+- Adding and editing need memory on. Deleting, one memory or all of them,
+  works whether memory is on or off.
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "umem_3a2c9e8f1b7d4a5c9e0f2b8d6a4c1e7d",
+    "kind": "preference",
+    "content": "Prefers answers that cite the article number.",
+    "status": "active",
+    "confidence": 1.0,
+    "last_used_at": "2026-12-11T10:00:00Z",
+    "expires_at": "2027-04-10T10:00:00Z",
+    "created_at": "2026-12-11T10:00:00Z"
+  },
+  "metadata": {
+    "timestamp": "2026-12-11T10:00:00Z"
+  },
+  "message": "Memory saved."
+}
+```
+
+`DELETE /memory/items` deletes every memory you have in one transaction
+and returns `204` with no body. The memory setting is left as it is.
+
+#### Memory Status Codes
+
+| Status | Description |
+| :----: | ----------- |
+| `200`  | Edited (`PATCH`), or `POST` found a memory with the same text and refreshed it |
+| `201`  | Memory saved (`POST`) |
+| `204`  | Deleted (`DELETE`), no body |
+| `401`  | Missing, invalid or expired bearer token |
+| `404`  | No such memory for you: another user's id, an expired or replaced memory, or an unknown id all look the same (error code `RESOURCE_NOT_FOUND`) |
+| `409`  | Memory is off (`MEMORY_DISABLED`), the edit gives it the same text as another of your memories (`MEMORY_DUPLICATE`), you are at the memory limit (`MEMORY_LIMIT_REACHED`), or document search is off (`RAG_DISABLED`) |
+| `422`  | Content empty or too long (`MEMORY_CONTENT_INVALID`); content with personal identifiers, contact details or names (`MEMORY_CONTENT_REJECTED`); an unknown `kind`, an empty `PATCH` body or an unrecognized field (`VALIDATION_ERROR`) |
 
 #### Memory ID Format
 

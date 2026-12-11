@@ -15,7 +15,8 @@ Building blocks that run inside a larger unit of work (``remember``,
 ``update``, ``supersede``, ``retrieve_for_prompt``) never commit -- the
 calling service owns the transaction, as with MessageService.
 User-facing operations that are a complete unit on their own
-(``set_consent``, ``delete_memory``, ``delete_all``) commit themselves.
+(``set_consent``, ``create_memory``, ``edit_memory``, ``delete_memory``,
+``delete_all``) commit themselves.
 
 Logging
 -------
@@ -63,6 +64,9 @@ from core.exceptions.httpx import NotFoundError, UserNotFoundError
 from core.exceptions.rag import RagDisabledError
 from core.exceptions.user_memory import (
     InvalidUserMemoryContentError,
+    MemoryContentRejectedError,
+    MemoryDisabledError,
+    MemoryDuplicateError,
     UserMemoryLimitExceededError,
 )
 from core.utils.datetime import utcnow
@@ -76,6 +80,7 @@ if TYPE_CHECKING:
         UserMemoryRepository,
     )
     from application.services.compliance_log import ComplianceLogService
+    from application.services.memory_content_guard import MemoryContentGuard
     from core.embeddings import EmbeddingProviderProtocol
     from core.types import ConversationId, UserId, UserMemoryId
 
@@ -143,8 +148,13 @@ class UserMemoryService(BaseService):
         embedding_provider: EmbeddingProviderProtocol,
         compliance_log: ComplianceLogService,
         rag_available: Callable[[], bool] = lambda: True,
+        content_guard: MemoryContentGuard | None = None,
     ) -> None:
         super().__init__(session)
+        # Screens what a user types in before it is saved (create_memory,
+        # edit_memory): the same guard extraction uses. Without one those
+        # two methods fail closed.
+        self._content_guard = content_guard
         # Memory search needs embeddings, which exist only while
         # rag.enabled (runtime settings): off, memory can't be turned on
         # (RagDisabledError, 409) and nothing is read into prompts.
@@ -290,9 +300,39 @@ class UserMemoryService(BaseService):
         confidence: float = 1.0,
         source_conversation_id: str | None = None,
         source_message_id: str | None = None,
+        actor_type: ActorTypeEnum = ActorTypeEnum.AGENT,
     ) -> UserMemory:
         """
-        Store a fact, or refresh it if the user already has it.
+        Store a fact, or refresh it if the user already has it. See
+        remember_with_outcome().
+        """
+
+        memory, _ = await self.remember_with_outcome(
+            user_id=user_id,
+            kind=kind,
+            content=content,
+            confidence=confidence,
+            source_conversation_id=source_conversation_id,
+            source_message_id=source_message_id,
+            actor_type=actor_type,
+        )
+
+        return memory
+
+    async def remember_with_outcome(
+        self,
+        *,
+        user_id: UserId,
+        kind: UserMemoryKindEnum,
+        content: str,
+        confidence: float = 1.0,
+        source_conversation_id: str | None = None,
+        source_message_id: str | None = None,
+        actor_type: ActorTypeEnum = ActorTypeEnum.AGENT,
+    ) -> tuple[UserMemory, bool]:
+        """
+        Store a fact, or refresh it if the user already has it. Returns
+        the memory and whether a new row was created.
 
         An identical active fact (same normalized content) is not
         duplicated: its retention window is slid forward instead. Does
@@ -324,7 +364,7 @@ class UserMemoryService(BaseService):
             )
             await self.refresh(existing)
 
-            return existing
+            return existing, False
 
         if (
             await self._repository.count_visible(
@@ -366,12 +406,12 @@ class UserMemoryService(BaseService):
             if winner is None:
                 raise
 
-            return winner
+            return winner, False
 
         await self._audit(
             user_id=user_id,
             operation=UserMemoryOperationEnum.STORED,
-            actor_type=ActorTypeEnum.AGENT,
+            actor_type=actor_type,
             memory_id=memory.id,
             content_hash=content_hash,
             kind=kind.value,
@@ -390,7 +430,7 @@ class UserMemoryService(BaseService):
             },
         )
 
-        return memory
+        return memory, True
 
     async def update(
         self,
@@ -402,6 +442,7 @@ class UserMemoryService(BaseService):
         confidence: float = 1.0,
         source_conversation_id: str | None = None,
         source_message_id: str | None = None,
+        actor_type: ActorTypeEnum = ActorTypeEnum.AGENT,
     ) -> UserMemory:
         """
         Rewrite one of the user's memories in place.
@@ -439,7 +480,7 @@ class UserMemoryService(BaseService):
         await self._audit(
             user_id=user_id,
             operation=UserMemoryOperationEnum.UPDATED,
-            actor_type=ActorTypeEnum.AGENT,
+            actor_type=actor_type,
             memory_id=memory.id,
             content_hash=memory.content_hash,
             kind=kind.value,
@@ -804,6 +845,145 @@ class UserMemoryService(BaseService):
 
         return deleted
 
+    async def create_memory(
+        self,
+        *,
+        user_id: UserId,
+        content: str,
+        kind: UserMemoryKindEnum,
+    ) -> tuple[UserMemory, bool]:
+        """
+        Save a memory the user wrote. Returns the memory and whether it
+        was created: text the user already has refreshes that memory
+        instead of adding a second one.
+
+        Raises:
+            MemoryDisabledError: Memory is off for this user.
+            RagDisabledError: Document search is off in this deployment.
+            InvalidUserMemoryContentError: Empty or longer than one fact.
+            MemoryContentRejectedError: The content guard rejected it.
+            UserMemoryLimitExceededError: The user is at the limit.
+        """
+
+        await self._require_enabled(user_id=user_id)
+
+        content = self._validate_content(content)
+        await self._screen_user_content(content)
+
+        try:
+            memory, created = await self.remember_with_outcome(
+                user_id=user_id,
+                kind=kind,
+                content=content,
+                actor_type=ActorTypeEnum.USER,
+            )
+
+            await self.commit()
+
+        except SQLAlchemyError as exc:
+            await self.rollback()
+
+            logger.exception(
+                "Database error while saving a user-written memory.",
+                extra={
+                    "operation": "create_memory",
+                    "user_id": str(user_id),
+                },
+            )
+
+            raise DatabaseError(
+                "Failed to save memory.",
+            ) from exc
+
+        return memory, created
+
+    async def edit_memory(
+        self,
+        *,
+        user_id: UserId,
+        memory_id: UserMemoryId,
+        content: str | None = None,
+        kind: UserMemoryKindEnum | None = None,
+    ) -> UserMemory:
+        """
+        Change the text and/or kind of one of the user's visible
+        memories. What is not given is kept; where it came from is kept.
+
+        Raises:
+            MemoryDisabledError: Memory is off for this user.
+            RagDisabledError: Document search is off in this deployment.
+            NotFoundError: Not one of this user's visible memories.
+            InvalidUserMemoryContentError: Empty or longer than one fact.
+            MemoryContentRejectedError: The content guard rejected it.
+            MemoryDuplicateError: Another of the user's memories has this text.
+        """
+
+        await self._require_enabled(user_id=user_id)
+
+        memory = await self._repository.get(
+            user_id=user_id,
+            memory_id=memory_id,
+        )
+
+        if memory is None or not self._is_visible(memory):
+            raise NotFoundError(
+                message="Memory not found.",
+            )
+
+        if content is not None:
+            content = self._validate_content(content)
+            await self._screen_user_content(content)
+
+        try:
+            # SAVEPOINT: an edit that collides with another active memory
+            # on the unique (user, hash) index is a 409, not a failed
+            # transaction.
+            async with self.session.begin_nested():
+                updated = await self.update(
+                    user_id=user_id,
+                    memory_id=memory_id,
+                    kind=kind or UserMemoryKindEnum(memory.kind),
+                    content=content if content is not None else memory.content,
+                    source_conversation_id=memory.source_conversation_id,
+                    source_message_id=memory.source_message_id,
+                    actor_type=ActorTypeEnum.USER,
+                )
+
+            await self.commit()
+
+        except IntegrityError as exc:
+            await self.rollback()
+
+            raise MemoryDuplicateError() from exc
+
+        except SQLAlchemyError as exc:
+            await self.rollback()
+
+            logger.exception(
+                "Database error while editing a user memory.",
+                extra={
+                    "operation": "edit_memory",
+                    "user_id": str(user_id),
+                    "memory_id": str(memory_id),
+                },
+            )
+
+            raise DatabaseError(
+                "Failed to update memory.",
+            ) from exc
+
+        logger.info(
+            "User memory edited.",
+            extra={
+                "operation": "edit_memory",
+                "user_id": str(user_id),
+                "memory_id": str(memory_id),
+                "content_hash": updated.content_hash,
+            },
+        )
+
+        return updated
+
     # ------------------------------------------------------------------
     # Read path (caller owns the transaction)
     # ------------------------------------------------------------------
@@ -969,6 +1149,58 @@ class UserMemoryService(BaseService):
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+
+    async def _require_enabled(
+        self,
+        *,
+        user_id: UserId,
+    ) -> None:
+        """
+        Adding or editing a memory needs memory on (and the embeddings it
+        is searched with). Deleting never does: users can always remove
+        their data.
+        """
+
+        user = await self._user_repository.get(user_id)
+
+        if user is None:
+            raise UserNotFoundError(
+                message="User not found.",
+            )
+
+        if not user.memory_enabled:
+            raise MemoryDisabledError()
+
+        if not self._rag_available():
+            raise RagDisabledError(
+                "Saved memory needs document search, which isn't enabled in this deployment."
+            )
+
+    async def _screen_user_content(
+        self,
+        content: str,
+    ) -> None:
+        """
+        Run the extraction path's content guard on user-written text.
+        Fails closed when no guard is configured.
+        """
+
+        if self._content_guard is None:
+            logger.error(
+                "No memory content guard configured; rejecting a user-written memory.",
+                extra={"operation": "screen_user_memory"},
+            )
+
+            raise MemoryContentRejectedError(
+                details={"reasons": ["pii_check_unavailable"]},
+            )
+
+        verdict = await self._content_guard.check(content)
+
+        if not verdict.allowed:
+            raise MemoryContentRejectedError(
+                details={"reasons": list(verdict.reasons)},
+            )
 
     @staticmethod
     def _validate_content(

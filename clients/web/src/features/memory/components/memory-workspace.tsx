@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Copy, Plus, RefreshCw, Trash2 } from "lucide-react";
@@ -16,7 +17,9 @@ import { Switch } from "@/components/ui/switch";
 import { useCapabilities } from "@/features/capabilities/queries";
 import { Textarea } from "@/components/ui/textarea";
 import { COPY } from "@/constants/copy";
+import { memorySaveError } from "@/features/memory/errors";
 import {
+  memoryKeys,
   useClearMemories,
   useCreateMemory,
   useDeleteMemory,
@@ -28,7 +31,11 @@ import {
   useUpdateMemorySettings,
 } from "@/features/memory/queries";
 import {
+  MEMORY_KIND_LABELS,
+  MEMORY_KINDS,
+  MEMORY_MAX_CONTENT_CHARS,
   memoryText,
+  normalizeMemoryText,
   type MemoryRecord,
   type MemorySort,
 } from "@/features/memory/types";
@@ -60,7 +67,10 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
   const [adding, setAdding] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftContent, setDraftContent] = useState("");
+  const [draftKind, setDraftKind] = useState("fact");
   const [editing, setEditing] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
   const items = useMemo(() => memories.data ?? [], [memories.data]);
   const kinds = useMemo(
@@ -69,6 +79,44 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
   );
 
   const mobileDetail = Boolean(selectedId);
+  // The server keeps one short line per memory, so in http mode the editor
+  // is a single field; device (local) memory keeps title + body.
+  const singleField = persistence === "http";
+
+  function startDraft(record?: MemoryRecord) {
+    setSaveError(null);
+    setDraftKind(record?.kind ?? "fact");
+    if (!record) {
+      setDraftTitle("");
+      setDraftContent("");
+    } else if (singleField) {
+      setDraftTitle("");
+      setDraftContent(memoryText(record));
+    } else {
+      setDraftTitle(record.title);
+      setDraftContent(record.content);
+    }
+  }
+
+  function onSaveFailed(error: unknown) {
+    const failure = memorySaveError(error);
+    if (failure.kind === "disabled") {
+      setAdding(false);
+      setEditing(false);
+      void queryClient.invalidateQueries({ queryKey: memoryKeys.settings() });
+      toast.error("Memory is off", {
+        description: "Turn memory on to add or edit memories.",
+        action: {
+          label: "Memory settings",
+          onClick: () => router.push("/settings/memory"),
+        },
+      });
+    } else if (failure.kind === "inline") {
+      setSaveError(failure.message);
+    } else {
+      toast.error(failure.message);
+    }
+  }
 
   async function setEnabled(enabled: boolean) {
     try {
@@ -142,8 +190,7 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
                 className="w-full"
                 onClick={() => {
                   setAdding(true);
-                  setDraftTitle("");
-                  setDraftContent("");
+                  startDraft();
                 }}
               >
                 <Plus
@@ -250,19 +297,28 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
           >
             {adding ? (
               <MemoryEditor
+                singleField={singleField}
                 title={draftTitle}
                 content={draftContent}
+                kind={draftKind}
+                error={saveError}
                 onTitle={setDraftTitle}
                 onContent={setDraftContent}
+                onKind={setDraftKind}
                 onCancel={() => setAdding(false)}
                 onSave={async () => {
-                  const record = await create.mutateAsync({
-                    title: draftTitle,
-                    content: draftContent,
-                  });
-                  setAdding(false);
-                  router.push(`/settings/memory/${record.id}`);
-                  toast.success("Memory saved.");
+                  try {
+                    const record = await create.mutateAsync({
+                      title: draftTitle,
+                      content: draftContent,
+                      kind: draftKind,
+                    });
+                    setAdding(false);
+                    router.push(`/settings/memory/${record.id}`);
+                    toast.success("Memory saved.");
+                  } catch (error) {
+                    onSaveFailed(error);
+                  }
                 }}
                 saving={create.isPending}
               />
@@ -274,23 +330,34 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
                 editing={editing}
                 onEdit={() => {
                   if (selected.data) {
-                    setDraftTitle(selected.data.title);
-                    setDraftContent(selected.data.content);
+                    startDraft(selected.data);
                     setEditing(true);
                   }
                 }}
                 onCancel={() => setEditing(false)}
+                singleField={singleField}
                 title={draftTitle}
                 content={draftContent}
+                kind={draftKind}
+                saveError={saveError}
                 onTitle={setDraftTitle}
                 onContent={setDraftContent}
+                onKind={setDraftKind}
                 onSave={async () => {
-                  await update.mutateAsync({
-                    id: selectedId,
-                    draft: { title: draftTitle, content: draftContent },
-                  });
-                  setEditing(false);
-                  toast.success("Memory updated.");
+                  try {
+                    await update.mutateAsync({
+                      id: selectedId,
+                      draft: {
+                        title: draftTitle,
+                        content: draftContent,
+                        kind: draftKind,
+                      },
+                    });
+                    setEditing(false);
+                    toast.success("Memory updated.");
+                  } catch (error) {
+                    onSaveFailed(error);
+                  }
                 }}
                 saving={update.isPending}
                 onDelete={() => setDeleteId(selectedId)}
@@ -349,55 +416,103 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
   );
 }
 
-function MemoryEditor({
-  title,
-  content,
-  onTitle,
-  onContent,
-  onCancel,
-  onSave,
-  saving,
-}: {
+interface MemoryEditorProps {
+  singleField: boolean;
   title: string;
   content: string;
+  kind: string;
+  error: string | null;
   onTitle: (value: string) => void;
   onContent: (value: string) => void;
+  onKind: (value: string) => void;
   onCancel: () => void;
   onSave: () => Promise<void>;
   saving: boolean;
-}) {
+}
+
+function MemoryEditor({
+  singleField,
+  title,
+  content,
+  kind,
+  error,
+  onTitle,
+  onContent,
+  onKind,
+  onCancel,
+  onSave,
+  saving,
+}: MemoryEditorProps) {
+  const length = normalizeMemoryText(content).length;
+  const tooLong = singleField && length > MEMORY_MAX_CONTENT_CHARS;
+  const empty = singleField ? length === 0 : !title.trim() && !content.trim();
   return (
     <form
       className="space-y-4 p-5"
       onSubmit={(event) => {
         event.preventDefault();
-        void onSave().catch((error: unknown) =>
-          toast.error(error instanceof Error ? error.message : "Could not save."),
-        );
+        void onSave();
       }}
     >
-      <Input
-        value={title}
-        onChange={(event) => onTitle(event.target.value)}
-        placeholder="Title"
-        aria-label="Memory title"
-      />
-      <Textarea
-        value={content}
-        onChange={(event) => onContent(event.target.value)}
-        placeholder="What should Juris AI remember?"
-        rows={8}
-        aria-label="Memory content"
-      />
+      {singleField ? null : (
+        <Input
+          value={title}
+          onChange={(event) => onTitle(event.target.value)}
+          placeholder="Title"
+          aria-label="Memory title"
+        />
+      )}
+      <div className="space-y-1">
+        <Textarea
+          value={content}
+          onChange={(event) => onContent(event.target.value)}
+          placeholder={
+            singleField
+              ? "One short fact, e.g. Prefers answers that cite the article number."
+              : "What should Juris AI remember?"
+          }
+          rows={singleField ? 4 : 8}
+          aria-label={singleField ? "Memory text" : "Memory content"}
+          aria-invalid={tooLong || Boolean(error) || undefined}
+          aria-describedby={singleField ? "memory-length" : undefined}
+        />
+        {singleField ? (
+          <p
+            id="memory-length"
+            className={cn(
+              "text-right text-caption text-muted-foreground",
+              tooLong && "text-danger",
+            )}
+          >
+            {length} / {MEMORY_MAX_CONTENT_CHARS}
+          </p>
+        ) : null}
+      </div>
+      <select
+        className="h-9 w-full rounded-md border border-border bg-surface px-2 text-body"
+        value={kind}
+        onChange={(event) => onKind(event.target.value)}
+        aria-label="Memory kind"
+      >
+        {MEMORY_KINDS.map((value) => (
+          <option key={value} value={value}>
+            {MEMORY_KIND_LABELS[value]}
+          </option>
+        ))}
+        {MEMORY_KINDS.some((value) => value === kind) ? null : (
+          <option value={kind}>{kind}</option>
+        )}
+      </select>
+      {error ? (
+        <Alert tone="error">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button
-          type="submit"
-          loading={saving}
-          disabled={!title.trim() && !content.trim()}
-        >
+        <Button type="submit" loading={saving} disabled={empty || tooLong}>
           Save
         </Button>
       </div>
@@ -411,30 +526,18 @@ function MemoryDetail({
   error,
   editing,
   onEdit,
-  onCancel,
-  title,
-  content,
-  onTitle,
-  onContent,
-  onSave,
-  saving,
   onDelete,
   onBack,
-}: {
+  ...editor
+}: Omit<MemoryEditorProps, "error"> & {
   record?: MemoryRecord;
   loading: boolean;
   error: unknown;
   editing: boolean;
   onEdit: () => void;
-  onCancel: () => void;
-  title: string;
-  content: string;
-  onTitle: (value: string) => void;
-  onContent: (value: string) => void;
-  onSave: () => Promise<void>;
-  saving: boolean;
   onDelete: () => void;
   onBack: () => void;
+  saveError: string | null;
 }) {
   if (loading) {
     return (
@@ -456,17 +559,8 @@ function MemoryDetail({
   }
 
   if (editing) {
-    return (
-      <MemoryEditor
-        title={title}
-        content={content}
-        onTitle={onTitle}
-        onContent={onContent}
-        onCancel={onCancel}
-        onSave={onSave}
-        saving={saving}
-      />
-    );
+    const { saveError, ...editorProps } = editor;
+    return <MemoryEditor {...editorProps} error={saveError} />;
   }
 
   return (

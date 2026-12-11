@@ -1,4 +1,4 @@
-import type { MemoryItem, MemorySettings } from "@/types/api";
+import type { MemoryItem, MemoryKind, MemorySettings } from "@/types/api";
 
 export interface MemoryRecord {
   id: string;
@@ -17,6 +17,26 @@ export interface MemoryDraft {
   title: string;
   content: string;
   kind?: string;
+}
+
+/** The kinds the server accepts, in the order the editor offers them. */
+export const MEMORY_KINDS: readonly MemoryKind[] = ["fact", "preference", "profile"];
+
+export const MEMORY_KIND_LABELS: Record<MemoryKind, string> = {
+  fact: "Fact",
+  preference: "Preference",
+  profile: "Profile",
+};
+
+/**
+ * The server keeps one short fact per memory: whitespace collapsed, at most
+ * this many characters after that (USER_MEMORY_MAX_CONTENT_CHARS).
+ */
+export const MEMORY_MAX_CONTENT_CHARS = 300;
+
+/** The text as the server will store it: whitespace collapsed. */
+export function normalizeMemoryText(text: string): string {
+  return text.split(/\s+/u).filter(Boolean).join(" ");
 }
 
 export type MemorySort = "updated" | "created";

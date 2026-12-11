@@ -1,34 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { MemoryItem } from "@/types/api";
+import type {
+  CreateMemoryBody,
+  MemoryItem,
+  UpdateMemoryBody,
+} from "@/types/api";
 
-const stored: { content: string } = { content: "" };
-
-vi.mock("@/features/memory/api", () => ({
-  getMemory: vi.fn(async (id: string) => item(id, stored.content)),
-  deleteMemory: vi.fn(),
-  getMemorySettings: vi.fn(),
-  listMemories: vi.fn(),
-  updateMemorySettings: vi.fn(),
-}));
-
-const apiFetch = vi.fn(async (_url: string, init?: RequestInit) => {
-  stored.content = (JSON.parse(String(init?.body)) as { content: string }).content;
-  return item("mem_1", stored.content);
-});
-
-vi.mock("@/lib/api/client", () => ({
-  apiFetch: (url: string, init?: RequestInit) => apiFetch(url, init),
-  jsonRequest: (body: unknown, init: RequestInit) => ({
-    ...init,
-    body: JSON.stringify(body),
-  }),
-}));
-
-function item(id: string, content: string): MemoryItem {
+function item(id: string, content: string, kind: MemoryItem["kind"] = "fact"): MemoryItem {
   return {
     id,
-    kind: "fact",
+    kind,
     content,
     status: "active",
     confidence: 1,
@@ -37,39 +18,85 @@ function item(id: string, content: string): MemoryItem {
   };
 }
 
+const api = vi.hoisted(() => ({
+  createMemory: vi.fn(),
+  updateMemory: vi.fn(),
+  deleteAllMemories: vi.fn(),
+  updateMemorySettings: vi.fn(),
+}));
+
+vi.mock("@/features/memory/api", () => ({
+  ...api,
+  getMemory: vi.fn(),
+  deleteMemory: vi.fn(),
+  getMemorySettings: vi.fn(),
+  listMemories: vi.fn(),
+}));
+
+api.createMemory.mockImplementation(async (body: CreateMemoryBody) =>
+  item("mem_new", body.content, body.kind),
+);
+api.updateMemory.mockImplementation(async (id: string, body: UpdateMemoryBody) =>
+  item(id, body.content ?? "unchanged", body.kind ?? "fact"),
+);
+
 const { httpMemoryRepository } = await import("@/features/memory/adapters/http");
 
-afterEach(() => apiFetch.mockClear());
+afterEach(() => {
+  api.createMemory.mockClear();
+  api.updateMemory.mockClear();
+  api.deleteAllMemories.mockClear();
+  api.updateMemorySettings.mockClear();
+});
 
 describe("http memory repository", () => {
-  it("saves an edit of a one-line memory without repeating its title", async () => {
-    stored.content = "Prefers Indian Constitution citations";
-    const record = await httpMemoryRepository.get("mem_1");
-
-    const saved = await httpMemoryRepository.update("mem_1", {
-      title: record.title,
-      content: record.content,
+  it("creates a memory as one line, as a fact by default", async () => {
+    const record = await httpMemoryRepository.create({
+      title: "",
+      content: "  Prefers   Hindi\nsummaries ",
     });
 
-    expect(stored.content).toBe("Prefers Indian Constitution citations");
-    expect(saved.title).toBe("Prefers Indian Constitution citations");
-    expect(saved.content).toBe("");
-  });
-
-  it("round-trips a titled memory unchanged", async () => {
-    stored.content = "Style\n\nCite articles.";
-    const record = await httpMemoryRepository.get("mem_1");
-
-    await httpMemoryRepository.update("mem_1", {
-      title: record.title,
-      content: record.content,
+    expect(api.createMemory).toHaveBeenCalledWith({
+      content: "Prefers Hindi summaries",
+      kind: "fact",
     });
-
-    expect(stored.content).toBe("Style\n\nCite articles.");
+    expect(record.title).toBe("Prefers Hindi summaries");
+    expect(record.content).toBe("");
   });
 
-  it("creates a title-only memory as one line", async () => {
-    await httpMemoryRepository.create({ title: "Prefers Hindi", content: "" });
-    expect(stored.content).toBe("Prefers Hindi");
+  it("sends a kind the server accepts and never the old 'note'", async () => {
+    await httpMemoryRepository.create({ title: "", content: "x", kind: "preference" });
+    await httpMemoryRepository.create({ title: "", content: "y", kind: "note" });
+
+    expect(api.createMemory.mock.calls.map(([body]) => body.kind)).toEqual([
+      "preference",
+      "fact",
+    ]);
+  });
+
+  it("joins a leftover title into the one line", async () => {
+    await httpMemoryRepository.create({ title: "Style", content: "Cite articles." });
+
+    expect(api.createMemory).toHaveBeenCalledWith({
+      content: "Style Cite articles.",
+      kind: "fact",
+    });
+  });
+
+  it("edits with PATCH, sending only what changed", async () => {
+    await httpMemoryRepository.update("mem_1", { kind: "profile" });
+    await httpMemoryRepository.update("mem_1", { title: "", content: "New text" });
+
+    expect(api.updateMemory.mock.calls).toEqual([
+      ["mem_1", { kind: "profile" }],
+      ["mem_1", { content: "New text" }],
+    ]);
+  });
+
+  it("clears all memory with one DELETE and leaves the setting alone", async () => {
+    await httpMemoryRepository.clearAll();
+
+    expect(api.deleteAllMemories).toHaveBeenCalledTimes(1);
+    expect(api.updateMemorySettings).not.toHaveBeenCalled();
   });
 });

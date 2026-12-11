@@ -132,7 +132,7 @@ test.beforeEach(async ({ page }) => {
         route,
         {
           id: "mem_new",
-          kind: "note",
+          kind: "fact",
           content: "Remember to cite Article 14",
           status: "active",
           confidence: 1,

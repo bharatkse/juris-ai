@@ -101,7 +101,7 @@ export function createLocalMemoryRepository(userId: string): MemoryRepository {
         id: globalThis.crypto.randomUUID(),
         title: titleFromContent(draft.content, draft.title),
         content: draft.content,
-        kind: draft.kind ?? "note",
+        kind: draft.kind ?? "fact",
         status: "active",
         source: "manual",
         source_conversation_id: null,

@@ -151,5 +151,8 @@ export type ConversationApprovalCache = Record<string, ApprovalMetadata>;
 
 export type MemorySettings = Schemas["MemorySettingsResponse"];
 export type MemoryItem = Schemas["MemoryItemResponse"];
+export type MemoryKind = Schemas["UserMemoryKindEnum"];
+export type CreateMemoryBody = Schemas["CreateMemoryRequest"];
+export type UpdateMemoryBody = Schemas["UpdateMemoryRequest"];
 
 export type HealthStatus = Schemas["HealthResponse"];

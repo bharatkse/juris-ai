@@ -1,14 +1,23 @@
-# Memory API gaps
+# Memory API
 
-Shipped today: `GET/PUT /memory/settings`, `GET /memory/items`, `GET /memory/items/{id}`, `DELETE /memory/items/{id}`.
+Shipped: `GET/PUT /memory/settings`, `GET /memory/items`,
+`GET /memory/items/{id}`, `DELETE /memory/items/{id}`, and since JA-118
+`POST /memory/items`, `PATCH /memory/items/{id}` and `DELETE /memory/items`
+(clear all, leaving the setting on). Contract:
+[`services/backend/docs/api.md`](../../../../services/backend/docs/api.md#memory).
 
-The web UI also needs create/update for the master-detail editor:
+How the web client uses them (`src/features/memory/adapters/http.ts`):
 
-| Method | Path | Request | Response |
-|---|---|---|---|
-| POST | `/memory/items` | `{ content: string, kind?: string }` | `MemoryItem` |
-| PATCH | `/memory/items/{id}` | `{ content?: string, kind?: string }` | `MemoryItem` |
-
-Turning memory off already deletes all items. A dedicated `DELETE /memory/items` (clear all while leaving consent on) would avoid the off/on round-trip the HTTP adapter uses today.
-
-Until POST/PATCH exist, set `NEXT_PUBLIC_FEATURE_MEMORY_BACKEND=local` for a full editor, or keep `http` and accept 404 on add/edit.
+- **One field.** The server stores one line per memory (whitespace collapsed,
+  at most 300 characters), so in `http` mode the editor has a single text
+  field with a character count, not title + body. Device (`local`) memory
+  keeps title + body.
+- **Kind.** The editor offers `fact` (the default), `preference` and
+  `profile`, the server's `UserMemoryKindEnum`. There is no `note`.
+- **Create** treats `201` (new) and `200` (you already had this text) as
+  success.
+- **Clear all** is one `DELETE /memory/items`; it no longer turns memory off
+  and on again.
+- **Errors.** `409 MEMORY_DISABLED` (memory turned off, e.g. in another tab)
+  shows "Memory is off" with a link to the memory settings. Other `409`s and
+  every `422` show the server's message in the form, which stays open.

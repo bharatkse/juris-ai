@@ -15,10 +15,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from adapters.persistence.sqlalchemy.models.user_memory import UserMemory
 from application.services import user_memory as user_memory_module
+from application.services.memory_content_guard import GuardVerdict
 from application.services.user_memory import (
     UserMemoryService,
     expiry_from,
@@ -40,8 +41,12 @@ from core.enums import (
 )
 from core.exceptions.database import DatabaseError
 from core.exceptions.httpx import NotFoundError, UserNotFoundError
+from core.exceptions.rag import RagDisabledError
 from core.exceptions.user_memory import (
     InvalidUserMemoryContentError,
+    MemoryContentRejectedError,
+    MemoryDisabledError,
+    MemoryDuplicateError,
     UserMemoryLimitExceededError,
 )
 
@@ -802,3 +807,271 @@ async def test_no_operation_ever_puts_memory_text_into_the_audit_log(
         assert set(audit) <= _ALLOWED_AUDIT_KEYS
         assert CANARY not in repr(audit)
         assert "acme" not in repr(audit).lower()
+
+
+# ----------------------------------------------------------------------
+# Self-service writes (create_memory, edit_memory, delete_all)
+# ----------------------------------------------------------------------
+
+
+class _Guard:
+    """Stand-in MemoryContentGuard with a fixed verdict."""
+
+    def __init__(self, *, allowed: bool = True, reasons: tuple[str, ...] = ()) -> None:
+        self.verdict = GuardVerdict(allowed=allowed, reasons=reasons)
+        self.checked: list[str] = []
+
+    async def check(self, content: str) -> GuardVerdict:
+        self.checked.append(content)
+        return self.verdict
+
+
+def _with_guard(service: UserMemoryService, guard: _Guard | None) -> UserMemoryService:
+    service._content_guard = guard  # type: ignore[assignment]
+    return service
+
+
+async def test_create_memory_screens_normalized_content_and_reports_a_new_row(
+    service: UserMemoryService,
+    repository: MagicMock,
+    session: MagicMock,
+    compliance_log: MagicMock,
+) -> None:
+    guard = _Guard()
+    _with_guard(service, guard)
+
+    memory, created = await service.create_memory(
+        user_id=USER,
+        content="  prefers   short answers ",
+        kind=UserMemoryKindEnum.FACT,
+    )
+
+    assert created is True
+    assert memory.content == "prefers short answers"
+    assert guard.checked == ["prefers short answers"]
+    assert repository.add.await_args.kwargs["kind"] is UserMemoryKindEnum.FACT
+    session.commit.assert_awaited_once()
+    # A user's own write is audited as the user's, not the agent's.
+    assert compliance_log.record_memory_operation.await_args.kwargs["actor_type"] is (
+        ActorTypeEnum.USER
+    )
+
+
+async def test_create_memory_returns_the_existing_row_for_text_the_user_already_has(
+    service: UserMemoryService,
+    repository: MagicMock,
+) -> None:
+    _with_guard(service, _Guard())
+    existing = _memory("umem_old", content="prefers short answers")
+    repository.find_active_by_hash = AsyncMock(return_value=existing)
+
+    memory, created = await service.create_memory(
+        user_id=USER,
+        content="Prefers short answers",
+        kind=UserMemoryKindEnum.FACT,
+    )
+
+    assert created is False
+    assert memory is existing
+    repository.add.assert_not_awaited()
+
+
+async def test_create_memory_with_memory_off_is_refused_before_any_write(
+    service: UserMemoryService,
+    repository: MagicMock,
+    user: SimpleNamespace,
+) -> None:
+    guard = _Guard()
+    _with_guard(service, guard)
+    user.memory_enabled = False
+
+    with pytest.raises(MemoryDisabledError):
+        await service.create_memory(user_id=USER, content="x", kind=UserMemoryKindEnum.FACT)
+
+    assert guard.checked == []
+    repository.add.assert_not_awaited()
+
+
+async def test_create_memory_with_rag_off_is_refused(
+    service: UserMemoryService,
+) -> None:
+    _with_guard(service, _Guard())
+    service._rag_available = lambda: False
+
+    with pytest.raises(RagDisabledError):
+        await service.create_memory(user_id=USER, content="x", kind=UserMemoryKindEnum.FACT)
+
+
+async def test_create_memory_rejected_by_the_guard_carries_only_category_labels(
+    service: UserMemoryService,
+    repository: MagicMock,
+) -> None:
+    _with_guard(service, _Guard(allowed=False, reasons=("pan",)))
+
+    with pytest.raises(MemoryContentRejectedError) as raised:
+        await service.create_memory(
+            user_id=USER,
+            content="my PAN is ABCDE1234F",
+            kind=UserMemoryKindEnum.FACT,
+        )
+
+    assert raised.value.status_code == 422
+    assert raised.value.details == {"reasons": ["pan"]}
+    assert "ABCDE1234F" not in raised.value.message
+    repository.add.assert_not_awaited()
+
+
+async def test_create_memory_without_a_guard_fails_closed(
+    service: UserMemoryService,
+    repository: MagicMock,
+) -> None:
+    _with_guard(service, None)
+
+    with pytest.raises(MemoryContentRejectedError):
+        await service.create_memory(
+            user_id=USER,
+            content="prefers short answers",
+            kind=UserMemoryKindEnum.FACT,
+        )
+
+    repository.add.assert_not_awaited()
+
+
+async def test_create_memory_checks_length_before_the_guard(
+    service: UserMemoryService,
+) -> None:
+    guard = _Guard()
+    _with_guard(service, guard)
+
+    with pytest.raises(InvalidUserMemoryContentError) as raised:
+        await service.create_memory(
+            user_id=USER,
+            content="x" * (USER_MEMORY_MAX_CONTENT_CHARS + 1),
+            kind=UserMemoryKindEnum.FACT,
+        )
+
+    assert raised.value.status_code == 422
+    assert guard.checked == []
+
+
+async def test_edit_memory_keeps_what_is_not_given_and_the_source(
+    service: UserMemoryService,
+    repository: MagicMock,
+    session: MagicMock,
+) -> None:
+    guard = _Guard()
+    _with_guard(service, guard)
+    stored = _memory("umem_1", kind=UserMemoryKindEnum.PROFILE, content="works on tax law")
+    stored.source_conversation_id = CONVERSATION
+    repository.get = AsyncMock(return_value=stored)
+    repository.update_content = AsyncMock(return_value=stored)
+
+    await service.edit_memory(user_id=USER, memory_id="umem_1", kind=UserMemoryKindEnum.FACT)
+
+    kwargs = repository.update_content.await_args.kwargs
+    assert kwargs["kind"] is UserMemoryKindEnum.FACT
+    assert kwargs["content"] == "works on tax law"
+    assert kwargs["source_conversation_id"] == CONVERSATION
+    # Text that didn't change isn't screened again.
+    assert guard.checked == []
+    session.commit.assert_awaited_once()
+
+
+async def test_edit_memory_screens_new_text(
+    service: UserMemoryService,
+    repository: MagicMock,
+) -> None:
+    _with_guard(service, _Guard(allowed=False, reasons=("named_entity:PERSON",)))
+    repository.get = AsyncMock(return_value=_memory("umem_1"))
+
+    with pytest.raises(MemoryContentRejectedError):
+        await service.edit_memory(user_id=USER, memory_id="umem_1", content="meets Ravi")
+
+    repository.update_content.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        None,
+        _memory("umem_1", status=UserMemoryStatusEnum.SUPERSEDED),
+        _memory("umem_1", expires_at=datetime.now(UTC) - timedelta(days=1)),
+    ],
+    ids=["missing-or-another-users", "superseded", "expired"],
+)
+async def test_edit_memory_of_a_row_the_user_cannot_see_is_not_found(
+    service: UserMemoryService,
+    repository: MagicMock,
+    stored: UserMemory | None,
+) -> None:
+    _with_guard(service, _Guard())
+    repository.get = AsyncMock(return_value=stored)
+
+    with pytest.raises(NotFoundError):
+        await service.edit_memory(user_id=USER, memory_id="umem_1", content="x")
+
+    repository.update_content.assert_not_awaited()
+
+
+async def test_edit_memory_with_memory_off_is_refused(
+    service: UserMemoryService,
+    repository: MagicMock,
+    user: SimpleNamespace,
+) -> None:
+    _with_guard(service, _Guard())
+    user.memory_enabled = False
+
+    with pytest.raises(MemoryDisabledError):
+        await service.edit_memory(user_id=USER, memory_id="umem_1", content="x")
+
+    repository.get.assert_not_awaited()
+
+
+async def test_edit_memory_onto_another_memorys_text_is_a_duplicate_conflict(
+    service: UserMemoryService,
+    repository: MagicMock,
+    session: MagicMock,
+) -> None:
+    _with_guard(service, _Guard())
+    repository.get = AsyncMock(return_value=_memory("umem_1"))
+    repository.update_content = AsyncMock(
+        side_effect=IntegrityError("UPDATE", {}, Exception("duplicate key"))
+    )
+
+    with pytest.raises(MemoryDuplicateError):
+        await service.edit_memory(user_id=USER, memory_id="umem_1", content="other text")
+
+    session.rollback.assert_awaited_once()
+    session.commit.assert_not_awaited()
+
+
+async def test_delete_all_with_memory_off_still_deletes_and_leaves_consent_alone(
+    service: UserMemoryService,
+    repository: MagicMock,
+    session: MagicMock,
+    user: SimpleNamespace,
+    user_repository: MagicMock,
+) -> None:
+    user.memory_enabled = False
+
+    deleted = await service.delete_all(user_id=USER)
+
+    assert deleted == 3
+    repository.delete_all.assert_awaited_once_with(user_id=USER)
+    session.commit.assert_awaited_once()
+    assert user.memory_enabled is False
+    assert user.memory_consent_updated_at is None
+    user_repository.get.assert_not_awaited()
+
+
+async def test_delete_memory_with_memory_off_still_deletes(
+    service: UserMemoryService,
+    repository: MagicMock,
+    user: SimpleNamespace,
+) -> None:
+    user.memory_enabled = False
+    repository.get = AsyncMock(return_value=_memory("umem_1"))
+
+    await service.delete_memory(user_id=USER, memory_id="umem_1")
+
+    repository.delete.assert_awaited_once_with(user_id=USER, memory_id="umem_1")

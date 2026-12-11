@@ -320,8 +320,22 @@ export interface paths {
          */
         get: operations["list_memories"];
         put?: never;
-        post?: never;
-        delete?: never;
+        /**
+         * Save a memory
+         * @description Save a memory the authenticated user wrote. 201 when it is new; 200
+         *     with the existing memory when the user already had the same text.
+         *
+         *     Needs memory on (409 `MEMORY_DISABLED`). Content goes through the same
+         *     length check and PII guard as memories the assistant saves (422).
+         */
+        post: operations["create_memory"];
+        /**
+         * Delete all saved memories
+         * @description Permanently delete every memory the authenticated user has, in one
+         *     transaction. The memory setting is left as it is. Works with memory
+         *     off too.
+         */
+        delete: operations["delete_all_memories"];
         options?: never;
         head?: never;
         patch?: never;
@@ -345,11 +359,22 @@ export interface paths {
         /**
          * Delete a saved memory
          * @description Permanently delete one of the authenticated user's saved memories.
+         *     Works with memory off too.
          */
         delete: operations["delete_memory"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Edit a saved memory
+         * @description Change the text and/or kind of one of the authenticated user's saved
+         *     memories. Another user's id, an expired memory and a replaced memory
+         *     are all simply "not found".
+         *
+         *     Needs memory on (409 `MEMORY_DISABLED`). New text goes through the
+         *     same checks as a new memory (422); text matching another of your
+         *     memories is 409 `MEMORY_DUPLICATE`.
+         */
+        patch: operations["update_memory"];
         trace?: never;
     };
     "/approvals/{approval_id}": {
@@ -1120,6 +1145,22 @@ export interface components {
             title?: string | null;
         };
         /**
+         * CreateMemoryRequest
+         * @description Request payload for saving a memory the user wrote.
+         */
+        CreateMemoryRequest: {
+            /**
+             * Content
+             * @description One short, durable fact. Whitespace is collapsed before it is checked and stored; at most 300 characters after that. Identifiers, contact details and person or organization names are rejected (422 MEMORY_CONTENT_REJECTED).
+             */
+            content: string;
+            /**
+             * @description What sort of fact this is. Defaults to fact.
+             * @default fact
+             */
+            kind: components["schemas"]["UserMemoryKindEnum"];
+        };
+        /**
          * ErrorDetailModel
          * @description Standard API error.
          */
@@ -1510,6 +1551,20 @@ export interface components {
              * @description True: stop saving anything said in this conversation to long-term memory from now on. False: allow it again (subject to the account-level memory setting). This is forward-only -- it does NOT delete facts already saved from earlier messages; delete those from the memory list or turn memory off to delete everything.
              */
             memory_disabled: boolean;
+        };
+        /**
+         * UpdateMemoryRequest
+         * @description Request payload for editing a memory. At least one field is required;
+         *     a field left out keeps its current value.
+         */
+        UpdateMemoryRequest: {
+            /**
+             * Content
+             * @description One short, durable fact. Whitespace is collapsed before it is checked and stored; at most 300 characters after that. Identifiers, contact details and person or organization names are rejected (422 MEMORY_CONTENT_REJECTED).
+             */
+            content?: string | null;
+            /** @description What sort of fact this is. */
+            kind?: components["schemas"]["UserMemoryKindEnum"] | null;
         };
         /**
          * UpdateMemorySettingsRequest
@@ -2213,6 +2268,66 @@ export interface operations {
             };
         };
     };
+    create_memory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMemoryRequest"];
+            };
+        };
+        responses: {
+            /** @description You already had this memory: it was refreshed, not duplicated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_MemoryItemResponse_"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_MemoryItemResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_all_memories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_memory: {
         parameters: {
             query?: never;
@@ -2261,6 +2376,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_memory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMemoryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_MemoryItemResponse_"];
+                };
             };
             /** @description Validation Error */
             422: {

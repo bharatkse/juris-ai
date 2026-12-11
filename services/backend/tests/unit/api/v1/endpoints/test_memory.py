@@ -15,16 +15,25 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import Response, status
+from pydantic import ValidationError
 
-from api.schemas.memory import UpdateMemorySettingsRequest
+from api.schemas.memory import (
+    CreateMemoryRequest,
+    UpdateMemoryRequest,
+    UpdateMemorySettingsRequest,
+)
 from api.utilities.api_response import ApiResponse
 from api.v1.endpoints.memory import (
+    create_memory,
+    delete_all_memories,
     delete_memory,
     get_memory,
     get_memory_settings,
     list_memories,
+    update_memory,
     update_memory_settings,
 )
+from core.enums import UserMemoryKindEnum
 from core.exceptions.httpx import NotFoundError
 from main import app
 
@@ -193,3 +202,83 @@ def test_consent_off_is_documented_as_permanent_deletion() -> None:
 
     assert "permanently deletes" in text
     assert "cannot be undone" in text
+
+
+async def test_create_returns_201_for_a_new_memory() -> None:
+    service = MagicMock()
+    service.create_memory = AsyncMock(return_value=(_memory_row(), True))
+
+    response = await create_memory(
+        request=CreateMemoryRequest(content="prefers concise answers"),
+        current_user=_current_user(enabled=True),
+        service=service,
+    )
+
+    service.create_memory.assert_awaited_once_with(
+        user_id="user_a",
+        content="prefers concise answers",
+        kind=UserMemoryKindEnum.FACT,
+    )
+    assert response.status_code == status.HTTP_201_CREATED
+    assert _body(response)["data"]["id"] == MEMORY_ID
+
+
+async def test_create_returns_200_when_the_user_already_had_the_memory() -> None:
+    service = MagicMock()
+    service.create_memory = AsyncMock(return_value=(_memory_row(), False))
+
+    response = await create_memory(
+        request=CreateMemoryRequest(content="prefers concise answers", kind="preference"),
+        current_user=_current_user(enabled=True),
+        service=service,
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert _body(response)["data"]["id"] == MEMORY_ID
+
+
+def test_create_request_rejects_an_unknown_kind() -> None:
+    with pytest.raises(ValidationError):
+        CreateMemoryRequest(content="x", kind="note")
+
+
+def test_update_request_needs_content_or_kind() -> None:
+    with pytest.raises(ValidationError):
+        UpdateMemoryRequest()
+
+    assert UpdateMemoryRequest(kind="profile").content is None
+
+
+async def test_update_passes_only_what_was_given() -> None:
+    service = MagicMock()
+    service.edit_memory = AsyncMock(return_value=_memory_row())
+
+    response = await update_memory(
+        memory_id=MEMORY_ID,
+        request=UpdateMemoryRequest(content="prefers short answers"),
+        current_user=_current_user(enabled=True),
+        service=service,
+    )
+
+    service.edit_memory.assert_awaited_once_with(
+        user_id="user_a",
+        memory_id=MEMORY_ID,
+        content="prefers short answers",
+        kind=None,
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+
+async def test_delete_all_returns_an_empty_204() -> None:
+    service = MagicMock()
+    service.delete_all = AsyncMock(return_value=3)
+
+    response = await delete_all_memories(
+        current_user=_current_user(),
+        service=service,
+    )
+
+    service.delete_all.assert_awaited_once_with(user_id="user_a")
+    assert isinstance(response, Response)
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert response.body == b""

@@ -68,10 +68,31 @@ def rag_enabled() -> bool:
     return current_runtime_config().rag_enabled
 
 
+def create_memory_content_guard(
+    *,
+    settings: Settings,
+) -> MemoryContentGuard:
+    """
+    Build the process-wide memory content guard.
+
+    Called once from main.py's lifespan: the same instance screens what
+    extraction proposes and what a user types in (``POST``/``PATCH
+    /memory/items``, read from ``app.state``), so Presidio's spaCy model is
+    loaded at most once, on first use.
+    """
+
+    return MemoryContentGuard(
+        pii_detector=LazyPresidioPIIDetector(
+            spacy_model=settings.guardrails.GUARDRAIL_SPACY_MODEL,
+        ),
+    )
+
+
 def create_memory_extraction_scheduler(
     *,
     settings: Settings,
     clients: ClientContainer,
+    guard: MemoryContentGuard | None = None,
 ) -> MemoryExtractionScheduler:
     """
     Build the process-wide scheduler for user-memory extraction.
@@ -80,7 +101,8 @@ def create_memory_extraction_scheduler(
     never constructed per request: it owns the set of in-flight
     background runs (at most one per conversation), which only means
     something if there is exactly one of it. Shares the orchestrator's
-    embedding provider and LLM resolver rather than loading its own.
+    embedding provider and LLM resolver rather than loading its own, and
+    the API's content guard when given one.
     """
 
     return MemoryExtractionScheduler(
@@ -89,10 +111,6 @@ def create_memory_extraction_scheduler(
             embedding_provider=clients.embedding_provider,
             llm_client_factory=clients.llm_resolver.get,
             rag_available=rag_enabled,
-            guard=MemoryContentGuard(
-                pii_detector=LazyPresidioPIIDetector(
-                    spacy_model=settings.guardrails.GUARDRAIL_SPACY_MODEL,
-                ),
-            ),
+            guard=guard or create_memory_content_guard(settings=settings),
         ),
     )

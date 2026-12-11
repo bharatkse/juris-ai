@@ -38,7 +38,10 @@ from wiring.factories.clients import (
     warm_up_token_counter,
 )
 from wiring.factories.roles import seed_default_roles
-from wiring.factories.user_memory import create_memory_extraction_scheduler
+from wiring.factories.user_memory import (
+    create_memory_content_guard,
+    create_memory_extraction_scheduler,
+)
 from wiring.runtime_settings import RuntimeSettingsService, listen_dsn_for
 
 logger = get_logger(__name__)
@@ -295,9 +298,15 @@ async def lifespan(
             # Built once, here, and read from app.state by the chat and
             # HITL-resume dependencies -- never per request (it owns the
             # set of in-flight background runs).
+            # One content guard for extraction and the memory routes.
+            memory_content_guard = create_memory_content_guard(settings=settings)
+
+            app.state.memory_content_guard = memory_content_guard
+
             memory_extraction_scheduler = create_memory_extraction_scheduler(
                 settings=settings,
                 clients=clients,
+                guard=memory_content_guard,
             )
 
             app.state.memory_extraction_scheduler = memory_extraction_scheduler
