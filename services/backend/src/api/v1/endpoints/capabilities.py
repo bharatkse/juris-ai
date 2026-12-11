@@ -16,6 +16,7 @@ from api.dependencies.system_settings import get_capabilities_service
 from api.schemas.system_settings import CapabilitiesResponse
 from api.utilities.api_response import ApiResponse
 from application.services.capabilities import CapabilitiesService
+from core.models.response import ApiResponseModel
 
 router = APIRouter(
     prefix="/capabilities",
@@ -23,7 +24,11 @@ router = APIRouter(
 )
 
 
-@router.get("", summary="Deployment capabilities for the current user")
+@router.get(
+    "",
+    response_model=ApiResponseModel[CapabilitiesResponse],
+    summary="Deployment capabilities for the current user",
+)
 async def get_capabilities(
     current_user: User = Depends(get_current_user),
     service: CapabilitiesService = Depends(get_capabilities_service),

@@ -17,7 +17,7 @@ from agentic.orchestration.schemas.response import (
     Usage,
 )
 from api.schemas.message import MessageResponse
-from core.enums import MessageRoleEnum
+from core.enums import ApprovalStatusEnum, MessageRoleEnum
 from core.types import ConversationId, MessageId
 
 
@@ -172,7 +172,14 @@ class ChatStreamResponse(BaseModel):
 # these, by event name: `message`, `correction`, `complete`, `error` (the
 # error envelope's `error` object). Documented in OpenAPI through
 # ChatStreamEvent; the endpoint serializes through ChatStreamResponse.
+#
+# ChatStreamResponse dumps every field, defaults included, so in the
+# published (serialization) schema a defaulted field is required: it is
+# always on the wire. Not for ChatStreamMessageMetadata, whose producers
+# send phase/mode only when they apply.
 # ---------------------------------------------------------------------------
+
+_ALWAYS_SENT = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
 class ChatStreamMessageMetadata(BaseModel):
@@ -193,13 +200,15 @@ class ChatStreamMessageMetadata(BaseModel):
 class ChatStreamMessageEvent(BaseModel):
     """`message` event."""
 
+    model_config = _ALWAYS_SENT
+
     content: str
     is_final: Literal[False] = False
     metadata: ChatStreamMessageMetadata
 
 
 class ChatStreamCorrectionMetadata(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", json_schema_serialization_defaults_required=True)
 
     status: Literal["corrected"] = "corrected"
     mode: Literal["snapshot"] = "snapshot"
@@ -214,20 +223,33 @@ class ChatStreamCorrectionEvent(BaseModel):
     new answer is generated).
     """
 
+    model_config = _ALWAYS_SENT
+
     content: str
     is_final: Literal[False] = False
     metadata: ChatStreamCorrectionMetadata
 
 
+class ChatStreamApproval(BaseModel):
+    """
+    The orchestrator's approval (agentic ApprovalResponse) as the
+    `complete` event sends it, when the turn paused for one.
+    """
+
+    approval_id: str
+    status: ApprovalStatusEnum
+    expires_at: datetime
+
+
 class ChatStreamCompleteMetadata(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", json_schema_serialization_defaults_required=True)
 
     status: Literal["complete"] = "complete"
     citations: list[Citation] = Field(default_factory=list)
     sources: list[Source] = Field(default_factory=list)
     usage: Usage
     response_metadata: ResponseMetadata
-    approval: dict[str, Any] | None = None
+    approval: ChatStreamApproval | None = None
     conversation_id: ConversationId
     user_message_id: MessageId
     assistant_message_id: MessageId
@@ -247,6 +269,8 @@ class ChatStreamCompleteEvent(BaseModel):
     ``content`` is empty when the answer was streamed (slices, or a draft
     plus any correction), else the whole text (a refusal or fallback).
     """
+
+    model_config = _ALWAYS_SENT
 
     content: str
     is_final: Literal[True] = True

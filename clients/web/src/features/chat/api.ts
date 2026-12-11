@@ -1,9 +1,6 @@
 import { apiFetch } from "@/lib/api/client";
-import {
-  normalizeMessage,
-  type MessageResponse,
-} from "@/features/conversations/api";
-import type { ChatResponse } from "@/types/api";
+import { normalizeMessage } from "@/features/conversations/api";
+import type { ChatResponse, ChatResponseBody } from "@/types/api";
 
 export interface SendChatInput {
   conversationId: string;
@@ -23,13 +20,6 @@ export function buildChatFormData(input: SendChatInput): FormData {
   return form;
 }
 
-/** POST /chat's body as sent; deprecated fields are left unread. */
-interface ChatResponseBody {
-  conversation_id: ChatResponse["conversation_id"];
-  response: ChatResponse["response"];
-  user_message: MessageResponse;
-  assistant_message: MessageResponse;
-}
 
 export async function sendChat(input: SendChatInput): Promise<ChatResponse> {
   const body = await apiFetch<ChatResponseBody>("/api/backend/chat", {

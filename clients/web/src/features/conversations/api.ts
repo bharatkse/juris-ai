@@ -1,12 +1,10 @@
 import { apiFetch, jsonRequest } from "@/lib/api/client";
 import type {
-  Citation,
   Conversation,
   Message,
   MessageMetadata,
-  MessageStatus,
+  MessageResponse,
   Paginated,
-  Source,
 } from "@/types/api";
 
 const CONVERSATIONS_ENDPOINT = "/api/backend/conversations";
@@ -19,27 +17,12 @@ export function buildConversationListUrl(offset = 0, limit = 20): string {
   return `${CONVERSATIONS_ENDPOINT}?${params.toString()}`;
 }
 
-/** A message as the API returns it; null fields are omitted. */
-export interface MessageResponse {
-  id: string;
-  conversation_id: string;
-  parent_message_id?: string | null;
-  role: Message["role"];
-  status: MessageStatus;
-  error_code?: string | null;
-  content: string;
-  metadata?: MessageMetadata;
-  citations?: Citation[];
-  sources?: Source[];
-  created_at: string;
-}
-
 export function normalizeMessage(response: MessageResponse): Message {
-  const metadata: MessageMetadata = { ...(response.metadata ?? {}) };
-  if (response.citations?.length) {
+  const metadata: MessageMetadata = { ...response.metadata };
+  if (response.citations.length) {
     metadata.citations = response.citations;
   }
-  if (response.sources?.length) {
+  if (response.sources.length) {
     metadata.sources = response.sources;
   }
 

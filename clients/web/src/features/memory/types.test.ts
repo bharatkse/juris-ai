@@ -5,8 +5,9 @@ import {
   memoryText,
   splitMemoryContent,
 } from "@/features/memory/types";
+import type { MemoryItem } from "@/types/api";
 
-const item = {
+const item: Omit<MemoryItem, "content"> = {
   id: "mem_1",
   kind: "preference",
   status: "active",

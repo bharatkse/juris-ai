@@ -102,7 +102,7 @@ export function PermissionsPage() {
   return (
     <SettingsSection level={1}
       title="Permissions"
-      description="Role assignments stay on the server. There is no capabilities API yet."
+      description="Role assignments stay on the server. The app reads what your role allows, but cannot change it."
     >
       <p className="py-6 text-body text-muted-foreground">
         You can view this page because the permissions flag is on. Managing

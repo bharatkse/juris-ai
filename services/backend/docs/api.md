@@ -13,6 +13,20 @@
 [`POST /auth/login`](#authentication). A missing, invalid or expired
 token returns `401`; an inactive account returns `403`.
 
+**Responses and OpenAPI:** every route publishes its response schema. A
+JSON response is the envelope `{success, data, error, metadata, message}`
+with `data` typed per route; `POST /auth/login` returns its tokens
+unwrapped, and a `204` carries no body. Fields whose value is `null` are
+left out of JSON responses, so the schema marks nullable fields as not
+required (`/chat/stream` events keep their `null`s). Deprecated fields are
+marked `deprecated`. `operationId` is the route function's name.
+
+`make openapi-dump` writes the spec, built in process with no server or
+database, to `clients/web/openapi/openapi.json`, with paths relative to
+`/api/v1`. The web client's types are generated from it
+(`make web-api-types`), and `make web-ci` fails when either file is out of
+date.
+
 ---
 
 ### Root
@@ -160,7 +174,7 @@ conversations.
 |  `GET`   | `/conversations`                          | List the caller's conversations (paginated)                    |
 |  `GET`   | `/conversations/{conversation_id}`        | Retrieve a conversation                                        |
 |  `GET`   | `/conversations/{conversation_id}/messages` | List the conversation's stored messages, oldest first (paginated) |
-| `DELETE` | `/conversations/{conversation_id}`        | Archive a conversation (`204`)                                  |
+| `DELETE` | `/conversations/{conversation_id}`        | Archive a conversation (`204`, no body)                         |
 |  `PUT`   | `/conversations/{conversation_id}/memory` | Turn "don't remember this" on or off for this conversation (see [Memory](#memory)) |
 
 #### Conversation ID Format
@@ -890,7 +904,7 @@ facts already saved from earlier messages in it.
 | :----: | ------------------------------ |
 | `200`  | Request completed successfully |
 | `201`  | Resource created successfully  |
-| `204`  | Resource archived successfully |
+| `204`  | Resource archived or deleted; no body |
 | `400`  | Invalid request                |
 | `401`  | Missing, invalid or expired bearer token (every endpoint that requires one) |
 | `403`  | Authenticated but not permitted (inactive account, or deciding another user's approval) |

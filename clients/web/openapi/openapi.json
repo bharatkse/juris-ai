@@ -1,28 +1,26 @@
 {
-  "openapi": "3.0.3",
+  "openapi": "3.1.0",
   "info": {
     "title": "Juris AI",
-    "version": "1.0.0",
-    "description": "Snapshot of FastAPI /api/v1 for the web client. Regenerate from a running API when the backend OpenAPI dump is available; until then this file is the checked-in contract."
+    "description": "\n## Juris-AI\n\nJuris-AI is an AI-powered legal assistant API supporting:\n\n- User authentication and authorization\n- Conversation management\n- AI-powered chat\n- Document management\n- Agent orchestration\n- Human-in-the-loop approval workflows\n- Agent action authorization and execution\n- Long-term user memory (opt-in, cross-conversation preference/profile facts)\n\n### Authentication\n\nProtected endpoints use JWT Bearer authentication.\n\nAuthenticate using:\n\n`POST /api/v1/auth/login`\n\nThen click **Authorize** in Swagger UI and provide the issued\nBearer token.\n\n### API Version\n\nCurrent API version: `v1`\n",
+    "version": "v1"
   },
-  "servers": [
-    {
-      "url": "/api/v1"
-    }
-  ],
   "paths": {
     "/health": {
       "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Health check endpoint",
+        "description": "Return the application health status.",
         "operationId": "health",
-        "tags": ["Health"],
-        "security": [],
         "responses": {
           "200": {
-            "description": "Healthy",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HealthEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_HealthResponse_"
                 }
               }
             }
@@ -32,26 +30,39 @@
     },
     "/auth/login": {
       "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Authenticate user",
+        "description": "Authenticate a user using email and password and issue a JWT access token.",
         "operationId": "login",
-        "tags": ["Auth"],
-        "security": [],
         "requestBody": {
-          "required": true,
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
-                "$ref": "#/components/schemas/LoginForm"
+                "$ref": "#/components/schemas/Body_login"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
-            "description": "Tokens (unwrapped)",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenPayload"
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -61,46 +72,93 @@
     },
     "/auth/logout": {
       "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Logout",
+        "description": "Log out the current client.\n\nRevokes the refresh token in the body, if one is given and belongs to\nthe caller, so it can't be exchanged again. The access token is\nstateless and stays valid until it expires; the client discards it.",
         "operationId": "logout",
-        "tags": ["Auth"],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LogoutRequest"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LogoutRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Logged out"
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_LogoutResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/auth/access-token": {
       "post": {
-        "operationId": "refreshAccessToken",
-        "tags": ["Auth"],
-        "security": [],
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Access Token",
+        "description": "Exchange a refresh token for a new access + refresh token pair.\n\nThe presented refresh token is rotated: it can't be used again, except\nwithin a short grace window that returns the same new pair. Presenting\nit later revokes every token from that login.",
+        "operationId": "access_token",
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RefreshRequest"
+                "$ref": "#/components/schemas/RefreshTokenRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
-            "description": "Tokens",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenPayload"
+                  "$ref": "#/components/schemas/ApiResponseModel_LoginResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -110,26 +168,39 @@
     },
     "/users": {
       "post": {
-        "operationId": "registerUser",
-        "tags": ["Users"],
-        "security": [],
+        "tags": [
+          "Users"
+        ],
+        "summary": "Register a new user",
+        "description": "Registering  a new user.",
+        "operationId": "user_registration",
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RegisterNewUserRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "201": {
-            "description": "Created",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_UserResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -139,25 +210,47 @@
     },
     "/users/{user_id}": {
       "get": {
-        "operationId": "getUser",
-        "tags": ["Users"],
+        "tags": [
+          "Users"
+        ],
+        "summary": "Retrieve a user details",
+        "description": "Retrieve a user details.",
+        "operationId": "get_user_details",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "user_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^user_[0-9a-f]{32}$",
+              "description": "user identifier.",
+              "title": "User Id"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "User",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_UserResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -165,19 +258,32 @@
         }
       },
       "patch": {
-        "operationId": "updateUser",
-        "tags": ["Users"],
+        "tags": [
+          "Users"
+        ],
+        "summary": "Update a user profile",
+        "description": "Update a user profile.",
+        "operationId": "update_user_profile",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "user_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^user_[0-9a-f]{32}$",
+              "description": "user identifier.",
+              "title": "User Id"
             }
           }
         ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -188,11 +294,21 @@
         },
         "responses": {
           "200": {
-            "description": "User",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_UserResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -201,44 +317,20 @@
       }
     },
     "/conversations": {
-      "get": {
-        "operationId": "listConversations",
-        "tags": ["Conversations"],
-        "parameters": [
+      "post": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Create a new conversation",
+        "description": "Create a new conversation.",
+        "operationId": "create_conversation",
+        "security": [
           {
-            "name": "offset",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "default": 0
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "default": 20
-            }
+            "OAuth2PasswordBearer": []
           }
         ],
-        "responses": {
-          "200": {
-            "description": "Page",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConversationListEnvelope"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "createConversation",
-        "tags": ["Conversations"],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -249,11 +341,81 @@
         },
         "responses": {
           "201": {
-            "description": "Created",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConversationEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_ConversationResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "List conversations",
+        "description": "Retrieve paginated conversations for the authenticated user.",
+        "operationId": "list_conversations",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_ConversationListResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -263,25 +425,47 @@
     },
     "/conversations/{conversation_id}": {
       "get": {
-        "operationId": "getConversation",
-        "tags": ["Conversations"],
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Retrieve a conversation",
+        "description": "Retrieve a conversation.",
+        "operationId": "get_conversation",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "conversation_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^conv_[0-9a-f]{32}$",
+              "description": "conv identifier.",
+              "title": "Conversation Id"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Conversation",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConversationEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_ConversationResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -289,62 +473,113 @@
         }
       },
       "delete": {
-        "operationId": "archiveConversation",
-        "tags": ["Conversations"],
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Archive a conversation",
+        "description": "Archive a conversation.",
+        "operationId": "archive_conversation",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "conversation_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^conv_[0-9a-f]{32}$",
+              "description": "conv identifier.",
+              "title": "Conversation Id"
             }
           }
         ],
         "responses": {
           "204": {
-            "description": "Archived"
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
     },
     "/conversations/{conversation_id}/messages": {
       "get": {
-        "operationId": "listConversationMessages",
-        "tags": ["Conversations"],
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "List a conversation's messages",
+        "description": "The messages stored in a conversation, oldest first, including an\nanswer saved after an approval was decided.",
+        "operationId": "list_conversation_messages",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "conversation_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^conv_[0-9a-f]{32}$",
+              "description": "conv identifier.",
+              "title": "Conversation Id"
             }
           },
           {
             "name": "offset",
             "in": "query",
+            "required": false,
             "schema": {
               "type": "integer",
-              "default": 0
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
             }
           },
           {
             "name": "limit",
             "in": "query",
+            "required": false,
             "schema": {
               "type": "integer",
-              "default": 20
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Messages",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConversationMessageListEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_ConversationMessageListResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -354,15 +589,27 @@
     },
     "/conversations/{conversation_id}/memory": {
       "put": {
-        "operationId": "updateConversationMemory",
-        "tags": ["Conversations"],
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Turn \"don't remember this\" on or off for a conversation",
+        "description": "Stop (or resume) saving what is said in this conversation to\nlong-term memory.\n\nForward-only: turning it on does NOT delete facts already saved from\nearlier messages. To remove those, delete them from the memory list\nor turn memory off, which deletes everything.",
+        "operationId": "update_conversation_memory",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "conversation_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^conv_[0-9a-f]{32}$",
+              "description": "conv identifier.",
+              "title": "Conversation Id"
             }
           }
         ],
@@ -378,11 +625,21 @@
         },
         "responses": {
           "200": {
-            "description": "Conversation",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConversationEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_ConversationResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -392,43 +649,68 @@
     },
     "/chat": {
       "post": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Chat with JurisAI",
+        "description": "Send a message to Jurisagentic.",
         "operationId": "chat",
-        "tags": ["Chat"],
         "requestBody": {
           "content": {
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/ChatForm"
+                "$ref": "#/components/schemas/Body_chat"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
-            "description": "Chat",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChatEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_ChatResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/chat/stream": {
       "post": {
-        "operationId": "chatStream",
-        "tags": ["Chat"],
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Stream chat response",
+        "description": "Stream a chat response.\n\nRate limits, the daily quota and the upload limits are checked\nbefore the stream starts, so they fail with a normal error\nresponse. Any error raised once the stream has started ends it with\none `error` event, built like an error response's `error` object\n(api/exception_handlers.public_error()): the code and request ID,\nplus the message and details of a client error such as the request\ntoken quota; a server error's own text is never sent.",
+        "operationId": "stream_chat",
         "requestBody": {
           "content": {
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/ChatForm"
+                "$ref": "#/components/schemas/Body_stream_chat"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -436,7 +718,7 @@
             "content": {
               "text/event-stream": {
                 "schema": {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "$ref": "#/components/schemas/ChatStreamMessageEvent"
                     },
@@ -446,87 +728,157 @@
                     {
                       "$ref": "#/components/schemas/ChatStreamCompleteEvent"
                     }
-                  ]
+                  ],
+                  "title": "Response 200 Stream Chat"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/memory/settings": {
       "get": {
-        "operationId": "getMemorySettings",
-        "tags": ["Memory"],
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Get the long-term memory setting",
+        "description": "Whether long-term memory is on for the authenticated user. It is off\nuntil the user turns it on.",
+        "operationId": "get_memory_settings",
         "responses": {
           "200": {
-            "description": "Settings",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemorySettingsEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_MemorySettingsResponse_"
                 }
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       },
       "put": {
-        "operationId": "updateMemorySettings",
-        "tags": ["Memory"],
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Turn long-term memory on or off",
+        "description": "Turn long-term memory on or off.\n\nTurning it OFF permanently deletes every memory saved so far, in the\nsame transaction as the change. This cannot be undone.",
+        "operationId": "update_memory_settings",
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/UpdateMemorySettingsRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
-            "description": "Settings",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemorySettingsEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_MemorySettingsResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/memory/items": {
       "get": {
-        "operationId": "listMemories",
-        "tags": ["Memory"],
+        "tags": [
+          "Memory"
+        ],
+        "summary": "List saved memories",
+        "description": "The authenticated user's saved memories, newest first. Memories past\ntheir retention window are deleted before the list is built.",
+        "operationId": "list_memories",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "offset",
             "in": "query",
+            "required": false,
             "schema": {
               "type": "integer",
-              "default": 0
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
             }
           },
           {
             "name": "limit",
             "in": "query",
+            "required": false,
             "schema": {
               "type": "integer",
-              "default": 20
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Page",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemoryListEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_MemoryListResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -536,25 +888,47 @@
     },
     "/memory/items/{memory_id}": {
       "get": {
-        "operationId": "getMemory",
-        "tags": ["Memory"],
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Retrieve a saved memory",
+        "description": "One of the authenticated user's saved memories. Another user's id,\nan expired memory and a replaced memory are all simply \"not found\".",
+        "operationId": "get_memory",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "memory_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^umem_[0-9a-f]{32}$",
+              "description": "umem identifier.",
+              "title": "Memory Id"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Item",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemoryItemEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_MemoryItemResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -562,36 +936,68 @@
         }
       },
       "delete": {
-        "operationId": "deleteMemory",
-        "tags": ["Memory"],
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Delete a saved memory",
+        "description": "Permanently delete one of the authenticated user's saved memories.",
+        "operationId": "delete_memory",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "memory_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^umem_[0-9a-f]{32}$",
+              "description": "umem identifier.",
+              "title": "Memory Id"
             }
           }
         ],
         "responses": {
           "204": {
-            "description": "Deleted"
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
     },
     "/approvals/{approval_id}": {
       "post": {
-        "operationId": "processApproval",
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Process approval request",
+        "description": "Process a human decision for an approval request.\n\nThe decision is committed first (ApprovalLifecycleService). An\nAPPROVE/REJECT decision then resumes the paused execution\n(HitlResumeService); a resume failure never rolls back or hides the\ncommitted decision. The response reports the resume outcome in\n``resume_status`` alongside it.",
+        "operationId": "process_approval",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "approval_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "title": "Approval Id"
             }
           }
         ],
@@ -607,11 +1013,21 @@
         },
         "responses": {
           "200": {
-            "description": "Decision",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApprovalEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_ApprovalResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -621,33 +1037,57 @@
     },
     "/approvals/{approval_id}/resume": {
       "post": {
-        "operationId": "retryApprovalResume",
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Retry resuming a decided approval",
+        "description": "Retry the resume of an approval that was decided but whose\nconversation never continued (the resume failed, or the server\nstopped before it finished).\n\nOnly the approval's requester may retry (403 otherwise, 404 for an\nunknown id). 409 when the approval isn't decided or its resume\nalready finished. An approved call that already ran is not run\nagain: its stored result is reused. A send that stopped long ago\nwith no recorded outcome needs force=true (409 otherwise).",
+        "operationId": "retry_approval_resume",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "approval_id",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "title": "Approval Id"
             }
           },
           {
             "name": "force",
             "in": "query",
+            "required": false,
             "schema": {
               "type": "boolean",
-              "default": false
-            }
+              "description": "Confirm retrying a send that stopped long ago with no recorded outcome, which may already have gone out (409 APPROVAL_RESUME_NEEDS_CONFIRMATION without it).",
+              "default": false,
+              "title": "Force"
+            },
+            "description": "Confirm retrying a send that stopped long ago with no recorded outcome, which may already have gone out (409 APPROVAL_RESUME_NEEDS_CONFIRMATION without it)."
           }
         ],
         "responses": {
           "200": {
-            "description": "Resume",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApprovalEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_ApprovalResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -657,89 +1097,142 @@
     },
     "/capabilities": {
       "get": {
-        "operationId": "getCapabilities",
-        "tags": ["Capabilities"],
+        "tags": [
+          "Capabilities"
+        ],
+        "summary": "Deployment capabilities for the current user",
+        "operationId": "get_capabilities",
         "responses": {
           "200": {
-            "description": "Deployment capabilities for the current user",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CapabilitiesEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_CapabilitiesResponse_"
                 }
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/admin/settings": {
       "get": {
-        "operationId": "listSystemSettings",
-        "tags": ["Admin settings"],
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "List runtime settings",
+        "operationId": "list_settings",
         "responses": {
           "200": {
-            "description": "Runtime settings (admin only)",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SystemSettingListEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_list_SystemSettingResponse__"
                 }
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/admin/settings/test-local-llm": {
       "post": {
-        "operationId": "testLocalLlm",
-        "tags": ["Admin settings"],
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Check the local LLM is reachable (saves nothing)",
+        "operationId": "test_local_llm",
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TestLocalLLMRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
-            "description": "Probe result; nothing is saved",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TestLocalLLMEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_TestLocalLLMResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/admin/settings/{key}": {
       "get": {
-        "operationId": "getSystemSetting",
-        "tags": ["Admin settings"],
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Get one runtime setting",
+        "operationId": "get_setting",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "key",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "title": "Key"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Runtime setting",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SystemSettingEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_SystemSettingResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -747,15 +1240,24 @@
         }
       },
       "patch": {
-        "operationId": "updateSystemSetting",
-        "tags": ["Admin settings"],
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Change a runtime setting",
+        "operationId": "update_setting",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "key",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "title": "Key"
             }
           }
         ],
@@ -771,11 +1273,21 @@
         },
         "responses": {
           "200": {
-            "description": "Updated runtime setting (409 on a stale version)",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SystemSettingEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_SystemSettingResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -783,15 +1295,24 @@
         }
       },
       "delete": {
-        "operationId": "resetSystemSetting",
-        "tags": ["Admin settings"],
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Reset a runtime setting to its env/default value",
+        "operationId": "reset_setting",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "key",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "title": "Key"
             }
           },
           {
@@ -800,17 +1321,30 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "minimum": 0
-            }
+              "minimum": 0,
+              "description": "The version last read.",
+              "title": "Version"
+            },
+            "description": "The version last read."
           }
         ],
         "responses": {
           "200": {
-            "description": "The setting back on its env/default value",
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SystemSettingEnvelope"
+                  "$ref": "#/components/schemas/ApiResponseModel_SystemSettingResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -820,446 +1354,1215 @@
     }
   },
   "components": {
-    "securitySchemes": {
-      "bearerAuth": {
-        "type": "http",
-        "scheme": "bearer"
-      }
-    },
     "schemas": {
-      "Pagination": {
-        "type": "object",
-        "required": ["offset", "limit", "total", "has_more"],
-        "properties": {
-          "offset": {
-            "type": "integer"
-          },
-          "limit": {
-            "type": "integer"
-          },
-          "total": {
-            "type": "integer"
-          },
-          "has_more": {
-            "type": "boolean"
-          }
-        }
-      },
-      "LoginForm": {
-        "type": "object",
-        "required": ["username", "password"],
-        "properties": {
-          "username": {
-            "type": "string"
-          },
-          "password": {
-            "type": "string"
-          }
-        }
-      },
-      "LogoutRequest": {
-        "type": "object",
-        "properties": {
-          "refresh_token": {
-            "type": "string"
-          }
-        }
-      },
-      "RefreshRequest": {
-        "type": "object",
-        "required": ["refresh_token"],
-        "properties": {
-          "refresh_token": {
-            "type": "string"
-          }
-        }
-      },
-      "TokenPayload": {
-        "type": "object",
-        "required": ["access_token"],
-        "properties": {
-          "access_token": {
-            "type": "string"
-          },
-          "token_type": {
-            "type": "string"
-          },
-          "expires_in": {
-            "type": "number"
-          },
-          "refresh_token": {
-            "type": "string",
-            "nullable": true
-          },
-          "refresh_expires_in": {
-            "type": "number",
-            "nullable": true
-          }
-        }
-      },
-      "UserResponse": {
-        "type": "object",
-        "required": ["id", "email", "created_at", "updated_at"],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "first_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "last_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "gender": {
-            "type": "string",
-            "nullable": true,
-            "enum": ["male", "female", "other"]
-          },
-          "phone_number": {
-            "type": "string",
-            "nullable": true
-          },
-          "date_of_birth": {
-            "type": "string",
-            "nullable": true
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "RegisterNewUserRequest": {
-        "type": "object",
-        "required": ["email", "password"],
-        "properties": {
-          "email": {
-            "type": "string"
-          },
-          "password": {
-            "type": "string"
-          },
-          "first_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "last_name": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
-      "UpdateUserProfileRequest": {
-        "type": "object",
-        "properties": {
-          "first_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "last_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "phone_number": {
-            "type": "string",
-            "nullable": true
-          },
-          "date_of_birth": {
-            "type": "string",
-            "nullable": true
-          },
-          "gender": {
-            "type": "string",
-            "nullable": true,
-            "enum": ["male", "female", "other"]
-          }
-        }
-      },
-      "CreateConversationRequest": {
-        "type": "object",
-        "properties": {
-          "title": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
-      "ConversationResponse": {
-        "type": "object",
-        "required": [
-          "id",
-          "user_id",
-          "title",
-          "is_active",
-          "memory_disabled",
-          "created_at",
-          "updated_at"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "user_id": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "is_active": {
-            "type": "boolean"
-          },
-          "memory_disabled": {
-            "type": "boolean"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "UpdateConversationMemoryRequest": {
-        "type": "object",
-        "required": ["memory_disabled"],
-        "properties": {
-          "memory_disabled": {
-            "type": "boolean"
-          }
-        }
-      },
-      "Citation": {
-        "type": "object",
-        "required": ["title", "source"],
-        "properties": {
-          "title": {
-            "type": "string"
-          },
-          "source": {
-            "type": "string"
-          },
-          "reference": {
-            "type": "string",
-            "nullable": true
-          },
-          "page": {
-            "type": "integer",
-            "nullable": true
-          },
-          "snippet": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
-      "Source": {
-        "type": "object",
-        "required": ["title"],
-        "properties": {
-          "title": {
-            "type": "string"
-          },
-          "uri": {
-            "type": "string",
-            "nullable": true
-          },
-          "type": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
-      "MessageResponse": {
-        "type": "object",
-        "required": ["id", "conversation_id", "role", "content", "created_at"],
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^(msg|evnt)_[0-9a-f]{32}$"
-          },
-          "conversation_id": {
-            "type": "string"
-          },
-          "parent_message_id": {
-            "type": "string",
-            "nullable": true
-          },
-          "parent_event_id": {
-            "type": "string",
-            "nullable": true,
-            "description": "Deprecated: use `parent_message_id` (same value).",
-            "deprecated": true
-          },
-          "role": {
-            "type": "string",
-            "enum": ["user", "assistant", "system", "tool"]
-          },
-          "status": {
-            "type": "string",
-            "enum": ["streaming", "complete", "failed", "cancelled"],
-            "default": "complete"
-          },
-          "error_code": {
-            "type": "string",
-            "nullable": true
-          },
-          "content": {
-            "type": "string"
-          },
-          "metadata": {
-            "type": "object",
-            "additionalProperties": true
-          },
-          "citations": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Citation"
-            }
-          },
-          "sources": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Source"
-            }
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "ConversationEventResponse": {
-        "type": "object",
-        "description": "Deprecated: the pre-rename message shape returned as `user_event`/`assistant_event`. Use MessageResponse.",
-        "deprecated": true,
-        "required": ["id", "conversation_id", "role", "content", "created_at"],
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^(msg|evnt)_[0-9a-f]{32}$"
-          },
-          "conversation_id": {
-            "type": "string"
-          },
-          "parent_event_id": {
-            "type": "string",
-            "nullable": true
-          },
-          "role": {
-            "type": "string",
-            "enum": ["user", "assistant", "system", "tool"]
-          },
-          "content": {
-            "type": "string"
-          },
-          "event_metadata": {
-            "type": "object",
-            "additionalProperties": true
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "ChatForm": {
-        "type": "object",
-        "required": ["conversation_id", "message"],
-        "properties": {
-          "conversation_id": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          },
-          "files": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "binary"
-            }
-          }
-        }
-      },
-      "Usage": {
-        "type": "object",
-        "required": ["prompt_tokens", "completion_tokens", "total_tokens"],
-        "properties": {
-          "provider": {
-            "type": "string",
-            "nullable": true
-          },
-          "model": {
-            "type": "string",
-            "nullable": true
-          },
-          "prompt_tokens": {
-            "type": "integer"
-          },
-          "completion_tokens": {
-            "type": "integer"
-          },
-          "total_tokens": {
-            "type": "integer"
-          },
-          "latency_ms": {
-            "type": "number",
-            "nullable": true
-          }
-        }
-      },
       "AIResponse": {
-        "type": "object",
-        "required": ["content", "citations", "sources", "usage", "metadata"],
         "properties": {
           "content": {
-            "type": "string"
+            "type": "string",
+            "title": "Content"
           },
           "citations": {
-            "type": "array",
             "items": {
               "$ref": "#/components/schemas/Citation"
-            }
+            },
+            "type": "array",
+            "title": "Citations"
           },
           "sources": {
-            "type": "array",
             "items": {
               "$ref": "#/components/schemas/Source"
-            }
+            },
+            "type": "array",
+            "title": "Sources"
           },
           "usage": {
             "$ref": "#/components/schemas/Usage"
           },
           "metadata": {
-            "type": "object",
-            "additionalProperties": true
+            "$ref": "#/components/schemas/ResponseMetadata"
           }
-        }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "content",
+          "citations",
+          "sources",
+          "usage",
+          "metadata"
+        ],
+        "title": "AIResponse",
+        "description": "Assistant response returned by the chat API."
       },
-      "ChatResponse": {
+      "AIUsageModel": {
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Tokens"
+          },
+          "total_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Tokens"
+          },
+          "tool_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Calls"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AIUsageModel",
+        "description": "AI execution information."
+      },
+      "ApiResponseModel_ApprovalResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ApprovalResponse]"
+      },
+      "ApiResponseModel_CapabilitiesResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilitiesResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[CapabilitiesResponse]"
+      },
+      "ApiResponseModel_ChatResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ChatResponse]"
+      },
+      "ApiResponseModel_ConversationListResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationListResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ConversationListResponse]"
+      },
+      "ApiResponseModel_ConversationMessageListResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationMessageListResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ConversationMessageListResponse]"
+      },
+      "ApiResponseModel_ConversationResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ConversationResponse]"
+      },
+      "ApiResponseModel_HealthResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[HealthResponse]"
+      },
+      "ApiResponseModel_LoginResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoginResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[LoginResponse]"
+      },
+      "ApiResponseModel_LogoutResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LogoutResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[LogoutResponse]"
+      },
+      "ApiResponseModel_MemoryItemResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryItemResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[MemoryItemResponse]"
+      },
+      "ApiResponseModel_MemoryListResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryListResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[MemoryListResponse]"
+      },
+      "ApiResponseModel_MemorySettingsResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemorySettingsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[MemorySettingsResponse]"
+      },
+      "ApiResponseModel_SystemSettingResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemSettingResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[SystemSettingResponse]"
+      },
+      "ApiResponseModel_TestLocalLLMResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TestLocalLLMResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[TestLocalLLMResponse]"
+      },
+      "ApiResponseModel_UserResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[UserResponse]"
+      },
+      "ApiResponseModel_list_SystemSettingResponse__": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SystemSettingResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[list[SystemSettingResponse]]"
+      },
+      "ApprovalDecisionEnum": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "reject",
+          "edit"
+        ],
+        "title": "ApprovalDecisionEnum",
+        "description": "Decision submitted by a human for an approval request.\n\nThis is intentionally separate from ApprovalStatusEnum:\na decision is an input, while status is persisted state."
+      },
+      "ApprovalDecisionRequest": {
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/ApprovalDecisionEnum",
+            "description": "Decision to apply to the approval request."
+          },
+          "edited_payload": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited Payload"
+          },
+          "decision_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "title": "ApprovalDecisionRequest",
+        "description": "Request to apply a decision to an approval request."
+      },
+      "ApprovalResponse": {
+        "properties": {
+          "approval_id": {
+            "type": "string",
+            "title": "Approval Id"
+          },
+          "agent_action_id": {
+            "type": "string",
+            "title": "Agent Action Id"
+          },
+          "requested_by": {
+            "type": "string",
+            "title": "Requested By"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApprovalStatusEnum"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "resume_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HitlResumeStatusEnum"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "approval_id",
+          "agent_action_id",
+          "requested_by",
+          "status",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "ApprovalResponse",
+        "description": "Approval request returned by the API.\n\nField names mirror ApprovalResponseDTO (core/dto/approval.py)\nexactly -- ApprovalLifecycleService.process() returns that DTO\n(via the persisted Approval entity's to_dto()), and this schema is\nbuilt from it with from_attributes=True, so a name here that\ndoesn't exist on the DTO fails validation on every call. Previously\nnamed `action_id`/`action_fingerprint`, neither a real attribute on\nthe DTO (it has `agent_action_id`, no fingerprint field at all --\nthat lives on AgentAction, not Approval) -- this endpoint 500'd on\nevery decision, after the decision itself was already durably\nrecorded. Found while building the HITL approve-flow E2E test\n(tests/e2e/test_hitl_approval_flow.py), which exercises this\nresponse shape for real."
+      },
+      "ApprovalStatusEnum": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "approved",
+          "rejected",
+          "edited",
+          "expired"
+        ],
+        "title": "ApprovalStatusEnum",
+        "description": "Lifecycle state of a persisted human approval request.\n\nAn Approval record exists only when human approval is required."
+      },
+      "Body_chat": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "files": {
+            "items": {
+              "type": "string",
+              "contentMediaType": "application/octet-stream"
+            },
+            "type": "array",
+            "title": "Files",
+            "default": []
+          }
+        },
         "type": "object",
         "required": [
           "conversation_id",
-          "response",
-          "user_message",
-          "assistant_message",
-          "user_event",
-          "assistant_event"
+          "message"
         ],
+        "title": "Body_chat"
+      },
+      "Body_login": {
+        "properties": {
+          "grant_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^password$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant Type"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "title": "Password"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope",
+            "default": ""
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "format": "password",
+            "title": "Client Secret"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "Body_login"
+      },
+      "Body_stream_chat": {
         "properties": {
           "conversation_id": {
-            "type": "string"
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "files": {
+            "items": {
+              "type": "string",
+              "contentMediaType": "application/octet-stream"
+            },
+            "type": "array",
+            "title": "Files",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "message"
+        ],
+        "title": "Body_stream_chat"
+      },
+      "CapabilitiesResponse": {
+        "properties": {
+          "rag": {
+            "type": "string",
+            "enum": [
+              "enabled",
+              "initializing",
+              "unavailable",
+              "disabled"
+            ],
+            "title": "Rag"
+          },
+          "routing_provider": {
+            "type": "string",
+            "enum": [
+              "default",
+              "local"
+            ],
+            "title": "Routing Provider"
+          },
+          "answer_provider": {
+            "type": "string",
+            "const": "default",
+            "title": "Answer Provider"
+          },
+          "memory": {
+            "type": "boolean",
+            "title": "Memory"
+          },
+          "can_manage_settings": {
+            "type": "boolean",
+            "title": "Can Manage Settings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rag",
+          "routing_provider",
+          "answer_provider",
+          "memory",
+          "can_manage_settings"
+        ],
+        "title": "CapabilitiesResponse"
+      },
+      "ChatResponse": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "pattern": "^conv_[0-9a-f]{32}$",
+            "title": "Conversation Id",
+            "description": "conv identifier."
           },
           "response": {
             "$ref": "#/components/schemas/AIResponse"
@@ -1271,49 +2574,761 @@
             "$ref": "#/components/schemas/MessageResponse"
           },
           "user_event": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ConversationEventResponse"
-              }
-            ],
+            "$ref": "#/components/schemas/ConversationEventResponse",
             "description": "Deprecated: use `user_message`.",
             "deprecated": true
           },
           "assistant_event": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ConversationEventResponse"
-              }
-            ],
+            "$ref": "#/components/schemas/ConversationEventResponse",
             "description": "Deprecated: use `assistant_message`.",
             "deprecated": true
           }
-        }
-      },
-      "MemorySettingsResponse": {
+        },
+        "additionalProperties": false,
         "type": "object",
-        "required": ["enabled"],
+        "required": [
+          "conversation_id",
+          "response",
+          "user_message",
+          "assistant_message",
+          "user_event",
+          "assistant_event"
+        ],
+        "title": "ChatResponse",
+        "description": "Chat response."
+      },
+      "ChatStreamApproval": {
         "properties": {
-          "enabled": {
-            "type": "boolean"
+          "approval_id": {
+            "type": "string",
+            "title": "Approval Id"
           },
-          "consent_updated_at": {
+          "status": {
+            "$ref": "#/components/schemas/ApprovalStatusEnum"
+          },
+          "expires_at": {
             "type": "string",
             "format": "date-time",
-            "nullable": true
+            "title": "Expires At"
           }
-        }
-      },
-      "UpdateMemorySettingsRequest": {
+        },
         "type": "object",
-        "required": ["enabled"],
+        "required": [
+          "approval_id",
+          "status",
+          "expires_at"
+        ],
+        "title": "ChatStreamApproval",
+        "description": "The orchestrator's approval (agentic ApprovalResponse) as the\n`complete` event sends it, when the turn paused for one."
+      },
+      "ChatStreamCompleteEvent": {
         "properties": {
-          "enabled": {
-            "type": "boolean"
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "is_final": {
+            "type": "boolean",
+            "const": true,
+            "title": "Is Final",
+            "default": true
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ChatStreamCompleteMetadata"
           }
-        }
+        },
+        "type": "object",
+        "required": [
+          "content",
+          "is_final",
+          "metadata"
+        ],
+        "title": "ChatStreamCompleteEvent",
+        "description": "`complete` event, sent once the assistant message is saved. Its\n``content`` is empty when the answer was streamed (slices, or a draft\nplus any correction), else the whole text (a refusal or fallback)."
+      },
+      "ChatStreamCompleteMetadata": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "complete",
+            "title": "Status",
+            "default": "complete"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          },
+          "response_metadata": {
+            "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatStreamApproval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conversation_id": {
+            "type": "string",
+            "pattern": "^conv_[0-9a-f]{32}$",
+            "title": "Conversation Id",
+            "description": "conv identifier."
+          },
+          "user_message_id": {
+            "type": "string",
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+            "title": "User Message Id",
+            "description": "Message identifier: msg_..., or evnt_... for a message created before the rename."
+          },
+          "assistant_message_id": {
+            "type": "string",
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+            "title": "Assistant Message Id",
+            "description": "Message identifier: msg_..., or evnt_... for a message created before the rename."
+          },
+          "user_event_id": {
+            "type": "string",
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+            "title": "User Event Id",
+            "description": "Deprecated: use `user_message_id`.",
+            "deprecated": true
+          },
+          "assistant_event_id": {
+            "type": "string",
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+            "title": "Assistant Event Id",
+            "description": "Deprecated: use `assistant_message_id`.",
+            "deprecated": true
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "status",
+          "citations",
+          "sources",
+          "usage",
+          "response_metadata",
+          "approval",
+          "conversation_id",
+          "user_message_id",
+          "assistant_message_id",
+          "user_event_id",
+          "assistant_event_id"
+        ],
+        "title": "ChatStreamCompleteMetadata"
+      },
+      "ChatStreamCorrectionEvent": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "is_final": {
+            "type": "boolean",
+            "const": false,
+            "title": "Is Final",
+            "default": false
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ChatStreamCorrectionMetadata"
+          }
+        },
+        "type": "object",
+        "required": [
+          "content",
+          "is_final",
+          "metadata"
+        ],
+        "title": "ChatStreamCorrectionEvent",
+        "description": "`correction` event (chat.provisional_stream only): the final checks\nchanged the draft already sent. ``content`` replaces everything shown\nso far (empty for reason \"revising\": the draft is withdrawn while a\nnew answer is generated)."
+      },
+      "ChatStreamCorrectionMetadata": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "corrected",
+            "title": "Status",
+            "default": "corrected"
+          },
+          "mode": {
+            "type": "string",
+            "const": "snapshot",
+            "title": "Mode",
+            "default": "snapshot"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "answer_replaced",
+              "redacted",
+              "blocked",
+              "no_answer",
+              "revising"
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "status",
+          "mode",
+          "reason"
+        ],
+        "title": "ChatStreamCorrectionMetadata"
+      },
+      "ChatStreamMessageEvent": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "is_final": {
+            "type": "boolean",
+            "const": false,
+            "title": "Is Final",
+            "default": false
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ChatStreamMessageMetadata"
+          }
+        },
+        "type": "object",
+        "required": [
+          "content",
+          "is_final",
+          "metadata"
+        ],
+        "title": "ChatStreamMessageEvent",
+        "description": "`message` event."
+      },
+      "ChatStreamMessageMetadata": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "working",
+              "streaming",
+              "provisional"
+            ],
+            "title": "Status"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "delta",
+                  "snapshot"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "ChatStreamMessageMetadata",
+        "description": "status: \"working\" (progress, empty content, with phase), \"streaming\"\n(a slice of the reviewed answer, mode \"delta\": append), \"provisional\"\n(the PII-redacted draft before the final checks, mode \"snapshot\":\nreplaces any earlier draft; chat.provisional_stream only)."
+      },
+      "Citation": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snippet"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "source"
+        ],
+        "title": "Citation",
+        "description": "Citation supporting the generated response.\n\nfrom_attributes=True: ResponseAggregator._aggregate_citations()\npasses core.dto.response.CitationDTO instances (a frozen dataclass,\nfield-for-field identical to this model) straight through into\nAggregatedResponse.citations: list[Citation] -- without this,\npydantic rejects a dataclass instance outright wherever a\nBaseModel is declared, since it's neither a dict nor an instance\nof this exact class. Confirmed live: this made every FINAL answer\ncarrying a non-empty citation fail at the aggregation boundary --\ncaught while verifying the HITL resume path end-to-end, since that\nwas the first thing to actually drive a real citation through this\nexact construction (see claude.md's HITL trace)."
+      },
+      "ConversationEventResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+            "title": "Id",
+            "description": "Message identifier: msg_..., or evnt_... for a message created before the rename."
+          },
+          "conversation_id": {
+            "type": "string",
+            "pattern": "^conv_[0-9a-f]{32}$",
+            "title": "Conversation Id",
+            "description": "conv identifier."
+          },
+          "parent_event_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+                "description": "Message identifier: msg_..., or evnt_... for a message created before the rename."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Event Id"
+          },
+          "role": {
+            "$ref": "#/components/schemas/MessageRoleEnum"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "event_metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Event Metadata"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "conversation_id",
+          "role",
+          "content",
+          "event_metadata",
+          "created_at"
+        ],
+        "title": "ConversationEventResponse",
+        "description": "Deprecated: the message shape POST /chat returned as ``user_event`` and\n``assistant_event`` before they became ``user_message`` and\n``assistant_message`` (MessageResponse). Kept unchanged, including the\n``event_metadata`` key, for clients that still read it."
+      },
+      "ConversationListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/PaginationModel"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "ConversationListResponse",
+        "description": "Paginated conversation response."
+      },
+      "ConversationMessageListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MessageResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/PaginationModel"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "ConversationMessageListResponse",
+        "description": "Paginated conversation messages."
+      },
+      "ConversationResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^conv_[0-9a-f]{32}$",
+            "title": "Id",
+            "description": "conv identifier."
+          },
+          "user_id": {
+            "type": "string",
+            "pattern": "^user_[0-9a-f]{32}$",
+            "title": "User Id",
+            "description": "user identifier."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "memory_disabled": {
+            "type": "boolean",
+            "title": "Memory Disabled",
+            "description": "True when \"don't remember this\" is on for this conversation: nothing said from now on is saved to long-term memory. Forward-only -- facts already saved are not removed by turning it on.",
+            "default": false
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "title",
+          "is_active",
+          "memory_disabled",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ConversationResponse",
+        "description": "Conversation details."
+      },
+      "CreateConversationRequest": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "Optional conversation title."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CreateConversationRequest",
+        "description": "Request payload for creating a conversation."
+      },
+      "ErrorDetailModel": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorDetailModel",
+        "description": "Standard API error."
+      },
+      "GenderEnum": {
+        "type": "string",
+        "enum": [
+          "male",
+          "female",
+          "other"
+        ],
+        "title": "GenderEnum"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError",
+        "required": [
+          "detail"
+        ]
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "service": {
+            "type": "string",
+            "title": "Service"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "environment": {
+            "type": "string",
+            "title": "Environment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "service",
+          "version",
+          "environment"
+        ],
+        "title": "HealthResponse",
+        "description": "``data`` of ``GET /health``. Field order is the wire order."
+      },
+      "HitlResumeStatusEnum": {
+        "type": "string",
+        "enum": [
+          "completed",
+          "failed",
+          "not_resumed",
+          "in_progress"
+        ],
+        "title": "HitlResumeStatusEnum",
+        "description": "Outcome of resuming a paused execution after an approval decision.\n\nReported alongside the decision, which is committed before resume\nruns and stands whatever this outcome is."
+      },
+      "LoginResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          },
+          "refresh_token": {
+            "type": "string",
+            "title": "Refresh Token",
+            "description": "Refresh JWT. Single use: each refresh returns a new one."
+          },
+          "refresh_expires_in": {
+            "type": "integer",
+            "title": "Refresh Expires In",
+            "description": "Seconds until the refresh token expires."
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in",
+          "refresh_token",
+          "refresh_expires_in"
+        ],
+        "title": "LoginResponse"
+      },
+      "LogoutRequest": {
+        "properties": {
+          "refresh_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Token",
+            "description": "The refresh token to revoke. Optional: logout succeeds without it."
+          }
+        },
+        "type": "object",
+        "title": "LogoutRequest"
+      },
+      "LogoutResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "LogoutResponse"
       },
       "MemoryItemResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^umem_[0-9a-f]{32}$",
+            "title": "Id",
+            "description": "umem identifier."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/UserMemoryKindEnum"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserMemoryStatusEnum"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "source_conversation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^conv_[0-9a-f]{32}$",
+                "description": "conv identifier."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Conversation Id"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Used At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "id",
@@ -1324,321 +3339,594 @@
           "last_used_at",
           "created_at"
         ],
+        "title": "MemoryItemResponse",
+        "description": "One saved memory, as shown to the user who owns it."
+      },
+      "MemoryListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/PaginationModel"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "MemoryListResponse",
+        "description": "Paginated list of the user's saved memories."
+      },
+      "MemorySettingsResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Whether long-term memory is on. Off unless the user turned it on."
+          },
+          "consent_updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Updated At",
+            "description": "When this setting last changed. Null if it never has."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "MemorySettingsResponse",
+        "description": "The user's account-level memory setting."
+      },
+      "MessageResponse": {
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+            "title": "Id",
+            "description": "Message identifier: msg_..., or evnt_... for a message created before the rename."
           },
-          "kind": {
-            "type": "string"
+          "conversation_id": {
+            "type": "string",
+            "pattern": "^conv_[0-9a-f]{32}$",
+            "title": "Conversation Id",
+            "description": "conv identifier."
+          },
+          "parent_message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+                "description": "Message identifier: msg_..., or evnt_... for a message created before the rename."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Message Id",
+            "description": "The user message an assistant answer replies to, including an answer saved after an approval. Absent for a user message."
+          },
+          "role": {
+            "$ref": "#/components/schemas/MessageRoleEnum"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MessageStatusEnum",
+            "description": "`complete` for every user message and every finished answer. An answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved; both then have empty content and an `error_code`.",
+            "default": "complete"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code",
+            "description": "Why a `failed` or `cancelled` answer has no content: the error code the request ended with, or `CLIENT_DISCONNECTED`. Absent otherwise."
           },
           "content": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "confidence": {
-            "type": "number"
-          },
-          "source_conversation_id": {
             "type": "string",
-            "nullable": true
+            "title": "Content"
           },
-          "last_used_at": {
-            "type": "string",
-            "format": "date-time"
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata",
+            "description": "What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`."
           },
-          "expires_at": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "created_at": {
             "type": "string",
             "format": "date-time",
-            "nullable": true
+            "title": "Created At"
           },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
+          "parent_event_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
+                "description": "Message identifier: msg_..., or evnt_... for a message created before the rename."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Event Id",
+            "description": "Deprecated: use `parent_message_id`.",
+            "deprecated": true,
+            "readOnly": true
           }
-        }
-      },
-      "ApprovalDecision": {
-        "type": "string",
-        "enum": ["approve", "reject", "edit"]
-      },
-      "ApprovalStatus": {
-        "type": "string",
-        "enum": ["waiting", "approved", "rejected", "edited", "expired"]
-      },
-      "ApprovalDecisionRequest": {
-        "type": "object",
-        "required": ["decision"],
-        "properties": {
-          "decision": {
-            "$ref": "#/components/schemas/ApprovalDecision"
-          },
-          "edited_payload": {
-            "type": "object",
-            "additionalProperties": true,
-            "nullable": true
-          },
-          "decision_reason": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
-      "ApprovalResponse": {
+        },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "approval_id",
-          "agent_action_id",
-          "requested_by",
+          "id",
+          "conversation_id",
+          "role",
           "status",
-          "created_at",
-          "expires_at"
+          "content",
+          "metadata",
+          "citations",
+          "sources",
+          "created_at"
         ],
-        "properties": {
-          "approval_id": {
-            "type": "string"
-          },
-          "agent_action_id": {
-            "type": "string"
-          },
-          "requested_by": {
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/ApprovalStatus"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "resume_status": {
-            "type": "string",
-            "nullable": true
-          }
-        }
+        "title": "MessageResponse",
+        "description": "A message stored in a conversation: a user's message or an\nassistant's answer, including an answer saved after an approval\nwas decided."
       },
-      "HealthData": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string"
-          },
-          "service": {
-            "type": "string"
-          },
-          "version": {
-            "type": "string"
-          },
-          "environment": {
-            "type": "string"
-          }
-        }
+      "MessageRoleEnum": {
+        "type": "string",
+        "enum": [
+          "user",
+          "assistant",
+          "system",
+          "tool",
+          "test"
+        ],
+        "title": "MessageRoleEnum",
+        "description": "Supported chat message roles."
       },
-      "UserEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "$ref": "#/components/schemas/UserResponse"
-          }
-        }
+      "MessageStatusEnum": {
+        "type": "string",
+        "enum": [
+          "streaming",
+          "complete",
+          "failed",
+          "cancelled"
+        ],
+        "title": "MessageStatusEnum",
+        "description": "Lifecycle of a stored message (messages-design §4.1).\n\nUSER messages are always COMPLETE. An ASSISTANT message is STREAMING\nfrom turn start until it is finalized: the turn is in progress (the\nanswer is built whole before it is sent, so there is no partial\ncontent). Stored as the value, in a plain varchar column."
       },
-      "ConversationEnvelope": {
-        "type": "object",
+      "MetadataModel": {
         "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "$ref": "#/components/schemas/ConversationResponse"
-          }
-        }
-      },
-      "ConversationListEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ConversationResponse"
-                }
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
               },
-              "pagination": {
-                "$ref": "#/components/schemas/Pagination"
+              {
+                "type": "null"
               }
-            }
-          }
-        }
-      },
-      "ConversationMessageListEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
+            ],
+            "title": "Request Id"
           },
-          "data": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/MessageResponse"
-                }
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
               },
-              "pagination": {
-                "$ref": "#/components/schemas/Pagination"
+              {
+                "type": "null"
               }
-            }
-          }
-        }
-      },
-      "ChatEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
+            ],
+            "title": "Trace Id"
           },
-          "data": {
-            "$ref": "#/components/schemas/ChatResponse"
-          }
-        }
-      },
-      "MemorySettingsEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Timestamp"
           },
-          "data": {
-            "$ref": "#/components/schemas/MemorySettingsResponse"
-          }
-        }
-      },
-      "MemoryListEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/MemoryItemResponse"
-                }
+          "ai": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AIUsageModel"
               },
-              "pagination": {
-                "$ref": "#/components/schemas/Pagination"
+              {
+                "type": "null"
               }
-            }
+            ]
           }
-        }
-      },
-      "MemoryItemEnvelope": {
+        },
+        "additionalProperties": false,
         "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "$ref": "#/components/schemas/MemoryItemResponse"
-          }
-        }
-      },
-      "ApprovalEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "$ref": "#/components/schemas/ApprovalResponse"
-          }
-        }
-      },
-      "HealthEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "$ref": "#/components/schemas/HealthData"
-          }
-        }
-      },
-      "CapabilitiesResponse": {
-        "type": "object",
+        "title": "MetadataModel",
+        "description": "Response metadata.",
         "required": [
-          "rag",
-          "routing_provider",
-          "answer_provider",
-          "memory",
-          "can_manage_settings"
-        ],
-        "properties": {
-          "rag": {
-            "type": "string",
-            "enum": ["enabled", "initializing", "unavailable", "disabled"]
-          },
-          "routing_provider": {
-            "type": "string",
-            "enum": ["default", "local"]
-          },
-          "answer_provider": {
-            "type": "string",
-            "enum": ["default"]
-          },
-          "memory": {
-            "type": "boolean"
-          },
-          "can_manage_settings": {
-            "type": "boolean"
-          }
-        }
-      },
-      "CapabilitiesEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "$ref": "#/components/schemas/CapabilitiesResponse"
-          }
-        }
-      },
-      "SystemSettingValue": {
-        "description": "A setting's value: boolean, number, string or null, per value_type.",
-        "nullable": true,
-        "oneOf": [
-          {
-            "type": "boolean"
-          },
-          {
-            "type": "number"
-          },
-          {
-            "type": "string"
-          }
+          "timestamp"
         ]
       },
+      "PaginationModel": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total",
+          "offset",
+          "limit",
+          "has_more"
+        ],
+        "title": "PaginationModel",
+        "description": "Pagination metadata."
+      },
+      "RefreshTokenRequest": {
+        "properties": {
+          "refresh_token": {
+            "type": "string",
+            "title": "Refresh Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "refresh_token"
+        ],
+        "title": "RefreshTokenRequest"
+      },
+      "RegisterNewUserRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Password"
+          },
+          "confirm_password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Confirm Password"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "gender": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenderEnum"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "minLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Number"
+          },
+          "date_of_birth": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Of Birth"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email",
+          "password",
+          "confirm_password"
+        ],
+        "title": "RegisterNewUserRequest",
+        "description": "Request payload for registering a user."
+      },
+      "ResponseMetadata": {
+        "properties": {
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Agents"
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow"
+          },
+          "termination_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Termination Reason"
+          },
+          "groundedness": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groundedness"
+          },
+          "relevance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relevance"
+          },
+          "answer_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Basis"
+          },
+          "answered": {
+            "type": "boolean",
+            "title": "Answered",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ResponseMetadata",
+        "description": "Execution metadata.",
+        "required": [
+          "agents",
+          "answered"
+        ]
+      },
+      "Source": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uri"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "Source",
+        "description": "Source used to generate the response.\n\nfrom_attributes=True: see Citation's docstring above -- same\nreason, same fix, for core.dto.response.SourceDTO."
+      },
       "SystemSettingResponse": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "value": {
+            "title": "Value",
+            "description": "Effective value (masked for secrets)."
+          },
+          "default_value": {
+            "title": "Default Value",
+            "description": "The env/default value a reset returns to."
+          },
+          "value_type": {
+            "type": "string",
+            "title": "Value Type"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "db",
+              "env",
+              "default"
+            ],
+            "title": "Source"
+          },
+          "requires_restart": {
+            "type": "boolean",
+            "title": "Requires Restart"
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked",
+            "description": "Pinned by RUNTIME_SETTINGS_LOCKED; can't be changed here."
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "Send back on PATCH/DELETE (optimistic locking); 0: no stored value."
+          },
+          "is_secret": {
+            "type": "boolean",
+            "title": "Is Secret"
+          },
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Choices",
+            "default": []
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
         "type": "object",
         "required": [
           "key",
@@ -1653,368 +3941,429 @@
           "is_secret",
           "choices"
         ],
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "value": {
-            "$ref": "#/components/schemas/SystemSettingValue"
-          },
-          "default_value": {
-            "$ref": "#/components/schemas/SystemSettingValue"
-          },
-          "value_type": {
-            "type": "string",
-            "enum": [
-              "bool",
-              "int",
-              "float",
-              "string",
-              "url",
-              "enum",
-              "duration"
-            ]
-          },
-          "description": {
-            "type": "string"
-          },
-          "source": {
-            "type": "string",
-            "enum": ["db", "env", "default"]
-          },
-          "requires_restart": {
-            "type": "boolean"
-          },
-          "locked": {
-            "type": "boolean"
-          },
-          "version": {
-            "type": "integer"
-          },
-          "is_secret": {
-            "type": "boolean"
-          },
-          "choices": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "minimum": {
-            "type": "number",
-            "nullable": true
-          },
-          "maximum": {
-            "type": "number",
-            "nullable": true
-          },
-          "updated_by": {
-            "type": "string",
-            "nullable": true
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        }
-      },
-      "SystemSettingEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "$ref": "#/components/schemas/SystemSettingResponse"
-          }
-        }
-      },
-      "SystemSettingListEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SystemSettingResponse"
-            }
-          }
-        }
-      },
-      "UpdateSystemSettingRequest": {
-        "type": "object",
-        "required": ["value", "version"],
-        "properties": {
-          "value": {
-            "$ref": "#/components/schemas/SystemSettingValue"
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 0
-          }
-        }
+        "title": "SystemSettingResponse"
       },
       "TestLocalLLMRequest": {
-        "type": "object",
         "properties": {
           "base_url": {
-            "type": "string",
-            "nullable": true
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
           },
           "model": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
-      "TestLocalLLMResponse": {
-        "type": "object",
-        "required": ["reachable", "model_available", "latency_ms", "error"],
-        "properties": {
-          "reachable": {
-            "type": "boolean"
-          },
-          "model_available": {
-            "type": "boolean"
-          },
-          "latency_ms": {
-            "type": "integer",
-            "nullable": true
-          },
-          "error": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
-      "TestLocalLLMEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "$ref": "#/components/schemas/TestLocalLLMResponse"
-          }
-        }
-      },
-      "ChatStreamMessageEvent": {
-        "properties": {
-          "content": {
-            "type": "string"
-          },
-          "is_final": {
-            "type": "boolean",
-            "default": false,
-            "enum": [false]
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/ChatStreamMessageMetadata"
-          }
-        },
-        "type": "object",
-        "required": ["content", "metadata"],
-        "description": "`message` event."
-      },
-      "ChatStreamMessageMetadata": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": ["working", "streaming", "provisional"]
-          },
-          "phase": {
-            "type": "string",
-            "nullable": true
-          },
-          "mode": {
-            "type": "string",
-            "enum": ["delta", "snapshot"],
-            "nullable": true
-          }
-        },
-        "additionalProperties": true,
-        "type": "object",
-        "required": ["status"],
-        "description": "status: \"working\" (progress, empty content, with phase), \"streaming\"\n(a slice of the reviewed answer, mode \"delta\": append), \"provisional\"\n(the PII-redacted draft before the final checks, mode \"snapshot\":\nreplaces any earlier draft; chat.provisional_stream only)."
-      },
-      "ChatStreamCorrectionEvent": {
-        "properties": {
-          "content": {
-            "type": "string"
-          },
-          "is_final": {
-            "type": "boolean",
-            "default": false,
-            "enum": [false]
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/ChatStreamCorrectionMetadata"
-          }
-        },
-        "type": "object",
-        "required": ["content", "metadata"],
-        "description": "`correction` event (chat.provisional_stream only): the final checks\nchanged the draft already sent. ``content`` replaces everything shown\nso far (empty for reason \"revising\": the draft is withdrawn while a\nnew answer is generated)."
-      },
-      "ChatStreamCorrectionMetadata": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "default": "corrected",
-            "enum": ["corrected"]
-          },
-          "mode": {
-            "type": "string",
-            "default": "snapshot",
-            "enum": ["snapshot"]
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "answer_replaced",
-              "redacted",
-              "blocked",
-              "no_answer",
-              "revising"
-            ]
-          }
-        },
-        "additionalProperties": true,
-        "type": "object",
-        "required": ["reason"]
-      },
-      "ChatStreamCompleteEvent": {
-        "properties": {
-          "content": {
-            "type": "string"
-          },
-          "is_final": {
-            "type": "boolean",
-            "default": true,
-            "enum": [true]
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/ChatStreamCompleteMetadata"
-          }
-        },
-        "type": "object",
-        "required": ["content", "metadata"],
-        "description": "`complete` event, sent once the assistant message is saved. Its\n``content`` is empty when the answer was streamed (slices, or a draft\nplus any correction), else the whole text (a refusal or fallback)."
-      },
-      "ChatStreamCompleteMetadata": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "default": "complete",
-            "enum": ["complete"]
-          },
-          "citations": {
-            "items": {
-              "$ref": "#/components/schemas/Citation"
-            },
-            "type": "array"
-          },
-          "sources": {
-            "items": {
-              "$ref": "#/components/schemas/Source"
-            },
-            "type": "array"
-          },
-          "usage": {
-            "$ref": "#/components/schemas/Usage"
-          },
-          "response_metadata": {
-            "$ref": "#/components/schemas/ResponseMetadata"
-          },
-          "approval": {
-            "additionalProperties": true,
-            "type": "object",
-            "nullable": true
-          },
-          "conversation_id": {
-            "type": "string",
-            "pattern": "^conv_[0-9a-f]{32}$",
-            "description": "conv identifier."
-          },
-          "user_message_id": {
-            "type": "string",
-            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
-            "description": "Message identifier: msg_..., or evnt_... for a message created before the rename."
-          },
-          "assistant_message_id": {
-            "type": "string",
-            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
-            "description": "Message identifier: msg_..., or evnt_... for a message created before the rename."
-          },
-          "user_event_id": {
-            "type": "string",
-            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
-            "description": "Deprecated: use `user_message_id`.",
-            "deprecated": true
-          },
-          "assistant_event_id": {
-            "type": "string",
-            "pattern": "^(msg|evnt)_[0-9a-f]{32}$",
-            "description": "Deprecated: use `assistant_message_id`.",
-            "deprecated": true
-          }
-        },
-        "additionalProperties": true,
-        "type": "object",
-        "required": [
-          "usage",
-          "response_metadata",
-          "conversation_id",
-          "user_message_id",
-          "assistant_message_id",
-          "user_event_id",
-          "assistant_event_id"
-        ]
-      },
-      "ResponseMetadata": {
-        "properties": {
-          "agents": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "workflow": {
-            "type": "string",
-            "nullable": true
-          },
-          "termination_reason": {
-            "type": "string",
-            "nullable": true
-          },
-          "groundedness": {
-            "type": "number",
-            "nullable": true
-          },
-          "relevance": {
-            "type": "number",
-            "nullable": true
-          },
-          "answer_basis": {
-            "type": "string",
-            "nullable": true
-          },
-          "answered": {
-            "type": "boolean",
-            "default": true
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "description": "Execution metadata."
+        "title": "TestLocalLLMRequest"
+      },
+      "TestLocalLLMResponse": {
+        "properties": {
+          "reachable": {
+            "type": "boolean",
+            "title": "Reachable"
+          },
+          "model_available": {
+            "type": "boolean",
+            "title": "Model Available"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reachable",
+          "model_available"
+        ],
+        "title": "TestLocalLLMResponse"
+      },
+      "UpdateConversationMemoryRequest": {
+        "properties": {
+          "memory_disabled": {
+            "type": "boolean",
+            "title": "Memory Disabled",
+            "description": "True: stop saving anything said in this conversation to long-term memory from now on. False: allow it again (subject to the account-level memory setting). This is forward-only -- it does NOT delete facts already saved from earlier messages; delete those from the memory list or turn memory off to delete everything."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "memory_disabled"
+        ],
+        "title": "UpdateConversationMemoryRequest",
+        "description": "Request payload for the per-conversation \"don't remember this\" switch."
+      },
+      "UpdateMemorySettingsRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "True: allow the assistant to save short, durable facts you state (preferences, profile details) and use them in later conversations. False: stop, AND permanently delete every memory saved so far. Turning it off cannot be undone."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "UpdateMemorySettingsRequest",
+        "description": "Request payload for turning long-term memory on or off."
+      },
+      "UpdateSystemSettingRequest": {
+        "properties": {
+          "value": {
+            "title": "Value"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Version",
+            "description": "The version last read; 0 when the key has no stored value."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "version"
+        ],
+        "title": "UpdateSystemSettingRequest"
+      },
+      "UpdateUserProfileRequest": {
+        "properties": {
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "gender": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenderEnum"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "minLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Number"
+          },
+          "date_of_birth": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Of Birth"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "UpdateUserProfileRequest",
+        "description": "Request payload for updating a user profile."
+      },
+      "Usage": {
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "prompt_tokens": {
+            "type": "integer",
+            "title": "Prompt Tokens",
+            "default": 0
+          },
+          "completion_tokens": {
+            "type": "integer",
+            "title": "Completion Tokens",
+            "default": 0
+          },
+          "total_tokens": {
+            "type": "integer",
+            "title": "Total Tokens",
+            "default": 0
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Usage",
+        "description": "LLM usage information.",
+        "required": [
+          "prompt_tokens",
+          "completion_tokens",
+          "total_tokens"
+        ]
+      },
+      "UserMemoryKindEnum": {
+        "type": "string",
+        "enum": [
+          "preference",
+          "profile",
+          "fact"
+        ],
+        "title": "UserMemoryKindEnum",
+        "description": "Category of a durable, user-stated fact.\n\nPhase 1 stores only facts that describe the user's own working\npreferences/profile. Nothing here identifies a client or a matter."
+      },
+      "UserMemoryStatusEnum": {
+        "type": "string",
+        "enum": [
+          "active",
+          "superseded",
+          "pending"
+        ],
+        "title": "UserMemoryStatusEnum",
+        "description": "Lifecycle state of a user memory.\n\nOnly ACTIVE rows are ever injected into a prompt. PENDING is\nreserved for facts awaiting the user's confirmation; SUPERSEDED\nmarks a fact replaced by a newer one."
+      },
+      "UserResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^user_[0-9a-f]{32}$",
+            "title": "Id",
+            "description": "user identifier."
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "gender": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenderEnum"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Number"
+          },
+          "date_of_birth": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Of Birth"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "UserResponse",
+        "description": "User details."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type",
+          "input",
+          "ctx"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "OAuth2PasswordBearer": {
+        "type": "oauth2",
+        "flows": {
+          "password": {
+            "scopes": {},
+            "tokenUrl": "/api/v1/auth/login"
+          }
+        }
       }
     }
   },
-  "security": [
+  "servers": [
     {
-      "bearerAuth": []
+      "url": "/api/v1"
     }
   ]
 }

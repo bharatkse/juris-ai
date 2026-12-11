@@ -272,8 +272,7 @@ export function ConversationView({
             metadata: {
               ...result.complete.metadata.response_metadata,
               approval:
-                result.complete.metadata.approval ??
-                result.complete.metadata.response_metadata.approval,
+                result.complete.metadata.approval,
               citations: result.complete.metadata.citations,
               sources: result.complete.metadata.sources,
               usage: result.complete.metadata.usage,

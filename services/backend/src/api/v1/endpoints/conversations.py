@@ -4,7 +4,7 @@ Conversation API routes.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
 from adapters.observability.logger import get_logger
 from api.dependencies.auth import get_current_user
@@ -22,6 +22,7 @@ from api.utilities.api_response import ApiResponse
 from application.services.conversation import ConversationService
 from application.services.message import MessageService
 from core.constants import MAX_PAGE_SIZE
+from core.models.response import ApiResponseModel
 from core.types import ConversationId
 
 logger = get_logger(__name__)
@@ -34,6 +35,7 @@ router = APIRouter(
 
 @router.post(
     "",
+    response_model=ApiResponseModel[ConversationResponse],
     status_code=status.HTTP_201_CREATED,
     summary="Create a new conversation",
 )
@@ -70,6 +72,7 @@ async def create_conversation(
 
 @router.get(
     "",
+    response_model=ApiResponseModel[ConversationListResponse],
     summary="List conversations",
 )
 async def list_conversations(
@@ -121,6 +124,7 @@ async def list_conversations(
 
 @router.get(
     "/{conversation_id}",
+    response_model=ApiResponseModel[ConversationResponse],
     summary="Retrieve a conversation",
 )
 async def get_conversation(
@@ -159,6 +163,7 @@ async def get_conversation(
 
 @router.get(
     "/{conversation_id}/messages",
+    response_model=ApiResponseModel[ConversationMessageListResponse],
     summary="List a conversation's messages",
 )
 async def list_conversation_messages(
@@ -216,6 +221,8 @@ async def list_conversation_messages(
 
 @router.delete(
     "/{conversation_id}",
+    response_model=None,
+    response_class=Response,
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Archive a conversation",
 )
@@ -225,7 +232,7 @@ async def archive_conversation(
     service: ConversationService = Depends(
         get_conversation_service,
     ),
-) -> ApiResponse:
+) -> Response:
     """
     Archive a conversation.
     """
@@ -244,14 +251,14 @@ async def archive_conversation(
         user_id=current_user.id,
     )
 
-    return ApiResponse(
-        message="Conversation archived successfully.",
-        status_code=status.HTTP_204_NO_CONTENT,
-    )
+    # 204 carries no body (RFC 9110 §15.3.5). This used to send a JSON
+    # envelope with the 204, which no client read.
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.put(
     "/{conversation_id}/memory",
+    response_model=ApiResponseModel[ConversationResponse],
     summary='Turn "don\'t remember this" on or off for a conversation',
 )
 async def update_conversation_memory(

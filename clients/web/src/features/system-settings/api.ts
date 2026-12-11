@@ -2,7 +2,11 @@ import { apiFetch, jsonRequest } from "@/lib/api/client";
 import type { components } from "@/types/openapi";
 
 export type SystemSetting = components["schemas"]["SystemSettingResponse"];
-export type SystemSettingValue = components["schemas"]["SystemSettingValue"];
+/**
+ * A setting's value: boolean, number, string or null, per `value_type`.
+ * Local: the backend types it as `Any` (one field, several value types).
+ */
+export type SystemSettingValue = boolean | number | string | null;
 export type LocalLLMTestResult = components["schemas"]["TestLocalLLMResponse"];
 
 const ENDPOINT = "/api/backend/admin/settings";

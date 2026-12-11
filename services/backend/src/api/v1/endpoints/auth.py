@@ -19,6 +19,7 @@ from api.schemas.auth import (
 )
 from api.utilities.api_response import ApiResponse
 from application.services.auth import AuthenticationService, TokenPair
+from core.models.response import ApiResponseModel
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ router = APIRouter(
 
 @router.post(
     "/login",
-    response_model=None,
+    response_model=LoginResponse,
     status_code=status.HTTP_200_OK,
     summary="Authenticate user",
     description=("Authenticate a user using email and password " "and issue a JWT access token."),
@@ -108,7 +109,7 @@ async def login(
 
 @router.post(
     "/logout",
-    response_model=None,
+    response_model=ApiResponseModel[LogoutResponse],
 )
 async def logout(
     request: LogoutRequest | None = None,
@@ -145,7 +146,7 @@ async def logout(
 
 @router.post(
     "/access-token",
-    response_model=None,
+    response_model=ApiResponseModel[LoginResponse],
 )
 async def access_token(
     request: RefreshTokenRequest,

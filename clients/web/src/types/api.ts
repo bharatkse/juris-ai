@@ -1,198 +1,143 @@
-export interface User {
-  id: string;
-  email: string;
-  first_name: string | null;
-  last_name: string | null;
-  gender: "male" | "female" | "other" | null;
-  phone_number: string | null;
-  date_of_birth: string | null;
-  created_at: string;
-  updated_at: string;
-}
+/**
+ * API types for the web client.
+ *
+ * Wire shapes are aliases of the generated OpenAPI schemas
+ * (`openapi.d.ts`, from `make openapi-dump` + `make web-api-types`), so a
+ * backend change that breaks the client fails `typecheck`. Null fields are
+ * omitted on the wire, which the schemas reflect as optional properties.
+ * Deprecated wire aliases (`parent_event_id`, `user_event`/`assistant_event`)
+ * are left out on purpose; the stream's `*_event_id` stay, marked
+ * @deprecated (see ChatStreamCompleteMetadata).
+ *
+ * The types marked "client-side" have no backend schema: BFF results,
+ * caches, and the free-form `metadata` a message stores.
+ */
+import type { components } from "@/types/openapi";
 
+type Schemas = components["schemas"];
+
+// --- Users and auth -------------------------------------------------------
+
+export type User = Schemas["UserResponse"];
+
+/** Client-side: what the BFF's /api/auth/me returns. */
 export interface AuthResult {
   authenticated: boolean;
   user?: User;
 }
 
-export interface Pagination {
-  offset: number;
-  limit: number;
-  total: number;
-  has_more: boolean;
-}
+/** The profile form always sends every field (null clears one). */
+export type UpdateProfileInput = Required<Schemas["UpdateUserProfileRequest"]>;
 
+// --- Lists -----------------------------------------------------------------
+
+export type Pagination = Schemas["PaginationModel"];
+
+/** The shape of every list response (`ConversationListResponse`, ...). */
 export interface Paginated<T> {
   items: T[];
   pagination: Pagination;
 }
 
-export interface Conversation {
-  id: string;
-  user_id: string;
-  title: string;
-  is_active: boolean;
-  memory_disabled: boolean;
-  created_at: string;
-  updated_at: string;
-}
+// --- Conversations and messages -------------------------------------------
 
-export type ConversationRole = "user" | "assistant" | "system" | "tool";
+export type Conversation = Schemas["ConversationResponse"];
 
-export type ApprovalStatus =
-  "waiting" | "approved" | "rejected" | "edited" | "expired";
-
-export interface ApprovalMetadata {
-  approval_id: string;
-  status: ApprovalStatus;
-  expires_at?: string;
-  agent_action_id?: string;
-  requested_by?: string;
-  created_at?: string;
-  payload?: Record<string, unknown> | null;
-  action?: Record<string, unknown> | null;
-  resume_status?: string | null;
-}
-
-export type ApprovalDecision = "approve" | "reject" | "edit";
-
-export interface ApprovalResponse {
-  approval_id: string;
-  agent_action_id: string;
-  requested_by: string;
-  status: ApprovalStatus;
-  created_at: string;
-  expires_at: string;
-}
-
-export interface ApprovalDecisionResponse extends ApprovalResponse {
-  resume_status?: string | null;
-}
-
-export interface Citation {
-  title: string;
-  source: string;
-  reference?: string | null;
-  page?: number | null;
-  snippet?: string | null;
-}
-
-export interface Source {
-  title: string;
-  uri?: string | null;
-  type?: string | null;
-}
-
-export interface Usage {
-  provider?: string | null;
-  model?: string | null;
-  prompt_tokens: number;
-  completion_tokens: number;
-  total_tokens: number;
-  latency_ms?: number | null;
-}
-
-export interface ResponseMetadata {
-  agents: string[];
-  workflow?: string | null;
-  approval?: ApprovalMetadata | null;
-  [key: string]: unknown;
-}
-
-export interface MessageMetadata {
-  agents?: string[];
-  workflow?: string | null;
-  approval?: ApprovalMetadata | null;
-  citations?: Citation[];
-  sources?: Source[];
-  usage?: Usage;
-  attachments?: Array<{ name: string; size?: number; type?: string }>;
-  [key: string]: unknown;
-}
+export type ConversationRole = Schemas["MessageRoleEnum"];
 
 /**
  * `complete` for user messages and finished answers; an answer is
  * `streaming` while its turn runs, `failed`/`cancelled` (empty content,
  * with `error_code`) when the turn did not finish.
  */
-export type MessageStatus = "streaming" | "complete" | "failed" | "cancelled";
+export type MessageStatus = Schemas["MessageStatusEnum"];
 
-export interface Message {
-  id: string;
-  conversation_id: string;
+export type Citation = Schemas["Citation"];
+export type Source = Schemas["Source"];
+export type Usage = Schemas["Usage"];
+export type ResponseMetadata = Schemas["ResponseMetadata"];
+export type AIResponse = Schemas["AIResponse"];
+
+/** A message as the API sends it. */
+export type MessageResponse = Omit<Schemas["MessageResponse"], "parent_event_id">;
+
+/**
+ * Client-side: a message's `metadata` is a free-form record on the API.
+ * An assistant message stores its ResponseMetadata plus `approval` (and
+ * `guardrail`); a user message its `attachments`. `normalizeMessage` folds
+ * the message's `citations`/`sources` in, and a finished stream its `usage`.
+ */
+export type MessageMetadata = Partial<ResponseMetadata> & {
+  approval?: ApprovalMetadata | null;
+  citations?: Citation[];
+  sources?: Source[];
+  usage?: Usage;
+  attachments?: Array<{ name: string; size?: number; type?: string }>;
+  [key: string]: unknown;
+};
+
+/** Client-side: a MessageResponse after `normalizeMessage`. */
+export type Message = Omit<
+  MessageResponse,
+  "parent_message_id" | "error_code" | "metadata" | "citations" | "sources"
+> & {
   parent_message_id: string | null;
-  role: ConversationRole;
-  status: MessageStatus;
   error_code?: string | null;
-  content: string;
   metadata: MessageMetadata;
-  created_at: string;
-}
+};
 
-export interface AIResponse {
-  content: string;
-  citations: Citation[];
-  sources: Source[];
-  usage: Usage;
-  metadata: ResponseMetadata;
-}
+// --- Approvals -------------------------------------------------------------
 
-export interface ChatResponse {
-  conversation_id: string;
-  response: AIResponse;
+export type ApprovalStatus = Schemas["ApprovalStatusEnum"];
+export type ApprovalDecision = Schemas["ApprovalDecisionEnum"];
+
+/** POST /approvals/{id} and /approvals/{id}/resume. */
+export type ApprovalDecisionResponse = Schemas["ApprovalResponse"];
+
+/**
+ * Client-side: what the web knows about one approval, merged from the
+ * message metadata / `complete` event (`ChatStreamApproval`) and later
+ * decisions. `payload`/`action` (the tool draft) are not sent by the API
+ * yet; the card falls back to an empty draft without them.
+ */
+export type ApprovalMetadata = Schemas["ChatStreamApproval"] &
+  Partial<
+    Pick<
+      ApprovalDecisionResponse,
+      "agent_action_id" | "requested_by" | "created_at" | "resume_status"
+    >
+  > & {
+    payload?: Record<string, unknown> | null;
+    action?: Record<string, unknown> | null;
+  };
+
+// --- Chat ------------------------------------------------------------------
+
+/** POST /chat as the API sends it (deprecated fields included). */
+export type ChatResponseBody = Schemas["ChatResponse"];
+
+/**
+ * Client-side: POST /chat after `sendChat`, its messages normalized and the
+ * deprecated `user_event`/`assistant_event` dropped.
+ */
+export type ChatResponse = Pick<ChatResponseBody, "conversation_id" | "response"> & {
   user_message: Message;
   assistant_message: Message;
-}
+};
 
-export interface ChatStreamLifecycleMetadata {
-  /** working (progress), streaming (answer slice), provisional (draft). */
-  status: string;
-  phase?: string | null;
-  /** delta: append to the draft; snapshot: replace it. */
-  mode?: "delta" | "snapshot" | null;
-  [key: string]: unknown;
-}
+export type ChatStreamLifecycleMetadata = Schemas["ChatStreamMessageMetadata"];
+export type ChatStreamMessage = Schemas["ChatStreamMessageEvent"];
 
-export type ChatStreamCorrectionReason =
-  "answer_replaced" | "redacted" | "blocked" | "no_answer" | "revising";
+export type ChatStreamCorrection = Schemas["ChatStreamCorrectionEvent"];
+export type ChatStreamCorrectionReason = Schemas["ChatStreamCorrectionMetadata"]["reason"];
 
-export interface ChatStreamCorrection {
-  /** Replaces everything shown so far (empty while revising). */
-  content: string;
-  is_final: false;
-  metadata: {
-    status: "corrected";
-    mode: "snapshot";
-    reason: string;
-    [key: string]: unknown;
-  };
-}
+// The stream's metadata schemas allow extra keys (an index signature), and
+// Omit<> over one collapses the known keys, so these are plain aliases: the
+// deprecated `*_event_id` stay visible here, marked @deprecated.
+export type ChatStreamCompleteMetadata = Schemas["ChatStreamCompleteMetadata"];
+export type ChatStreamComplete = Schemas["ChatStreamCompleteEvent"];
 
-export interface ChatStreamMessage {
-  content: string;
-  is_final: false;
-  metadata: ChatStreamLifecycleMetadata;
-}
-
-export interface ChatStreamCompleteMetadata {
-  status: "complete";
-  citations: Citation[];
-  sources: Source[];
-  usage: Usage;
-  response_metadata: ResponseMetadata;
-  approval?: ApprovalMetadata | null;
-  conversation_id: string;
-  user_message_id: string;
-  assistant_message_id: string;
-  [key: string]: unknown;
-}
-
-export interface ChatStreamComplete {
-  content: string;
-  is_final: true;
-  metadata: ChatStreamCompleteMetadata;
-}
-
+/** Client-side: answer details cached per assistant message id. */
 export interface AssistantAnswerDetails {
   citations: Citation[];
   sources: Source[];
@@ -202,34 +147,9 @@ export interface AssistantAnswerDetails {
 export type ConversationAnswerCache = Record<string, AssistantAnswerDetails>;
 export type ConversationApprovalCache = Record<string, ApprovalMetadata>;
 
-export interface UpdateProfileInput {
-  first_name: string | null;
-  last_name: string | null;
-  phone_number: string | null;
-  date_of_birth: string | null;
-  gender: User["gender"];
-}
+// --- Memory and health -----------------------------------------------------
 
-export interface MemorySettings {
-  enabled: boolean;
-  consent_updated_at?: string | null;
-}
+export type MemorySettings = Schemas["MemorySettingsResponse"];
+export type MemoryItem = Schemas["MemoryItemResponse"];
 
-export interface MemoryItem {
-  id: string;
-  kind: string;
-  content: string;
-  status: string;
-  confidence: number;
-  source_conversation_id?: string | null;
-  last_used_at: string;
-  expires_at?: string | null;
-  created_at: string;
-}
-
-export interface HealthStatus {
-  status: string;
-  service?: string;
-  version?: string;
-  environment?: string;
-}
+export type HealthStatus = Schemas["HealthResponse"];

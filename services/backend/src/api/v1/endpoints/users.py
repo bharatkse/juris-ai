@@ -17,6 +17,7 @@ from api.schemas.user import (
 from api.utilities.api_response import ApiResponse
 from application.services.user import UserService
 from core.exceptions.httpx import ForbiddenError
+from core.models.response import ApiResponseModel
 from core.types import UserId
 
 logger = get_logger(__name__)
@@ -53,7 +54,7 @@ def _ensure_self(
 
 @router.post(
     "",
-    response_model=None,
+    response_model=ApiResponseModel[UserResponse],
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user",
 )
@@ -91,7 +92,7 @@ async def user_registration(
 
 @router.get(
     "/{user_id}",
-    response_model=None,
+    response_model=ApiResponseModel[UserResponse],
     summary="Retrieve a user details",
 )
 async def get_user_details(
@@ -130,7 +131,7 @@ async def get_user_details(
 
 @router.patch(
     "/{user_id}",
-    response_model=None,
+    response_model=ApiResponseModel[UserResponse],
     summary="Update a user profile",
 )
 async def update_user_profile(

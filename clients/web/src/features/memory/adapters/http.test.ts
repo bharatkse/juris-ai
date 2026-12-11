@@ -28,7 +28,7 @@ vi.mock("@/lib/api/client", () => ({
 function item(id: string, content: string): MemoryItem {
   return {
     id,
-    kind: "note",
+    kind: "fact",
     content,
     status: "active",
     confidence: 1,
