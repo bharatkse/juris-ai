@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager, suppress
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRoute
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from redis.asyncio import Redis
@@ -388,6 +389,10 @@ def configure_instrumentation(
     )
 
 
+def _operation_id(route: APIRoute) -> str:
+    return route.name
+
+
 def create_app() -> FastAPI:
     """
     Create and configure the FastAPI application.
@@ -401,6 +406,10 @@ def create_app() -> FastAPI:
         redoc_url=("/redoc" if settings.app.ENABLE_DOCS else None),
         openapi_url=("/openapi.json" if settings.app.ENABLE_DOCS else None),
         lifespan=lifespan,
+        # operationId = the route function's name (unique across the API),
+        # instead of FastAPI's path-derived default; it names the generated
+        # web client types.
+        generate_unique_id_function=_operation_id,
     )
 
     configure_middleware(
