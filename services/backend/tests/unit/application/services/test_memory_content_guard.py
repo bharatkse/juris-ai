@@ -10,13 +10,15 @@ measured weaknesses).
 
 from __future__ import annotations
 
+import random
+import re
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
 from agentic.guardrails.schemas import GuardrailActionEnum, PIICategoryEnum, PIIDetection
-from application.services.memory_content_guard import MemoryContentGuard
+from application.services.memory_content_guard import MemoryContentGuard, compact_digit_groups
 
 
 def _detection(entity: str, category: PIICategoryEnum) -> PIIDetection:
@@ -274,3 +276,44 @@ def test_the_guard_only_needs_the_review_method() -> None:
     fake = SimpleNamespace(review=lambda *, text, evidence_text: (text, ()))
 
     assert MemoryContentGuard(pii_detector=fake) is not None  # type: ignore[arg-type]
+
+
+# ----------------------------------------------------------------------
+# Digit-group compaction (replaced a regex flagged as polynomial ReDoS)
+# ----------------------------------------------------------------------
+
+_OLD_DIGIT_SEPARATORS = re.compile(r"(?<=\d)[\s\-]+(?=\d)")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("2345 6789 0123", "234567890123"),
+        ("1234-5678 - 9012\t3456", "1234567890123456"),
+        ("call 98 or 76", "call 98 or 76"),
+        ("call 98 76", "call 9876"),
+        ("section 12 - the Act", "section 12 - the Act"),
+        ("- 12 -", "- 12 -"),
+        ("", ""),
+    ],
+)
+def test_digit_groups_are_joined_only_between_digits(text: str, expected: str) -> None:
+    assert compact_digit_groups(text) == expected
+
+
+def test_compaction_matches_the_regex_it_replaced() -> None:
+    rng = random.Random(1872)
+    alphabet = "0123456789 \t\n-–ab٣"
+
+    for _ in range(5000):
+        text = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 40)))
+
+        assert compact_digit_groups(text) == _OLD_DIGIT_SEPARATORS.sub("", text), repr(text)
+
+
+def test_compaction_is_linear_on_long_separator_runs() -> None:
+    # The shape CodeQL flagged: a digit, then a long run of tabs. Linear
+    # means this finishes immediately; a quadratic scan would not.
+    text = ("1" + "\t" * 1000) * 200 + "x"
+
+    assert compact_digit_groups(text) == "1" * 199 + "1" + "\t" * 1000 + "x"
