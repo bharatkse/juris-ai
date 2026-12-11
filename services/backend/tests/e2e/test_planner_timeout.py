@@ -216,7 +216,11 @@ async def test_both_providers_hanging_ends_in_a_planning_timeout(
 
     monkeypatch.setattr(LocalLLMClient, "_generate", _hang)
     monkeypatch.setattr(GroqClient, "_generate", groq_hangs)
-    # The failover gets what is left of the request's deadline.
+    # The failover gets what is left of the request's deadline. Its minimum
+    # is pinned well under the deadline: with the 5 s default, only 1 s of
+    # the 6 was left for the work before planning, and a slow first request
+    # on CI (models loading) used more, so the failover was skipped.
+    monkeypatch.setattr(_llm_planner(), "_min_fallback_seconds", 1.0)
     monkeypatch.setattr(fastapi_app.state.ai_orchestrator, "_request_timeout_seconds", 6.0)
 
     started = time.monotonic()
