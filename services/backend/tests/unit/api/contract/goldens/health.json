@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "content_type": "application/json",
+  "body": "{\"success\":true,\"data\":{\"status\":\"healthy\",\"service\":\"Juris AI\",\"version\":\"0.0.0-golden\",\"environment\":\"development\"},\"metadata\":{\"request_id\":\"req-golden-0001\",\"trace_id\":\"0af7651916cd43dd8448eb211c80319c\",\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
+}

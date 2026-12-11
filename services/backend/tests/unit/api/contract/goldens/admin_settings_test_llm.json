@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "content_type": "application/json",
+  "body": "{\"success\":true,\"data\":{\"reachable\":true,\"model_available\":false,\"latency_ms\":42,\"error\":\"model not pulled\"},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
+}

@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "content_type": "text/event-stream; charset=utf-8",
+  "body": "event: message\ndata: {\"content\":\"\",\"is_final\":false,\"metadata\":{\"status\":\"working\",\"phase\":\"planning\"}}\n\nevent: message\ndata: {\"content\":\"Article 21 protects \",\"is_final\":false,\"metadata\":{\"status\":\"streaming\",\"mode\":\"delta\"}}\n\nevent: correction\ndata: {\"content\":\"Article 21 protects life and personal liberty.\",\"is_final\":false,\"metadata\":{\"status\":\"corrected\",\"mode\":\"snapshot\",\"reason\":\"redacted\"}}\n\nevent: complete\ndata: {\"content\":\"\",\"is_final\":true,\"metadata\":{\"status\":\"complete\",\"citations\":[],\"sources\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15},\"response_metadata\":{\"agents\":[\"legal\"]},\"approval\":null,\"conversation_id\":\"conv_22222222222222222222222222222222\",\"user_message_id\":\"msg_33333333333333333333333333333333\",\"assistant_message_id\":\"msg_44444444444444444444444444444444\",\"user_event_id\":\"msg_33333333333333333333333333333333\",\"assistant_event_id\":\"msg_44444444444444444444444444444444\"}}\n\n"
+}
