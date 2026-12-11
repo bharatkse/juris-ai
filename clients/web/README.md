@@ -70,8 +70,11 @@ npm run e2e             # Playwright (`tests/e2e/playwright.config.ts`)
 npm run design:capture  # visual refs (`tests/design/playwright.config.ts`)
 ```
 
-From the repo root: `make web-ci` (OpenAPI types check + lint + typecheck + test + build).
-`make web-api-types` regenerates `src/types/openapi.d.ts` from `openapi/openapi.json`.
+From the repo root: `make web-ci` (OpenAPI drift check + lint + typecheck + test + build).
+API types come from the backend: `make openapi-dump` writes `openapi/openapi.json`
+from the FastAPI app, `make web-api-types` generates `src/types/openapi.d.ts` from it,
+and `src/types/api.ts` aliases those schemas. `make web-ci` fails if either file is
+out of date. Don't edit them by hand.
 `make web-e2e` and `make web-design-capture` run Playwright from the moved configs.
 
 Both Playwright suites import `test` from `tests/support/api-guard.ts`: any

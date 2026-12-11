@@ -17,7 +17,7 @@ Avatar upload should be a dedicated multipart route, not a data URL.
 
 ## Conversation titles
 
-`PATCH /conversations/{id}` with `{ title }` exists in OpenAPI as a schema but has **no route**. The client stores overrides locally (`NEXT_PUBLIC_FEATURE_CONVERSATION_TITLES_BACKEND=local`).
+`PATCH /conversations/{id}` with `{ title }` has **no route**: the backend's `UpdateConversationRequest` model is unused, so the generated OpenAPI spec doesn't include it. The client stores overrides locally (`NEXT_PUBLIC_FEATURE_CONVERSATION_TITLES_BACKEND=local`).
 
 ## Integrations — `GET /integrations`, `PATCH /integrations/{id}` `{ enabled }`
 

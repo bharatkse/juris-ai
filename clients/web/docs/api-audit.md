@@ -1,7 +1,9 @@
 # Web client API audit
 
 Snapshot of FastAPI `/api/v1` vs `clients/web`. Backend was not modified.
-OpenAPI snapshot: `clients/web/openapi/openapi.json`.
+OpenAPI spec: `clients/web/openapi/openapi.json`, generated from the backend by
+`make openapi-dump` (types: `make web-api-types`; `make web-ci` fails when
+either drifts from the backend).
 
 ## A. Hardcoded / fake UI (before → after)
 
@@ -22,7 +24,7 @@ No fake conversation/document arrays, `lorem ipsum`, or `Math.random` data were 
 
 ## B. Endpoint inventory
 
-Auth: JWT bearer (except register, login, health, root). No RBAC capability endpoint. Roles are DB-backed on the server only.
+Auth: JWT bearer (except register, login, health, root). Roles are DB-backed on the server; `GET /capabilities` tells the client what the deployment and the user's role allow. There is no role management API.
 
 | method | path | purpose | auth | request | response | stream | web used | UI |
 |---|---|---|---|---|---|---|---|---|
@@ -49,8 +51,14 @@ Auth: JWT bearer (except register, login, health, root). No RBAC capability endp
 | DELETE | `/memory/items/{id}` | Delete one | user | — | 204 | no | yes | Memory |
 | POST | `/approvals/{id}` | Decide HITL | requester | `{decision, edited_payload?, decision_reason?}` | ApprovalResponse + resume_status | no | yes | Approval card |
 | POST | `/approvals/{id}/resume` | Retry resume | requester | `force?` | ApprovalResponse | no | yes | Approval card |
+| GET | `/capabilities` | What this deployment allows the user | user | — | `{rag, routing_provider, answer_provider, memory, can_manage_settings}` | no | yes | Navigation, feature gating |
+| GET | `/admin/settings` | List runtime settings | admin (`manage_settings`) | — | SystemSettingResponse[] | no | yes | System settings |
+| GET | `/admin/settings/{key}` | One setting | admin | — | SystemSettingResponse | no | yes | System settings |
+| PATCH | `/admin/settings/{key}` | Change a setting | admin | `{value, version}` | SystemSettingResponse | no | yes | System settings |
+| DELETE | `/admin/settings/{key}` | Reset to env/default | admin | `?version=` | SystemSettingResponse | no | yes | System settings |
+| POST | `/admin/settings/test-local-llm` | Probe the local LLM | admin | TestLocalLLMRequest | TestLocalLLMResponse | no | yes | System settings |
 
-**Not in FastAPI (no UI invented):** document library, ingestion status, RAG search, agents/plans list, GET `/approvals/{id}`, GET `/auth/me`, PATCH conversation title, usage/quotas, RBAC/capabilities, tools/MCP admin, Grafana/admin.
+**Not in FastAPI (no UI invented):** document library, ingestion status, RAG search, agents/plans list, GET `/approvals/{id}`, GET `/auth/me`, PATCH conversation title, usage/quotas, role management, tools/MCP admin, Grafana.
 
 ## C. Gap analysis
 
@@ -83,17 +91,17 @@ Auth: JWT bearer (except register, login, health, root). No RBAC capability endp
 | `Conversation` missing `memory_disabled` | field on ConversationResponse | Type + toggle |
 | File 20MB + HTML | 10MB, pdf/docx/txt/md | `files.ts` |
 | Approval approve/reject only | `edit` + `edited_payload` | Card + API |
-| Hand-written types only | OpenAPI | `openapi-typescript` + `make web-api-types` |
+| Hand-written types only | OpenAPI | `src/types/api.ts` aliases the generated schemas (`make openapi-dump` + `make web-api-types`) |
 
 ### Backend issues / recommendations (do not workaround)
 
 1. **No GET `/auth/me`.** Client must decode JWT `sub`. Prefer a real `/auth/me`.
 2. **`UpdateConversationRequest` has no route.** Rename cannot be implemented honestly.
-3. **No GET `/approvals/{id}`.** Pending payload is whatever landed on the assistant event metadata. Orchestrator `action` is not persisted on events — user may approve without seeing the exact tool JSON.
+3. **No GET `/approvals/{id}`.** Pending payload is whatever landed on the assistant message metadata. Orchestrator `action` is not persisted on messages — user may approve without seeing the exact tool JSON.
 4. **Approval POST response has no `resumed_event`.** Resume continues the graph; the client must refetch messages.
-5. **No usage or capabilities API.** Quotas exist only as server settings.
+5. **No usage API.** Quotas exist only as server settings.
 6. **No document library / ingestion job API.** Chat multipart is the only upload path.
 7. **Login tokens are unwrapped** (not `ApiResponse`) while other routes are enveloped.
 8. **Health `environment` / `APP_NAME`** are fine for ops; do not treat as a feature-flag API.
-9. **RBAC is server-only.** UI cannot hide by permission without leaking a capabilities endpoint (optional future).
+9. **Role management is server-only.** `GET /capabilities` lets the UI hide what the user can't do (`can_manage_settings`, RAG, memory); roles can't be viewed or changed from the client.
 10. **Root GET `/` vs `/health` duplication.**
