@@ -135,6 +135,9 @@ async def _register_second_user(client: AsyncClient) -> dict:
         ("GET", "/api/v1/memory/items"),
         ("GET", f"/api/v1/memory/items/umem_{'a' * 32}"),
         ("DELETE", f"/api/v1/memory/items/umem_{'a' * 32}"),
+        ("POST", "/api/v1/memory/items"),
+        ("PATCH", f"/api/v1/memory/items/umem_{'a' * 32}"),
+        ("DELETE", "/api/v1/memory/items"),
     ],
 )
 async def test_memory_endpoints_require_authentication(
@@ -554,3 +557,252 @@ async def test_a_purge_is_audited_with_a_count_and_no_content(
     (row,) = await _memory_audit_rows(user_id)
 
     assert row.payload == {"operation": "purged_expired", "count": 2}
+
+
+# ----------------------------------------------------------------------
+# Add / edit / clear all
+# ----------------------------------------------------------------------
+
+
+async def _memory_on(client: AsyncClient, headers: dict) -> None:
+    response = await client.put("/api/v1/memory/settings", json={"enabled": True}, headers=headers)
+    assert response.status_code == 200, response.text
+
+
+async def test_add_a_memory_then_adding_the_same_text_refreshes_it(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+) -> None:
+    headers = registered_user["headers"]
+    await _memory_on(e2e_client, headers)
+
+    created = await e2e_client.post(
+        "/api/v1/memory/items",
+        json={"content": "  prefers   concise answers  "},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    item = created.json()["data"]
+    assert item["kind"] == "fact"
+    assert item["content"] == "prefers concise answers"
+    assert item["status"] == "active"
+    assert await _stored_ids(registered_user["user_id"]) == {item["id"]}
+
+    again = await e2e_client.post(
+        "/api/v1/memory/items",
+        json={"content": "Prefers concise answers", "kind": "preference"},
+        headers=headers,
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["data"]["id"] == item["id"]
+    assert await _stored_ids(registered_user["user_id"]) == {item["id"]}
+
+
+async def test_edit_a_memory_changes_only_what_was_sent(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+) -> None:
+    headers = registered_user["headers"]
+    await _memory_on(e2e_client, headers)
+    memory_id = await _seed(registered_user["user_id"], content="prefers concise answers")
+
+    edited = await e2e_client.patch(
+        f"/api/v1/memory/items/{memory_id}",
+        json={"content": "prefers detailed answers with sections"},
+        headers=headers,
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["data"]["content"] == "prefers detailed answers with sections"
+    assert edited.json()["data"]["kind"] == "preference"
+
+    rekinded = await e2e_client.patch(
+        f"/api/v1/memory/items/{memory_id}",
+        json={"kind": "profile"},
+        headers=headers,
+    )
+    assert rekinded.status_code == 200, rekinded.text
+    assert rekinded.json()["data"]["kind"] == "profile"
+    assert rekinded.json()["data"]["content"] == "prefers detailed answers with sections"
+
+    empty = await e2e_client.patch(
+        f"/api/v1/memory/items/{memory_id}",
+        json={},
+        headers=headers,
+    )
+    assert empty.status_code == 422
+
+
+async def test_editing_onto_another_memorys_text_is_a_conflict(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+) -> None:
+    headers = registered_user["headers"]
+    await _memory_on(e2e_client, headers)
+    await _seed(registered_user["user_id"], content="prefers concise answers")
+    other = await _seed(registered_user["user_id"], content="prefers detailed answers")
+
+    response = await e2e_client.patch(
+        f"/api/v1/memory/items/{other}",
+        json={"content": "Prefers concise answers"},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "MEMORY_DUPLICATE"
+
+
+async def test_clear_all_deletes_every_memory_and_keeps_memory_on(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+) -> None:
+    headers = registered_user["headers"]
+    user_id = registered_user["user_id"]
+    await _memory_on(e2e_client, headers)
+    consent_before = (await e2e_client.get("/api/v1/memory/settings", headers=headers)).json()[
+        "data"
+    ]
+    await _seed(user_id, content="one")
+    await _seed(user_id, content="two")
+
+    cleared = await e2e_client.delete("/api/v1/memory/items", headers=headers)
+
+    assert cleared.status_code == 204
+    assert cleared.content == b""
+    assert await _stored_ids(user_id) == set()
+    settings = (await e2e_client.get("/api/v1/memory/settings", headers=headers)).json()["data"]
+    assert settings == consent_before
+
+
+async def test_clear_all_does_not_touch_another_users_memories(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+) -> None:
+    other = await _register_second_user(e2e_client)
+    theirs = await _seed(other["user_id"], content="theirs")
+    await _seed(registered_user["user_id"], content="mine")
+
+    cleared = await e2e_client.delete("/api/v1/memory/items", headers=registered_user["headers"])
+
+    assert cleared.status_code == 204
+    assert await _stored_ids(registered_user["user_id"]) == set()
+    assert await _stored_ids(other["user_id"]) == {theirs}
+
+
+async def test_with_memory_off_add_and_edit_are_refused_but_deleting_works(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+) -> None:
+    headers = registered_user["headers"]
+    user_id = registered_user["user_id"]
+    # Off is the default. Rows seeded directly stand in for data left
+    # from before (consent-off deletes them, so this can't happen through
+    # the API alone).
+    one = await _seed(user_id, content="one")
+    await _seed(user_id, content="two")
+
+    added = await e2e_client.post(
+        "/api/v1/memory/items", json={"content": "prefers concise answers"}, headers=headers
+    )
+    assert added.status_code == 409
+    assert added.json()["error"]["code"] == "MEMORY_DISABLED"
+
+    edited = await e2e_client.patch(
+        f"/api/v1/memory/items/{one}", json={"content": "changed"}, headers=headers
+    )
+    assert edited.status_code == 409
+    assert edited.json()["error"]["code"] == "MEMORY_DISABLED"
+
+    deleted = await e2e_client.delete(f"/api/v1/memory/items/{one}", headers=headers)
+    assert deleted.status_code == 204
+
+    cleared = await e2e_client.delete("/api/v1/memory/items", headers=headers)
+    assert cleared.status_code == 204
+    assert await _stored_ids(user_id) == set()
+
+    settings = (await e2e_client.get("/api/v1/memory/settings", headers=headers)).json()["data"]
+    assert settings["enabled"] is False
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["My PAN is ABCDE1234F", "reach me at someone@example.com"],
+    ids=["pan", "email"],
+)
+async def test_content_with_personal_identifiers_is_rejected_and_not_echoed(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    content: str,
+) -> None:
+    headers = registered_user["headers"]
+    await _memory_on(e2e_client, headers)
+    memory_id = await _seed(registered_user["user_id"], content="prefers concise answers")
+
+    added = await e2e_client.post(
+        "/api/v1/memory/items", json={"content": content}, headers=headers
+    )
+    edited = await e2e_client.patch(
+        f"/api/v1/memory/items/{memory_id}", json={"content": content}, headers=headers
+    )
+
+    for response in (added, edited):
+        assert response.status_code == 422, response.text
+        assert response.json()["error"]["code"] == "MEMORY_CONTENT_REJECTED"
+        assert content not in response.text
+
+    assert await _stored_ids(registered_user["user_id"]) == {memory_id}
+
+
+async def test_content_that_is_empty_or_too_long_is_rejected(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+) -> None:
+    headers = registered_user["headers"]
+    await _memory_on(e2e_client, headers)
+
+    for content in ("   ", "x " * 200):
+        response = await e2e_client.post(
+            "/api/v1/memory/items", json={"content": content}, headers=headers
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["error"]["code"] == "MEMORY_CONTENT_INVALID"
+
+    assert await _stored_ids(registered_user["user_id"]) == set()
+
+
+async def test_an_invalid_kind_is_rejected(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+) -> None:
+    headers = registered_user["headers"]
+    await _memory_on(e2e_client, headers)
+    memory_id = await _seed(registered_user["user_id"], content="prefers concise answers")
+
+    added = await e2e_client.post(
+        "/api/v1/memory/items", json={"content": "prefers tables", "kind": "note"}, headers=headers
+    )
+    edited = await e2e_client.patch(
+        f"/api/v1/memory/items/{memory_id}", json={"kind": "note"}, headers=headers
+    )
+
+    assert added.status_code == 422
+    assert edited.status_code == 422
+    assert await _stored_ids(registered_user["user_id"]) == {memory_id}
+
+
+async def test_a_user_cannot_edit_another_users_memory(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+) -> None:
+    other = await _register_second_user(e2e_client)
+    theirs = await _seed(other["user_id"], content="someone else's private fact")
+    await _memory_on(e2e_client, registered_user["headers"])
+
+    response = await e2e_client.patch(
+        f"/api/v1/memory/items/{theirs}",
+        json={"content": "overwritten"},
+        headers=registered_user["headers"],
+    )
+
+    assert response.status_code == 404
+    owner_view = await e2e_client.get(f"/api/v1/memory/items/{theirs}", headers=other["headers"])
+    assert owner_view.json()["data"]["content"] == "someone else's private fact"

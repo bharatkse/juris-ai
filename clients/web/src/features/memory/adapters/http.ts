@@ -1,22 +1,23 @@
 import {
+  createMemory,
+  deleteAllMemories,
   deleteMemory,
   getMemory,
   getMemorySettings,
   listMemories,
+  updateMemory,
   updateMemorySettings,
 } from "@/features/memory/api";
 import {
   filterAndSortMemories,
+  MEMORY_KINDS,
   memoryItemToRecord,
-  splitMemoryContent,
+  normalizeMemoryText,
   type MemoryDraft,
   type MemoryRecord,
   type MemoryRepository,
 } from "@/features/memory/types";
-import { apiFetch, jsonRequest } from "@/lib/api/client";
-import type { MemoryItem, MemorySettings } from "@/types/api";
-
-const ITEMS = "/api/backend/memory/items";
+import type { MemoryKind, UpdateMemoryBody } from "@/types/api";
 
 async function loadAll(signal?: AbortSignal): Promise<MemoryRecord[]> {
   const records: MemoryRecord[] = [];
@@ -52,31 +53,21 @@ export const httpMemoryRepository: MemoryRepository = {
   },
 
   async create(draft: MemoryDraft): Promise<MemoryRecord> {
-    const content = joinMemoryContent(draft.title.trim(), draft.content);
-    const item = await apiFetch<MemoryItem>(
-      ITEMS,
-      jsonRequest(
-        { content, kind: draft.kind ?? "note" },
-        { method: "POST" },
-      ),
-    );
+    const item = await createMemory({
+      content: draftText(draft),
+      kind: memoryKind(draft.kind) ?? "fact",
+    });
     return memoryItemToRecord(item);
   },
 
   async update(id, draft): Promise<MemoryRecord> {
-    const stored = await getMemory(id);
-    const current = splitMemoryContent(stored.content);
-    const content = joinMemoryContent(
-      (draft.title ?? current.title).trim(),
-      draft.content ?? current.body,
-    );
-    const item = await apiFetch<MemoryItem>(
-      `${ITEMS}/${encodeURIComponent(id)}`,
-      jsonRequest(
-        { content, kind: draft.kind ?? stored.kind },
-        { method: "PATCH" },
-      ),
-    );
+    const body: UpdateMemoryBody = {};
+    if (draft.title !== undefined || draft.content !== undefined) {
+      body.content = draftText(draft);
+    }
+    const kind = memoryKind(draft.kind);
+    if (kind) body.kind = kind;
+    const item = await updateMemory(id, body);
     return memoryItemToRecord(item);
   },
 
@@ -84,20 +75,21 @@ export const httpMemoryRepository: MemoryRepository = {
     return deleteMemory(id);
   },
 
-  async clearAll() {
-    await apiFetch<MemorySettings>(
-      "/api/backend/memory/settings",
-      jsonRequest({ enabled: false }, { method: "PUT" }),
-    );
-    await apiFetch<MemorySettings>(
-      "/api/backend/memory/settings",
-      jsonRequest({ enabled: true }, { method: "PUT" }),
-    );
+  clearAll() {
+    return deleteAllMemories();
   },
 };
 
-function joinMemoryContent(title: string, body: string): string {
-  const text = body.trim();
-  if (!title) return text;
-  return text ? `${title}\n\n${text}` : title;
+/**
+ * The server stores one line (whitespace collapsed), so the http editor has a
+ * single field. A draft that still carries a title is joined into that line.
+ */
+function draftText(draft: Partial<MemoryDraft>): string {
+  return normalizeMemoryText(
+    [draft.title ?? "", draft.content ?? ""].join(" "),
+  );
+}
+
+function memoryKind(kind: string | undefined): MemoryKind | undefined {
+  return MEMORY_KINDS.find((value) => value === kind);
 }

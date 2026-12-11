@@ -17,6 +17,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 import main
 from api.middleware.request_context import RequestContextMiddleware
+from application.services.memory_content_guard import MemoryContentGuard
 from config.rate_limit import DeprecatedSetting
 from core.enums import CacheBackendEnum
 
@@ -268,9 +269,12 @@ async def test_lifespan(
     assert app.state.ai_orchestrator is mock_create_ai_orchestrator.return_value
     assert app.state.embedding_provider is mock_create_clients.return_value.embedding_provider
 
+    # One content guard, shared by extraction and the memory routes.
+    assert isinstance(app.state.memory_content_guard, MemoryContentGuard)
     mock_create_memory_extraction_scheduler.assert_called_once_with(
         settings=main.settings,
         clients=mock_create_clients.return_value,
+        guard=app.state.memory_content_guard,
     )
 
     # Shutdown waits for/cancels in-flight extraction runs -- confirmed

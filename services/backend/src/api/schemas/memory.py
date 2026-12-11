@@ -6,8 +6,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.constants import USER_MEMORY_MAX_CONTENT_CHARS
 from core.enums import UserMemoryKindEnum, UserMemoryStatusEnum
 from core.models.response import Page
 from core.types import ConversationId, UserMemoryId
@@ -30,6 +31,61 @@ class UpdateMemorySettingsRequest(BaseModel):
             "Turning it off cannot be undone."
         ),
     )
+
+
+_CONTENT_DESCRIPTION = (
+    "One short, durable fact. Whitespace is collapsed before it is checked "
+    f"and stored; at most {USER_MEMORY_MAX_CONTENT_CHARS} characters after that. "
+    "Identifiers, contact details and person or organization names are "
+    "rejected (422 MEMORY_CONTENT_REJECTED)."
+)
+
+
+class CreateMemoryRequest(BaseModel):
+    """
+    Request payload for saving a memory the user wrote.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    content: str = Field(
+        description=_CONTENT_DESCRIPTION,
+    )
+
+    kind: UserMemoryKindEnum = Field(
+        default=UserMemoryKindEnum.FACT,
+        description="What sort of fact this is. Defaults to fact.",
+    )
+
+
+class UpdateMemoryRequest(BaseModel):
+    """
+    Request payload for editing a memory. At least one field is required;
+    a field left out keeps its current value.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    content: str | None = Field(
+        default=None,
+        description=_CONTENT_DESCRIPTION,
+    )
+
+    kind: UserMemoryKindEnum | None = Field(
+        default=None,
+        description="What sort of fact this is.",
+    )
+
+    @model_validator(mode="after")
+    def _require_a_change(self) -> UpdateMemoryRequest:
+        if self.content is None and self.kind is None:
+            raise ValueError("Give content, kind or both.")
+
+        return self
 
 
 class MemorySettingsResponse(BaseModel):
