@@ -1,5 +1,5 @@
 {
   "status": 204,
-  "content_type": "application/json",
-  "body": "{\"success\":true,\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"},\"message\":\"Conversation archived successfully.\"}"
+  "content_type": null,
+  "body": ""
 }

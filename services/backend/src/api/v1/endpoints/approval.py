@@ -16,6 +16,7 @@ from application.services.approval_lifecycle import ApprovalLifecycleService
 from application.services.hitl_resume import HitlResumeService
 from core.dto.approval import ApprovalDecisionRequestDTO
 from core.exceptions.authorization import AuthorizationError
+from core.models.response import ApiResponseModel
 
 logger = get_logger(__name__)
 
@@ -27,7 +28,7 @@ router = APIRouter(
 
 @router.post(
     "/{approval_id}",
-    response_model=None,
+    response_model=ApiResponseModel[ApprovalResponse],
     summary="Process approval request",
     status_code=status.HTTP_200_OK,
 )
@@ -119,7 +120,7 @@ async def process_approval(
 
 @router.post(
     "/{approval_id}/resume",
-    response_model=None,
+    response_model=ApiResponseModel[ApprovalResponse],
     summary="Retry resuming a decided approval",
     status_code=status.HTTP_200_OK,
 )

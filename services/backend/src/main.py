@@ -20,6 +20,7 @@ from adapters.observability.telemetry import configure_telemetry, shutdown_telem
 from adapters.persistence.sqlalchemy.session import session_factory
 from api.exception_handlers import register_exception_handlers
 from api.middleware.request_context import RequestContextMiddleware
+from api.openapi import build_openapi
 from api.utilities.api_response import ApiResponse
 from api.v1.routers import api_router
 from config.settings import get_settings
@@ -417,6 +418,9 @@ def create_app() -> FastAPI:
     configure_routes(
         app,
     )
+
+    # Required/optional in response schemas as sent on the wire (api/openapi.py).
+    app.openapi = lambda: build_openapi(app)  # type: ignore[method-assign]
 
     return app
 

@@ -15,9 +15,11 @@ in ``INTENDED_CHANGES``, with its reason.
 Recording: ``RECORD_API_GOLDENS=1`` writes a golden only where none exists;
 it never overwrites one (delete the file first, deliberately).
 
-Every JSON body is also validated against the route's declared response
-model once the route has one (see ``_declared_model``), so the spec and the
-bytes are checked against each other.
+Every body is also validated against the response schema the route
+publishes in OpenAPI (``app.openapi()``, i.e. what ``make openapi-dump``
+hands the web client), so the spec and the bytes are checked against each
+other: JSON bodies whole, SSE bodies one ``data:`` line at a time. A route
+that publishes no schema for its status fails, except a body-less 204.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
-from pydantic import TypeAdapter
+from jsonschema import Draft202012Validator
 
 from adapters.clients.llm.local import OllamaProbeResult
 from agentic.orchestration.schemas.response import (
@@ -77,7 +79,13 @@ GOLDENS = Path(__file__).parent / "goldens"
 RECORD = os.environ.get("RECORD_API_GOLDENS") == "1"
 
 # Cases whose bytes changed on purpose after the goldens were recorded.
-INTENDED_CHANGES: dict[str, str] = {}
+INTENDED_CHANGES: dict[str, str] = {
+    # feature/JA-117: the 204 sent a JSON envelope as its body, which HTTP
+    # forbids for 204. Nothing read it (web apiFetch returns undefined on
+    # any 204; tests checked the status only). Re-recorded: no body, no
+    # content type.
+    "conversations_archive": "204 must carry no body",
+}
 
 FROZEN = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
 LATER = datetime(2026, 1, 3, 4, 5, 6, tzinfo=UTC)
@@ -725,10 +733,46 @@ def test_every_api_route_has_a_golden_case() -> None:
     assert covered == set(_api_routes())
 
 
-def _declared_model(case: Case) -> Any | None:
-    route = _api_routes().get((case.method, case.route))
-    assert route is not None, f"no route for {case.method} {case.route}"
-    return route.response_model
+def _published_schema(case: Case, status: int, content_type: str) -> dict[str, Any] | None:
+    spec = app.openapi()
+    operation = spec["paths"][case.route][case.method.lower()]
+    response = operation["responses"].get(str(status), {})
+    media = response.get("content", {}).get(content_type.split(";")[0].strip())
+    if media is None or not media.get("schema"):
+        return None
+    return {**media["schema"], "components": spec["components"]}
+
+
+def _assert_matches_published_schema(case: Case, actual: dict[str, Any]) -> None:
+    if actual["status"] == 204:
+        assert actual["body"] == "", "a 204 must not carry a body"
+        return
+
+    content_type = actual["content_type"] or ""
+    schema = _published_schema(case, actual["status"], content_type)
+    assert (
+        schema is not None
+    ), f"{case.method} {case.route} publishes no schema for {actual['status']} {content_type}"
+    validator = Draft202012Validator(schema)
+
+    if content_type.startswith("text/event-stream"):
+        events = [
+            json.loads(line.removeprefix("data: "))
+            for line in actual["body"].splitlines()
+            if line.startswith("data: ")
+        ]
+        assert events
+        for event in events:
+            # The fixture's ``complete`` metadata is a hand-written dict that
+            # predates the published schema; its bytes are pinned here, its
+            # shape by test_stream_contract.py, which builds it the way
+            # ChatService does.
+            if event.get("is_final"):
+                continue
+            validator.validate(event)
+        return
+
+    validator.validate(json.loads(actual["body"]))
 
 
 @pytest.mark.asyncio
@@ -757,6 +801,4 @@ async def test_response_bytes_match_the_golden(case: Case) -> None:
     expected = json.loads(golden_path.read_text())
     assert actual == expected, INTENDED_CHANGES.get(case.name, "bytes changed")
 
-    model = _declared_model(case)
-    if model is not None and actual["body"] and "json" in (actual["content_type"] or ""):
-        TypeAdapter(model).validate_json(actual["body"])
+    _assert_matches_published_schema(case, actual)

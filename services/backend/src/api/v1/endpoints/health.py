@@ -9,9 +9,11 @@ from fastapi import APIRouter, Depends, status
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from api.dependencies.context import get_request_context
+from api.schemas.health import HealthResponse
 from api.utilities.api_response import ApiResponse
 from application.context.request import RequestContext
 from config.settings import get_settings
+from core.models.response import ApiResponseModel
 
 logger = get_logger(__name__)
 
@@ -25,6 +27,7 @@ router = APIRouter(
 
 @router.get(
     "",
+    response_model=ApiResponseModel[HealthResponse],
     summary="Health check endpoint",
     status_code=status.HTTP_200_OK,
 )
