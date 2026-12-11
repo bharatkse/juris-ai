@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager, suppress
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRoute
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from redis.asyncio import Redis
@@ -20,6 +21,7 @@ from adapters.observability.telemetry import configure_telemetry, shutdown_telem
 from adapters.persistence.sqlalchemy.session import session_factory
 from api.exception_handlers import register_exception_handlers
 from api.middleware.request_context import RequestContextMiddleware
+from api.openapi import build_openapi
 from api.utilities.api_response import ApiResponse
 from api.v1.routers import api_router
 from config.settings import get_settings
@@ -387,6 +389,10 @@ def configure_instrumentation(
     )
 
 
+def _operation_id(route: APIRoute) -> str:
+    return route.name
+
+
 def create_app() -> FastAPI:
     """
     Create and configure the FastAPI application.
@@ -400,6 +406,10 @@ def create_app() -> FastAPI:
         redoc_url=("/redoc" if settings.app.ENABLE_DOCS else None),
         openapi_url=("/openapi.json" if settings.app.ENABLE_DOCS else None),
         lifespan=lifespan,
+        # operationId = the route function's name (unique across the API),
+        # instead of FastAPI's path-derived default; it names the generated
+        # web client types.
+        generate_unique_id_function=_operation_id,
     )
 
     configure_middleware(
@@ -417,6 +427,9 @@ def create_app() -> FastAPI:
     configure_routes(
         app,
     )
+
+    # Required/optional in response schemas as sent on the wire (api/openapi.py).
+    app.openapi = lambda: build_openapi(app)  # type: ignore[method-assign]
 
     return app
 

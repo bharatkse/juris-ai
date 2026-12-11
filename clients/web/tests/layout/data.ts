@@ -1,5 +1,7 @@
 /** Fixed fixtures for the layout suite: one user, five chats, one project, one document. */
 
+import type { MessageResponse } from "../../src/types/api";
+
 export const NOW = new Date("2026-09-15T12:00:00Z");
 
 export const user = {
@@ -35,21 +37,26 @@ export const conversations = (
   ] as const
 ).map(([id, title, updated_at]) => ({ ...base, id, title, updated_at }));
 
+// Shaped as the API sends a message (MessageResponse): citations and
+// sources are top-level; the web folds them into metadata.
 const message = (
   id: string,
   role: "user" | "assistant",
   content: string,
-  metadata: Record<string, unknown> = {},
-) => ({
-  id,
-  conversation_id: "t1",
-  parent_message_id: null,
-  role,
-  status: "complete",
-  content,
-  metadata,
-  created_at: "2026-09-15T10:00:00Z",
-});
+  extra: Partial<Pick<MessageResponse, "metadata" | "citations" | "sources">> = {},
+) =>
+  ({
+    id,
+    conversation_id: "t1",
+    role,
+    status: "complete",
+    content,
+    metadata: {},
+    citations: [],
+    sources: [],
+    created_at: "2026-09-15T10:00:00Z",
+    ...extra,
+  }) satisfies MessageResponse;
 
 export const messages = [
   message("m1", "user", "Explain Article 21."),
@@ -58,19 +65,18 @@ export const messages = [
     "assistant",
     "Article 21 protects **life and personal liberty**. See `article_21_of_the_constitution_of_india_and_its_interpretation_by_the_supreme_court` for the long form.\n\n```\nlong code line long code line long code line long code line long code line long code line long code line\n```",
     {
+      metadata: { usage: { total_tokens: 842, latency_ms: 1200 } },
       citations: [
         {
           title: "Constitution of India",
           source: "Article 21",
           reference: "Art. 21",
-          page: null,
           snippet: "No person shall be deprived of his life or personal liberty…",
         },
       ],
       sources: [
         { title: "Constitution of India", uri: "https://example.org/coi", type: "statute" },
       ],
-      usage: { total_tokens: 842, latency_ms: 1200 },
     },
   ),
 ];

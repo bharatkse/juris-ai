@@ -183,12 +183,10 @@ async def test_archive_conversation() -> None:
         service=service,
     )
 
-    assert isinstance(
-        response,
-        ApiResponse,
-    )
-
     assert response.status_code == status.HTTP_204_NO_CONTENT
+
+    # RFC 9110: a 204 carries no content.
+    assert response.body == b""
 
     service.archive.assert_awaited_once_with(
         conversation_id=conversation.id,

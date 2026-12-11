@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "content_type": "application/json",
+  "body": "{\"success\":true,\"data\":{\"access_token\":\"access.jwt.golden\",\"token_type\":\"bearer\",\"expires_in\":3600,\"refresh_token\":\"refresh.jwt.golden\",\"refresh_expires_in\":604800},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"},\"message\":\"Access token refreshed successfully.\"}"
+}

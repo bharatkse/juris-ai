@@ -1,0 +1,804 @@
+"""
+Byte-for-byte response goldens: one case per /api/v1 route (28).
+
+Each case calls the real app (router, dependencies, middleware, exception
+handlers) with its services replaced by fixed fixtures and every volatile
+value frozen (metadata timestamp, request context, app name/version), then
+compares the status, content type and raw body with
+``goldens/<case>.json``.
+
+The goldens were recorded from the code *before* the routes declared
+response models, so typing the routes for OpenAPI must not change a single
+byte on the wire. Do not regenerate them. The one intended change is listed
+in ``INTENDED_CHANGES``, with its reason.
+
+Recording: ``RECORD_API_GOLDENS=1`` writes a golden only where none exists;
+it never overwrites one (delete the file first, deliberately).
+
+Every body is also validated against the response schema the route
+publishes in OpenAPI (``app.openapi()``, i.e. what ``make openapi-dump``
+hands the web client), so the spec and the bytes are checked against each
+other: JSON bodies whole, SSE bodies one ``data:`` line at a time. A route
+that publishes no schema for its status fails, except a body-less 204.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import AsyncIterator, Callable, Iterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi.routing import APIRoute
+from httpx import ASGITransport, AsyncClient
+from jsonschema import Draft202012Validator
+
+from adapters.clients.llm.local import OllamaProbeResult
+from agentic.orchestration.schemas.response import (
+    Citation,
+    OrchestratorStreamChunk,
+    Source,
+    Usage,
+)
+from api.dependencies.approval import get_approval_lifecycle_service
+from api.dependencies.auth import get_authentication_service, get_current_user
+from api.dependencies.authorization import bind_library_acl
+from api.dependencies.chat import get_chat_service, get_message_service
+from api.dependencies.context import get_request_context
+from api.dependencies.conversation import get_conversation_service
+from api.dependencies.hitl_resume import get_hitl_resume_service
+from api.dependencies.rate_limit import enforce_usage_limits
+from api.dependencies.system_settings import (
+    get_capabilities_service,
+    get_system_settings_service,
+    require_settings_admin,
+)
+from api.dependencies.user import get_user_service
+from api.dependencies.user_memory import get_user_memory_service
+from application.context.request import RequestContext
+from application.services.auth import TokenPair
+from application.services.capabilities import Capabilities
+from application.services.system_settings import SettingView
+from config.settings import get_settings
+from core.enums import (
+    ApprovalStatusEnum,
+    HitlResumeStatusEnum,
+    MessageRoleEnum,
+    UserMemoryKindEnum,
+    UserMemoryStatusEnum,
+)
+from main import app
+
+GOLDENS = Path(__file__).parent / "goldens"
+RECORD = os.environ.get("RECORD_API_GOLDENS") == "1"
+
+# Cases whose bytes changed on purpose after the goldens were recorded.
+INTENDED_CHANGES: dict[str, str] = {
+    # feature/JA-117: the 204 sent a JSON envelope as its body, which HTTP
+    # forbids for 204. Nothing read it (web apiFetch returns undefined on
+    # any 204; tests checked the status only). Re-recorded: no body, no
+    # content type.
+    "conversations_archive": "204 must carry no body",
+}
+
+FROZEN = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
+LATER = datetime(2026, 1, 3, 4, 5, 6, tzinfo=UTC)
+
+USER_ID = "user_" + "1" * 32
+CONV_ID = "conv_" + "2" * 32
+USER_MSG_ID = "msg_" + "3" * 32
+ASSISTANT_MSG_ID = "msg_" + "4" * 32
+MEMORY_ID = "umem_" + "5" * 32
+APPROVAL_ID = "appr_" + "6" * 32
+ACTION_ID = "actn_" + "7" * 32
+REQUEST_ID = "req-golden-0001"
+
+
+# ----------------------------------------------------------------------
+# fixtures: fixed domain objects
+# ----------------------------------------------------------------------
+
+
+def _user(**overrides: Any) -> SimpleNamespace:
+    values: dict[str, Any] = {
+        "id": USER_ID,
+        "email": "golden@example.com",
+        "first_name": "Golden",
+        "last_name": None,
+        "gender": None,
+        "phone_number": None,
+        "date_of_birth": None,
+        "created_at": FROZEN,
+        "updated_at": LATER,
+        "is_active": True,
+        "memory_enabled": True,
+        "memory_consent_updated_at": FROZEN,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _conversation(**overrides: Any) -> SimpleNamespace:
+    values: dict[str, Any] = {
+        "id": CONV_ID,
+        "user_id": USER_ID,
+        "title": "Article 21 question",
+        "is_active": True,
+        "memory_disabled": False,
+        "created_at": FROZEN,
+        "updated_at": LATER,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _message(**overrides: Any) -> SimpleNamespace:
+    values: dict[str, Any] = {
+        "id": USER_MSG_ID,
+        "conversation_id": CONV_ID,
+        "parent_message_id": None,
+        "role": MessageRoleEnum.USER,
+        "status": "complete",
+        "error_code": None,
+        "content": "What does Article 21 protect?",
+        "message_metadata": {},
+        "citations": None,
+        "created_at": FROZEN,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _assistant_message() -> SimpleNamespace:
+    return _message(
+        id=ASSISTANT_MSG_ID,
+        parent_message_id=USER_MSG_ID,
+        role=MessageRoleEnum.ASSISTANT,
+        content="Article 21 protects life and personal liberty.",
+        message_metadata={"agents": ["legal"], "workflow": "legal_research"},
+        citations={
+            "citations": [
+                {
+                    "title": "Constitution of India",
+                    "source": "constitution.pdf",
+                    "reference": "Article 21",
+                    "page": 12,
+                    "snippet": "No person shall be deprived...",
+                },
+            ],
+            "sources": [{"title": "Constitution of India", "uri": None, "type": "pdf"}],
+        },
+        created_at=LATER,
+    )
+
+
+def _memory() -> SimpleNamespace:
+    return SimpleNamespace(
+        id=MEMORY_ID,
+        kind=UserMemoryKindEnum.PREFERENCE,
+        content="Prefers short answers.",
+        status=UserMemoryStatusEnum.ACTIVE,
+        confidence=0.9,
+        source_conversation_id=CONV_ID,
+        last_used_at=LATER,
+        expires_at=None,
+        created_at=FROZEN,
+    )
+
+
+def _approval(**overrides: Any) -> SimpleNamespace:
+    values: dict[str, Any] = {
+        "approval_id": APPROVAL_ID,
+        "agent_action_id": ACTION_ID,
+        "requested_by": USER_ID,
+        "status": ApprovalStatusEnum.APPROVED,
+        "created_at": FROZEN,
+        "expires_at": LATER,
+        "decision_type": "approve",
+        "edited_payload": None,
+        "resume_status": None,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _setting(**overrides: Any) -> SettingView:
+    values: dict[str, Any] = {
+        "key": "rag.enabled",
+        "value": True,
+        "default_value": True,
+        "value_type": "bool",
+        "description": "Use retrieval-augmented generation.",
+        "source": "db",
+        "requires_restart": False,
+        "locked": False,
+        "version": 3,
+        "is_secret": False,
+        "choices": (),
+        "minimum": None,
+        "maximum": None,
+        "updated_by": USER_ID,
+        "updated_at": FROZEN,
+    }
+    values.update(overrides)
+    return SettingView(**values)
+
+
+def _token_pair() -> TokenPair:
+    return TokenPair(
+        access_token="access.jwt.golden",
+        expires_in=3600,
+        refresh_token="refresh.jwt.golden",
+        refresh_expires_in=604800,
+    )
+
+
+async def _stream_chunks(**_kwargs: Any) -> AsyncIterator[OrchestratorStreamChunk]:
+    yield OrchestratorStreamChunk(
+        content="",
+        metadata={"status": "working", "phase": "planning"},
+    )
+    yield OrchestratorStreamChunk(
+        content="Article 21 protects ",
+        metadata={"status": "streaming", "mode": "delta"},
+    )
+    yield OrchestratorStreamChunk(
+        content="Article 21 protects life and personal liberty.",
+        event="correction",
+        metadata={"status": "corrected", "mode": "snapshot", "reason": "redacted"},
+    )
+    yield OrchestratorStreamChunk(
+        content="",
+        is_final=True,
+        metadata={
+            "status": "complete",
+            "citations": [],
+            "sources": [],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+            "response_metadata": {"agents": ["legal"]},
+            "approval": None,
+            "conversation_id": CONV_ID,
+            "user_message_id": USER_MSG_ID,
+            "assistant_message_id": ASSISTANT_MSG_ID,
+            "user_event_id": USER_MSG_ID,
+            "assistant_event_id": ASSISTANT_MSG_ID,
+        },
+    )
+
+
+# ----------------------------------------------------------------------
+# cases
+# ----------------------------------------------------------------------
+
+
+@dataclass
+class Case:
+    name: str
+    method: str
+    path: str
+    route: str
+    overrides: Callable[[], dict[Callable[..., Any], Any]] = dict
+    kwargs: dict[str, Any] = field(default_factory=dict)
+
+
+def _conversation_service() -> MagicMock:
+    service = MagicMock()
+    service.create = AsyncMock(return_value=_conversation())
+    service.list = AsyncMock(return_value=([_conversation()], 41))
+    service.get_or_raise = AsyncMock(return_value=_conversation())
+    service.archive = AsyncMock(return_value=None)
+    service.set_memory_disabled = AsyncMock(
+        return_value=_conversation(memory_disabled=True),
+    )
+    return service
+
+
+def _message_service() -> MagicMock:
+    service = MagicMock()
+    service.list_page = AsyncMock(
+        return_value=([_message(), _assistant_message()], 2),
+    )
+    return service
+
+
+def _memory_service() -> MagicMock:
+    service = MagicMock()
+    service.set_consent = AsyncMock(return_value=_user(memory_enabled=False))
+    service.list_memories = AsyncMock(return_value=([_memory()], 1))
+    service.get_memory = AsyncMock(return_value=_memory())
+    service.delete_memory = AsyncMock(return_value=None)
+    return service
+
+
+def _chat_service() -> MagicMock:
+    service = MagicMock()
+    service.chat = AsyncMock(
+        return_value=SimpleNamespace(
+            conversation=_conversation(),
+            user_message=_message(),
+            assistant_message=_assistant_message(),
+            response=SimpleNamespace(
+                content="Article 21 protects life and personal liberty.",
+                citations=[
+                    Citation(
+                        title="Constitution of India",
+                        source="constitution.pdf",
+                        reference="Article 21",
+                        page=12,
+                    ),
+                ],
+                sources=[Source(title="Constitution of India", type="pdf")],
+                usage=Usage(
+                    provider="groq",
+                    model="golden-model",
+                    prompt_tokens=10,
+                    completion_tokens=5,
+                    total_tokens=15,
+                    latency_ms=120.5,
+                ),
+            ),
+        ),
+    )
+    service.stream_chat = _stream_chunks
+    return service
+
+
+def _auth_service() -> MagicMock:
+    service = MagicMock()
+    service.authenticate = AsyncMock(return_value=_user())
+    service.issue_tokens = AsyncMock(return_value=_token_pair())
+    service.rotate_refresh_token = AsyncMock(return_value=_token_pair())
+    service.revoke_refresh_token = AsyncMock(return_value=True)
+    return service
+
+
+def _user_service() -> MagicMock:
+    service = MagicMock()
+    service.create = AsyncMock(return_value=_user(memory_enabled=False))
+    service.get_or_raise = AsyncMock(return_value=_user())
+    service.update = AsyncMock(return_value=_user(first_name="Changed", gender="other"))
+    return service
+
+
+def _approval_services() -> tuple[MagicMock, MagicMock]:
+    lifecycle = MagicMock()
+    lifecycle.process = AsyncMock(return_value=_approval())
+    lifecycle.get = AsyncMock(return_value=_approval(status=ApprovalStatusEnum.APPROVED))
+    resume = MagicMock()
+    resume.resume_after_decision = AsyncMock(return_value=HitlResumeStatusEnum.COMPLETED)
+    resume.retry = AsyncMock(return_value=HitlResumeStatusEnum.COMPLETED)
+    return lifecycle, resume
+
+
+def _settings_service() -> MagicMock:
+    service = MagicMock()
+    service.list = MagicMock(
+        return_value=[
+            _setting(),
+            _setting(
+                key="routing.provider",
+                value="default",
+                default_value="default",
+                value_type="str",
+                description="Planner routing provider.",
+                source="default",
+                version=0,
+                choices=("default", "local"),
+                updated_by=None,
+                updated_at=None,
+            ),
+        ],
+    )
+    service.get = MagicMock(return_value=_setting())
+    service.update = AsyncMock(return_value=_setting(value=False, version=4))
+    service.reset = AsyncMock(return_value=_setting(source="default", version=5))
+    service.test_local_llm = AsyncMock(
+        return_value=OllamaProbeResult(
+            reachable=True,
+            model_available=False,
+            latency_ms=42,
+            error="model not pulled",
+        ),
+    )
+    return service
+
+
+def _capabilities_service() -> MagicMock:
+    service = MagicMock()
+    service.for_user = AsyncMock(
+        return_value=Capabilities(
+            rag="enabled",
+            routing_provider="default",
+            answer_provider="default",
+            memory=True,
+            can_manage_settings=False,
+        ),
+    )
+    return service
+
+
+def _signed_in(**services: Any) -> Callable[[], dict[Callable[..., Any], Any]]:
+    def build() -> dict[Callable[..., Any], Any]:
+        overrides: dict[Callable[..., Any], Any] = {get_current_user: lambda: _user()}
+        overrides.update(services)
+        return overrides
+
+    return build
+
+
+def _conversations() -> dict[Callable[..., Any], Any]:
+    service = _conversation_service()
+    messages = _message_service()
+    return _signed_in()() | {
+        get_conversation_service: lambda: service,
+        get_message_service: lambda: messages,
+    }
+
+
+def _memory_routes() -> dict[Callable[..., Any], Any]:
+    service = _memory_service()
+    return _signed_in()() | {get_user_memory_service: lambda: service}
+
+
+def _chat() -> dict[Callable[..., Any], Any]:
+    service = _chat_service()
+    return _signed_in()() | {
+        get_chat_service: lambda: service,
+        enforce_usage_limits: lambda: None,
+        bind_library_acl: lambda: None,
+    }
+
+
+def _auth() -> dict[Callable[..., Any], Any]:
+    service = _auth_service()
+    return _signed_in()() | {get_authentication_service: lambda: service}
+
+
+def _users() -> dict[Callable[..., Any], Any]:
+    service = _user_service()
+    return _signed_in()() | {get_user_service: lambda: service}
+
+
+def _approvals() -> dict[Callable[..., Any], Any]:
+    lifecycle, resume = _approval_services()
+    return _signed_in()() | {
+        get_approval_lifecycle_service: lambda: lifecycle,
+        get_hitl_resume_service: lambda: resume,
+    }
+
+
+def _admin() -> dict[Callable[..., Any], Any]:
+    service = _settings_service()
+    return {
+        require_settings_admin: lambda: _user(),
+        get_system_settings_service: lambda: service,
+    }
+
+
+def _capabilities() -> dict[Callable[..., Any], Any]:
+    service = _capabilities_service()
+    return _signed_in()() | {get_capabilities_service: lambda: service}
+
+
+def _health() -> dict[Callable[..., Any], Any]:
+    return {
+        get_request_context: lambda: RequestContext(
+            request_id=REQUEST_ID,
+            trace_id="0af7651916cd43dd8448eb211c80319c",
+        ),
+    }
+
+
+CHAT_FORM = {"data": {"conversation_id": CONV_ID, "message": "What does Article 21 protect?"}}
+
+CASES: list[Case] = [
+    Case("health", "GET", "/api/v1/health", "/api/v1/health", _health),
+    Case(
+        "auth_login",
+        "POST",
+        "/api/v1/auth/login",
+        "/api/v1/auth/login",
+        _auth,
+        {"data": {"username": "golden@example.com", "password": "pw"}},
+    ),
+    Case(
+        "auth_logout",
+        "POST",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/logout",
+        _auth,
+        {"json": {"refresh_token": "refresh.jwt.golden"}},
+    ),
+    Case(
+        "auth_access_token",
+        "POST",
+        "/api/v1/auth/access-token",
+        "/api/v1/auth/access-token",
+        _auth,
+        {"json": {"refresh_token": "refresh.jwt.golden"}},
+    ),
+    Case(
+        "users_register",
+        "POST",
+        "/api/v1/users",
+        "/api/v1/users",
+        _users,
+        {
+            "json": {
+                "email": "golden@example.com",
+                "password": "Str0ng-Passw0rd!",
+                "confirm_password": "Str0ng-Passw0rd!",
+            },
+        },
+    ),
+    Case("users_get", "GET", f"/api/v1/users/{USER_ID}", "/api/v1/users/{user_id}", _users),
+    Case(
+        "users_update",
+        "PATCH",
+        f"/api/v1/users/{USER_ID}",
+        "/api/v1/users/{user_id}",
+        _users,
+        {"json": {"first_name": "Changed", "gender": "other"}},
+    ),
+    Case(
+        "conversations_create",
+        "POST",
+        "/api/v1/conversations",
+        "/api/v1/conversations",
+        _conversations,
+        {"json": {"title": "Article 21 question"}},
+    ),
+    Case(
+        "conversations_list",
+        "GET",
+        "/api/v1/conversations?offset=20&limit=20",
+        "/api/v1/conversations",
+        _conversations,
+    ),
+    Case(
+        "conversations_get",
+        "GET",
+        f"/api/v1/conversations/{CONV_ID}",
+        "/api/v1/conversations/{conversation_id}",
+        _conversations,
+    ),
+    Case(
+        "conversations_messages",
+        "GET",
+        f"/api/v1/conversations/{CONV_ID}/messages",
+        "/api/v1/conversations/{conversation_id}/messages",
+        _conversations,
+    ),
+    Case(
+        "conversations_archive",
+        "DELETE",
+        f"/api/v1/conversations/{CONV_ID}",
+        "/api/v1/conversations/{conversation_id}",
+        _conversations,
+    ),
+    Case(
+        "conversations_memory",
+        "PUT",
+        f"/api/v1/conversations/{CONV_ID}/memory",
+        "/api/v1/conversations/{conversation_id}/memory",
+        _conversations,
+        {"json": {"memory_disabled": True}},
+    ),
+    Case("chat", "POST", "/api/v1/chat", "/api/v1/chat", _chat, CHAT_FORM),
+    Case("chat_stream", "POST", "/api/v1/chat/stream", "/api/v1/chat/stream", _chat, CHAT_FORM),
+    Case(
+        "memory_settings_get",
+        "GET",
+        "/api/v1/memory/settings",
+        "/api/v1/memory/settings",
+        _memory_routes,
+    ),
+    Case(
+        "memory_settings_put",
+        "PUT",
+        "/api/v1/memory/settings",
+        "/api/v1/memory/settings",
+        _memory_routes,
+        {"json": {"enabled": False}},
+    ),
+    Case(
+        "memory_items_list",
+        "GET",
+        "/api/v1/memory/items",
+        "/api/v1/memory/items",
+        _memory_routes,
+    ),
+    Case(
+        "memory_items_get",
+        "GET",
+        f"/api/v1/memory/items/{MEMORY_ID}",
+        "/api/v1/memory/items/{memory_id}",
+        _memory_routes,
+    ),
+    Case(
+        "memory_items_delete",
+        "DELETE",
+        f"/api/v1/memory/items/{MEMORY_ID}",
+        "/api/v1/memory/items/{memory_id}",
+        _memory_routes,
+    ),
+    Case(
+        "approvals_decide",
+        "POST",
+        f"/api/v1/approvals/{APPROVAL_ID}",
+        "/api/v1/approvals/{approval_id}",
+        _approvals,
+        {"json": {"decision": "approve"}},
+    ),
+    Case(
+        "approvals_resume",
+        "POST",
+        f"/api/v1/approvals/{APPROVAL_ID}/resume?force=true",
+        "/api/v1/approvals/{approval_id}/resume",
+        _approvals,
+    ),
+    Case("capabilities", "GET", "/api/v1/capabilities", "/api/v1/capabilities", _capabilities),
+    Case("admin_settings_list", "GET", "/api/v1/admin/settings", "/api/v1/admin/settings", _admin),
+    Case(
+        "admin_settings_test_llm",
+        "POST",
+        "/api/v1/admin/settings/test-local-llm",
+        "/api/v1/admin/settings/test-local-llm",
+        _admin,
+        {"json": {"base_url": "http://ollama:11434", "model": "qwen3:8b"}},
+    ),
+    Case(
+        "admin_settings_get",
+        "GET",
+        "/api/v1/admin/settings/rag.enabled",
+        "/api/v1/admin/settings/{key}",
+        _admin,
+    ),
+    Case(
+        "admin_settings_update",
+        "PATCH",
+        "/api/v1/admin/settings/rag.enabled",
+        "/api/v1/admin/settings/{key}",
+        _admin,
+        {"json": {"value": False, "version": 3}},
+    ),
+    Case(
+        "admin_settings_reset",
+        "DELETE",
+        "/api/v1/admin/settings/rag.enabled?version=4",
+        "/api/v1/admin/settings/{key}",
+        _admin,
+    ),
+]
+
+
+# ----------------------------------------------------------------------
+# harness
+# ----------------------------------------------------------------------
+
+
+class _FrozenDatetime(datetime):
+    @classmethod
+    def now(cls, tz: Any = None) -> datetime:  # type: ignore[override]
+        return FROZEN if tz is not None else FROZEN.replace(tzinfo=None)
+
+
+@pytest.fixture(autouse=True)
+def _frozen(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setattr("core.models.response.datetime", _FrozenDatetime)
+    app_settings = get_settings().app
+    monkeypatch.setattr(app_settings, "APP_NAME", "Juris AI")
+    monkeypatch.setattr(app_settings, "APP_VERSION", "0.0.0-golden")
+    monkeypatch.setattr(app_settings, "ENVIRONMENT", "development")
+    yield
+    app.dependency_overrides.clear()
+
+
+def _walk_routes(routes: Any, prefix: str = "") -> Iterator[tuple[str, APIRoute]]:
+    """
+    Every APIRoute with its full path. FastAPI >= 0.14x includes routers
+    lazily (``_IncludedRouter``): its routes live on ``original_router``
+    and its prefix on ``include_context``.
+    """
+
+    for route in routes:
+        if isinstance(route, APIRoute):
+            yield prefix + route.path, route
+        elif hasattr(route, "original_router") and hasattr(route, "include_context"):
+            yield from _walk_routes(
+                route.original_router.routes,
+                prefix + route.include_context.prefix,
+            )
+
+
+def _api_routes() -> dict[tuple[str, str], APIRoute]:
+    return {
+        (method, path): route
+        for path, route in _walk_routes(app.routes)
+        if path.startswith("/api/v1")
+        for method in route.methods
+    }
+
+
+def test_every_api_route_has_a_golden_case() -> None:
+    covered = {(case.method, case.route) for case in CASES}
+
+    assert len(CASES) == 28
+    assert covered == set(_api_routes())
+
+
+def _published_schema(case: Case, status: int, content_type: str) -> dict[str, Any] | None:
+    spec = app.openapi()
+    operation = spec["paths"][case.route][case.method.lower()]
+    response = operation["responses"].get(str(status), {})
+    media = response.get("content", {}).get(content_type.split(";")[0].strip())
+    if media is None or not media.get("schema"):
+        return None
+    return {**media["schema"], "components": spec["components"]}
+
+
+def _assert_matches_published_schema(case: Case, actual: dict[str, Any]) -> None:
+    if actual["status"] == 204:
+        assert actual["body"] == "", "a 204 must not carry a body"
+        return
+
+    content_type = actual["content_type"] or ""
+    schema = _published_schema(case, actual["status"], content_type)
+    assert (
+        schema is not None
+    ), f"{case.method} {case.route} publishes no schema for {actual['status']} {content_type}"
+    validator = Draft202012Validator(schema)
+
+    if content_type.startswith("text/event-stream"):
+        events = [
+            json.loads(line.removeprefix("data: "))
+            for line in actual["body"].splitlines()
+            if line.startswith("data: ")
+        ]
+        assert events
+        for event in events:
+            # The fixture's ``complete`` metadata is a hand-written dict that
+            # predates the published schema; its bytes are pinned here, its
+            # shape by test_stream_contract.py, which builds it the way
+            # ChatService does.
+            if event.get("is_final"):
+                continue
+            validator.validate(event)
+        return
+
+    validator.validate(json.loads(actual["body"]))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", CASES, ids=[case.name for case in CASES])
+async def test_response_bytes_match_the_golden(case: Case) -> None:
+    app.dependency_overrides.update(case.overrides())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://golden.test",
+    ) as client:
+        response = await client.request(case.method, case.path, **case.kwargs)
+
+    actual = {
+        "status": response.status_code,
+        "content_type": response.headers.get("content-type"),
+        "body": response.text,
+    }
+
+    golden_path = GOLDENS / f"{case.name}.json"
+    if RECORD and not golden_path.exists():
+        GOLDENS.mkdir(exist_ok=True)
+        golden_path.write_text(json.dumps(actual, indent=2, ensure_ascii=False) + "\n")
+
+    assert golden_path.exists(), f"missing golden {golden_path.name}"
+    expected = json.loads(golden_path.read_text())
+    assert actual == expected, INTENDED_CHANGES.get(case.name, "bytes changed")
+
+    _assert_matches_published_schema(case, actual)

@@ -23,6 +23,7 @@ from api.schemas.memory import (
 from api.utilities.api_response import ApiResponse
 from application.services.user_memory import UserMemoryService
 from core.constants import MAX_PAGE_SIZE
+from core.models.response import ApiResponseModel
 from core.types import UserMemoryId
 
 logger = get_logger(__name__)
@@ -35,6 +36,7 @@ router = APIRouter(
 
 @router.get(
     "/settings",
+    response_model=ApiResponseModel[MemorySettingsResponse],
     summary="Get the long-term memory setting",
 )
 async def get_memory_settings(
@@ -55,6 +57,7 @@ async def get_memory_settings(
 
 @router.put(
     "/settings",
+    response_model=ApiResponseModel[MemorySettingsResponse],
     summary="Turn long-term memory on or off",
 )
 async def update_memory_settings(
@@ -91,6 +94,7 @@ async def update_memory_settings(
 
 @router.get(
     "/items",
+    response_model=ApiResponseModel[MemoryListResponse],
     summary="List saved memories",
 )
 async def list_memories(
@@ -133,6 +137,7 @@ async def list_memories(
 
 @router.get(
     "/items/{memory_id}",
+    response_model=ApiResponseModel[MemoryItemResponse],
     summary="Retrieve a saved memory",
 )
 async def get_memory(
@@ -162,6 +167,8 @@ async def get_memory(
 
 @router.delete(
     "/items/{memory_id}",
+    response_model=None,
+    response_class=Response,
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a saved memory",
 )

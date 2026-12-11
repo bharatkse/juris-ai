@@ -30,6 +30,7 @@ from api.utilities.api_response import ApiResponse
 from api.utilities.streaming import encode_sse_event
 from application.services.chat import ChatService
 from core.exceptions.base import AppError
+from core.models.response import ApiResponseModel
 
 logger = get_logger(__name__)
 
@@ -41,7 +42,7 @@ router = APIRouter(
 
 @router.post(
     "",
-    response_model=None,
+    response_model=ApiResponseModel[ChatResponse],
     summary="Chat with JurisAI",
     status_code=status.HTTP_200_OK,
 )

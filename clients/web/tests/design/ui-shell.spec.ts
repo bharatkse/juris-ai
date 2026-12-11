@@ -69,6 +69,8 @@ function message(
     status,
     content,
     metadata: {},
+    citations: [],
+    sources: [],
     created_at: `2026-09-15T10:${String(minute).padStart(2, "0")}:00Z`,
     ...extra,
   };

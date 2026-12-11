@@ -65,6 +65,8 @@ const userMessage = {
   status: "complete",
   content: "Explain Article 21 of the Constitution of India.",
   metadata: {},
+  citations: [],
+  sources: [],
   created_at: "2026-09-15T10:00:00Z",
 };
 
@@ -115,6 +117,8 @@ const assistantMessage = {
       latency_ms: 1200,
     },
   },
+  citations: [],
+  sources: [],
   created_at: "2026-09-15T10:00:01Z",
 };
 

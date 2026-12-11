@@ -21,6 +21,7 @@ from api.schemas.system_settings import (
 from api.utilities.api_response import ApiResponse
 from application.context.request import get_request_context
 from application.services.system_settings import SettingView, SystemSettingsService
+from core.models.response import ApiResponseModel
 
 router = APIRouter(
     prefix="/admin/settings",
@@ -32,7 +33,11 @@ def _response(view: SettingView) -> SystemSettingResponse:
     return SystemSettingResponse.model_validate({**asdict(view), "choices": list(view.choices)})
 
 
-@router.get("", summary="List runtime settings")
+@router.get(
+    "",
+    response_model=ApiResponseModel[list[SystemSettingResponse]],
+    summary="List runtime settings",
+)
 async def list_settings(
     _admin: User = Depends(require_settings_admin),
     service: SystemSettingsService = Depends(get_system_settings_service),
@@ -40,7 +45,11 @@ async def list_settings(
     return ApiResponse(data=[_response(view) for view in service.list()])
 
 
-@router.post("/test-local-llm", summary="Check the local LLM is reachable (saves nothing)")
+@router.post(
+    "/test-local-llm",
+    response_model=ApiResponseModel[TestLocalLLMResponse],
+    summary="Check the local LLM is reachable (saves nothing)",
+)
 async def test_local_llm(
     request: TestLocalLLMRequest,
     _admin: User = Depends(require_settings_admin),
@@ -50,7 +59,11 @@ async def test_local_llm(
     return ApiResponse(data=TestLocalLLMResponse.model_validate(asdict(result)))
 
 
-@router.get("/{key}", summary="Get one runtime setting")
+@router.get(
+    "/{key}",
+    response_model=ApiResponseModel[SystemSettingResponse],
+    summary="Get one runtime setting",
+)
 async def get_setting(
     key: str,
     _admin: User = Depends(require_settings_admin),
@@ -59,7 +72,11 @@ async def get_setting(
     return ApiResponse(data=_response(service.get(key)))
 
 
-@router.patch("/{key}", summary="Change a runtime setting")
+@router.patch(
+    "/{key}",
+    response_model=ApiResponseModel[SystemSettingResponse],
+    summary="Change a runtime setting",
+)
 async def update_setting(
     key: str,
     request: UpdateSystemSettingRequest,
@@ -76,7 +93,11 @@ async def update_setting(
     return ApiResponse(data=_response(view))
 
 
-@router.delete("/{key}", summary="Reset a runtime setting to its env/default value")
+@router.delete(
+    "/{key}",
+    response_model=ApiResponseModel[SystemSettingResponse],
+    summary="Reset a runtime setting to its env/default value",
+)
 async def reset_setting(
     key: str,
     version: int = Query(ge=0, description="The version last read."),
