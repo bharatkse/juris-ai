@@ -32,7 +32,7 @@ describe("conversation API helpers", () => {
     );
   });
 
-  it("keeps status and error_code and fills omitted fields", () => {
+  it("keeps status and error_code and fills omitted null fields", () => {
     const message = normalizeMessage({
       id: "msg_1",
       conversation_id: "conv_1",
@@ -40,6 +40,9 @@ describe("conversation API helpers", () => {
       status: "failed",
       error_code: "EXECUTION_TIMEOUT",
       content: "",
+      metadata: {},
+      citations: [],
+      sources: [],
       created_at: "2026-09-15T10:00:00Z",
     });
 

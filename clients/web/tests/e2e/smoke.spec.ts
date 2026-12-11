@@ -1,6 +1,11 @@
 import type { Page, Route } from "@playwright/test";
 
 import { expect, test } from "../support/api-guard";
+import type {
+  ChatStreamComplete,
+  ChatStreamMessage,
+  MessageResponse,
+} from "../../src/types/api";
 
 const user = {
   id: "user_e2e",
@@ -62,7 +67,7 @@ function conversationPage(items: (typeof conversation)[] = []) {
   };
 }
 
-function messagePage(items: unknown[]) {
+function messagePage(items: MessageResponse[]) {
   return {
     items,
     pagination: {
@@ -107,7 +112,7 @@ test("creates a thread, sends chat, and opens real citations", async ({
 }) => {
   await authenticate(page);
   let created = false;
-  let messages: unknown[] = [];
+  let messages: MessageResponse[] = [];
 
   await page.route("**/api/backend/**", async (route) => {
     const request = route.request();
@@ -150,8 +155,10 @@ test("creates a thread, sends chat, and opens real citations", async ({
         status: "complete",
         content: "Explain Article 21",
         metadata: {},
+        citations: [],
+        sources: [],
         created_at: "2026-09-15T10:01:00Z",
-      };
+      } satisfies MessageResponse;
       const assistantMessage = {
         id: "msg_assistant",
         conversation_id: conversation.id,
@@ -160,8 +167,10 @@ test("creates a thread, sends chat, and opens real citations", async ({
         status: "complete",
         content: "**Article 21** protects life and personal liberty.",
         metadata: { agents: ["legal"] },
+        citations: [],
+        sources: [],
         created_at: "2026-09-15T10:01:01Z",
-      };
+      } satisfies MessageResponse;
       messages = [userMessage, assistantMessage];
       const lifecycle = {
         content: "",
@@ -170,7 +179,7 @@ test("creates a thread, sends chat, and opens real citations", async ({
           status: "working",
           phase: "planning_and_research",
         },
-      };
+      } satisfies ChatStreamMessage;
       const completion = {
         content: assistantMessage.content,
         is_final: true,
@@ -198,12 +207,19 @@ test("creates a thread, sends chat, and opens real citations", async ({
             completion_tokens: 30,
             total_tokens: 50,
           },
-          response_metadata: { agents: ["legal"], workflow: "research" },
+          response_metadata: {
+            agents: ["legal"],
+            workflow: "research",
+            answered: true,
+          },
+          approval: null,
           conversation_id: conversation.id,
           user_message_id: userMessage.id,
           assistant_message_id: assistantMessage.id,
+          user_event_id: userMessage.id,
+          assistant_event_id: assistantMessage.id,
         },
-      };
+      } satisfies ChatStreamComplete;
       await route.fulfill({
         status: 200,
         contentType: "text/event-stream",
@@ -273,8 +289,10 @@ test("approves an inline action and appends the resumed message", async ({
         expires_at: "2099-01-01T00:00:00Z",
       },
     },
+    citations: [],
+    sources: [],
     created_at: "2026-09-15T10:02:00Z",
-  };
+  } satisfies MessageResponse;
   const resumedMessage = {
     id: "msg_resumed",
     conversation_id: conversation.id,
@@ -283,8 +301,10 @@ test("approves an inline action and appends the resumed message", async ({
     status: "complete",
     content: "The approved action completed.",
     metadata: {},
+    citations: [],
+    sources: [],
     created_at: "2026-09-15T10:02:02Z",
-  };
+  } satisfies MessageResponse;
 
   let decided = false;
   await page.route("**/api/backend/**", async (route) => {

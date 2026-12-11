@@ -114,8 +114,7 @@ export function useSendMessage(conversationId: string) {
 
       if (result.kind === "stream") {
         const approval =
-          result.complete.metadata.approval ??
-          result.complete.metadata.response_metadata.approval;
+          result.complete.metadata.approval;
         if (approval) {
           queryClient.setQueryData<ConversationApprovalCache>(
             conversationKeys.approvals(conversationId),

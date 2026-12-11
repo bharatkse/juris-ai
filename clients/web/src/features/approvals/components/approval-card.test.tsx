@@ -43,7 +43,11 @@ describe("ApprovalCard", () => {
   it("renders a terminal status with retry resume", () => {
     render(
       <ApprovalCard
-        approval={{ approval_id: "approval_2", status: "rejected" }}
+        approval={{
+          approval_id: "approval_2",
+          status: "rejected",
+          expires_at: "2026-09-15T10:00:00Z",
+        }}
         onDecision={vi.fn()}
         onResume={vi.fn()}
       />,

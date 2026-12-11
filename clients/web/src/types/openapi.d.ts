@@ -11,6 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Health check endpoint
+         * @description Return the application health status.
+         */
         get: operations["health"];
         put?: never;
         post?: never;
@@ -29,6 +33,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Authenticate user
+         * @description Authenticate a user using email and password and issue a JWT access token.
+         */
         post: operations["login"];
         delete?: never;
         options?: never;
@@ -45,6 +53,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Logout
+         * @description Log out the current client.
+         *
+         *     Revokes the refresh token in the body, if one is given and belongs to
+         *     the caller, so it can't be exchanged again. The access token is
+         *     stateless and stays valid until it expires; the client discards it.
+         */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -61,7 +77,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["refreshAccessToken"];
+        /**
+         * Access Token
+         * @description Exchange a refresh token for a new access + refresh token pair.
+         *
+         *     The presented refresh token is rotated: it can't be used again, except
+         *     within a short grace window that returns the same new pair. Presenting
+         *     it later revokes every token from that login.
+         */
+        post: operations["access_token"];
         delete?: never;
         options?: never;
         head?: never;
@@ -77,7 +101,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["registerUser"];
+        /**
+         * Register a new user
+         * @description Registering  a new user.
+         */
+        post: operations["user_registration"];
         delete?: never;
         options?: never;
         head?: never;
@@ -91,13 +119,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["getUser"];
+        /**
+         * Retrieve a user details
+         * @description Retrieve a user details.
+         */
+        get: operations["get_user_details"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["updateUser"];
+        /**
+         * Update a user profile
+         * @description Update a user profile.
+         */
+        patch: operations["update_user_profile"];
         trace?: never;
     };
     "/conversations": {
@@ -107,9 +143,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["listConversations"];
+        /**
+         * List conversations
+         * @description Retrieve paginated conversations for the authenticated user.
+         */
+        get: operations["list_conversations"];
         put?: never;
-        post: operations["createConversation"];
+        /**
+         * Create a new conversation
+         * @description Create a new conversation.
+         */
+        post: operations["create_conversation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -123,10 +167,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["getConversation"];
+        /**
+         * Retrieve a conversation
+         * @description Retrieve a conversation.
+         */
+        get: operations["get_conversation"];
         put?: never;
         post?: never;
-        delete: operations["archiveConversation"];
+        /**
+         * Archive a conversation
+         * @description Archive a conversation.
+         */
+        delete: operations["archive_conversation"];
         options?: never;
         head?: never;
         patch?: never;
@@ -139,7 +191,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["listConversationMessages"];
+        /**
+         * List a conversation's messages
+         * @description The messages stored in a conversation, oldest first, including an
+         *     answer saved after an approval was decided.
+         */
+        get: operations["list_conversation_messages"];
         put?: never;
         post?: never;
         delete?: never;
@@ -156,7 +213,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["updateConversationMemory"];
+        /**
+         * Turn "don't remember this" on or off for a conversation
+         * @description Stop (or resume) saving what is said in this conversation to
+         *     long-term memory.
+         *
+         *     Forward-only: turning it on does NOT delete facts already saved from
+         *     earlier messages. To remove those, delete them from the memory list
+         *     or turn memory off, which deletes everything.
+         */
+        put: operations["update_conversation_memory"];
         post?: never;
         delete?: never;
         options?: never;
@@ -173,6 +239,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Chat with JurisAI
+         * @description Send a message to Jurisagentic.
+         */
         post: operations["chat"];
         delete?: never;
         options?: never;
@@ -189,7 +259,19 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["chatStream"];
+        /**
+         * Stream chat response
+         * @description Stream a chat response.
+         *
+         *     Rate limits, the daily quota and the upload limits are checked
+         *     before the stream starts, so they fail with a normal error
+         *     response. Any error raised once the stream has started ends it with
+         *     one `error` event, built like an error response's `error` object
+         *     (api/exception_handlers.public_error()): the code and request ID,
+         *     plus the message and details of a client error such as the request
+         *     token quota; a server error's own text is never sent.
+         */
+        post: operations["stream_chat"];
         delete?: never;
         options?: never;
         head?: never;
@@ -203,8 +285,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["getMemorySettings"];
-        put: operations["updateMemorySettings"];
+        /**
+         * Get the long-term memory setting
+         * @description Whether long-term memory is on for the authenticated user. It is off
+         *     until the user turns it on.
+         */
+        get: operations["get_memory_settings"];
+        /**
+         * Turn long-term memory on or off
+         * @description Turn long-term memory on or off.
+         *
+         *     Turning it OFF permanently deletes every memory saved so far, in the
+         *     same transaction as the change. This cannot be undone.
+         */
+        put: operations["update_memory_settings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -219,7 +313,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["listMemories"];
+        /**
+         * List saved memories
+         * @description The authenticated user's saved memories, newest first. Memories past
+         *     their retention window are deleted before the list is built.
+         */
+        get: operations["list_memories"];
         put?: never;
         post?: never;
         delete?: never;
@@ -235,10 +334,19 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["getMemory"];
+        /**
+         * Retrieve a saved memory
+         * @description One of the authenticated user's saved memories. Another user's id,
+         *     an expired memory and a replaced memory are all simply "not found".
+         */
+        get: operations["get_memory"];
         put?: never;
         post?: never;
-        delete: operations["deleteMemory"];
+        /**
+         * Delete a saved memory
+         * @description Permanently delete one of the authenticated user's saved memories.
+         */
+        delete: operations["delete_memory"];
         options?: never;
         head?: never;
         patch?: never;
@@ -253,7 +361,17 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["processApproval"];
+        /**
+         * Process approval request
+         * @description Process a human decision for an approval request.
+         *
+         *     The decision is committed first (ApprovalLifecycleService). An
+         *     APPROVE/REJECT decision then resumes the paused execution
+         *     (HitlResumeService); a resume failure never rolls back or hides the
+         *     committed decision. The response reports the resume outcome in
+         *     ``resume_status`` alongside it.
+         */
+        post: operations["process_approval"];
         delete?: never;
         options?: never;
         head?: never;
@@ -269,7 +387,19 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["retryApprovalResume"];
+        /**
+         * Retry resuming a decided approval
+         * @description Retry the resume of an approval that was decided but whose
+         *     conversation never continued (the resume failed, or the server
+         *     stopped before it finished).
+         *
+         *     Only the approval's requester may retry (403 otherwise, 404 for an
+         *     unknown id). 409 when the approval isn't decided or its resume
+         *     already finished. An approved call that already ran is not run
+         *     again: its stored result is reused. A send that stopped long ago
+         *     with no recorded outcome needs force=true (409 otherwise).
+         */
+        post: operations["retry_approval_resume"];
         delete?: never;
         options?: never;
         head?: never;
@@ -283,7 +413,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["getCapabilities"];
+        /** Deployment capabilities for the current user */
+        get: operations["get_capabilities"];
         put?: never;
         post?: never;
         delete?: never;
@@ -299,7 +430,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["listSystemSettings"];
+        /** List runtime settings */
+        get: operations["list_settings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -317,7 +449,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["testLocalLlm"];
+        /** Check the local LLM is reachable (saves nothing) */
+        post: operations["test_local_llm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -331,165 +464,368 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["getSystemSetting"];
+        /** Get one runtime setting */
+        get: operations["get_setting"];
         put?: never;
         post?: never;
-        delete: operations["resetSystemSetting"];
+        /** Reset a runtime setting to its env/default value */
+        delete: operations["reset_setting"];
         options?: never;
         head?: never;
-        patch: operations["updateSystemSetting"];
+        /** Change a runtime setting */
+        patch: operations["update_setting"];
         trace?: never;
     };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        Pagination: {
-            offset: number;
-            limit: number;
-            total: number;
-            has_more: boolean;
-        };
-        LoginForm: {
-            username: string;
-            password: string;
-        };
-        LogoutRequest: {
-            refresh_token?: string;
-        };
-        RefreshRequest: {
-            refresh_token: string;
-        };
-        TokenPayload: {
-            access_token: string;
-            token_type?: string;
-            expires_in?: number;
-            refresh_token?: string | null;
-            refresh_expires_in?: number | null;
-        };
-        UserResponse: {
-            id: string;
-            email: string;
-            first_name?: string | null;
-            last_name?: string | null;
-            /** @enum {string|null} */
-            gender?: "male" | "female" | "other" | null;
-            phone_number?: string | null;
-            date_of_birth?: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-        };
-        RegisterNewUserRequest: {
-            email: string;
-            password: string;
-            first_name?: string | null;
-            last_name?: string | null;
-        };
-        UpdateUserProfileRequest: {
-            first_name?: string | null;
-            last_name?: string | null;
-            phone_number?: string | null;
-            date_of_birth?: string | null;
-            /** @enum {string|null} */
-            gender?: "male" | "female" | "other" | null;
-        };
-        CreateConversationRequest: {
-            title?: string | null;
-        };
-        ConversationResponse: {
-            id: string;
-            user_id: string;
-            title: string;
-            is_active: boolean;
-            memory_disabled: boolean;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-        };
-        UpdateConversationMemoryRequest: {
-            memory_disabled: boolean;
-        };
-        Citation: {
-            title: string;
-            source: string;
-            reference?: string | null;
-            page?: number | null;
-            snippet?: string | null;
-        };
-        Source: {
-            title: string;
-            uri?: string | null;
-            type?: string | null;
-        };
-        MessageResponse: {
-            id: string;
-            conversation_id: string;
-            parent_message_id?: string | null;
-            /**
-             * @deprecated
-             * @description Deprecated: use `parent_message_id` (same value).
-             */
-            parent_event_id?: string | null;
-            /** @enum {string} */
-            role: "user" | "assistant" | "system" | "tool";
-            /**
-             * @default complete
-             * @enum {string}
-             */
-            status: "streaming" | "complete" | "failed" | "cancelled";
-            error_code?: string | null;
-            content: string;
-            metadata?: {
-                [key: string]: unknown;
-            };
-            citations?: components["schemas"]["Citation"][];
-            sources?: components["schemas"]["Source"][];
-            /** Format: date-time */
-            created_at: string;
-        };
         /**
-         * @deprecated
-         * @description Deprecated: the pre-rename message shape returned as `user_event`/`assistant_event`. Use MessageResponse.
+         * AIResponse
+         * @description Assistant response returned by the chat API.
          */
-        ConversationEventResponse: {
-            id: string;
-            conversation_id: string;
-            parent_event_id?: string | null;
-            /** @enum {string} */
-            role: "user" | "assistant" | "system" | "tool";
-            content: string;
-            event_metadata?: {
-                [key: string]: unknown;
-            };
-            /** Format: date-time */
-            created_at: string;
-        };
-        ChatForm: {
-            conversation_id: string;
-            message: string;
-            files?: string[];
-        };
-        Usage: {
-            provider?: string | null;
-            model?: string | null;
-            prompt_tokens: number;
-            completion_tokens: number;
-            total_tokens: number;
-            latency_ms?: number | null;
-        };
         AIResponse: {
+            /** Content */
             content: string;
+            /** Citations */
             citations: components["schemas"]["Citation"][];
+            /** Sources */
             sources: components["schemas"]["Source"][];
             usage: components["schemas"]["Usage"];
-            metadata: {
-                [key: string]: unknown;
-            };
+            metadata: components["schemas"]["ResponseMetadata"];
         };
+        /**
+         * AIUsageModel
+         * @description AI execution information.
+         */
+        AIUsageModel: {
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Agent */
+            agent?: string | null;
+            /** Workflow */
+            workflow?: string | null;
+            /** Latency Ms */
+            latency_ms?: number | null;
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
+            /** Completion Tokens */
+            completion_tokens?: number | null;
+            /** Total Tokens */
+            total_tokens?: number | null;
+            /** Tool Calls */
+            tool_calls?: number | null;
+        };
+        /** ApiResponseModel[ApprovalResponse] */
+        ApiResponseModel_ApprovalResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ApprovalResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[CapabilitiesResponse] */
+        ApiResponseModel_CapabilitiesResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["CapabilitiesResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[ChatResponse] */
+        ApiResponseModel_ChatResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ChatResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[ConversationListResponse] */
+        ApiResponseModel_ConversationListResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ConversationListResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[ConversationMessageListResponse] */
+        ApiResponseModel_ConversationMessageListResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ConversationMessageListResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[ConversationResponse] */
+        ApiResponseModel_ConversationResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ConversationResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[HealthResponse] */
+        ApiResponseModel_HealthResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["HealthResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[LoginResponse] */
+        ApiResponseModel_LoginResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["LoginResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[LogoutResponse] */
+        ApiResponseModel_LogoutResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["LogoutResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[MemoryItemResponse] */
+        ApiResponseModel_MemoryItemResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["MemoryItemResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[MemoryListResponse] */
+        ApiResponseModel_MemoryListResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["MemoryListResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[MemorySettingsResponse] */
+        ApiResponseModel_MemorySettingsResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["MemorySettingsResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[SystemSettingResponse] */
+        ApiResponseModel_SystemSettingResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["SystemSettingResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[TestLocalLLMResponse] */
+        ApiResponseModel_TestLocalLLMResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["TestLocalLLMResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[UserResponse] */
+        ApiResponseModel_UserResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["UserResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[list[SystemSettingResponse]] */
+        ApiResponseModel_list_SystemSettingResponse__: {
+            /** Success */
+            success: boolean;
+            /** Data */
+            data?: components["schemas"]["SystemSettingResponse"][] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /**
+         * ApprovalDecisionEnum
+         * @description Decision submitted by a human for an approval request.
+         *
+         *     This is intentionally separate from ApprovalStatusEnum:
+         *     a decision is an input, while status is persisted state.
+         * @enum {string}
+         */
+        ApprovalDecisionEnum: "approve" | "reject" | "edit";
+        /**
+         * ApprovalDecisionRequest
+         * @description Request to apply a decision to an approval request.
+         */
+        ApprovalDecisionRequest: {
+            /** @description Decision to apply to the approval request. */
+            decision: components["schemas"]["ApprovalDecisionEnum"];
+            /** Edited Payload */
+            edited_payload?: {
+                [key: string]: unknown;
+            } | null;
+            /** Decision Reason */
+            decision_reason?: string | null;
+        };
+        /**
+         * ApprovalResponse
+         * @description Approval request returned by the API.
+         *
+         *     Field names mirror ApprovalResponseDTO (core/dto/approval.py)
+         *     exactly -- ApprovalLifecycleService.process() returns that DTO
+         *     (via the persisted Approval entity's to_dto()), and this schema is
+         *     built from it with from_attributes=True, so a name here that
+         *     doesn't exist on the DTO fails validation on every call. Previously
+         *     named `action_id`/`action_fingerprint`, neither a real attribute on
+         *     the DTO (it has `agent_action_id`, no fingerprint field at all --
+         *     that lives on AgentAction, not Approval) -- this endpoint 500'd on
+         *     every decision, after the decision itself was already durably
+         *     recorded. Found while building the HITL approve-flow E2E test
+         *     (tests/e2e/test_hitl_approval_flow.py), which exercises this
+         *     response shape for real.
+         */
+        ApprovalResponse: {
+            /** Approval Id */
+            approval_id: string;
+            /** Agent Action Id */
+            agent_action_id: string;
+            /** Requested By */
+            requested_by: string;
+            status: components["schemas"]["ApprovalStatusEnum"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            resume_status?: components["schemas"]["HitlResumeStatusEnum"] | null;
+        };
+        /**
+         * ApprovalStatusEnum
+         * @description Lifecycle state of a persisted human approval request.
+         *
+         *     An Approval record exists only when human approval is required.
+         * @enum {string}
+         */
+        ApprovalStatusEnum: "waiting" | "approved" | "rejected" | "edited" | "expired";
+        /** Body_chat */
+        Body_chat: {
+            /** Conversation Id */
+            conversation_id: string;
+            /** Message */
+            message: string;
+            /**
+             * Files
+             * @default []
+             */
+            files: string[];
+        };
+        /** Body_login */
+        Body_login: {
+            /** Grant Type */
+            grant_type?: string | null;
+            /** Username */
+            username: string;
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+            /**
+             * Scope
+             * @default
+             */
+            scope: string;
+            /** Client Id */
+            client_id?: string | null;
+            /**
+             * Client Secret
+             * Format: password
+             */
+            client_secret?: string | null;
+        };
+        /** Body_stream_chat */
+        Body_stream_chat: {
+            /** Conversation Id */
+            conversation_id: string;
+            /** Message */
+            message: string;
+            /**
+             * Files
+             * @default []
+             */
+            files: string[];
+        };
+        /** CapabilitiesResponse */
+        CapabilitiesResponse: {
+            /**
+             * Rag
+             * @enum {string}
+             */
+            rag: "enabled" | "initializing" | "unavailable" | "disabled";
+            /**
+             * Routing Provider
+             * @enum {string}
+             */
+            routing_provider: "default" | "local";
+            /**
+             * Answer Provider
+             * @constant
+             */
+            answer_provider: "default";
+            /** Memory */
+            memory: boolean;
+            /** Can Manage Settings */
+            can_manage_settings: boolean;
+        };
+        /**
+         * ChatResponse
+         * @description Chat response.
+         */
         ChatResponse: {
+            /**
+             * Conversation Id
+             * @description conv identifier.
+             */
             conversation_id: string;
             response: components["schemas"]["AIResponse"];
             user_message: components["schemas"]["MessageResponse"];
@@ -505,262 +841,76 @@ export interface components {
              */
             assistant_event: components["schemas"]["ConversationEventResponse"];
         };
-        MemorySettingsResponse: {
-            enabled: boolean;
-            /** Format: date-time */
-            consent_updated_at?: string | null;
-        };
-        UpdateMemorySettingsRequest: {
-            enabled: boolean;
-        };
-        MemoryItemResponse: {
-            id: string;
-            kind: string;
-            content: string;
-            status: string;
-            confidence: number;
-            source_conversation_id?: string | null;
-            /** Format: date-time */
-            last_used_at: string;
-            /** Format: date-time */
-            expires_at?: string | null;
-            /** Format: date-time */
-            created_at: string;
-        };
-        /** @enum {string} */
-        ApprovalDecision: "approve" | "reject" | "edit";
-        /** @enum {string} */
-        ApprovalStatus: "waiting" | "approved" | "rejected" | "edited" | "expired";
-        ApprovalDecisionRequest: {
-            decision: components["schemas"]["ApprovalDecision"];
-            edited_payload?: {
-                [key: string]: unknown;
-            } | null;
-            decision_reason?: string | null;
-        };
-        ApprovalResponse: {
+        /**
+         * ChatStreamApproval
+         * @description The orchestrator's approval (agentic ApprovalResponse) as the
+         *     `complete` event sends it, when the turn paused for one.
+         */
+        ChatStreamApproval: {
+            /** Approval Id */
             approval_id: string;
-            agent_action_id: string;
-            requested_by: string;
-            status: components["schemas"]["ApprovalStatus"];
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
+            status: components["schemas"]["ApprovalStatusEnum"];
+            /**
+             * Expires At
+             * Format: date-time
+             */
             expires_at: string;
-            resume_status?: string | null;
-        };
-        HealthData: {
-            status?: string;
-            service?: string;
-            version?: string;
-            environment?: string;
-        };
-        UserEnvelope: {
-            success?: boolean;
-            data?: components["schemas"]["UserResponse"];
-        };
-        ConversationEnvelope: {
-            success?: boolean;
-            data?: components["schemas"]["ConversationResponse"];
-        };
-        ConversationListEnvelope: {
-            success?: boolean;
-            data?: {
-                items?: components["schemas"]["ConversationResponse"][];
-                pagination?: components["schemas"]["Pagination"];
-            };
-        };
-        ConversationMessageListEnvelope: {
-            success?: boolean;
-            data?: {
-                items?: components["schemas"]["MessageResponse"][];
-                pagination?: components["schemas"]["Pagination"];
-            };
-        };
-        ChatEnvelope: {
-            success?: boolean;
-            data?: components["schemas"]["ChatResponse"];
-        };
-        MemorySettingsEnvelope: {
-            success?: boolean;
-            data?: components["schemas"]["MemorySettingsResponse"];
-        };
-        MemoryListEnvelope: {
-            success?: boolean;
-            data?: {
-                items?: components["schemas"]["MemoryItemResponse"][];
-                pagination?: components["schemas"]["Pagination"];
-            };
-        };
-        MemoryItemEnvelope: {
-            success?: boolean;
-            data?: components["schemas"]["MemoryItemResponse"];
-        };
-        ApprovalEnvelope: {
-            success?: boolean;
-            data?: components["schemas"]["ApprovalResponse"];
-        };
-        HealthEnvelope: {
-            success?: boolean;
-            data?: components["schemas"]["HealthData"];
-        };
-        CapabilitiesResponse: {
-            /** @enum {string} */
-            rag: "enabled" | "initializing" | "unavailable" | "disabled";
-            /** @enum {string} */
-            routing_provider: "default" | "local";
-            /** @enum {string} */
-            answer_provider: "default";
-            memory: boolean;
-            can_manage_settings: boolean;
-        };
-        CapabilitiesEnvelope: {
-            success?: boolean;
-            data?: components["schemas"]["CapabilitiesResponse"];
-        };
-        /** @description A setting's value: boolean, number, string or null, per value_type. */
-        SystemSettingValue: (boolean | number | string) | null;
-        SystemSettingResponse: {
-            key: string;
-            value: components["schemas"]["SystemSettingValue"];
-            default_value: components["schemas"]["SystemSettingValue"];
-            /** @enum {string} */
-            value_type: "bool" | "int" | "float" | "string" | "url" | "enum" | "duration";
-            description: string;
-            /** @enum {string} */
-            source: "db" | "env" | "default";
-            requires_restart: boolean;
-            locked: boolean;
-            version: number;
-            is_secret: boolean;
-            choices: string[];
-            minimum?: number | null;
-            maximum?: number | null;
-            updated_by?: string | null;
-            /** Format: date-time */
-            updated_at?: string | null;
-        };
-        SystemSettingEnvelope: {
-            success?: boolean;
-            data?: components["schemas"]["SystemSettingResponse"];
-        };
-        SystemSettingListEnvelope: {
-            success?: boolean;
-            data?: components["schemas"]["SystemSettingResponse"][];
-        };
-        UpdateSystemSettingRequest: {
-            value: components["schemas"]["SystemSettingValue"];
-            version: number;
-        };
-        TestLocalLLMRequest: {
-            base_url?: string | null;
-            model?: string | null;
-        };
-        TestLocalLLMResponse: {
-            reachable: boolean;
-            model_available: boolean;
-            latency_ms: number | null;
-            error: string | null;
-        };
-        TestLocalLLMEnvelope: {
-            success?: boolean;
-            data?: components["schemas"]["TestLocalLLMResponse"];
-        };
-        /** @description `message` event. */
-        ChatStreamMessageEvent: {
-            content: string;
-            /**
-             * @default false
-             * @enum {boolean}
-             */
-            is_final: false;
-            metadata: components["schemas"]["ChatStreamMessageMetadata"];
         };
         /**
-         * @description status: "working" (progress, empty content, with phase), "streaming"
-         *     (a slice of the reviewed answer, mode "delta": append), "provisional"
-         *     (the PII-redacted draft before the final checks, mode "snapshot":
-         *     replaces any earlier draft; chat.provisional_stream only).
-         */
-        ChatStreamMessageMetadata: {
-            /** @enum {string} */
-            status: "working" | "streaming" | "provisional";
-            phase?: string | null;
-            /** @enum {string|null} */
-            mode?: "delta" | "snapshot" | null;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
-         * @description `correction` event (chat.provisional_stream only): the final checks
-         *     changed the draft already sent. ``content`` replaces everything shown
-         *     so far (empty for reason "revising": the draft is withdrawn while a
-         *     new answer is generated).
-         */
-        ChatStreamCorrectionEvent: {
-            content: string;
-            /**
-             * @default false
-             * @enum {boolean}
-             */
-            is_final: false;
-            metadata: components["schemas"]["ChatStreamCorrectionMetadata"];
-        };
-        ChatStreamCorrectionMetadata: {
-            /**
-             * @default corrected
-             * @enum {string}
-             */
-            status: "corrected";
-            /**
-             * @default snapshot
-             * @enum {string}
-             */
-            mode: "snapshot";
-            /** @enum {string} */
-            reason: "answer_replaced" | "redacted" | "blocked" | "no_answer" | "revising";
-        } & {
-            [key: string]: unknown;
-        };
-        /**
+         * ChatStreamCompleteEvent
          * @description `complete` event, sent once the assistant message is saved. Its
          *     ``content`` is empty when the answer was streamed (slices, or a draft
          *     plus any correction), else the whole text (a refusal or fallback).
          */
         ChatStreamCompleteEvent: {
+            /** Content */
             content: string;
             /**
+             * Is Final
              * @default true
-             * @enum {boolean}
+             * @constant
              */
             is_final: true;
             metadata: components["schemas"]["ChatStreamCompleteMetadata"];
         };
+        /** ChatStreamCompleteMetadata */
         ChatStreamCompleteMetadata: {
             /**
+             * Status
              * @default complete
-             * @enum {string}
+             * @constant
              */
             status: "complete";
-            citations?: components["schemas"]["Citation"][];
-            sources?: components["schemas"]["Source"][];
+            /** Citations */
+            citations: components["schemas"]["Citation"][];
+            /** Sources */
+            sources: components["schemas"]["Source"][];
             usage: components["schemas"]["Usage"];
             response_metadata: components["schemas"]["ResponseMetadata"];
-            approval?: {
-                [key: string]: unknown;
-            } | null;
-            /** @description conv identifier. */
+            approval: components["schemas"]["ChatStreamApproval"] | null;
+            /**
+             * Conversation Id
+             * @description conv identifier.
+             */
             conversation_id: string;
-            /** @description Message identifier: msg_..., or evnt_... for a message created before the rename. */
+            /**
+             * User Message Id
+             * @description Message identifier: msg_..., or evnt_... for a message created before the rename.
+             */
             user_message_id: string;
-            /** @description Message identifier: msg_..., or evnt_... for a message created before the rename. */
+            /**
+             * Assistant Message Id
+             * @description Message identifier: msg_..., or evnt_... for a message created before the rename.
+             */
             assistant_message_id: string;
             /**
+             * User Event Id
              * @deprecated
              * @description Deprecated: use `user_message_id`.
              */
             user_event_id: string;
             /**
+             * Assistant Event Id
              * @deprecated
              * @description Deprecated: use `assistant_message_id`.
              */
@@ -768,16 +918,728 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** @description Execution metadata. */
+        /**
+         * ChatStreamCorrectionEvent
+         * @description `correction` event (chat.provisional_stream only): the final checks
+         *     changed the draft already sent. ``content`` replaces everything shown
+         *     so far (empty for reason "revising": the draft is withdrawn while a
+         *     new answer is generated).
+         */
+        ChatStreamCorrectionEvent: {
+            /** Content */
+            content: string;
+            /**
+             * Is Final
+             * @default false
+             * @constant
+             */
+            is_final: false;
+            metadata: components["schemas"]["ChatStreamCorrectionMetadata"];
+        };
+        /** ChatStreamCorrectionMetadata */
+        ChatStreamCorrectionMetadata: {
+            /**
+             * Status
+             * @default corrected
+             * @constant
+             */
+            status: "corrected";
+            /**
+             * Mode
+             * @default snapshot
+             * @constant
+             */
+            mode: "snapshot";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "answer_replaced" | "redacted" | "blocked" | "no_answer" | "revising";
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ChatStreamMessageEvent
+         * @description `message` event.
+         */
+        ChatStreamMessageEvent: {
+            /** Content */
+            content: string;
+            /**
+             * Is Final
+             * @default false
+             * @constant
+             */
+            is_final: false;
+            metadata: components["schemas"]["ChatStreamMessageMetadata"];
+        };
+        /**
+         * ChatStreamMessageMetadata
+         * @description status: "working" (progress, empty content, with phase), "streaming"
+         *     (a slice of the reviewed answer, mode "delta": append), "provisional"
+         *     (the PII-redacted draft before the final checks, mode "snapshot":
+         *     replaces any earlier draft; chat.provisional_stream only).
+         */
+        ChatStreamMessageMetadata: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "working" | "streaming" | "provisional";
+            /** Phase */
+            phase?: string | null;
+            /** Mode */
+            mode?: ("delta" | "snapshot") | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * Citation
+         * @description Citation supporting the generated response.
+         *
+         *     from_attributes=True: ResponseAggregator._aggregate_citations()
+         *     passes core.dto.response.CitationDTO instances (a frozen dataclass,
+         *     field-for-field identical to this model) straight through into
+         *     AggregatedResponse.citations: list[Citation] -- without this,
+         *     pydantic rejects a dataclass instance outright wherever a
+         *     BaseModel is declared, since it's neither a dict nor an instance
+         *     of this exact class. Confirmed live: this made every FINAL answer
+         *     carrying a non-empty citation fail at the aggregation boundary --
+         *     caught while verifying the HITL resume path end-to-end, since that
+         *     was the first thing to actually drive a real citation through this
+         *     exact construction (see claude.md's HITL trace).
+         */
+        Citation: {
+            /** Title */
+            title: string;
+            /** Source */
+            source: string;
+            /** Reference */
+            reference?: string | null;
+            /** Page */
+            page?: number | null;
+            /** Snippet */
+            snippet?: string | null;
+        };
+        /**
+         * ConversationEventResponse
+         * @description Deprecated: the message shape POST /chat returned as ``user_event`` and
+         *     ``assistant_event`` before they became ``user_message`` and
+         *     ``assistant_message`` (MessageResponse). Kept unchanged, including the
+         *     ``event_metadata`` key, for clients that still read it.
+         */
+        ConversationEventResponse: {
+            /**
+             * Id
+             * @description Message identifier: msg_..., or evnt_... for a message created before the rename.
+             */
+            id: string;
+            /**
+             * Conversation Id
+             * @description conv identifier.
+             */
+            conversation_id: string;
+            /** Parent Event Id */
+            parent_event_id?: string | null;
+            role: components["schemas"]["MessageRoleEnum"];
+            /** Content */
+            content: string;
+            /** Event Metadata */
+            event_metadata: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * ConversationListResponse
+         * @description Paginated conversation response.
+         */
+        ConversationListResponse: {
+            /** Items */
+            items: components["schemas"]["ConversationResponse"][];
+            pagination: components["schemas"]["PaginationModel"];
+        };
+        /**
+         * ConversationMessageListResponse
+         * @description Paginated conversation messages.
+         */
+        ConversationMessageListResponse: {
+            /** Items */
+            items: components["schemas"]["MessageResponse"][];
+            pagination: components["schemas"]["PaginationModel"];
+        };
+        /**
+         * ConversationResponse
+         * @description Conversation details.
+         */
+        ConversationResponse: {
+            /**
+             * Id
+             * @description conv identifier.
+             */
+            id: string;
+            /**
+             * User Id
+             * @description user identifier.
+             */
+            user_id: string;
+            /** Title */
+            title: string;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Memory Disabled
+             * @description True when "don't remember this" is on for this conversation: nothing said from now on is saved to long-term memory. Forward-only -- facts already saved are not removed by turning it on.
+             * @default false
+             */
+            memory_disabled: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * CreateConversationRequest
+         * @description Request payload for creating a conversation.
+         */
+        CreateConversationRequest: {
+            /**
+             * Title
+             * @description Optional conversation title.
+             */
+            title?: string | null;
+        };
+        /**
+         * ErrorDetailModel
+         * @description Standard API error.
+         */
+        ErrorDetailModel: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            } | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /**
+         * GenderEnum
+         * @enum {string}
+         */
+        GenderEnum: "male" | "female" | "other";
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * HealthResponse
+         * @description ``data`` of ``GET /health``. Field order is the wire order.
+         */
+        HealthResponse: {
+            /** Status */
+            status: string;
+            /** Service */
+            service: string;
+            /** Version */
+            version: string;
+            /** Environment */
+            environment: string;
+        };
+        /**
+         * HitlResumeStatusEnum
+         * @description Outcome of resuming a paused execution after an approval decision.
+         *
+         *     Reported alongside the decision, which is committed before resume
+         *     runs and stands whatever this outcome is.
+         * @enum {string}
+         */
+        HitlResumeStatusEnum: "completed" | "failed" | "not_resumed" | "in_progress";
+        /** LoginResponse */
+        LoginResponse: {
+            /** Access Token */
+            access_token: string;
+            /**
+             * Token Type
+             * @default bearer
+             */
+            token_type: string;
+            /** Expires In */
+            expires_in: number;
+            /**
+             * Refresh Token
+             * @description Refresh JWT. Single use: each refresh returns a new one.
+             */
+            refresh_token: string;
+            /**
+             * Refresh Expires In
+             * @description Seconds until the refresh token expires.
+             */
+            refresh_expires_in: number;
+        };
+        /** LogoutRequest */
+        LogoutRequest: {
+            /**
+             * Refresh Token
+             * @description The refresh token to revoke. Optional: logout succeeds without it.
+             */
+            refresh_token?: string | null;
+        };
+        /** LogoutResponse */
+        LogoutResponse: {
+            /** Message */
+            message: string;
+        };
+        /**
+         * MemoryItemResponse
+         * @description One saved memory, as shown to the user who owns it.
+         */
+        MemoryItemResponse: {
+            /**
+             * Id
+             * @description umem identifier.
+             */
+            id: string;
+            kind: components["schemas"]["UserMemoryKindEnum"];
+            /** Content */
+            content: string;
+            status: components["schemas"]["UserMemoryStatusEnum"];
+            /** Confidence */
+            confidence: number;
+            /** Source Conversation Id */
+            source_conversation_id?: string | null;
+            /**
+             * Last Used At
+             * Format: date-time
+             */
+            last_used_at: string;
+            /** Expires At */
+            expires_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * MemoryListResponse
+         * @description Paginated list of the user's saved memories.
+         */
+        MemoryListResponse: {
+            /** Items */
+            items: components["schemas"]["MemoryItemResponse"][];
+            pagination: components["schemas"]["PaginationModel"];
+        };
+        /**
+         * MemorySettingsResponse
+         * @description The user's account-level memory setting.
+         */
+        MemorySettingsResponse: {
+            /**
+             * Enabled
+             * @description Whether long-term memory is on. Off unless the user turned it on.
+             */
+            enabled: boolean;
+            /**
+             * Consent Updated At
+             * @description When this setting last changed. Null if it never has.
+             */
+            consent_updated_at?: string | null;
+        };
+        /**
+         * MessageResponse
+         * @description A message stored in a conversation: a user's message or an
+         *     assistant's answer, including an answer saved after an approval
+         *     was decided.
+         */
+        MessageResponse: {
+            /**
+             * Id
+             * @description Message identifier: msg_..., or evnt_... for a message created before the rename.
+             */
+            id: string;
+            /**
+             * Conversation Id
+             * @description conv identifier.
+             */
+            conversation_id: string;
+            /**
+             * Parent Message Id
+             * @description The user message an assistant answer replies to, including an answer saved after an approval. Absent for a user message.
+             */
+            parent_message_id?: string | null;
+            role: components["schemas"]["MessageRoleEnum"];
+            /**
+             * @description `complete` for every user message and every finished answer. An answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved; both then have empty content and an `error_code`.
+             * @default complete
+             */
+            status: components["schemas"]["MessageStatusEnum"];
+            /**
+             * Error Code
+             * @description Why a `failed` or `cancelled` answer has no content: the error code the request ended with, or `CLIENT_DISCONNECTED`. Absent otherwise.
+             */
+            error_code?: string | null;
+            /** Content */
+            content: string;
+            /**
+             * Metadata
+             * @description What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`.
+             */
+            metadata: {
+                [key: string]: unknown;
+            };
+            /** Citations */
+            citations: components["schemas"]["Citation"][];
+            /** Sources */
+            sources: components["schemas"]["Source"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Parent Event Id
+             * @deprecated
+             * @description Deprecated: use `parent_message_id`.
+             */
+            readonly parent_event_id?: string | null;
+        };
+        /**
+         * MessageRoleEnum
+         * @description Supported chat message roles.
+         * @enum {string}
+         */
+        MessageRoleEnum: "user" | "assistant" | "system" | "tool" | "test";
+        /**
+         * MessageStatusEnum
+         * @description Lifecycle of a stored message (messages-design §4.1).
+         *
+         *     USER messages are always COMPLETE. An ASSISTANT message is STREAMING
+         *     from turn start until it is finalized: the turn is in progress (the
+         *     answer is built whole before it is sent, so there is no partial
+         *     content). Stored as the value, in a plain varchar column.
+         * @enum {string}
+         */
+        MessageStatusEnum: "streaming" | "complete" | "failed" | "cancelled";
+        /**
+         * MetadataModel
+         * @description Response metadata.
+         */
+        MetadataModel: {
+            /** Request Id */
+            request_id?: string | null;
+            /** Trace Id */
+            trace_id?: string | null;
+            /**
+             * Timestamp
+             * Format: date-time
+             */
+            timestamp: string;
+            ai?: components["schemas"]["AIUsageModel"] | null;
+        };
+        /**
+         * PaginationModel
+         * @description Pagination metadata.
+         */
+        PaginationModel: {
+            /** Total */
+            total: number;
+            /** Offset */
+            offset: number;
+            /** Limit */
+            limit: number;
+            /** Has More */
+            has_more: boolean;
+        };
+        /** RefreshTokenRequest */
+        RefreshTokenRequest: {
+            /** Refresh Token */
+            refresh_token: string;
+        };
+        /**
+         * RegisterNewUserRequest
+         * @description Request payload for registering a user.
+         */
+        RegisterNewUserRequest: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Password */
+            password: string;
+            /** Confirm Password */
+            confirm_password: string;
+            /** First Name */
+            first_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            gender?: components["schemas"]["GenderEnum"] | null;
+            /** Phone Number */
+            phone_number?: string | null;
+            /** Date Of Birth */
+            date_of_birth?: string | null;
+        };
+        /**
+         * ResponseMetadata
+         * @description Execution metadata.
+         */
         ResponseMetadata: {
-            agents?: string[];
+            /** Agents */
+            agents: string[];
+            /** Workflow */
             workflow?: string | null;
+            /** Termination Reason */
             termination_reason?: string | null;
+            /** Groundedness */
             groundedness?: number | null;
+            /** Relevance */
             relevance?: number | null;
+            /** Answer Basis */
             answer_basis?: string | null;
-            /** @default true */
+            /**
+             * Answered
+             * @default true
+             */
             answered: boolean;
+        };
+        /**
+         * Source
+         * @description Source used to generate the response.
+         *
+         *     from_attributes=True: see Citation's docstring above -- same
+         *     reason, same fix, for core.dto.response.SourceDTO.
+         */
+        Source: {
+            /** Title */
+            title: string;
+            /** Uri */
+            uri?: string | null;
+            /** Type */
+            type?: string | null;
+        };
+        /** SystemSettingResponse */
+        SystemSettingResponse: {
+            /** Key */
+            key: string;
+            /**
+             * Value
+             * @description Effective value (masked for secrets).
+             */
+            value: unknown;
+            /**
+             * Default Value
+             * @description The env/default value a reset returns to.
+             */
+            default_value: unknown;
+            /** Value Type */
+            value_type: string;
+            /** Description */
+            description: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "db" | "env" | "default";
+            /** Requires Restart */
+            requires_restart: boolean;
+            /**
+             * Locked
+             * @description Pinned by RUNTIME_SETTINGS_LOCKED; can't be changed here.
+             */
+            locked: boolean;
+            /**
+             * Version
+             * @description Send back on PATCH/DELETE (optimistic locking); 0: no stored value.
+             */
+            version: number;
+            /** Is Secret */
+            is_secret: boolean;
+            /**
+             * Choices
+             * @default []
+             */
+            choices: string[];
+            /** Minimum */
+            minimum?: number | null;
+            /** Maximum */
+            maximum?: number | null;
+            /** Updated By */
+            updated_by?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** TestLocalLLMRequest */
+        TestLocalLLMRequest: {
+            /** Base Url */
+            base_url?: string | null;
+            /** Model */
+            model?: string | null;
+        };
+        /** TestLocalLLMResponse */
+        TestLocalLLMResponse: {
+            /** Reachable */
+            reachable: boolean;
+            /** Model Available */
+            model_available: boolean;
+            /** Latency Ms */
+            latency_ms?: number | null;
+            /** Error */
+            error?: string | null;
+        };
+        /**
+         * UpdateConversationMemoryRequest
+         * @description Request payload for the per-conversation "don't remember this" switch.
+         */
+        UpdateConversationMemoryRequest: {
+            /**
+             * Memory Disabled
+             * @description True: stop saving anything said in this conversation to long-term memory from now on. False: allow it again (subject to the account-level memory setting). This is forward-only -- it does NOT delete facts already saved from earlier messages; delete those from the memory list or turn memory off to delete everything.
+             */
+            memory_disabled: boolean;
+        };
+        /**
+         * UpdateMemorySettingsRequest
+         * @description Request payload for turning long-term memory on or off.
+         */
+        UpdateMemorySettingsRequest: {
+            /**
+             * Enabled
+             * @description True: allow the assistant to save short, durable facts you state (preferences, profile details) and use them in later conversations. False: stop, AND permanently delete every memory saved so far. Turning it off cannot be undone.
+             */
+            enabled: boolean;
+        };
+        /** UpdateSystemSettingRequest */
+        UpdateSystemSettingRequest: {
+            /** Value */
+            value: unknown;
+            /**
+             * Version
+             * @description The version last read; 0 when the key has no stored value.
+             */
+            version: number;
+        };
+        /**
+         * UpdateUserProfileRequest
+         * @description Request payload for updating a user profile.
+         */
+        UpdateUserProfileRequest: {
+            /** First Name */
+            first_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            gender?: components["schemas"]["GenderEnum"] | null;
+            /** Phone Number */
+            phone_number?: string | null;
+            /** Date Of Birth */
+            date_of_birth?: string | null;
+        };
+        /**
+         * Usage
+         * @description LLM usage information.
+         */
+        Usage: {
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            /**
+             * Prompt Tokens
+             * @default 0
+             */
+            prompt_tokens: number;
+            /**
+             * Completion Tokens
+             * @default 0
+             */
+            completion_tokens: number;
+            /**
+             * Total Tokens
+             * @default 0
+             */
+            total_tokens: number;
+            /** Latency Ms */
+            latency_ms?: number | null;
+        };
+        /**
+         * UserMemoryKindEnum
+         * @description Category of a durable, user-stated fact.
+         *
+         *     Phase 1 stores only facts that describe the user's own working
+         *     preferences/profile. Nothing here identifies a client or a matter.
+         * @enum {string}
+         */
+        UserMemoryKindEnum: "preference" | "profile" | "fact";
+        /**
+         * UserMemoryStatusEnum
+         * @description Lifecycle state of a user memory.
+         *
+         *     Only ACTIVE rows are ever injected into a prompt. PENDING is
+         *     reserved for facts awaiting the user's confirmation; SUPERSEDED
+         *     marks a fact replaced by a newer one.
+         * @enum {string}
+         */
+        UserMemoryStatusEnum: "active" | "superseded" | "pending";
+        /**
+         * UserResponse
+         * @description User details.
+         */
+        UserResponse: {
+            /**
+             * Id
+             * @description user identifier.
+             */
+            id: string;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** First Name */
+            first_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            gender?: components["schemas"]["GenderEnum"] | null;
+            /** Phone Number */
+            phone_number?: string | null;
+            /** Date Of Birth */
+            date_of_birth?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input: unknown;
+            /** Context */
+            ctx: Record<string, never>;
         };
     };
     responses: never;
@@ -797,13 +1659,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Healthy */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HealthEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_HealthResponse_"];
                 };
             };
         };
@@ -817,17 +1679,26 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/x-www-form-urlencoded": components["schemas"]["LoginForm"];
+                "application/x-www-form-urlencoded": components["schemas"]["Body_login"];
             };
         };
         responses: {
-            /** @description Tokens (unwrapped) */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPayload"];
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -841,20 +1712,31 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["LogoutRequest"];
+                "application/json": components["schemas"]["LogoutRequest"] | null;
             };
         };
         responses: {
-            /** @description Logged out */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_LogoutResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
-    refreshAccessToken: {
+    access_token: {
         parameters: {
             query?: never;
             header?: never;
@@ -863,22 +1745,31 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RefreshRequest"];
+                "application/json": components["schemas"]["RefreshTokenRequest"];
             };
         };
         responses: {
-            /** @description Tokens */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPayload"];
+                    "application/json": components["schemas"]["ApiResponseModel_LoginResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    registerUser: {
+    user_registration: {
         parameters: {
             query?: never;
             header?: never;
@@ -891,18 +1782,27 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Created */
+            /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_UserResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    getUser: {
+    get_user_details: {
         parameters: {
             query?: never;
             header?: never;
@@ -913,18 +1813,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description User */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_UserResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    updateUser: {
+    update_user_profile: {
         parameters: {
             query?: never;
             header?: never;
@@ -933,24 +1842,33 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateUserProfileRequest"];
             };
         };
         responses: {
-            /** @description User */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_UserResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    listConversations: {
+    list_conversations: {
         parameters: {
             query?: {
                 offset?: number;
@@ -962,42 +1880,60 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Page */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversationListEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_ConversationListResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    createConversation: {
+    create_conversation: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateConversationRequest"];
             };
         };
         responses: {
-            /** @description Created */
+            /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversationEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_ConversationResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    getConversation: {
+    get_conversation: {
         parameters: {
             query?: never;
             header?: never;
@@ -1008,18 +1944,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Conversation */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversationEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_ConversationResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    archiveConversation: {
+    archive_conversation: {
         parameters: {
             query?: never;
             header?: never;
@@ -1030,16 +1975,25 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Archived */
+            /** @description Successful Response */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
-    listConversationMessages: {
+    list_conversation_messages: {
         parameters: {
             query?: {
                 offset?: number;
@@ -1053,18 +2007,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Messages */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversationMessageListEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_ConversationMessageListResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    updateConversationMemory: {
+    update_conversation_memory: {
         parameters: {
             query?: never;
             header?: never;
@@ -1079,13 +2042,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Conversation */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversationEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_ConversationResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1097,33 +2069,42 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "multipart/form-data": components["schemas"]["ChatForm"];
+                "multipart/form-data": components["schemas"]["Body_chat"];
             };
         };
         responses: {
-            /** @description Chat */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ChatEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_ChatResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    chatStream: {
+    stream_chat: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "multipart/form-data": components["schemas"]["ChatForm"];
+                "multipart/form-data": components["schemas"]["Body_stream_chat"];
             };
         };
         responses: {
@@ -1136,9 +2117,18 @@ export interface operations {
                     "text/event-stream": components["schemas"]["ChatStreamMessageEvent"] | components["schemas"]["ChatStreamCorrectionEvent"] | components["schemas"]["ChatStreamCompleteEvent"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
-    getMemorySettings: {
+    get_memory_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -1147,18 +2137,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Settings */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MemorySettingsEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_MemorySettingsResponse_"];
                 };
             };
         };
     };
-    updateMemorySettings: {
+    update_memory_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -1171,18 +2161,27 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Settings */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MemorySettingsEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_MemorySettingsResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    listMemories: {
+    list_memories: {
         parameters: {
             query?: {
                 offset?: number;
@@ -1194,18 +2193,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Page */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MemoryListEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_MemoryListResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    getMemory: {
+    get_memory: {
         parameters: {
             query?: never;
             header?: never;
@@ -1216,18 +2224,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Item */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MemoryItemEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_MemoryItemResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    deleteMemory: {
+    delete_memory: {
         parameters: {
             query?: never;
             header?: never;
@@ -1238,16 +2255,25 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted */
+            /** @description Successful Response */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
-    processApproval: {
+    process_approval: {
         parameters: {
             query?: never;
             header?: never;
@@ -1262,20 +2288,30 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Decision */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApprovalEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_ApprovalResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    retryApprovalResume: {
+    retry_approval_resume: {
         parameters: {
             query?: {
+                /** @description Confirm retrying a send that stopped long ago with no recorded outcome, which may already have gone out (409 APPROVAL_RESUME_NEEDS_CONFIRMATION without it). */
                 force?: boolean;
             };
             header?: never;
@@ -1286,18 +2322,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Resume */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApprovalEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_ApprovalResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    getCapabilities: {
+    get_capabilities: {
         parameters: {
             query?: never;
             header?: never;
@@ -1306,18 +2351,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deployment capabilities for the current user */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CapabilitiesEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_CapabilitiesResponse_"];
                 };
             };
         };
     };
-    listSystemSettings: {
+    list_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -1326,18 +2371,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Runtime settings (admin only) */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SystemSettingListEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_list_SystemSettingResponse__"];
                 };
             };
         };
     };
-    testLocalLlm: {
+    test_local_llm: {
         parameters: {
             query?: never;
             header?: never;
@@ -1350,18 +2395,27 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Probe result; nothing is saved */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TestLocalLLMEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_TestLocalLLMResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    getSystemSetting: {
+    get_setting: {
         parameters: {
             query?: never;
             header?: never;
@@ -1372,20 +2426,30 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Runtime setting */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SystemSettingEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_SystemSettingResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    resetSystemSetting: {
+    reset_setting: {
         parameters: {
             query: {
+                /** @description The version last read. */
                 version: number;
             };
             header?: never;
@@ -1396,18 +2460,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The setting back on its env/default value */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SystemSettingEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_SystemSettingResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    updateSystemSetting: {
+    update_setting: {
         parameters: {
             query?: never;
             header?: never;
@@ -1422,13 +2495,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Updated runtime setting (409 on a stale version) */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SystemSettingEnvelope"];
+                    "application/json": components["schemas"]["ApiResponseModel_SystemSettingResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
