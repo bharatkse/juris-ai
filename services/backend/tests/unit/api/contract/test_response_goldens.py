@@ -313,6 +313,9 @@ def _memory_service() -> MagicMock:
     service.list_memories = AsyncMock(return_value=([_memory()], 1))
     service.get_memory = AsyncMock(return_value=_memory())
     service.delete_memory = AsyncMock(return_value=None)
+    service.create_memory = AsyncMock(return_value=(_memory(), True))
+    service.edit_memory = AsyncMock(return_value=_memory())
+    service.delete_all = AsyncMock(return_value=1)
     return service
 
 
@@ -615,11 +618,34 @@ CASES: list[Case] = [
         _memory_routes,
     ),
     Case(
+        "memory_items_create",
+        "POST",
+        "/api/v1/memory/items",
+        "/api/v1/memory/items",
+        _memory_routes,
+        {"json": {"content": "prefers concise answers", "kind": "preference"}},
+    ),
+    Case(
+        "memory_items_delete_all",
+        "DELETE",
+        "/api/v1/memory/items",
+        "/api/v1/memory/items",
+        _memory_routes,
+    ),
+    Case(
         "memory_items_get",
         "GET",
         f"/api/v1/memory/items/{MEMORY_ID}",
         "/api/v1/memory/items/{memory_id}",
         _memory_routes,
+    ),
+    Case(
+        "memory_items_update",
+        "PATCH",
+        f"/api/v1/memory/items/{MEMORY_ID}",
+        "/api/v1/memory/items/{memory_id}",
+        _memory_routes,
+        {"json": {"content": "prefers concise answers"}},
     ),
     Case(
         "memory_items_delete",
@@ -729,7 +755,7 @@ def _api_routes() -> dict[tuple[str, str], APIRoute]:
 def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
-    assert len(CASES) == 28
+    assert len(CASES) == 31
     assert covered == set(_api_routes())
 
 

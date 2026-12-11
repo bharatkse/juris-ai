@@ -48,10 +48,50 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# Digit groups separated by spaces or hyphens ("2345 6789 0123",
-# "1234-5678-9012-3456") are compacted before the digit-run checks, so
-# formatting cannot be used to slip an identifier past them.
-_DIGIT_SEPARATORS = re.compile(r"(?<=\d)[\s\-]+(?=\d)")
+
+def _is_separator(char: str) -> bool:
+    return char.isspace() or char == "-"
+
+
+def compact_digit_groups(text: str) -> str:
+    """
+    Drop the whitespace and hyphens between two digits, so digit groups
+    ("2345 6789 0123", "1234-5678-9012-3456") become one run before the
+    digit-run checks and formatting cannot slip an identifier past them.
+
+    One linear pass, deliberately not a regex: the lookaround pattern this
+    replaces was flagged as polynomial on long separator runs (CodeQL
+    py/polynomial-redos), and the guard must stay cheap on any input.
+    Digits are str.isdecimal() and separators str.isspace() or "-", the
+    same sets as the regex's \\d and [\\s\\-].
+    """
+
+    parts: list[str] = []
+    index = 0
+    length = len(text)
+
+    while index < length:
+        char = text[index]
+
+        if not _is_separator(char):
+            parts.append(char)
+            index += 1
+            continue
+
+        end = index
+        while end < length and _is_separator(text[end]):
+            end += 1
+
+        between_digits = (
+            index > 0 and text[index - 1].isdecimal() and end < length and text[end].isdecimal()
+        )
+        if not between_digits:
+            parts.append(text[index:end])
+
+        index = end
+
+    return "".join(parts)
+
 
 # name, pattern, whether it runs on the digit-compacted text.
 _HARD_BLOCKS: tuple[tuple[str, re.Pattern[str], bool], ...] = (
@@ -120,7 +160,7 @@ class MemoryContentGuard:
         independent of Presidio.
         """
 
-        compacted = _DIGIT_SEPARATORS.sub("", content)
+        compacted = compact_digit_groups(content)
 
         return tuple(
             name
