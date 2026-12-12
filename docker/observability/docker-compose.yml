@@ -63,6 +63,7 @@ services:
     volumes:
       # Source-controlled configuration
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
 
       # Persistent Prometheus TSDB data
       - prometheus_data:/prometheus

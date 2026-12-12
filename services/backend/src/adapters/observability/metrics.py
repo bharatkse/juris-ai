@@ -150,6 +150,59 @@ class ApplicationMetrics:
             unit="1",
         )
 
+        self.input_screens: Counter = meter.create_counter(
+            name="juris_ai_input_screens_total",
+            description=(
+                "Chat messages screened for prompt attacks (review S6), labeled "
+                "by outcome (allowed|rejected) and the layer that decided "
+                "(heuristic|classifier|fail_open|fail_closed|none)."
+            ),
+            unit="1",
+        )
+
+        self.input_classifier_calls: Counter = meter.create_counter(
+            name="juris_ai_input_classifier_calls_total",
+            description=(
+                "Prompt-attack classifier runs (one per screened message), "
+                "labeled by result (ok|error|timeout). The error rate is "
+                "(error + timeout) / all."
+            ),
+            unit="1",
+        )
+
+        self.input_classifier_score: Histogram = meter.create_histogram(
+            name="juris_ai_guardrail_input_classifier_score",
+            description=(
+                "Prompt-attack classifier score per screened message (the "
+                "highest over its windows, 0-1)."
+            ),
+            unit="1",
+            # Fine near both ends: benign messages sit below 0.1, attacks
+            # above 0.99, and the thresholds people try are 0.5-0.9.
+            explicit_bucket_boundaries_advisory=[
+                0.01,
+                0.05,
+                0.1,
+                0.25,
+                0.5,
+                0.7,
+                0.9,
+                0.95,
+                0.99,
+                1.0,
+            ],
+        )
+
+        self.input_flagged: Counter = meter.create_counter(
+            name="juris_ai_guardrail_input_flagged_total",
+            description=(
+                "Chat messages whose classifier score reached "
+                "INPUT_GUARD_THRESHOLD, labeled by action (monitor: allowed "
+                "and logged; reject: refused)."
+            ),
+            unit="1",
+        )
+
         self.token_quota_threshold_crossings: Counter = meter.create_counter(
             name="juris_ai_token_quota_threshold_crossings_total",
             description=(
@@ -352,6 +405,39 @@ class ApplicationMetrics:
         """Record a chat request refused by a token quota."""
 
         self.token_quota_rejections.add(1, attributes={"quota": quota})
+
+    def record_input_screen(
+        self,
+        *,
+        outcome: Literal["allowed", "rejected"],
+        layer: Literal["heuristic", "classifier", "fail_open", "fail_closed", "none"],
+    ) -> None:
+        """Record one screened chat message (review S6)."""
+
+        self.input_screens.add(1, attributes={"outcome": outcome, "layer": layer})
+
+    def record_input_classifier_call(
+        self,
+        *,
+        result: Literal["ok", "error", "timeout"],
+    ) -> None:
+        """Record one prompt-attack classifier run (review S6)."""
+
+        self.input_classifier_calls.add(1, attributes={"result": result})
+
+    def record_input_classifier_score(self, score: float) -> None:
+        """Record one message's prompt-attack classifier score (review S6)."""
+
+        self.input_classifier_score.record(score)
+
+    def record_input_flagged(
+        self,
+        *,
+        action: Literal["monitor", "reject"],
+    ) -> None:
+        """Record one message that reached the classifier threshold."""
+
+        self.input_flagged.add(1, attributes={"action": action})
 
     def record_token_quota_threshold_crossed(
         self,

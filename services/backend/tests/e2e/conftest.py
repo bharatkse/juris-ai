@@ -10,7 +10,8 @@ an outbound MCP (Gmail/Slack) network call -- never the application's
 own routing, persistence, authorization, or HITL logic. See each
 test module's own docstring for what it mocks and why. No test reaches a
 real LLM provider: the autouse hermetic_llm fixture below stubs the
-output guardrail's judge and the answer gate's groundedness judge, and
+output guardrail's judge, the answer gate's groundedness judge and the
+input guard's prompt-attack classifier, and
 fails any test that makes another, unmocked LLM call.
 
 Run via `make test-e2e` (needs the real docker compose Postgres/Redis
@@ -91,6 +92,10 @@ class LLMStub:
     # path, False sends the turn to the no-library answer.
     coverage: bool = True
     coverage_calls: int = 0
+    # The input guard's prompt-attack classifier score (benign by default;
+    # a real benign question scores ~0.0004).
+    prompt_attack_score: float = 0.0004
+    prompt_attack_calls: int = 0
     unexpected_calls: list[str] = field(default_factory=list)
 
 
@@ -123,6 +128,10 @@ def hermetic_llm(monkeypatch: pytest.MonkeyPatch) -> Iterator[LLMStub]:
       build_llm_judge) is replaced by a stub answering
       ``LLMStub.coverage``. It only runs when the seed retrieval found
       something.
+    - The input guard's prompt-attack classifier (the scorer the guardrail
+      factory builds when INPUT_GUARD_MODEL is set, as it is by default)
+      returns ``LLMStub.prompt_attack_score``. The guard's windowing,
+      threshold and INPUT_GUARD_CLASSIFIER_ACTION still run on it.
     - Any other LLMClient.generate() call (generate_structured() goes
       through it too) is recorded and fails the test at teardown, so a
       new unmocked LLM dependency shows up as exactly that instead of as
@@ -171,6 +180,18 @@ def hermetic_llm(monkeypatch: pytest.MonkeyPatch) -> Iterator[LLMStub]:
         yield  # an async generator, like the real stream()
 
     monkeypatch.setattr("wiring.factories.guardrails.build_llm_judge", stub_build_llm_judge)
+
+    def stub_build_prompt_attack_scorer(**_kwargs):
+        async def score(_window: str) -> float:
+            stub.prompt_attack_calls += 1
+            return stub.prompt_attack_score
+
+        return score
+
+    monkeypatch.setattr(
+        "wiring.factories.guardrails.build_prompt_attack_scorer",
+        stub_build_prompt_attack_scorer,
+    )
     monkeypatch.setattr(
         "wiring.factories.executor.build_faithfulness_backend",
         lambda **_kwargs: StubFaithfulnessBackend(),
