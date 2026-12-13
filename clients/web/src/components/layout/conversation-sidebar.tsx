@@ -40,11 +40,10 @@ import {
   SIDEBAR_HISTORY_PREVIEW_COUNT,
 } from "@/config/sidebar";
 import { defaultCapabilities } from "@/features/auth/capabilities";
+import { sortByUpdated } from "@/features/dashboard/activity";
 import {
   flattenConversations,
-  groupConversationsByRecency,
   isListedConversation,
-  takeConversationGroups,
   useArchiveConversation,
   useConversations,
 } from "@/features/conversations/queries";
@@ -154,10 +153,10 @@ export function ConversationSidebar({
   const loaded = allListed.filter(
     (conversation) => !pinnedConversationIds.has(conversation.id),
   );
-  const grouped = groupConversationsByRecency(loaded);
-  const visibleGroups = historyExpanded
-    ? grouped
-    : takeConversationGroups(grouped, SIDEBAR_HISTORY_PREVIEW_COUNT);
+  const newestFirst = sortByUpdated(loaded);
+  const visibleConversations = historyExpanded
+    ? newestFirst
+    : newestFirst.slice(0, SIDEBAR_HISTORY_PREVIEW_COUNT);
   const canToggleHistory =
     loaded.length > SIDEBAR_HISTORY_PREVIEW_COUNT ||
     Boolean(conversations.hasNextPage);
@@ -299,31 +298,43 @@ export function ConversationSidebar({
         inert={mobile && !open ? true : undefined}
         {...railTooltip.handlers}
       >
-        <div
-          className={cn(
-            "flex h-12 shrink-0 items-center gap-1 px-2",
-            // The rail column is one icon wide: the expand button goes under the mark.
-            rail && "md:h-auto md:flex-col md:items-stretch md:gap-0.5 md:py-1",
-          )}
-        >
+        <div className="flex h-12 shrink-0 items-center gap-1 px-2">
           <Link
             href="/app"
             onClick={onClose}
             aria-label="Juris AI workspace"
-            data-rail-tip={rail ? "Juris AI" : undefined}
             className={cn(
-              navRowClass(false, rail),
+              navRowClass(false, false),
               "flex-1",
-              rail && "md:flex-none",
+              rail && "md:hidden",
             )}
           >
             <span className={NAV_ICON_SLOT} aria-hidden="true">
               <LogoMark size={20} variant="compact" decorative />
             </span>
-            <span className={cn(NAV_LABEL_CLASS, rail && "md:hidden")}>
+            <span className={NAV_LABEL_CLASS}>
               <Wordmark size="sm" />
             </span>
           </Link>
+          {rail ? (
+            // Collapsed rail (desktop only): the mark is the expand control.
+            <button
+              type="button"
+              onClick={onToggleCollapsed}
+              aria-label="Expand sidebar"
+              aria-expanded={false}
+              aria-controls="conversation-sidebar"
+              data-rail-tip="Juris AI"
+              className={cn(
+                navRowClass(false, true),
+                "hidden shrink-0 md:flex",
+              )}
+            >
+              <span className={NAV_ICON_SLOT} aria-hidden="true">
+                <LogoMark size={20} variant="compact" decorative />
+              </span>
+            </button>
+          ) : null}
           <Button
             type="button"
             size="icon"
@@ -342,12 +353,15 @@ export function ConversationSidebar({
             type="button"
             size="icon"
             variant="ghost"
-            className="hidden size-10 shrink-0 text-sidebar-foreground hover:bg-hover md:inline-flex"
+            className={cn(
+              "hidden size-10 shrink-0 text-sidebar-foreground hover:bg-hover md:inline-flex",
+              rail && "md:hidden",
+            )}
             onClick={onToggleCollapsed}
-            aria-label={rail ? "Expand sidebar" : "Collapse sidebar"}
-            aria-pressed={rail}
-            data-rail-tip={rail ? "Expand sidebar (⌘B)" : undefined}
-            title={rail ? undefined : "Collapse sidebar (⌘B)"}
+            aria-label="Collapse sidebar"
+            aria-expanded
+            aria-controls="conversation-sidebar"
+            title="Collapse sidebar (⌘B)"
           >
             <PanelLeft
               className={ICON_SIZES.nav}
@@ -532,80 +546,64 @@ export function ConversationSidebar({
                 </p>
               </div>
             ) : (
-              <div className="space-y-3">
-                {visibleGroups.map((bucket) => (
-                  <div
-                    key={bucket.group}
-                    className={bucket.label ? undefined : "pt-1 first:pt-0"}
-                  >
-                    {bucket.label ? (
-                      <p className="flex h-9 items-center px-2.5 text-caption font-medium text-sidebar-muted">
-                        {bucket.label}
-                      </p>
-                    ) : null}
-                    <div className="space-y-0.5">
-                      {bucket.items.map((conversation) => {
-                        const href = `/app/c/${conversation.id}`;
-                        const pinTarget: PinItem = {
-                          type: "conversation",
-                          id: conversation.id,
-                        };
-                        return (
-                          <ConversationRow
-                            key={conversation.id}
-                            href={href}
-                            title={titleOf(conversation)}
-                            active={pathname === href}
-                            onClick={onClose}
-                            menuOpen={menuFor === conversation.id}
-                            onMenuOpenChange={(next) =>
-                              setMenuFor(next ? conversation.id : null)
-                            }
-                            actions={[
-                              {
-                                icon: isPinned(pinItems, pinTarget)
-                                  ? ICONS.unpin
-                                  : ICONS.pinned,
-                                label: isPinned(pinItems, pinTarget)
-                                  ? "Unpin"
-                                  : "Pin",
-                                onClick: () => {
-                                  void togglePin.mutateAsync(pinTarget);
-                                },
-                              },
-                              {
-                                icon: ICONS.rename,
-                                label: "Rename",
-                                onClick: () => {
-                                  setRenameTarget(conversation);
-                                  setRenameValue(titleOf(conversation));
-                                },
-                              },
-                              {
-                                icon: ICONS.moveToProject,
-                                label: "Move to project",
-                                onClick: () => {
-                                  setMoveTarget(conversation);
-                                  setMoveProjectId(
-                                    projects.data?.[0]?.id ?? "",
-                                  );
-                                },
-                              },
-                              {
-                                icon: ICONS.delete,
-                                label: "Delete",
-                                danger: true,
-                                onClick: () => {
-                                  setArchiveTarget(conversation);
-                                },
-                              },
-                            ]}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
+              <div className="space-y-0.5">
+                {visibleConversations.map((conversation) => {
+                  const href = `/app/c/${conversation.id}`;
+                  const pinTarget: PinItem = {
+                    type: "conversation",
+                    id: conversation.id,
+                  };
+                  return (
+                    <ConversationRow
+                      key={conversation.id}
+                      href={href}
+                      title={titleOf(conversation)}
+                      active={pathname === href}
+                      onClick={onClose}
+                      menuOpen={menuFor === conversation.id}
+                      onMenuOpenChange={(next) =>
+                        setMenuFor(next ? conversation.id : null)
+                      }
+                      actions={[
+                        {
+                          icon: isPinned(pinItems, pinTarget)
+                            ? ICONS.unpin
+                            : ICONS.pinned,
+                          label: isPinned(pinItems, pinTarget)
+                            ? "Unpin"
+                            : "Pin",
+                          onClick: () => {
+                            void togglePin.mutateAsync(pinTarget);
+                          },
+                        },
+                        {
+                          icon: ICONS.rename,
+                          label: "Rename",
+                          onClick: () => {
+                            setRenameTarget(conversation);
+                            setRenameValue(titleOf(conversation));
+                          },
+                        },
+                        {
+                          icon: ICONS.moveToProject,
+                          label: "Move to project",
+                          onClick: () => {
+                            setMoveTarget(conversation);
+                            setMoveProjectId(projects.data?.[0]?.id ?? "");
+                          },
+                        },
+                        {
+                          icon: ICONS.delete,
+                          label: "Delete",
+                          danger: true,
+                          onClick: () => {
+                            setArchiveTarget(conversation);
+                          },
+                        },
+                      ]}
+                    />
+                  );
+                })}
 
                 {canToggleHistory ? (
                   <button

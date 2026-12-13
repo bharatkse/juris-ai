@@ -28,29 +28,6 @@ export function NavIcon({
   );
 }
 
-export function GroupHeader({
-  children,
-  collapsed = false,
-}: {
-  children: string;
-  collapsed?: boolean;
-}) {
-  if (collapsed) {
-    return (
-      <div
-        className="mx-2 my-1 hidden h-px bg-sidebar-border md:block"
-        role="separator"
-        aria-hidden="true"
-      />
-    );
-  }
-  return (
-    <p className="flex h-9 items-center pr-2.5 pl-10 text-caption font-medium text-sidebar-muted">
-      {children}
-    </p>
-  );
-}
-
 /** Row layout shared by every sidebar action row (and the logo row). */
 export const navRowClass = (active: boolean, collapsed: boolean) =>
   cn(

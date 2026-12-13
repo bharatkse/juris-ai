@@ -438,12 +438,10 @@ test("capture versioned design references", async ({ page }, testInfo) => {
     ).toBeVisible();
     await capture(page, `${prefix}-${theme}-sidebar-pinned-items.png`);
     await expect(page.getByText("Recents", { exact: true })).toHaveCount(0);
-    await expect(page.getByText("Yesterday", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Show more" }).click();
     await expect(
-      page.getByText("Previous 7 days", { exact: true }),
+      page.getByRole("link", { name: /Yesterday's contract review/u }),
     ).toBeVisible();
-    await expect(page.getByText("Older", { exact: true })).toBeVisible();
     await capture(page, `${prefix}-${theme}-sidebar-long-history.png`);
     await capture(page, `${prefix}-${theme}-sidebar-history-scroll.png`);
     const longConversationMenu = page.getByRole("button", {

@@ -20,7 +20,7 @@
 | Share | No API | Hidden | OK |
 | Library | Hidden behind flags | `/library` sidebar entry + honest empty/local UI | Fixed |
 | Sidebar toggle | Mouse only; collapsed rail flashed expanded on load | ⌘/Ctrl+B (ignored under a dialog); pre-paint rail from `sidebar-script.tsx` | Fixed |
-| Chat history groups | Today and Older unlabeled | Today, Yesterday, Previous 7 days, Older | Fixed |
+| Chat history groups | Today and Older unlabeled | No date headings; one list, newest first | Fixed |
 | Mobile drawer | Closed drawer reachable by Tab; focus not moved | `inert` while closed; focus in on open, back to the opener on close | Fixed |
 | Rename / Move dialogs | Non-modal `<dialog open>` | `FormDialog` (`showModal`, Esc, labelled) | Fixed |
 | Conversation header menu | Hand-rolled, no keyboard | `RowMenu` toolbar variant: arrows, Home/End, Esc, outside click | Fixed |

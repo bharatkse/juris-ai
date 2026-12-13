@@ -194,9 +194,7 @@ test("projects create flow", async ({ page }) => {
 
 test("pin from conversation menu", async ({ page }) => {
   await page.goto("/app");
-  await expect(
-    page.getByText("Pin items from their … menu"),
-  ).toBeVisible();
+  await expect(page.getByText("Pin items from their … menu")).toBeVisible();
   await page.getByRole("button", { name: /Actions for Article 21/u }).click();
   await page.getByRole("menuitem", { name: "Pin" }).click();
   const pinned = page.getByLabel("Pinned");
@@ -262,34 +260,75 @@ test("library is reachable from expanded, rail, and drawer", async ({
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
 });
 
-test("sidebar logo row lines up with the nav rows, and the rail shows the mark", async ({
-  page,
-}) => {
+test("sidebar logo row lines up with the nav rows", async ({ page }) => {
   await page.goto("/app");
   const logo = page.getByRole("link", { name: "Juris AI workspace" });
   const library = page.getByRole("link", { name: "Library" });
-  const slot = (row: typeof logo) => row.locator(".nav-icon-slot").boundingBox();
+  const slot = (row: typeof logo) =>
+    row.locator(".nav-icon-slot").boundingBox();
 
-  const [logoRow, navRow] = [await logo.boundingBox(), await library.boundingBox()];
+  const [logoRow, navRow] = [
+    await logo.boundingBox(),
+    await library.boundingBox(),
+  ];
   const [logoSlot, navSlot] = [await slot(logo), await slot(library)];
   expect(logoRow?.height).toBe(navRow?.height);
   expect(logoRow?.x).toBe(navRow?.x);
   expect(logoSlot?.x).toBe(navSlot?.x);
   expect(logoSlot?.width).toBe(navSlot?.width);
   await expect(logo.locator("[data-brand-wordmark]")).toBeVisible();
-
-  await page.getByRole("button", { name: "Collapse sidebar" }).click();
-  await expect(logo.locator("[data-brand-wordmark]")).toBeHidden();
-  const [railLogo, railNav] = [await slot(logo), await slot(library)];
-  expect((railLogo?.x ?? 0) + (railLogo?.width ?? 0) / 2).toBe(
-    (railNav?.x ?? 0) + (railNav?.width ?? 0) / 2,
-  );
-  await logo.hover();
-  await expect(page.getByRole("tooltip")).toHaveText("Juris AI");
-  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Collapse sidebar" }),
+  ).toBeVisible();
 });
 
-test("chats and tasks groups history under Today, Yesterday and Older", async ({
+test("in the rail the mark is the expand control", async ({ page }) => {
+  await page.goto("/app");
+  const library = page.getByRole("link", { name: "Library" });
+  const collapse = page.getByRole("button", { name: "Collapse sidebar" });
+  const expand = page.getByRole("button", { name: "Expand sidebar" });
+  const center = async (box: Promise<{ x: number; width: number } | null>) => {
+    const b = await box;
+    return (b?.x ?? 0) + (b?.width ?? 0) / 2;
+  };
+
+  for (const open of ["click", "Enter", "Space", "ControlOrMeta+B"] as const) {
+    await collapse.click();
+    await expect(expand).toHaveCount(1);
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+    await expect(expand.locator("svg[data-brand-mark]")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Juris AI workspace" }),
+    ).toBeHidden();
+    expect(await center(expand.locator(".nav-icon-slot").boundingBox())).toBe(
+      await center(library.locator(".nav-icon-slot").boundingBox()),
+    );
+
+    if (open === "click") {
+      await expand.hover();
+      await expect(page.getByRole("tooltip")).toHaveText("Juris AI");
+      await expand.click();
+    } else if (open === "ControlOrMeta+B") {
+      await page.keyboard.press(open);
+    } else {
+      // Reach it by keyboard so :focus-visible (the ring) applies.
+      await page.locator('[data-nav-id="new-chat"]').focus();
+      await page.keyboard.press("Shift+Tab");
+      await expect(expand).toBeFocused();
+      expect(
+        await expand.evaluate((el) => getComputedStyle(el).boxShadow),
+      ).not.toBe("none");
+      await page.keyboard.press(open);
+    }
+    await expect(expand).toHaveCount(0);
+    await expect(collapse).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Juris AI workspace" }),
+    ).toBeVisible();
+  }
+});
+
+test("chats and tasks lists history newest first, without date headings", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -300,18 +339,18 @@ test("chats and tasks groups history under Today, Yesterday and Older", async ({
       await fulfillJson(
         route,
         conversationPage([
+          {
+            ...conversation,
+            id: "conv_old",
+            title: "August research",
+            updated_at: "2026-08-20T11:00:00Z",
+          },
           conversation,
           {
             ...conversation,
             id: "conv_yesterday",
             title: "Yesterday thread",
             updated_at: "2026-09-14T11:00:00Z",
-          },
-          {
-            ...conversation,
-            id: "conv_old",
-            title: "August research",
-            updated_at: "2026-08-20T11:00:00Z",
           },
         ]),
       );
@@ -321,17 +360,36 @@ test("chats and tasks groups history under Today, Yesterday and Older", async ({
   });
   await page.goto("/app");
   await expect(page.getByText("Chats and tasks")).toBeVisible();
-  await expect(page.getByText("Recents", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Today", { exact: true })).toBeVisible();
-  await expect(page.getByText("Yesterday", { exact: true })).toBeVisible();
-  await expect(page.getByText("Older", { exact: true })).toBeVisible();
+  for (const heading of [
+    "Recents",
+    "Today",
+    "Yesterday",
+    "Previous 7 days",
+    "Previous 30 days",
+    "Older",
+  ]) {
+    await expect(page.getByText(heading, { exact: true })).toHaveCount(0);
+  }
   const history = page.getByRole("navigation", {
     name: "Conversation history",
   });
-  await expect(
-    history.getByRole("link", { name: "Article 21 research" }),
-  ).toBeVisible();
-  await expect(history.locator("svg").first()).toBeVisible();
+  const titles = ["Article 21 research", "Yesterday thread", "August research"];
+  await expect(history.getByRole("link", { name: titles[0] })).toBeVisible();
+  const order = await history
+    .getByRole("link")
+    .evaluateAll(
+      (links, wanted) =>
+        links
+          .map(
+            (link) =>
+              link.getAttribute("aria-label") ?? link.textContent?.trim() ?? "",
+          )
+          .filter((name) => wanted.some((title) => name.includes(title))),
+      titles,
+    );
+  expect(order.map((name) => titles.find((t) => name.includes(t)))).toEqual(
+    titles,
+  );
 });
 
 test("sidebar has no Plans or Chats nav row", async ({ page }) => {
@@ -356,7 +414,8 @@ test("history preview then show more", async ({ page }) => {
     ...conversation,
     id: `conv_${index}`,
     title: `Thread ${index + 1}`,
-    updated_at: `2026-09-15T${String(10 - (index % 8)).padStart(2, "0")}:00:00Z`,
+    // Newest first, strictly: the sidebar sorts by updated_at.
+    updated_at: `2026-09-15T10:${String(59 - index).padStart(2, "0")}:00Z`,
   }));
   await page.route("**/api/backend/conversations**", async (route) => {
     if (route.request().method() === "GET") {
@@ -366,7 +425,9 @@ test("history preview then show more", async ({ page }) => {
     await route.fallback();
   });
   await page.goto("/app");
-  await expect(page.getByRole("link", { name: "Thread 1" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Thread 1", exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("link", { name: "Thread 12" })).toHaveCount(0);
   await page.getByRole("button", { name: "Show more" }).click();
   await expect(page.getByRole("link", { name: "Thread 12" })).toBeVisible();
@@ -494,7 +555,9 @@ test("row menus stay on screen for the first, middle, and last rows", async ({
     const row = history.getByRole("link", { name, exact: true });
     await row.scrollIntoViewIfNeeded();
     const before = await history.evaluate((node) => node.scrollTop);
-    await history.getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
+    await history
+      .getByRole("button", { name: `Actions for ${name}`, exact: true })
+      .click();
     const menu = page.getByRole("menu", { name: `${name} actions` });
     await expect(menu).toBeVisible();
     const box = await menu.boundingBox();
