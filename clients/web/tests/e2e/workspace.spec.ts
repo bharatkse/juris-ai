@@ -262,6 +262,33 @@ test("library is reachable from expanded, rail, and drawer", async ({
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
 });
 
+test("sidebar logo row lines up with the nav rows, and the rail shows the mark", async ({
+  page,
+}) => {
+  await page.goto("/app");
+  const logo = page.getByRole("link", { name: "Juris AI workspace" });
+  const library = page.getByRole("link", { name: "Library" });
+  const slot = (row: typeof logo) => row.locator(".nav-icon-slot").boundingBox();
+
+  const [logoRow, navRow] = [await logo.boundingBox(), await library.boundingBox()];
+  const [logoSlot, navSlot] = [await slot(logo), await slot(library)];
+  expect(logoRow?.height).toBe(navRow?.height);
+  expect(logoRow?.x).toBe(navRow?.x);
+  expect(logoSlot?.x).toBe(navSlot?.x);
+  expect(logoSlot?.width).toBe(navSlot?.width);
+  await expect(logo.locator("[data-brand-wordmark]")).toBeVisible();
+
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(logo.locator("[data-brand-wordmark]")).toBeHidden();
+  const [railLogo, railNav] = [await slot(logo), await slot(library)];
+  expect((railLogo?.x ?? 0) + (railLogo?.width ?? 0) / 2).toBe(
+    (railNav?.x ?? 0) + (railNav?.width ?? 0) / 2,
+  );
+  await logo.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Juris AI");
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+});
+
 test("chats and tasks groups history under Today, Yesterday and Older", async ({
   page,
 }) => {

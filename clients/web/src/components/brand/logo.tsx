@@ -13,6 +13,33 @@ const SIZES: Record<LogoSize, { mark: number; text: number; gap: number }> = {
   lg: { mark: 88, text: 64, gap: 20 },
 };
 
+/** The "Juris·AI" wordmark alone, hidden from assistive tech (label its container). */
+export function Wordmark({
+  size = "sm",
+  className,
+}: {
+  size?: LogoSize;
+  className?: string;
+}) {
+  const { text } = SIZES[size];
+  return (
+    <span
+      aria-hidden="true"
+      data-brand-wordmark=""
+      className={cn(
+        "whitespace-nowrap font-display font-bold leading-none text-brand-wordmark",
+        className,
+      )}
+      style={{
+        fontSize: text,
+        letterSpacing: text <= 24 ? "-0.02em" : "-0.03em",
+      }}
+    >
+      Juris<span className="text-brand-wordmark-accent">·AI</span>
+    </span>
+  );
+}
+
 /** Juris·AI lockup: mark + wordmark ("Juris" in text color, "·AI" in brass). */
 export function Logo({
   size = "sm",
@@ -24,7 +51,7 @@ export function Logo({
   showMark?: boolean;
   className?: string;
 }) {
-  const { mark, text, gap } = SIZES[size];
+  const { mark, gap } = SIZES[size];
   return (
     <span
       role="img"
@@ -33,17 +60,7 @@ export function Logo({
       style={{ gap }}
     >
       {showMark ? <LogoMark size={mark} decorative /> : null}
-      <span
-        aria-hidden="true"
-        data-brand-wordmark=""
-        className="whitespace-nowrap font-display font-bold leading-none text-brand-wordmark"
-        style={{
-          fontSize: text,
-          letterSpacing: text <= 24 ? "-0.02em" : "-0.03em",
-        }}
-      >
-        Juris<span className="text-brand-wordmark-accent">·AI</span>
-      </span>
+      <Wordmark size={size} />
     </span>
   );
 }

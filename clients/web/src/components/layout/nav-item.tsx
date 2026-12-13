@@ -51,7 +51,8 @@ export function GroupHeader({
   );
 }
 
-const rowClass = (active: boolean, collapsed: boolean) =>
+/** Row layout shared by every sidebar action row (and the logo row). */
+export const navRowClass = (active: boolean, collapsed: boolean) =>
   cn(
     "group/nav relative flex h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-body outline-none transition-colors duration-fast md:h-9",
     "focus-visible:ring-2 focus-visible:ring-ring",
@@ -82,7 +83,7 @@ export function NavItem({
   loading?: boolean;
   navId?: string;
 }) {
-  const classes = rowClass(active, collapsed);
+  const classes = navRowClass(active, collapsed);
 
   const body = (
     <>

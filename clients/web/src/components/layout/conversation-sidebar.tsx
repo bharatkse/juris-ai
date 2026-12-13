@@ -6,10 +6,16 @@ import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, ChevronUp, PanelLeft, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 
-import { Logo } from "@/components/brand/logo";
+import { Wordmark } from "@/components/brand/logo";
+import { LogoMark } from "@/components/brand/logo-mark";
 import { ConversationRow } from "@/components/layout/conversation-row";
 import { ProjectRow } from "@/components/layout/project-row";
-import { NavItem } from "@/components/layout/nav-item";
+import {
+  NAV_ICON_SLOT,
+  NAV_LABEL_CLASS,
+  NavItem,
+  navRowClass,
+} from "@/components/layout/nav-item";
 import { SidebarSection } from "@/components/layout/sidebar-section";
 import { ProfileMenu } from "@/components/layout/profile-menu";
 import { useRailTooltip } from "@/components/layout/rail-tooltip";
@@ -22,7 +28,13 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ICONS, ICON_SIZES, ICON_STROKE, SIDEBAR_SECTIONS, WORK_NAV } from "@/config/navigation";
+import {
+  ICONS,
+  ICON_SIZES,
+  ICON_STROKE,
+  SIDEBAR_SECTIONS,
+  WORK_NAV,
+} from "@/config/navigation";
 import {
   SIDEBAR_HISTORY_EXPANDED_FEATURE,
   SIDEBAR_HISTORY_PREVIEW_COUNT,
@@ -289,26 +301,34 @@ export function ConversationSidebar({
       >
         <div
           className={cn(
-            "flex h-12 shrink-0 items-center px-2",
-            rail && "md:justify-center",
+            "flex h-12 shrink-0 items-center gap-1 px-2",
+            // The rail column is one icon wide: the expand button goes under the mark.
+            rail && "md:h-auto md:flex-col md:items-stretch md:gap-0.5 md:py-1",
           )}
         >
           <Link
             href="/app"
             onClick={onClose}
             aria-label="Juris AI workspace"
+            data-rail-tip={rail ? "Juris AI" : undefined}
             className={cn(
-              "rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              rail && "md:hidden",
+              navRowClass(false, rail),
+              "flex-1",
+              rail && "md:flex-none",
             )}
           >
-            <Logo size="md" />
+            <span className={NAV_ICON_SLOT} aria-hidden="true">
+              <LogoMark size={20} variant="compact" decorative />
+            </span>
+            <span className={cn(NAV_LABEL_CLASS, rail && "md:hidden")}>
+              <Wordmark size="sm" />
+            </span>
           </Link>
           <Button
             type="button"
             size="icon"
             variant="ghost"
-            className="ml-auto size-10 text-sidebar-foreground hover:bg-hover md:hidden"
+            className="size-10 shrink-0 text-sidebar-foreground hover:bg-hover md:hidden"
             onClick={onClose}
             aria-label="Close sidebar"
           >
@@ -322,7 +342,7 @@ export function ConversationSidebar({
             type="button"
             size="icon"
             variant="ghost"
-            className="ml-auto hidden size-10 text-sidebar-foreground hover:bg-hover md:inline-flex"
+            className="hidden size-10 shrink-0 text-sidebar-foreground hover:bg-hover md:inline-flex"
             onClick={onToggleCollapsed}
             aria-label={rail ? "Expand sidebar" : "Collapse sidebar"}
             aria-pressed={rail}
