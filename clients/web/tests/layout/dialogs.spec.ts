@@ -18,9 +18,9 @@ async function rowAction(page: Page, label: string, item: string) {
 
 const DIALOGS: Array<{ name: string; path: string; open: (page: Page) => Promise<void> }> = [
   {
-    name: "new project",
-    path: "/projects",
-    open: (page) => page.getByRole("main").getByRole("button", { name: "New project" }).click(),
+    name: "new matter",
+    path: "/matters",
+    open: (page) => page.getByRole("main").getByRole("button", { name: "New matter" }).click(),
   },
   { name: "search", path: "/app", open: (page) => page.keyboard.press("Control+k") },
   { name: "shortcuts", path: "/app", open: (page) => page.keyboard.press("?") },
@@ -37,7 +37,7 @@ const DIALOGS: Array<{ name: string; path: string; open: (page: Page) => Promise
     path: "/app",
     open: async (page) => {
       await openSidebar(page);
-      await rowAction(page, chat, "Move to project");
+      await rowAction(page, chat, "Move to matter");
     },
   },
   {
@@ -50,9 +50,9 @@ const DIALOGS: Array<{ name: string; path: string; open: (page: Page) => Promise
   },
   { name: "rename document", path: "/library", open: (page) => rowAction(page, doc, "Rename") },
   {
-    name: "add document to project",
+    name: "add document to matter",
     path: "/library",
-    open: (page) => rowAction(page, doc, "Add to project"),
+    open: (page) => rowAction(page, doc, "Add to matter"),
   },
   { name: "delete document", path: "/library", open: (page) => rowAction(page, doc, "Delete") },
 ];

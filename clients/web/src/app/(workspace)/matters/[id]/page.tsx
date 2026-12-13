@@ -1,4 +1,4 @@
-import { ProjectDetail } from "@/features/projects/components/projects-pages";
+import { MatterDetail } from "@/features/matters/components/matters-pages";
 
 export default async function Page({
   params,
@@ -6,5 +6,5 @@ export default async function Page({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <ProjectDetail projectId={id} />;
+  return <MatterDetail matterId={id} />;
 }

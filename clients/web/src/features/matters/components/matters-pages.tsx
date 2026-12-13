@@ -12,7 +12,7 @@ import { DeviceHint } from "@/components/ui/device-hint";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Composer } from "@/features/chat/components/composer";
-import { ProjectCreateDialog } from "@/features/projects/components/project-create-dialog";
+import { MatterCreateDialog } from "@/features/matters/components/matter-create-dialog";
 import {
   flattenConversations,
   useConversations,
@@ -26,20 +26,20 @@ import {
 import { isPinned } from "@/features/pins/order";
 import { usePins, useTogglePin } from "@/features/pins/queries";
 import {
-  useAttachProjectConversation,
-  useAttachProjectDocument,
-  useDeleteProject,
-  useProject,
-  useProjectPersistence,
-  useProjects,
-  useUpdateProject,
-} from "@/features/projects/queries";
+  useAttachMatterConversation,
+  useAttachMatterDocument,
+  useDeleteMatter,
+  useMatter,
+  useMatterPersistence,
+  useMatters,
+  useUpdateMatter,
+} from "@/features/matters/queries";
 import { displayTitle, useConversationTitles } from "@/features/titles/queries";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
-export function ProjectsIndex() {
-  const projects = useProjects();
-  const persistence = useProjectPersistence();
+export function MattersIndex() {
+  const matters = useMatters();
+  const persistence = useMatterPersistence();
   const [open, setOpen] = useState(false);
 
   return (
@@ -47,7 +47,7 @@ export function ProjectsIndex() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-h1 font-semibold">
-            Projects
+            Matters
           </h1>
           <p className="mt-2 text-body text-muted-foreground">
             Group chats, instructions, and knowledge.
@@ -60,36 +60,36 @@ export function ProjectsIndex() {
             strokeWidth={ICON_STROKE}
             aria-hidden="true"
           />
-          New project
+          New matter
         </Button>
       </div>
 
-      {projects.isPending ? (
+      {matters.isPending ? (
         <div className="mt-6 space-y-3">
           <Skeleton className="h-24" />
           <Skeleton className="h-24" />
         </div>
-      ) : projects.error ? (
-        <p className="mt-6 text-body">Could not load projects.</p>
-      ) : (projects.data ?? []).length === 0 ? (
-        <p className="mt-8 text-body text-muted-foreground">No projects yet.</p>
+      ) : matters.error ? (
+        <p className="mt-6 text-body">Could not load matters.</p>
+      ) : (matters.data ?? []).length === 0 ? (
+        <p className="mt-8 text-body text-muted-foreground">No matters yet.</p>
       ) : (
         <ul className="mt-6 space-y-3">
-          {(projects.data ?? []).map((project) => (
-            <li key={project.id}>
+          {(matters.data ?? []).map((matter) => (
+            <li key={matter.id}>
               <Link
-                href={`/projects/${project.id}`}
+                href={`/matters/${matter.id}`}
                 className="block rounded-lg border border-border bg-surface p-4 hover:bg-hover"
               >
-                <p className="font-medium">{project.name}</p>
-                {project.description ? (
+                <p className="font-medium">{matter.name}</p>
+                {matter.description ? (
                   <p className="mt-1 text-body text-muted-foreground">
-                    {project.description}
+                    {matter.description}
                   </p>
                 ) : null}
                 <p className="mt-2 text-caption text-muted-foreground">
-                  {project.conversation_ids.length} chats ·{" "}
-                  {project.document_ids.length} documents
+                  {matter.conversation_ids.length} chats ·{" "}
+                  {matter.document_ids.length} documents
                 </p>
               </Link>
             </li>
@@ -97,17 +97,17 @@ export function ProjectsIndex() {
         </ul>
       )}
 
-      <ProjectCreateDialog open={open} onOpenChange={setOpen} />
+      <MatterCreateDialog open={open} onOpenChange={setOpen} />
     </div>
   );
 }
 
-export function ProjectDetail({ projectId }: { projectId: string }) {
-  const project = useProject(projectId);
-  const update = useUpdateProject();
-  const remove = useDeleteProject();
-  const attachChat = useAttachProjectConversation();
-  const attachDoc = useAttachProjectDocument();
+export function MatterDetail({ matterId }: { matterId: string }) {
+  const matter = useMatter(matterId);
+  const update = useUpdateMatter();
+  const remove = useDeleteMatter();
+  const attachChat = useAttachMatterConversation();
+  const attachDoc = useAttachMatterDocument();
   const createConversation = useCreateConversation();
   const conversations = useConversations();
   const titles = useConversationTitles();
@@ -115,35 +115,35 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   const addDocument = useAddDocument();
   const pins = usePins();
   const togglePin = useTogglePin();
-  const persistence = useProjectPersistence();
+  const persistence = useMatterPersistence();
   const docPersistence = useDocumentPersistence();
   const router = useRouter();
   const [instructions, setInstructions] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const creatingChat = useRef(false);
 
-  if (project.isPending) {
+  if (matter.isPending) {
     return (
       <div className="p-8">
         <Skeleton className="h-10 w-64" />
       </div>
     );
   }
-  if (project.error || !project.data) {
+  if (matter.error || !matter.data) {
     return (
       <div className="p-8">
-        <h1 className="text-h1 font-semibold">Project not found</h1>
+        <h1 className="text-h1 font-semibold">Matter not found</h1>
         <Link
-          href="/projects"
+          href="/matters"
           className="mt-3 inline-block text-body text-primary"
         >
-          Back to projects
+          Back to matters
         </Link>
       </div>
     );
   }
 
-  const data = project.data;
+  const data = matter.data;
   const instructionValue = instructions ?? data.instructions;
   const loaded = flattenConversations(conversations.data);
   const chats = loaded.filter((item) =>
@@ -152,7 +152,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   const knowledge = (documents.data ?? []).filter((item) =>
     data.document_ids.includes(item.id),
   );
-  const pinned = isPinned(pins.data ?? [], { type: "project", id: data.id });
+  const pinned = isPinned(pins.data ?? [], { type: "matter", id: data.id });
 
   return (
     <div className="mx-auto h-full w-full max-w-3xl overflow-y-auto px-4 py-8 sm:px-8">
@@ -164,8 +164,8 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
               strokeWidth={ICON_STROKE}
               aria-hidden="true"
             />
-            <Link href="/projects" className="text-body hover:underline">
-              Projects
+            <Link href="/matters" className="text-body hover:underline">
+              Matters
             </Link>
           </div>
           <h1 className="text-h1 font-semibold">
@@ -184,7 +184,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
             variant="outline"
             size="sm"
             onClick={() =>
-              void togglePin.mutateAsync({ type: "project", id: data.id })
+              void togglePin.mutateAsync({ type: "matter", id: data.id })
             }
           >
             {pinned ? "Unpin" : "Pin"}
@@ -194,7 +194,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
             variant="ghost"
             size="sm"
             className="text-danger"
-            aria-label="Delete project"
+            aria-label="Delete matter"
             onClick={() => setConfirmDelete(true)}
           >
             <Trash2
@@ -213,7 +213,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           rows={5}
           value={instructionValue}
           onChange={(event) => setInstructions(event.target.value)}
-          aria-label="Project instructions"
+          aria-label="Matter instructions"
         />
         <Button
           type="button"
@@ -255,7 +255,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
                   })
                   .then((doc) =>
                     attachDoc.mutateAsync({
-                      projectId: data.id,
+                      matterId: data.id,
                       documentId: doc.id,
                     }),
                   );
@@ -272,7 +272,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
                 size="sm"
                 onClick={() =>
                   void attachDoc.mutateAsync({
-                    projectId: data.id,
+                    matterId: data.id,
                     documentId: doc.id,
                   })
                 }
@@ -299,7 +299,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
                   size="sm"
                   onClick={() =>
                     void attachDoc.mutateAsync({
-                      projectId: data.id,
+                      matterId: data.id,
                       documentId: doc.id,
                       remove: true,
                     })
@@ -317,7 +317,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
         <h2 className="text-body font-semibold">Chats</h2>
         {chats.length === 0 ? (
           <p className="mt-3 text-body text-muted-foreground">
-            No chats in this project yet.
+            No chats in this matter yet.
           </p>
         ) : (
           <ul className="mt-3 space-y-1">
@@ -349,7 +349,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
                   message.slice(0, 80) || data.name,
                 );
                 await attachChat.mutateAsync({
-                  projectId: data.id,
+                  matterId: data.id,
                   conversationId: conversation.id,
                 });
                 const params = new URLSearchParams();
@@ -370,13 +370,13 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
-        title="Delete this project?"
-        description="Chats are not deleted. Only the project grouping on this device is removed."
-        confirmLabel="Delete project"
+        title="Delete this matter?"
+        description="Chats are not deleted. Only the matter grouping on this device is removed."
+        confirmLabel="Delete matter"
         loading={remove.isPending}
         onConfirm={async () => {
           await remove.mutateAsync(data.id);
-          router.push("/projects");
+          router.push("/matters");
         }}
       />
     </div>

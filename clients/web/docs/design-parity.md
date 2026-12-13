@@ -3,15 +3,15 @@
 | Screen | Deviation | Fix | Status |
 |---|---|---|---|
 | Sidebar | Settings, Memory, Theme lived in the rail | Work nav only; profile menu at bottom | Fixed |
-| Sidebar sections | Recents only | Pinned → Projects → Chats and tasks; Library as a work link | Fixed |
-| Conversation row | Archive icon only | `…` menu: pin, rename, delete, move to project | Fixed |
+| Sidebar sections | Recents only | Pinned → Matters → Chats and tasks; Library as a work link | Fixed |
+| Conversation row | Archive icon only | `…` menu: pin, rename, delete, move to matter | Fixed |
 | Profile menu | `details/summary`, no keyboard trap | Popover, arrows, Esc, `aria-haspopup`, role gating | Fixed |
 | Settings | Single scrolling page `/app/settings` | `/settings/*` two-column nav, `max-w-3xl` rows | Fixed |
 | Settings on mobile | Same desktop cards | Top selector + content | Fixed |
 | Memory | Flat card list | Master-detail + `/settings/memory/[id]` | Fixed |
-| Projects | Missing | `/projects`, `/projects/[id]` | Fixed |
+| Matters | Missing | `/matters`, `/matters/[id]` | Fixed |
 | Pinned | Missing | Sidebar section, reorder + keyboard Up/Down | Fixed |
-| Search | Inline recents filter | ⌘K palette (chats, projects, actions) | Fixed |
+| Search | Inline recents filter | ⌘K palette (chats, matters, actions) | Fixed |
 | Shortcuts | Missing | `?` overlay | Fixed |
 | Chat empty | Greeting already serif + starters | Unchanged (Juris-AI copy) | OK |
 | Composer | `rounded-xl`, circular send | Unchanged | OK |
@@ -30,10 +30,10 @@
 | Collapsed rail | Profile jumped up (no flex filler); rail scrolled sideways (clipped `left-full` tooltips/flyout); 16px toggle icon | Filler keeps the profile at the bottom in both states; tooltips render in a portal (`rail-tooltip.tsx`); all rail icons 18px | Fixed |
 | Rail "Pinned" | Hover flyout clipped by the sidebar, never visible | Clicking expands the sidebar to the Pinned section | Fixed |
 | Sidebar expand control | Two expand buttons (rail + header) when collapsed | Rail button only | Fixed |
-| Truncated titles | Ellipsis without the full name | `title` on chat and project rows | Fixed |
+| Truncated titles | Ellipsis without the full name | `title` on chat and matter rows | Fixed |
 | Profile menu | Upward only; off screen from the mobile header; clipped in the rail | Portal menu: up (sidebar), right (rail), down (mobile header, avatar-only) | Fixed |
-| Modals | Each dialog hand-rolled: palette and shortcuts were divs with no focus trap or title; New project had no Esc; tall forms ran off short screens | One `Modal` shell (`components/ui/modal.tsx`, native `showModal`): focus trap, inert page, Esc, `aria-labelledby` title, `max-h-[calc(100dvh-2rem)]` with internal scroll, full-height sheet under `sm` | Fixed |
-| New project / Library Rename, Add to project | Separate dialog markup per screen | All on `FormDialog` (wraps `Modal`) | Fixed |
+| Modals | Each dialog hand-rolled: palette and shortcuts were divs with no focus trap or title; New matter had no Esc; tall forms ran off short screens | One `Modal` shell (`components/ui/modal.tsx`, native `showModal`): focus trap, inert page, Esc, `aria-labelledby` title, `max-h-[calc(100dvh-2rem)]` with internal scroll, full-height sheet under `sm` | Fixed |
+| New matter / Library Rename, Add to matter | Separate dialog markup per screen | All on `FormDialog` (wraps `Modal`) | Fixed |
 | Search palette / Shortcuts | Backdrop button + div, own Esc handler | `Modal` (palette top-aligned, visually hidden title) | Fixed |
 | Citations panel | `aria-label` only | Non-modal panel labelled by its heading (`aria-labelledby`) | Fixed |
 | Answer markdown | Whole answer scrolled sideways (`overflow-x-auto`); long inline code widened it | Inline code wraps (`break-words`, `overflow-wrap:anywhere`); only `pre` and tables scroll | Fixed |
@@ -49,10 +49,10 @@
 | Settings nav | No Help; Admin only in the profile menu; mobile select showed the first item on routes not in the list | Help always; Admin and Permissions behind the profile-menu gates, highlighted on their routes; select shows "Choose a section" when nothing matches | Fixed |
 | `/app/approvals` | Heading "Plans" (shell title "Approvals") | Heading "Approvals" | Fixed |
 | Sign in | "Welcome back." toast on every login | No toast: the redirect is the feedback | Fixed |
-| Dashboard | Missing | `/dashboard` sidebar item (nav icon, active state, rail tooltip): recent conversations (`GET /conversations`, newest `updated_at` first), device-local projects ("Saved on this device"), 7-day activity from conversation `updated_at` only; loading, empty and error states per section; no usage numbers. `/app` stays the post-login landing | Fixed |
+| Dashboard | Missing | `/dashboard` sidebar item (nav icon, active state, rail tooltip): recent conversations (`GET /conversations`, newest `updated_at` first), device-local matters ("Saved on this device"), 7-day activity from conversation `updated_at` only; loading, empty and error states per section; no usage numbers. `/app` stays the post-login landing | Fixed |
 | Appearance settings | Theme switch lived in General | `/settings/appearance` holds the existing light/dark switch (no new options); General keeps language and time zone. The switch renders its stored state after mount (it showed "off" in dark before) | Fixed |
 | Sign up | "Your workspace is ready." toast | No toast: the redirect is the feedback | Fixed |
-| Accessibility (axe) | Logo SVG unnamed; icon-only project delete button and profile photo/email inputs unlabelled; library card `aria-label` hid its text; profile trigger's `aria-label` didn't match its visible text; code blocks not keyboard-scrollable | Logo is `role="img"` "Juris AI"; "Delete project", "Upload profile photo" and "Email" labels; card named by its content; profile trigger named by its content (initials `aria-hidden`, name and email kept as `sr-only` when collapsed); `pre` is focusable. 0 serious/critical on every route | Fixed |
+| Accessibility (axe) | Logo SVG unnamed; icon-only matter delete button and profile photo/email inputs unlabelled; library card `aria-label` hid its text; profile trigger's `aria-label` didn't match its visible text; code blocks not keyboard-scrollable | Logo is `role="img"` "Juris AI"; "Delete matter", "Upload profile photo" and "Email" labels; card named by its content; profile trigger named by its content (initials `aria-hidden`, name and email kept as `sr-only` when collapsed); `pre` is focusable. 0 serious/critical on every route | Fixed |
 | Inline code size | `text-[0.85em]` (off the token scale) | `text-body` | Fixed |
 | Layout suite | Layout checked by hand per commit | `tests/layout/` (`make web-layout-test`, `make web-check`): overflow, pinned profile, token sizes, dialogs, nav and deep links, no auth toasts, one h1, axe, screenshot baselines; unmocked `/api` calls fail the test (e2e too) | Fixed |
 | First message | Send on `/app` created the conversation and only pre-filled the new page's composer: the question needed a second Send | A typed question (and its files) is handed to the new conversation in memory and sent once the page loads; nothing goes in the URL, so a reload never resends. Starter prompts still pre-fill | Fixed |

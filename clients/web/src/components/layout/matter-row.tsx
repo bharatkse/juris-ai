@@ -6,11 +6,11 @@ import { useState } from "react";
 import { NavIcon } from "@/components/layout/nav-item";
 import { RowMenu, type RowMenuAction } from "@/components/layout/row-menu";
 import { ICONS } from "@/config/navigation";
-import type { Project } from "@/features/projects/types";
+import type { Matter } from "@/features/matters/types";
 import { cn } from "@/lib/utils";
 
-export function ProjectRow({
-  project,
+export function MatterRow({
+  matter,
   active,
   pinned = false,
   onClick,
@@ -19,7 +19,7 @@ export function ProjectRow({
   onDelete,
   actions,
 }: {
-  project: Pick<Project, "id" | "name">;
+  matter: Pick<Matter, "id" | "name">;
   active: boolean;
   pinned?: boolean;
   onClick: () => void;
@@ -66,17 +66,17 @@ export function ProjectRow({
       )}
     >
       <Link
-        href={`/projects/${project.id}`}
+        href={`/matters/${matter.id}`}
         onClick={onClick}
         className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-body outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-current={active ? "page" : undefined}
-        title={project.name}
+        title={matter.name}
       >
-        <NavIcon icon={ICONS.projects} size="nav" />
-        <span className="min-w-0 flex-1 truncate text-left">{project.name}</span>
+        <NavIcon icon={ICONS.matters} size="nav" />
+        <span className="min-w-0 flex-1 truncate text-left">{matter.name}</span>
       </Link>
       <RowMenu
-        label={project.name}
+        label={matter.name}
         open={menuOpen}
         onOpenChange={setMenuOpen}
         actions={menuActions}

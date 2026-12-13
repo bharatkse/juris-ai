@@ -23,7 +23,7 @@ describe("navigation config", () => {
       "new-chat",
       "search",
       "library",
-      "projects",
+      "matters",
       "dashboard",
     ]);
     const dashboard = WORK_NAV.find((item) => item.id === "dashboard");
@@ -31,11 +31,11 @@ describe("navigation config", () => {
     expect(dashboard?.match("/dashboard")).toBe(true);
     expect(dashboard?.match("/app")).toBe(false);
     expect(SETTINGS_NAV.map((item) => item.id)).toContain("appearance");
-    expect(WORK_NAV.find((item) => item.id === "projects")?.href).toBe(
-      "/projects",
+    expect(WORK_NAV.find((item) => item.id === "matters")?.href).toBe(
+      "/matters",
     );
     expect(
-      WORK_NAV.find((item) => item.id === "projects")?.match("/projects/abc"),
+      WORK_NAV.find((item) => item.id === "matters")?.match("/matters/abc"),
     ).toBe(true);
     expect(WORK_NAV.some((item) => item.label === "Plans")).toBe(false);
     expect(WORK_NAV.find((item) => item.id === "library")?.href).toBe(

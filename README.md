@@ -72,7 +72,7 @@ juris-ai/
                        # Configuration template: services/backend/env.example
 ```
 
-The web workspace sidebar has New chat, Search, Library, and Projects navigation, an always-visible collapsible Pinned section, and a limited then expandable Chats and tasks history (newest first, no date headings). Only the history list scrolls, and the profile block stays pinned. New chat is lazy: it opens an empty draft and creates a conversation only on the first message. Projects is a single row to `/projects`. Library cards can show a thumbnail when the API provides one; otherwise see [clients/web/docs/api-requests/library-thumbnails.md](clients/web/docs/api-requests/library-thumbnails.md). The web client guide is [`clients/web/README.md`](clients/web/README.md).
+The web workspace sidebar has New chat, Search, Library, and Matters navigation, an always-visible collapsible Pinned section, and a limited then expandable Chats and tasks history (newest first, no date headings). Only the history list scrolls, and the profile block stays pinned. New chat is lazy: it opens an empty draft and creates a conversation only on the first message. Matters is a single row to `/matters` (formerly Projects; `/projects` redirects there). Library cards can show a thumbnail when the API provides one; otherwise see [clients/web/docs/api-requests/library-thumbnails.md](clients/web/docs/api-requests/library-thumbnails.md). The web client guide is [`clients/web/README.md`](clients/web/README.md).
 
 ## Data Processing & Privacy
 

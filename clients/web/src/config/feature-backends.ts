@@ -22,7 +22,12 @@ function flag(value: string | undefined): boolean {
 
 export const featureBackends = {
   memory: backend(process.env.NEXT_PUBLIC_FEATURE_MEMORY_BACKEND, "http"),
-  projects: backend(process.env.NEXT_PUBLIC_FEATURE_PROJECTS_BACKEND, "local"),
+  matters: backend(
+    // NEXT_PUBLIC_FEATURE_PROJECTS_BACKEND is the deprecated name.
+    process.env.NEXT_PUBLIC_FEATURE_MATTERS_BACKEND ??
+      process.env.NEXT_PUBLIC_FEATURE_PROJECTS_BACKEND,
+    "local",
+  ),
   pins: backend(process.env.NEXT_PUBLIC_FEATURE_PINS_BACKEND, "local"),
   documents: backend(
     process.env.NEXT_PUBLIC_FEATURE_DOCUMENTS_BACKEND,

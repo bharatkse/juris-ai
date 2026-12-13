@@ -12,7 +12,7 @@ import { ICON_SIZES, ICON_STROKE, ICONS } from "@/config/navigation";
 import {
   activityByDay,
   ACTIVITY_DAYS,
-  DASHBOARD_PROJECT_LIMIT,
+  DASHBOARD_MATTER_LIMIT,
   DASHBOARD_RECENT_LIMIT,
   sortByUpdated,
 } from "@/features/dashboard/activity";
@@ -23,22 +23,22 @@ import {
   useConversations,
 } from "@/features/conversations/queries";
 import {
-  useProjectPersistence,
-  useProjects,
-} from "@/features/projects/queries";
+  useMatterPersistence,
+  useMatters,
+} from "@/features/matters/queries";
 import { displayTitle, useConversationTitles } from "@/features/titles/queries";
 import { cn } from "@/lib/utils";
 
 export function DashboardPage() {
   const conversations = useConversations();
   const titles = useConversationTitles();
-  const projects = useProjects();
-  const projectPersistence = useProjectPersistence();
+  const matters = useMatters();
+  const matterPersistence = useMatterPersistence();
 
   const chats = sortByUpdated(
     flattenConversations(conversations.data).filter(isListedConversation),
   );
-  const projectList = sortByUpdated(projects.data ?? []);
+  const matterList = sortByUpdated(matters.data ?? []);
   const activity = activityByDay(chats);
   const partial = conversations.hasNextPage === true;
 
@@ -47,7 +47,7 @@ export function DashboardPage() {
       <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8">
         <h1 className="text-h1 font-semibold">Dashboard</h1>
         <p className="mt-2 text-body text-muted-foreground">
-          Your recent chats, projects and activity.
+          Your recent chats, matters and activity.
         </p>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
@@ -105,47 +105,47 @@ export function DashboardPage() {
           </DashboardSection>
 
           <DashboardSection
-            title="Projects"
-            hint={<DeviceHint persistence={projectPersistence} />}
+            title="Matters"
+            hint={<DeviceHint persistence={matterPersistence} />}
             action={
               <Link
-                href="/projects"
+                href="/matters"
                 className={buttonVariants({ variant: "ghost", size: "sm" })}
               >
-                All projects
+                All matters
               </Link>
             }
           >
-            {projects.isPending ? (
-              <RowSkeletons label="Loading projects" />
-            ) : projects.isError ? (
+            {matters.isPending ? (
+              <RowSkeletons label="Loading matters" />
+            ) : matters.isError ? (
               <SectionError
-                message="Could not load projects."
-                onRetry={() => void projects.refetch()}
+                message="Could not load matters."
+                onRetry={() => void matters.refetch()}
               />
-            ) : projectList.length === 0 ? (
+            ) : matterList.length === 0 ? (
               <SectionEmpty
-                icon={ICONS.projects}
-                title="No projects yet"
-                body="Group chats, instructions and documents in a project."
-                action={{ href: "/projects", label: "Go to projects" }}
+                icon={ICONS.matters}
+                title="No matters yet"
+                body="Group chats, instructions and documents in a matter."
+                action={{ href: "/matters", label: "Go to matters" }}
               />
             ) : (
               <ul className="divide-y divide-border">
-                {projectList.slice(0, DASHBOARD_PROJECT_LIMIT).map((project) => (
-                  <li key={project.id}>
+                {matterList.slice(0, DASHBOARD_MATTER_LIMIT).map((matter) => (
+                  <li key={matter.id}>
                     <Link
-                      href={`/projects/${encodeURIComponent(project.id)}`}
+                      href={`/matters/${encodeURIComponent(matter.id)}`}
                       className="flex min-w-0 items-center gap-3 px-4 py-3 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
-                      <NavIcon icon={ICONS.projects} size="inline" />
+                      <NavIcon icon={ICONS.matters} size="inline" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-body" title={project.name}>
-                          {project.name}
+                        <span className="block truncate text-body" title={matter.name}>
+                          {matter.name}
                         </span>
                         <span className="block text-caption text-muted-foreground">
-                          {countLabel(project.conversation_ids.length, "chat")} ·{" "}
-                          {countLabel(project.document_ids.length, "document")}
+                          {countLabel(matter.conversation_ids.length, "chat")} ·{" "}
+                          {countLabel(matter.document_ids.length, "document")}
                         </span>
                       </span>
                     </Link>

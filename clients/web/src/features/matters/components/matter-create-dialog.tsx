@@ -8,16 +8,16 @@ import { Button } from "@/components/ui/button";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useCreateProject } from "@/features/projects/queries";
+import { useCreateMatter } from "@/features/matters/queries";
 
-export function ProjectCreateDialog({
+export function MatterCreateDialog({
   open,
   onOpenChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const create = useCreateProject();
+  const create = useCreateMatter();
   const router = useRouter();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -27,7 +27,7 @@ export function ProjectCreateDialog({
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="New project"
+      title="New matter"
       className="w-[min(92vw,480px)]"
     >
       <form
@@ -36,18 +36,18 @@ export function ProjectCreateDialog({
           event.preventDefault();
           void create
             .mutateAsync({ name, description, instructions })
-            .then((project) => {
+            .then((matter) => {
               onOpenChange(false);
               setName("");
               setDescription("");
               setInstructions("");
-              router.push(`/projects/${project.id}`);
+              router.push(`/matters/${matter.id}`);
             })
             .catch((error: unknown) =>
               toast.error(
                 error instanceof Error
                   ? error.message
-                  : "Could not create project.",
+                  : "Could not create matter.",
               ),
             );
         }}
@@ -56,7 +56,7 @@ export function ProjectCreateDialog({
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="Name"
-          aria-label="Project name"
+          aria-label="Matter name"
           required
           autoFocus
         />
@@ -64,14 +64,14 @@ export function ProjectCreateDialog({
           value={description}
           onChange={(event) => setDescription(event.target.value)}
           placeholder="Description"
-          aria-label="Project description"
+          aria-label="Matter description"
           rows={3}
         />
         <Textarea
           value={instructions}
           onChange={(event) => setInstructions(event.target.value)}
-          placeholder="Instructions for chats in this project"
-          aria-label="Project instructions"
+          placeholder="Instructions for chats in this matter"
+          aria-label="Matter instructions"
           rows={4}
         />
         <div className="flex justify-end gap-2">

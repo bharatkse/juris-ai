@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { Wordmark } from "@/components/brand/logo";
 import { LogoMark } from "@/components/brand/logo-mark";
 import { ConversationRow } from "@/components/layout/conversation-row";
-import { ProjectRow } from "@/components/layout/project-row";
+import { MatterRow } from "@/components/layout/matter-row";
 import {
   NAV_ICON_SLOT,
   NAV_LABEL_CLASS,
@@ -50,9 +50,9 @@ import {
 import { isPinned, movePin, type PinItem } from "@/features/pins/order";
 import { usePins, useReorderPins, useTogglePin } from "@/features/pins/queries";
 import {
-  useAttachProjectConversation,
-  useProjects,
-} from "@/features/projects/queries";
+  useAttachMatterConversation,
+  useMatters,
+} from "@/features/matters/queries";
 import {
   displayTitle,
   useConversationTitles,
@@ -122,15 +122,15 @@ export function ConversationSidebar({
   const pins = usePins();
   const togglePin = useTogglePin();
   const reorderPins = useReorderPins();
-  const projects = useProjects();
-  const attachToProject = useAttachProjectConversation();
+  const matters = useMatters();
+  const attachToMatter = useAttachMatterConversation();
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [pinMenuFor, setPinMenuFor] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Conversation | null>(null);
   const [renameTarget, setRenameTarget] = useState<Conversation | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [moveTarget, setMoveTarget] = useState<Conversation | null>(null);
-  const [moveProjectId, setMoveProjectId] = useState("");
+  const [moveMatterId, setMoveMatterId] = useState("");
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [newChatPending, setNewChatPending] = useState(false);
@@ -421,9 +421,9 @@ export function ConversationSidebar({
                     pin.type === "conversation"
                       ? conversationById(pin.id)
                       : undefined;
-                  const project =
-                    pin.type === "project"
-                      ? projects.data?.find((item) => item.id === pin.id)
+                  const matter =
+                    pin.type === "matter"
+                      ? matters.data?.find((item) => item.id === pin.id)
                       : undefined;
                   const pinKey = `${pin.type}:${pin.id}`;
                   const moveActions = [
@@ -469,13 +469,13 @@ export function ConversationSidebar({
                         setDragIndex(null);
                       }}
                     >
-                      {pin.type === "project" ? (
-                        <ProjectRow
-                          project={{
+                      {pin.type === "matter" ? (
+                        <MatterRow
+                          matter={{
                             id: pin.id,
-                            name: project?.name ?? "Project",
+                            name: matter?.name ?? "Matter",
                           }}
-                          active={pathname === `/projects/${pin.id}`}
+                          active={pathname === `/matters/${pin.id}`}
                           onClick={onClose}
                           actions={moveActions}
                         />
@@ -585,11 +585,11 @@ export function ConversationSidebar({
                           },
                         },
                         {
-                          icon: ICONS.moveToProject,
-                          label: "Move to project",
+                          icon: ICONS.moveToMatter,
+                          label: "Move to matter",
                           onClick: () => {
                             setMoveTarget(conversation);
-                            setMoveProjectId(projects.data?.[0]?.id ?? "");
+                            setMoveMatterId(matters.data?.[0]?.id ?? "");
                           },
                         },
                         {
@@ -726,25 +726,25 @@ export function ConversationSidebar({
         onOpenChange={(next) => {
           if (!next) setMoveTarget(null);
         }}
-        title="Move to project"
+        title="Move to matter"
       >
-        {!moveTarget ? null : (projects.data ?? []).length === 0 ? (
+        {!moveTarget ? null : (matters.data ?? []).length === 0 ? (
           <p className="mt-3 text-body text-muted-foreground">
-            Create a project first.
+            Create a matter first.
           </p>
         ) : (
           <form
             className="mt-4 space-y-4"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!moveProjectId) return;
-              void attachToProject
+              if (!moveMatterId) return;
+              void attachToMatter
                 .mutateAsync({
-                  projectId: moveProjectId,
+                  matterId: moveMatterId,
                   conversationId: moveTarget.id,
                 })
                 .then(() => {
-                  toast.success("Moved to project.");
+                  toast.success("Moved to matter.");
                   setMoveTarget(null);
                 })
                 .catch((error: unknown) =>
@@ -756,13 +756,13 @@ export function ConversationSidebar({
           >
             <select
               className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
-              value={moveProjectId}
-              onChange={(event) => setMoveProjectId(event.target.value)}
-              aria-label="Project"
+              value={moveMatterId}
+              onChange={(event) => setMoveMatterId(event.target.value)}
+              aria-label="Matter"
             >
-              {(projects.data ?? []).map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
+              {(matters.data ?? []).map((matter) => (
+                <option key={matter.id} value={matter.id}>
+                  {matter.name}
                 </option>
               ))}
             </select>

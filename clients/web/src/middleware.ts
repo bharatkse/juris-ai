@@ -32,7 +32,7 @@ export const config = {
   matcher: [
     "/app/:path*",
     "/settings/:path*",
-    "/projects/:path*",
+    "/matters/:path*",
     "/dashboard",
     "/library",
     "/documents",

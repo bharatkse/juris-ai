@@ -25,8 +25,8 @@ describe("last workspace route", () => {
     rememberWorkspaceRoute("/settings/profile");
     rememberWorkspaceRoute("//evil.example/app");
     expect(readWorkspaceRoute()).toBe("/app/c/t1");
-    rememberWorkspaceRoute("/projects/p1");
-    expect(readWorkspaceRoute()).toBe("/projects/p1");
+    rememberWorkspaceRoute("/matters/p1");
+    expect(readWorkspaceRoute()).toBe("/matters/p1");
   });
 
   it("ignores a tampered stored value", () => {

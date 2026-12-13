@@ -1,7 +1,7 @@
 import type { Conversation } from "@/types/api";
 
 export const DASHBOARD_RECENT_LIMIT = 5;
-export const DASHBOARD_PROJECT_LIMIT = 4;
+export const DASHBOARD_MATTER_LIMIT = 4;
 export const ACTIVITY_DAYS = 7;
 
 function timeOf(iso: string): number {

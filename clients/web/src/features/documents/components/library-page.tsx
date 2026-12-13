@@ -38,9 +38,9 @@ import type {
   LibraryDocument,
 } from "@/features/documents/types";
 import {
-  useAttachProjectDocument,
-  useProjects,
-} from "@/features/projects/queries";
+  useAttachMatterDocument,
+  useMatters,
+} from "@/features/matters/queries";
 import {
   readVersioned,
   userStoreKey,
@@ -75,8 +75,8 @@ export function LibraryPage() {
   const add = useAddDocument();
   const rename = useRenameDocument();
   const remove = useRemoveDocument();
-  const projects = useProjects();
-  const attach = useAttachProjectDocument();
+  const matters = useMatters();
+  const attach = useAttachMatterDocument();
   const persistence = useDocumentPersistence();
   const [layout, setLayout] = useState<LibraryLayout>("grid");
   const [search, setSearch] = useState("");
@@ -89,10 +89,10 @@ export function LibraryPage() {
   const [deleteTarget, setDeleteTarget] = useState<LibraryDocument | null>(
     null,
   );
-  const [projectTarget, setProjectTarget] = useState<LibraryDocument | null>(
+  const [matterTarget, setMatterTarget] = useState<LibraryDocument | null>(
     null,
   );
-  const [projectId, setProjectId] = useState("");
+  const [matterId, setMatterId] = useState("");
 
   useEffect(() => {
     setLayout(readLayout(user.data?.id));
@@ -373,11 +373,11 @@ export function LibraryPage() {
                             },
                           },
                           {
-                            icon: ICONS.moveToProject,
-                            label: "Add to project",
+                            icon: ICONS.moveToMatter,
+                            label: "Add to matter",
                             onClick: () => {
-                              setProjectTarget(document);
-                              setProjectId(projects.data?.[0]?.id ?? "");
+                              setMatterTarget(document);
+                              setMatterId(matters.data?.[0]?.id ?? "");
                             },
                           },
                           {
@@ -475,27 +475,27 @@ export function LibraryPage() {
       </FormDialog>
 
       <FormDialog
-        open={Boolean(projectTarget)}
+        open={Boolean(matterTarget)}
         onOpenChange={(next) => {
-          if (!next) setProjectTarget(null);
+          if (!next) setMatterTarget(null);
         }}
-        title="Add to project"
+        title="Add to matter"
       >
-        {!projectTarget ? null : (projects.data ?? []).length === 0 ? (
+        {!matterTarget ? null : (matters.data ?? []).length === 0 ? (
           <p className="mt-3 text-body text-muted-foreground">
-            Create a project first.
+            Create a matter first.
           </p>
         ) : (
           <form
             className="mt-4 space-y-4"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!projectId) return;
+              if (!matterId) return;
               void attach
-                .mutateAsync({ projectId, documentId: projectTarget.id })
+                .mutateAsync({ matterId, documentId: matterTarget.id })
                 .then(() => {
-                  setProjectTarget(null);
-                  toast.success("Added to project.");
+                  setMatterTarget(null);
+                  toast.success("Added to matter.");
                 })
                 .catch((error: unknown) =>
                   toast.error(
@@ -506,13 +506,13 @@ export function LibraryPage() {
           >
             <select
               className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
-              value={projectId}
-              aria-label="Project"
-              onChange={(event) => setProjectId(event.target.value)}
+              value={matterId}
+              aria-label="Matter"
+              onChange={(event) => setMatterId(event.target.value)}
             >
-              {(projects.data ?? []).map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
+              {(matters.data ?? []).map((matter) => (
+                <option key={matter.id} value={matter.id}>
+                  {matter.name}
                 </option>
               ))}
             </select>
@@ -520,7 +520,7 @@ export function LibraryPage() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setProjectTarget(null)}
+                onClick={() => setMatterTarget(null)}
               >
                 Cancel
               </Button>

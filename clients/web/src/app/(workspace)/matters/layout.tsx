@@ -4,10 +4,10 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 
 export const metadata: Metadata = {
-  title: "Projects",
+  title: "Matters",
   robots: { index: false, follow: false },
 };
 
-export default function ProjectsLayout({ children }: { children: ReactNode }) {
+export default function MattersLayout({ children }: { children: ReactNode }) {
   return <AppShell>{children}</AppShell>;
 }

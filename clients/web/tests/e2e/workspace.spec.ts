@@ -180,12 +180,12 @@ test("memory master-detail", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Copy" })).toBeVisible();
 });
 
-test("projects create flow", async ({ page }) => {
-  await page.goto("/projects");
-  await page.getByRole("button", { name: "New project" }).click();
-  await page.getByLabel("Project name").fill("Constitution workspace");
+test("matters create flow", async ({ page }) => {
+  await page.goto("/matters");
+  await page.getByRole("button", { name: "New matter" }).click();
+  await page.getByLabel("Matter name").fill("Constitution workspace");
   await page.getByRole("button", { name: "Create" }).click();
-  await expect(page).toHaveURL(/\/projects\//u);
+  await expect(page).toHaveURL(/\/matters\//u);
   await expect(
     page.getByRole("heading", { name: "Constitution workspace" }),
   ).toBeVisible();
@@ -219,17 +219,17 @@ test("sidebar menu clicks never create a conversation", async ({ page }) => {
   await expect(search).toBeHidden();
   await page
     .getByRole("complementary")
-    .getByRole("link", { name: "Projects", exact: true })
+    .getByRole("link", { name: "Matters", exact: true })
     .click();
-  await expect(page).toHaveURL(/\/projects$/u);
+  await expect(page).toHaveURL(/\/matters$/u);
   await expect(
-    page.getByRole("complementary").getByText("No projects yet"),
+    page.getByRole("complementary").getByText("No matters yet"),
   ).toHaveCount(0);
   await expect(page.getByRole("link", { name: "View all" })).toHaveCount(0);
   await expect(
     page
       .getByRole("complementary", { name: "Workspace navigation" })
-      .getByRole("button", { name: "New project" }),
+      .getByRole("button", { name: "New matter" }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: /legal researcher/iu }).click();
   await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
@@ -439,23 +439,60 @@ test("history preview then show more", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Thread 12" })).toHaveCount(0);
 });
 
-test("projects nav opens the list and pinned toggle persists", async ({
+test("old /projects links redirect to /matters, and local projects carry over", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    // Saved before the rename, under the old key.
+    if (localStorage.getItem("juris:user_e2e:matters") !== null) return;
+    localStorage.setItem(
+      "juris:user_e2e:projects",
+      JSON.stringify({
+        version: 1,
+        data: [
+          {
+            id: "legacy_1",
+            name: "Legacy tenancy matter",
+            description: "",
+            instructions: "",
+            conversation_ids: [],
+            document_ids: [],
+            created_at: "2026-09-15T10:00:00Z",
+            updated_at: "2026-09-15T10:00:00Z",
+          },
+        ],
+      }),
+    );
+  });
+  const response = await page.goto("/projects");
+  expect(response?.url()).toMatch(/\/matters$/u);
+  await expect(page).toHaveURL(/\/matters$/u);
+  await expect(page.getByText("Legacy tenancy matter").first()).toBeVisible();
+  expect(
+    await page.evaluate(() => localStorage.getItem("juris:user_e2e:projects")),
+  ).toBeNull();
+
+  await page.goto("/projects/legacy_1");
+  await expect(page).toHaveURL(/\/matters\/legacy_1$/u);
+});
+
+test("matters nav opens the list and pinned toggle persists", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 600 });
   await page.goto("/app");
-  const projects = page.getByRole("link", { name: "Projects" });
-  await projects.click();
-  await expect(page).toHaveURL(/\/projects$/u);
+  const matters = page.getByRole("link", { name: "Matters" });
+  await matters.click();
+  await expect(page).toHaveURL(/\/matters$/u);
   expect(conversationCreateCount).toBe(0);
-  await expect(page.getByRole("button", { name: "New project" })).toBeVisible();
-  await page.getByRole("button", { name: "New project" }).click();
+  await expect(page.getByRole("button", { name: "New matter" })).toBeVisible();
+  await page.getByRole("button", { name: "New matter" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(
     page
       .getByRole("complementary", { name: "Workspace navigation" })
-      .getByText("No projects yet"),
+      .getByText("No matters yet"),
   ).toHaveCount(0);
 
   const pinnedHeader = page.getByRole("button", { name: "Pinned" });
@@ -476,7 +513,7 @@ test("projects nav opens the list and pinned toggle persists", async ({
   );
 
   await page.setViewportSize({ width: 1440, height: 1440 });
-  await expect(page.getByRole("link", { name: "Projects" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "Matters" })).toHaveAttribute(
     "aria-current",
     "page",
   );

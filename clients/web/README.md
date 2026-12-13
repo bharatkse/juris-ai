@@ -129,7 +129,7 @@ Work, settings, and profile menus are typed in `src/config/navigation.ts`. Rows 
 | `/app`, `/app/c/{id}`                                                                                                           | Chat sidebar      |
 | `/library` (`/app/documents`, `/documents` redirect)                                                                            | Chat sidebar      |
 | `/app/approvals`                                                                                                                | Chat sidebar      |
-| `/projects`, `/projects/{id}`                                                                                                   | Chat sidebar      |
+| `/matters`, `/matters/{id}`                                                                                                   | Chat sidebar      |
 | `/dashboard`                                                                                                                    | Chat sidebar      |
 | `/settings/{profile,general,appearance,memory,notifications,integrations,permissions,privacy,usage,api-keys,system,help,admin}` | Settings nav only |
 | `/settings/memory/{id}`                                                                                                         | Memory detail     |
@@ -145,12 +145,14 @@ Work, settings, and profile menus are typed in `src/config/navigation.ts`. Rows 
 | Feature                     | Default | HTTP today                     | Contract                                                                              |
 | --------------------------- | ------- | ------------------------------ | ------------------------------------------------------------------------------------- |
 | Memory                      | `http`  | all (settings, list, get, add, edit, delete, clear all) | [docs/api-requests/memory.md](docs/api-requests/memory.md) |
-| Projects                    | `local` | none                           | [docs/api-requests/projects.md](docs/api-requests/projects.md)                  |
+| Matters                     | `local` | none                           | [docs/api-requests/matters.md](docs/api-requests/matters.md)                          |
 | Pins                        | `local` | none                           | [docs/api-requests/pins.md](docs/api-requests/pins.md)                          |
 | Library                     | `local` | none                           | [docs/api-requests/documents.md](docs/api-requests/documents.md); thumbnails and file bytes: [docs/api-requests/library-thumbnails.md](docs/api-requests/library-thumbnails.md) |
 | Preferences / notifications | `local` | none                           | [docs/api-requests/preferences.md](docs/api-requests/preferences.md)            |
 | Conversation titles         | `local` | no PATCH route                 | same                                                                                  |
 | Integrations / API keys     | `local` | none                           | same                                                                                  |
+
+Matters were called Projects. `/projects` and `/projects/{id}` redirect (308) to `/matters`; the local store moves `juris:{userId}:projects` to `…:matters` on first read, and pins (v2) rename type `project` to `matter`. The proposed HTTP API keeps the `projects` name (`/api/backend/projects`; the pins adapter maps the type on the wire). `NEXT_PUBLIC_FEATURE_MATTERS_BACKEND` replaces `NEXT_PUBLIC_FEATURE_PROJECTS_BACKEND`, which is still read as a fallback.
 
 Local-backed screens show “Saved on this device”. Proposed OpenAPI-style shapes are in [`docs/api-requests/`](docs/api-requests/). Design-parity notes: [docs/design-parity.md](docs/design-parity.md).
 
@@ -246,8 +248,8 @@ Primary and accent are tokens only; do not edit components to rebrand.
 ## Layout
 
 - **Shell** (`src/components/layout/app-shell.tsx`): `h-dvh`, slim header, left sidebar ~260px.
-- **Sidebar** (`conversation-sidebar.tsx`): New chat, Search, Library, Projects, and Dashboard as matching `NavItem` rows. Projects opens `/projects`; Dashboard opens `/dashboard`. Pinned stays visible and collapsible. Chats and tasks preview 8 items, then Show more. The list is newest first with no date headings. Each conversation row has a message icon. Only that list scrolls; the profile block stays pinned. Row menus portal to the right of the “…” button. The logo is a row like the nav rows (mark in the icon column, links to `/app`). The sidebar collapses to an icon rail on desktop, where the mark alone is the expand button (tooltip "Juris AI"; ⌘/Ctrl+B also toggles) and becomes an overlay drawer below 768px. New chat navigates to `/app` and does not POST a conversation.
-- **Dashboard** (`/dashboard`): recent conversations (`GET /conversations`, newest `updated_at` first), device-local projects ("Saved on this device"), and a 7-day activity list counted from conversation `updated_at` only (a chat counts once, on its last active day; with more than one page of chats it says how many it is based on). Each section has loading, empty, and error states. No usage or token numbers until the backend has a usage endpoint. Sign-in still lands on `/app`.
+- **Sidebar** (`conversation-sidebar.tsx`): New chat, Search, Library, Matters, and Dashboard as matching `NavItem` rows. Matters opens `/matters`; Dashboard opens `/dashboard`. Pinned stays visible and collapsible. Chats and tasks preview 8 items, then Show more. The list is newest first with no date headings. Each conversation row has a message icon. Only that list scrolls; the profile block stays pinned. Row menus portal to the right of the “…” button. The logo is a row like the nav rows (mark in the icon column, links to `/app`). The sidebar collapses to an icon rail on desktop, where the mark alone is the expand button (tooltip "Juris AI"; ⌘/Ctrl+B also toggles) and becomes an overlay drawer below 768px. New chat navigates to `/app` and does not POST a conversation.
+- **Dashboard** (`/dashboard`): recent conversations (`GET /conversations`, newest `updated_at` first), device-local matters ("Saved on this device"), and a 7-day activity list counted from conversation `updated_at` only (a chat counts once, on its last active day; with more than one page of chats it says how many it is based on). Each section has loading, empty, and error states. No usage or token numbers until the backend has a usage endpoint. Sign-in still lands on `/app`.
 - **Library** (`/library`): responsive document cards with a persisted grid/list toggle, search, sort, upload, and ingestion status. Thumbnails use `thumbnail_url` when the API sends one, otherwise a client-side first-page render for PDFs the browser already has, otherwise a file-type icon. Missing HTTP thumbnail and download routes are listed under Backend gaps.
 - **Chat** (`features/chat/components/`): `max-w-chat` column; assistant prose without a bubble; user bubble `max-w-[80%]`; composer rounded ~24px with circular Send / Stop.
 - **Panel** (`side-panel.tsx`): resizable right rail on desktop, full-screen sheet on mobile (citations / sources).

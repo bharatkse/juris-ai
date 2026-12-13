@@ -16,7 +16,7 @@ import {
   flattenConversations,
   useConversations,
 } from "@/features/conversations/queries";
-import { useProjects } from "@/features/projects/queries";
+import { useMatters } from "@/features/matters/queries";
 import { displayTitle, useConversationTitles } from "@/features/titles/queries";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +30,7 @@ export function CommandPalette({
   const router = useRouter();
   const [query, setQuery] = useState("");
   const conversations = useConversations();
-  const projects = useProjects();
+  const matters = useMatters();
   const titles = useConversationTitles();
   const loaded = flattenConversations(conversations.data);
 
@@ -52,14 +52,14 @@ export function CommandPalette({
         .slice(0, 8),
     [loaded, q, titles.data],
   );
-  const projectHits = useMemo(
+  const matterHits = useMemo(
     () =>
-      (projects.data ?? [])
-        .filter((project) =>
-          q ? project.name.toLocaleLowerCase().includes(q) : true,
+      (matters.data ?? [])
+        .filter((matter) =>
+          q ? matter.name.toLocaleLowerCase().includes(q) : true,
         )
         .slice(0, 6),
-    [projects.data, q],
+    [matters.data, q],
   );
 
   function go(href: string) {
@@ -83,7 +83,7 @@ export function CommandPalette({
         autoFocus
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder="Search chats, projects, and actions"
+        placeholder="Search chats, matters, and actions"
         className="h-12 w-full border-b border-border bg-transparent px-4 text-body outline-none"
         aria-label="Search workspace"
       />
@@ -124,26 +124,26 @@ export function CommandPalette({
           />
           Settings
         </button>
-        {projectHits.length ? (
+        {matterHits.length ? (
           <p className="px-3 pb-1 pt-3 text-label font-semibold uppercase text-muted-foreground">
-            Projects
+            Matters
           </p>
         ) : null}
-        {projectHits.map((project) => (
+        {matterHits.map((matter) => (
           <button
-            key={project.id}
+            key={matter.id}
             type="button"
             className={cn(
               "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-body hover:bg-hover",
             )}
-            onClick={() => go(`/projects/${project.id}`)}
+            onClick={() => go(`/matters/${matter.id}`)}
           >
             <FolderKanban
               strokeWidth={ICON_STROKE}
               className={ICON_SIZES.menu}
               aria-hidden="true"
             />
-            <span className="truncate">{project.name}</span>
+            <span className="truncate">{matter.name}</span>
           </button>
         ))}
         {chatHits.length ? (

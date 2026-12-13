@@ -8,7 +8,15 @@ import {
 } from "@/lib/local-store";
 
 const FEATURE = "pins";
-const VERSION = 1;
+/** v2: pin type "project" became "matter". */
+const VERSION = 2;
+
+export function migratePins(raw: unknown): PinItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((item: PinItem | { type: "project"; id: string }) =>
+    item.type === "project" ? { ...item, type: "matter" } : item,
+  );
+}
 
 function requireStorage(): Storage {
   const storage = browserStorage();
@@ -23,7 +31,7 @@ function load(userId: string): PinItem[] {
     requireStorage(),
     userStoreKey(userId, FEATURE),
     [] as PinItem[],
-    { version: VERSION },
+    { version: VERSION, migrate: migratePins },
   );
 }
 
