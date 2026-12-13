@@ -387,7 +387,7 @@ export function MatterDetail({ matterId }: { matterId: string }) {
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title="Delete this matter?"
-        description="Chats are not deleted. Only the matter grouping on this device is removed."
+        description="Chats and documents in this matter won't be deleted."
         confirmLabel="Delete matter"
         loading={remove.isPending}
         onConfirm={async () => {

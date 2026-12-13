@@ -63,8 +63,7 @@ export function SettingsContent() {
           Settings
         </h1>
         <p className="mt-2 text-body leading-6 text-muted-foreground">
-          Profile, appearance, memory, and API health. Usage limits are
-          enforced on the server; there is no usage read API.
+          Profile, appearance, memory, and service status.
         </p>
       </div>
 
@@ -127,8 +126,7 @@ export function SettingsContent() {
             />
             <CardTitle>Service</CardTitle>
             <CardDescription>
-              Live status from GET /health. Remaining quota is not exposed by
-              the API.
+              Whether the Juris AI service is up.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -136,7 +134,7 @@ export function SettingsContent() {
               <Skeleton className="h-16 w-full" />
             ) : health.error ? (
               <Alert tone="error">
-                <AlertTitle>Could not reach the API</AlertTitle>
+                <AlertTitle>Could not reach the service</AlertTitle>
                 <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
                   <Button
                     type="button"

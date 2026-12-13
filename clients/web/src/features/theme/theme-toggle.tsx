@@ -23,7 +23,6 @@ export function ThemeToggle({ className }: { className?: string }) {
         ? resolvedTheme
         : DEFAULT_THEME;
   const next: ThemeMode = current === "dark" ? "light" : "dark";
-  const label = next === "dark" ? "Switch to dark theme" : "Switch to light theme";
 
   if (!mounted) {
     return (
@@ -32,7 +31,11 @@ export function ThemeToggle({ className }: { className?: string }) {
         variant="ghost"
         size="icon"
         className={className}
-        aria-label="Switch theme"
+        // Same name and role as the other dark-theme switches; checked is
+        // unknown until the stored theme is read after mount.
+        role="switch"
+        aria-checked={false}
+        aria-label="Dark theme"
         disabled
       >
         <Sun
@@ -50,7 +53,9 @@ export function ThemeToggle({ className }: { className?: string }) {
       variant="ghost"
       size="icon"
       className={className}
-      aria-label={label}
+      role="switch"
+      aria-checked={current === "dark"}
+      aria-label="Dark theme"
       onClick={() => setTheme(next)}
     >
       {current === "dark" ? (

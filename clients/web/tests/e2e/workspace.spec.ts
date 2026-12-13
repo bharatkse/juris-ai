@@ -168,6 +168,32 @@ test("profile menu opens settings and hides admin", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Back to chat" })).toBeVisible();
 });
 
+test("hidden settings pages are off the nav and their URLs are not found", async ({
+  page,
+}) => {
+  await page.goto("/settings/general");
+  const nav = page.getByRole("navigation", { name: "Settings" });
+  await expect(nav.getByRole("link", { name: "General" })).toBeVisible();
+  for (const label of ["Notifications", "Integrations", "Permissions", "API keys"]) {
+    await expect(nav.getByRole("link", { name: label })).toHaveCount(0);
+  }
+  await page.goto("/app");
+  await page.getByRole("button", { name: /legal researcher/iu }).click();
+  const menu = page.getByRole("menu", { name: "Account" });
+  await expect(menu.getByRole("menuitem", { name: "Settings", exact: true })).toBeVisible();
+  for (const label of ["Integrations", "Permissions"]) {
+    await expect(menu.getByRole("menuitem", { name: label })).toHaveCount(0);
+  }
+  for (const path of ["notifications", "integrations", "permissions", "api-keys"]) {
+    // next dev streams notFound() with status 200, so check the page itself.
+    await page.goto(`/settings/${path}`);
+    await expect(
+      page.getByRole("heading", { name: "Page not found" }),
+    ).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Settings" })).toHaveCount(0);
+  }
+});
+
 test("memory master-detail", async ({ page }) => {
   await page.goto("/settings/memory");
   await expect(

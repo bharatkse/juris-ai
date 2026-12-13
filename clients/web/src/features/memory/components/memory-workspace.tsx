@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { DeviceHint } from "@/components/ui/device-hint";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -131,11 +131,15 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-h1 font-semibold">Memory</h1>
+        <div className="flex items-center gap-1">
+          <h1 className="text-h1 font-semibold">Memory</h1>
+          {persistence === "local" ? (
+            <InfoTip label="Where memories are stored" text={COPY.memoryStorage} />
+          ) : null}
+        </div>
         <p className="mt-2 text-body leading-6 text-muted-foreground">
           Facts the assistant can reuse across conversations.
         </p>
-        <DeviceHint persistence={persistence} />
       </div>
 
       {settings.error && !settings.data ? (

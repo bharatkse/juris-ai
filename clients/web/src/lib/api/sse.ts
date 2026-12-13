@@ -1,3 +1,4 @@
+import { COPY } from "@/constants/copy";
 import { ApiError } from "@/lib/api/errors";
 
 export interface ServerSentEvent {
@@ -146,9 +147,12 @@ export function parseSseJson<T>(
   try {
     return JSON.parse(event.data) as T;
   } catch {
+    console.error(`[chat stream] malformed ${event.event} event data`, {
+      requestId,
+    });
     throw new ApiError({
       code: "STREAM_MALFORMED_EVENT",
-      message: `Juris AI returned malformed ${event.event} stream data.`,
+      message: COPY.answerFailed,
       httpStatus: 502,
       requestId,
     });

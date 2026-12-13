@@ -237,10 +237,27 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
   { id: "admin", href: "/settings/admin", label: "Admin", icon: "admin" },
 ] as const;
 
+/**
+ * Settings pages that have no working backend yet. They are left out of the
+ * settings nav and the profile menu, and their routes render not-found.
+ * Remove an id here to bring its page back.
+ */
+export const HIDDEN_SETTINGS_PAGES: ReadonlySet<SettingsNavItem["id"]> = new Set([
+  "notifications",
+  "integrations",
+  "permissions",
+  "api-keys",
+]);
+
+export function isSettingsPageHidden(id: SettingsNavItem["id"]): boolean {
+  return HIDDEN_SETTINGS_PAGES.has(id);
+}
+
 export function visibleSettingsNav(
   capabilities: Capabilities,
 ): SettingsNavItem[] {
   return SETTINGS_NAV.filter((item) => {
+    if (isSettingsPageHidden(item.id)) return false;
     // Same gates as the profile menu.
     if (item.id === "permissions") return capabilities.permissions;
     if (item.id === "admin") return capabilities.admin;
@@ -314,16 +331,18 @@ export function profileMenuItems(
       icon: "appearanceLight",
       group: "account",
     },
-    {
+  ];
+  if (!isSettingsPageHidden("integrations")) {
+    items.push({
       kind: "link",
       id: "integrations",
       href: "/settings/integrations",
       label: "Integrations",
       icon: "integrations",
       group: "workspace",
-    },
-  ];
-  if (capabilities.permissions) {
+    });
+  }
+  if (capabilities.permissions && !isSettingsPageHidden("permissions")) {
     items.push({
       kind: "link",
       id: "permissions",

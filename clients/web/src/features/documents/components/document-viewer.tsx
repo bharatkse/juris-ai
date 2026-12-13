@@ -71,7 +71,7 @@ export function DocumentViewer({ documentId }: { documentId: string }) {
             <p className="mt-6 text-body text-muted-foreground">
               {content.data
                 ? "This file type opens from the library card. A preview is not available."
-                : "The file bytes are not on this device. A download endpoint is not available yet."}
+                : "Download isn't available yet."}
             </p>
           )}
         </>

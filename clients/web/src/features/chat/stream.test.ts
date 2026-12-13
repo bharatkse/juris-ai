@@ -7,6 +7,7 @@ import {
   sendChatStream,
   type ChatStreamProgress,
 } from "@/features/chat/stream";
+import { COPY } from "@/constants/copy";
 
 const complete = {
   content: "Final canonical answer.",
@@ -197,6 +198,34 @@ describe("sendChatStream", () => {
       message:
         "Cannot reach Ollama at http://ollama:11434. Start the Ollama service, or set GROQ_API_KEY in .env.",
     });
+  });
+
+  it("shows a plain retry message for a broken stream and logs the detail", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const bad = [
+      sseResponse([`event: complete\ndata: {not-json\n\n`]),
+      sseResponse([
+        `event: complete\ndata: ${JSON.stringify({ content: 1 })}\n\n`,
+      ]),
+      new Response("not a stream", {
+        headers: { "content-type": "text/plain", "x-request-id": "req-stream" },
+      }),
+    ];
+    for (const response of bad) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+      await expect(
+        sendChatStream({ conversationId: "conv_1", message: "Q", files: [] }),
+      ).rejects.toMatchObject({
+        message: COPY.answerFailed,
+        requestId: "req-stream",
+      });
+    }
+    expect(log.mock.calls.map((call) => String(call[0]))).toEqual([
+      "[chat stream] malformed complete event data",
+      "[chat stream] Juris AI returned an invalid complete stream event.",
+      "[chat stream] Juris AI did not return a readable event stream.",
+    ]);
+    log.mockRestore();
   });
 
   function sse(event: string, data: unknown): string {

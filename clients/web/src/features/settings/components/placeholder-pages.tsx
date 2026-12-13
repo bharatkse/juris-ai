@@ -4,7 +4,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { DeviceHint } from "@/components/ui/device-hint";
 import { Input } from "@/components/ui/input";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-row";
 import { Switch } from "@/components/ui/switch";
@@ -14,7 +13,6 @@ import { getBackendHealth } from "@/features/health/api";
 import { getIntegrationRepository } from "@/features/integrations/repository";
 import {
   usePreferences,
-  usePreferencesPersistence,
   useSavePreferences,
 } from "@/features/preferences/queries";
 import { useQuery } from "@tanstack/react-query";
@@ -22,12 +20,11 @@ import { useQuery } from "@tanstack/react-query";
 export function NotificationsPage() {
   const prefs = usePreferences();
   const save = useSavePreferences();
-  const persistence = usePreferencesPersistence();
   if (!prefs.data) return null;
   return (
     <SettingsSection level={1}
       title="Notifications"
-      description="Alerts for this device until a notification API exists."
+      description="Choose which alerts you get."
     >
       <SettingRow label="Product updates">
         <Switch
@@ -42,22 +39,19 @@ export function NotificationsPage() {
         />
       </SettingRow>
       <SettingRow label="Approval requests">
-        <div className="space-y-1">
-          <Switch
-            checked={prefs.data.notifications.approvals}
-            label="Approval requests"
-            onCheckedChange={(checked) =>
-              void save.mutateAsync({
-                ...prefs.data!,
-                notifications: {
-                  ...prefs.data!.notifications,
-                  approvals: checked,
-                },
-              })
-            }
-          />
-          <DeviceHint persistence={persistence} />
-        </div>
+        <Switch
+          checked={prefs.data.notifications.approvals}
+          label="Approval requests"
+          onCheckedChange={(checked) =>
+            void save.mutateAsync({
+              ...prefs.data!,
+              notifications: {
+                ...prefs.data!.notifications,
+                approvals: checked,
+              },
+            })
+          }
+        />
       </SettingRow>
     </SettingsSection>
   );
@@ -74,7 +68,7 @@ export function IntegrationsPage() {
   return (
     <SettingsSection level={1}
       title="Integrations"
-      description="MCP connectors. None are registered until the backend exposes them."
+      description="Connect other tools to Juris AI."
     >
       {list.data && list.data.length === 0 ? (
         <p className="py-6 text-body text-muted-foreground">
@@ -93,7 +87,6 @@ export function IntegrationsPage() {
           </SettingRow>
         ))
       )}
-      {repo ? <DeviceHint persistence={repo.persistence} /> : null}
     </SettingsSection>
   );
 }
@@ -105,8 +98,7 @@ export function PermissionsPage() {
       description="Role assignments stay on the server. The app reads what your role allows, but cannot change it."
     >
       <p className="py-6 text-body text-muted-foreground">
-        You can view this page because the permissions flag is on. Managing
-        roles requires a backend endpoint that is not shipped.
+        Ask your administrator to change your role.
       </p>
     </SettingsSection>
   );
@@ -116,17 +108,17 @@ export function PrivacyPage() {
   return (
     <SettingsSection level={1}
       title="Data & privacy"
-      description="Export and account deletion need dedicated API routes."
+      description="Export or delete your data."
     >
       <SettingRow
         label="Export conversations"
-        description="Download a copy of your chats when the export API exists."
+        description="Download a copy of your chats. Coming soon."
       >
         <Button
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => toast.error("Export is not available on the API yet.")}
+          onClick={() => toast.error("Export isn't available yet.")}
         >
           Export
         </Button>
@@ -151,9 +143,9 @@ export function UsagePage() {
   return (
     <SettingsSection level={1}
       title="Usage"
-      description="Token and cost totals are not exposed by FastAPI. Service health is below."
+      description="Detailed usage is coming soon."
     >
-      <SettingRow label="API status">
+      <SettingRow label="Service status">
         <p className="text-body">
           {health.isPending
             ? "Loading…"
@@ -161,9 +153,6 @@ export function UsagePage() {
               ? "Unavailable"
               : health.data?.status}
         </p>
-      </SettingRow>
-      <SettingRow label="Tokens this period">
-        <p className="text-body text-muted-foreground">Not provided by the API</p>
       </SettingRow>
     </SettingsSection>
   );
@@ -183,7 +172,7 @@ export function ApiKeysPage() {
   return (
     <SettingsSection level={1}
       title="API keys"
-      description="Device-local keys until FastAPI exposes a key registry. Copy a secret once."
+      description="Copy a secret when you create it. It is shown only once."
     >
       <div className="flex gap-2 py-4">
         <Input
@@ -225,7 +214,6 @@ export function ApiKeysPage() {
           </Button>
         </SettingRow>
       ))}
-      {repo ? <DeviceHint persistence={repo.persistence} /> : null}
     </SettingsSection>
   );
 }
@@ -248,13 +236,9 @@ export function HelpPage() {
 
 export function AdminPage() {
   return (
-    <SettingsSection level={1}
-      title="Admin"
-      description="Visible only when NEXT_PUBLIC_FEATURE_ADMIN=true."
-    >
+    <SettingsSection level={1} title="Admin">
       <p className="py-6 text-body text-muted-foreground">
-        No admin API is wired. This page is a placeholder for future operators
-        tools.
+        Admin tools are coming soon.
       </p>
     </SettingsSection>
   );

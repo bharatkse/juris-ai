@@ -54,5 +54,12 @@ export const COPY = {
   matterStorage:
     "Matters are stored in this browser for now and won't sync to other devices.",
   approvalPayloadMissing:
-    "The API did not persist the tool payload on this message. Approving resumes the stored agent action on the server; there is no GET /approvals/{id} to show a dry-run.",
+    "This approval's details couldn't be loaded. Refresh the page.",
+  preferencesStorage:
+    "These settings are stored in this browser for now and won't sync to other devices.",
+  avatarStorage:
+    "Your photo is stored in this browser for now and won't sync to other devices.",
+  memoryStorage:
+    "Memories are stored in this browser for now and won't sync to other devices.",
+  answerFailed: "Something went wrong while generating the answer. Try again.",
 } as const;

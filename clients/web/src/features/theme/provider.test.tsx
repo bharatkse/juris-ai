@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -101,12 +101,31 @@ describe("ThemeProvider", () => {
       </ThemeProvider>,
     );
     const next = DEFAULT_THEME === "dark" ? "light" : "dark";
-    const toggle = await screen.findByRole("button", {
-      name: new RegExp(`Switch to ${next} theme`, "i"),
-    });
+    const toggle = await screen.findByRole("switch", { name: "Dark theme" });
     await user.click(toggle);
     expect(await screen.findByTestId("theme")).toHaveTextContent(next);
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe(next);
+  });
+
+  it("tells screen readers whether the dark theme is on", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(THEME_STORAGE_KEY, "light");
+    render(
+      <ThemeProvider>
+        <ThemeToggle />
+      </ThemeProvider>,
+    );
+    const toggle = await screen.findByRole("switch", { name: "Dark theme" });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    await user.click(toggle);
+    expect(
+      screen.getByRole("switch", { name: "Dark theme" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await user.click(screen.getByRole("switch", { name: "Dark theme" }));
+    expect(
+      screen.getByRole("switch", { name: "Dark theme" }),
+    ).toHaveAttribute("aria-checked", "false");
   });
 
   it("applies the dark class on html", async () => {

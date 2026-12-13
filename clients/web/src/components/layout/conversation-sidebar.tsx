@@ -689,7 +689,7 @@ export function ConversationSidebar({
                 void setTitle
                   .mutateAsync({ id: renameTarget.id, title: next })
                   .then(() => {
-                    toast.success("Chat renamed on this device.");
+                    toast.success("Chat renamed.");
                     setRenameTarget(null);
                   })
                   .catch((error: unknown) =>
