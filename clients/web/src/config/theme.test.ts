@@ -14,7 +14,7 @@ import {
   lightTokens,
   palettes,
 } from "@/config/theme";
-import { hslChannelsToRgb } from "@/features/theme/contrast";
+import { contrastRatio, hslChannelsToRgb } from "@/features/theme/contrast";
 
 describe("parseThemeMode", () => {
   it("defaults to light", () => {
@@ -79,6 +79,17 @@ describe("brand colors", () => {
         hslChannelsToRgb(BRAND_HSL[name as keyof typeof BRAND_COLORS]),
         name,
       ).toEqual(rgb);
+    }
+  });
+
+  it("keeps the wordmark accent at AA (4.5:1) on page and sidebar in both themes", () => {
+    for (const [name, { tokens }] of Object.entries(palettes)) {
+      for (const bg of ["background", "sidebar"] as const) {
+        expect(
+          contrastRatio(tokens["brand-wordmark-accent"], tokens[bg]),
+          `${name} on ${bg}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 

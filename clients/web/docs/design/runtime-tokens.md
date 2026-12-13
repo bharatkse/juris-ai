@@ -39,7 +39,7 @@ Themes: **light** and **dark** only. Light `--background` is pure white (`0 0% 1
 | `--brand-stroke` | brass | ink | Logo mark pillar, base, beam, hangers |
 | `--brand-node` | 0 0% 100% | ink | Logo mark pans and top node |
 | `--brand-wordmark` | ink | 240 10% 96.1% (`#F4F4F6`) | "Juris" in the wordmark |
-| `--brand-wordmark-accent` | brass-text | brass | "·AI" in the wordmark; ~3.5:1 on light, so ≥24px only |
+| `--brand-wordmark-accent` | 37.8 65% 35.9% (`#976B20`) | brass | "·AI" in the wordmark; ≥4.5:1 on white and the light sidebar |
 
 Radii: `--radius-sm` 6px, `--radius-md` 10px, `--radius-lg` 16px, `--radius-xl` 24px (composer). Chat column: `--chat-column` 48rem (`max-w-chat` / `max-w-3xl`).
 

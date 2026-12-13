@@ -70,13 +70,16 @@ export const THEME_BROWSER_COLORS = {
 
 /**
  * Juris·AI brand colors (source of truth: clients/juris-ai-brand). Ink is the
- * light tile and wordmark, brass the strokes and dark tile, brass-text the
- * "·AI" on white (AA for large text), dark-text the wordmark on dark.
+ * light tile and wordmark, brass the strokes and dark tile, brass-text brass
+ * for large text on white (3.6:1), wordmark-accent the "·AI" on light
+ * backgrounds (4.5:1 on white and the light sidebar, so every lockup size
+ * passes AA), dark-text the wordmark on dark.
  */
 export const BRAND_COLORS = {
   ink: "#151826",
   brass: "#D4A24C",
   brassText: "#B07D25",
+  wordmarkAccent: "#976B20",
   darkText: "#F4F4F6",
 } as const;
 
@@ -85,6 +88,7 @@ export const BRAND_HSL: Record<keyof typeof BRAND_COLORS, string> = {
   ink: "229.4 28.8% 11.6%",
   brass: "37.9 61.3% 56.5%",
   brassText: "38 65.3% 41.8%",
+  wordmarkAccent: "37.8 65% 35.9%",
   darkText: "240 10% 96.1%",
 };
 
@@ -139,7 +143,7 @@ export const lightTokens: TokenPalette = {
   "brand-stroke": BRAND_HSL.brass,
   "brand-node": WHITE,
   "brand-wordmark": BRAND_HSL.ink,
-  "brand-wordmark-accent": BRAND_HSL.brassText,
+  "brand-wordmark-accent": BRAND_HSL.wordmarkAccent,
 };
 
 /** Soft dark neutrals — not pure black. */

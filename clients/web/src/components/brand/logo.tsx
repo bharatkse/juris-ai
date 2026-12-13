@@ -13,11 +13,7 @@ const SIZES: Record<LogoSize, { mark: number; text: number; gap: number }> = {
   lg: { mark: 88, text: 64, gap: 20 },
 };
 
-/**
- * Juris·AI lockup: mark + wordmark ("Juris" in text color, "·AI" in brass).
- * On light backgrounds use `md` or larger: brass-text "·AI" is ~3.5:1 there,
- * AA only as large text (bold >= 18.66px), so `sm`'s 18px fails axe.
- */
+/** Juris·AI lockup: mark + wordmark ("Juris" in text color, "·AI" in brass). */
 export function Logo({
   size = "sm",
   showMark = true,
