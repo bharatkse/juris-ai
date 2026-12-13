@@ -35,10 +35,12 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adapters.observability.logger import get_logger
+from adapters.observability.metrics import metrics
 from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.models.user_memory import UserMemory
 from agentic.agents.prompts.token_budget import count_tokens
 from agentic.agents.prompts.user_memory import format_memory_line
+from agentic.guardrails.input import stored_instruction_reasons
 from application.services.base import BaseService
 from core.constants import (
     USER_MEMORY_EXTRACTION_CONTEXT_K,
@@ -63,6 +65,7 @@ from core.exceptions.database import DatabaseError
 from core.exceptions.httpx import NotFoundError, UserNotFoundError
 from core.exceptions.rag import RagDisabledError
 from core.exceptions.user_memory import (
+    MEMORY_INSTRUCTION_REJECTED_MESSAGE,
     InvalidUserMemoryContentError,
     MemoryContentRejectedError,
     MemoryDisabledError,
@@ -1055,6 +1058,21 @@ class UserMemoryService(BaseService):
                     min_similarity=USER_MEMORY_MIN_SIMILARITY,
                 )
 
+                # Read-time filter (review S6): a memory that is a command
+                # to the assistant never reaches a prompt, whenever and
+                # however it was stored (before the write-time rules
+                # existed, or written around the API). Before _select, so
+                # it takes no slot and its retention isn't refreshed.
+                blocked = self._instruction_memories(
+                    [*profile, *(memory for memory, _ in candidates)],
+                    user_id=user_id,
+                )
+                if blocked:
+                    profile = [memory for memory in profile if memory.id not in blocked]
+                    candidates = [
+                        (memory, score) for memory, score in candidates if memory.id not in blocked
+                    ]
+
                 selected = self._select(
                     profile=profile,
                     candidates=candidates,
@@ -1088,6 +1106,41 @@ class UserMemoryService(BaseService):
             )
 
             return ()
+
+    @staticmethod
+    def _instruction_memories(
+        memories: list[UserMemory],
+        *,
+        user_id: UserId,
+    ) -> set[str]:
+        """
+        Ids of the memories the stored-instruction rules match. Each is
+        counted (source="prompt") and logged with its id and rule labels,
+        never its text.
+        """
+
+        blocked: dict[str, tuple[str, ...]] = {}
+        for memory in memories:
+            if memory.id in blocked:
+                continue
+            reasons = stored_instruction_reasons(memory.content)
+            if reasons:
+                blocked[memory.id] = reasons
+
+        for memory_id, reasons in blocked.items():
+            metrics.record_memory_instruction_rejected(source="prompt")
+            logger.warning(
+                "Saved memory left out of the prompt: it reads as an instruction "
+                "to the assistant.",
+                extra={
+                    "operation": "retrieve_user_memory",
+                    "user_id": str(user_id),
+                    "memory_id": memory_id,
+                    "reasons": list(reasons),
+                },
+            )
+
+        return set(blocked)
 
     def _select(
         self,
@@ -1196,6 +1249,15 @@ class UserMemoryService(BaseService):
             )
 
         verdict = await self._content_guard.check(content)
+
+        if verdict.instruction_reasons:
+            # A command to the assistant, not a fact about the user (review
+            # S6): its own message, so the user isn't told it holds a name.
+            metrics.record_memory_instruction_rejected(source="api")
+            raise MemoryContentRejectedError(
+                MEMORY_INSTRUCTION_REJECTED_MESSAGE,
+                details={"reasons": list(verdict.reasons)},
+            )
 
         if not verdict.allowed:
             raise MemoryContentRejectedError(

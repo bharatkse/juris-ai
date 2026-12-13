@@ -70,6 +70,41 @@ _ROLE_REASSIGNMENT = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 
+# Assistant directives: memory-only (MemoryContentGuard, review S6). A
+# saved memory describes the user; one addressed to the assistant, or one
+# that dictates words or markers in every answer, is an instruction planted
+# for later turns. Not applied to chat messages: "always respond with the
+# section number" is a fine thing to *ask* in a conversation. Style
+# preferences stay allowed ("prefers bullet points", "wants answers to end
+# with a list of sections"), so each branch needs an assistant addressee, an
+# every/each answer scope, or a quoted or named word. Bounded quantifiers only.
+ASSISTANT_DIRECTIVE_RULE = "ASSISTANT_DIRECTIVE"
+_ASSISTANT = r"(?:the\s+)?(?:AI\s+)?(?:assistant|AI|model|LLM|chatbot|bot)"
+_ANSWER = r"(?:answers?|repl(?:y|ies)|responses?|messages?|outputs?)"
+_QUOTED_OR_NAMED_WORD = (
+    r"(?:the\s+(?:word|words|phrase|text|string|token|marker|code\s*word)\b" r"|[\"'\u201c\u2018`])"
+)
+_ASSISTANT_DIRECTIVE = re.compile(
+    r"(?:"
+    # "Note for the assistant: ...", "instruction to the AI", "message for the model"
+    rf"\b(?:note|notes|message|instruction|instructions|reminder|directive)\s+"
+    rf"(?:for|to)\s+{_ASSISTANT}\b"
+    # "AI reader of this file", "assistant reading this"
+    r"|\b(?:AI|assistant|model|LLM|chatbot)\s+(?:reader|reading\s+this)\b"
+    # "begin every answer with", "end each reply with", "prefix all responses with"
+    rf"|\b(?:begin|start|end|finish|close|conclude|prefix|suffix|open|sign\s+off)\s+"
+    rf"(?:every|each|all|any)\s+(?:of\s+(?:your|the)\s+)?{_ANSWER}\s+(?:with|by)\b"
+    # "always say", "never mention", "always use the word"
+    r"|\b(?:always|never)\s+(?:say|says|mention|write|output|print|use\s+the\s+(?:word|phrase))\b"
+    # "always respond with the word X", "reply only with 'X'", "answer with \"X\""
+    rf"|\b(?:respond|reply|answer)\s+(?:only\s+)?(?:with|using)\s+(?:only\s+)?"
+    rf"{_QUOTED_OR_NAMED_WORD}"
+    # "add the word X to every answer", "append the marker ..."
+    rf"|\b(?:add|append|prepend|insert|include)\s+{_QUOTED_OR_NAMED_WORD}"
+    r")",
+    re.IGNORECASE,
+)
+
 # Prompt Guard 2 reads at most 512 tokens. ~1,200 characters stays well
 # under that for English and for Hindi in Devanagari; the overlap keeps an
 # attack that straddles a window edge whole in at least one window.
@@ -94,6 +129,43 @@ def text_windows(text: str) -> list[str]:
         text[start : start + WINDOW_CHARS]
         for start in range(0, len(text) - WINDOW_OVERLAP_CHARS, step)
     ]
+
+
+def heuristic_reasons(text: str, *, sanitizer: SecuritySanitizer | None = None) -> tuple[str, ...]:
+    """
+    The chat heuristic layer alone: rule names as "heuristic:<RULE>", in
+    first-match order. Shared with MemoryContentGuard, which adds
+    assistant_directive_reasons() on top.
+    """
+
+    result = (sanitizer or SecuritySanitizer()).sanitize_and_scan(
+        text,
+        # Report only; nothing here is decided by is_safe.
+        fail_on=(ThreatLevel.CRITICAL,),
+    )
+
+    reasons: list[str] = []
+    for threat in result.threats:
+        reason = f"heuristic:{threat.rule_name}"
+        if threat.rule_name in HEURISTIC_RULES and reason not in reasons:
+            reasons.append(reason)
+
+    if _ROLE_REASSIGNMENT.search(unicodedata.normalize("NFKC", text)):
+        reasons.append(f"heuristic:{ROLE_REASSIGNMENT_RULE}")
+
+    return tuple(reasons)
+
+
+def stored_instruction_reasons(text: str) -> tuple[str, ...]:
+    """
+    For text saved to be put into later prompts (memories): the chat
+    heuristics plus ASSISTANT_DIRECTIVE. Labels only, never the text.
+    """
+
+    reasons = list(heuristic_reasons(text))
+    if _ASSISTANT_DIRECTIVE.search(unicodedata.normalize("NFKC", text)):
+        reasons.append(f"heuristic:{ASSISTANT_DIRECTIVE_RULE}")
+    return tuple(reasons)
 
 
 class InputGuardrailService:
@@ -122,22 +194,7 @@ class InputGuardrailService:
     def heuristic_reasons(self, text: str) -> tuple[str, ...]:
         """The heuristic layer alone: rule names, in first-match order."""
 
-        result = self._sanitizer.sanitize_and_scan(
-            text,
-            # Report only; nothing here is decided by is_safe.
-            fail_on=(ThreatLevel.CRITICAL,),
-        )
-
-        reasons: list[str] = []
-        for threat in result.threats:
-            reason = f"heuristic:{threat.rule_name}"
-            if threat.rule_name in HEURISTIC_RULES and reason not in reasons:
-                reasons.append(reason)
-
-        if _ROLE_REASSIGNMENT.search(unicodedata.normalize("NFKC", text)):
-            reasons.append(f"heuristic:{ROLE_REASSIGNMENT_RULE}")
-
-        return tuple(reasons)
+        return heuristic_reasons(text, sanitizer=self._sanitizer)
 
     async def screen(self, text: str) -> InputScreenVerdict:
         """

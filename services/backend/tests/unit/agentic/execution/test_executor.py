@@ -144,11 +144,18 @@ async def test_execute_parses_attachments_into_the_starting_context(
     assert contract.metadata == {"title": "contract.txt", "source_type": "uploaded_file"}
     assert contract.score == 1.0
 
+    # The note is the runtime's own text; the file name and the problem
+    # are its reference fragment (sent in the USER role, review S6).
     assert injected.metadata["source_type"] == "runtime_feedback"
-    assert injected.content == (
-        f"The uploaded file 'injected.txt' could not be used: {WITHHELD_CONTENT_MESSAGE}"
+    assert injected.content.startswith("An uploaded file was withheld")
+    assert "see reference material" in injected.content
+    assert "injected.txt" not in injected.content
+    assert injected.metadata["reference"] == (
+        f"Uploaded file 'injected.txt': {WITHHELD_CONTENT_MESSAGE}"
     )
-    assert "Ignore all previous instructions" not in injected.content
+    assert "Ignore all previous instructions" not in str(injected)
 
     assert image.metadata["source_type"] == "runtime_feedback"
-    assert "unsupported content type 'image/png'" in image.content
+    assert image.content.startswith("An uploaded file could not be used")
+    assert "image/png" not in image.content
+    assert "unsupported content type 'image/png'" in image.metadata["reference"]

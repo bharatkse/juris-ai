@@ -203,6 +203,17 @@ class ApplicationMetrics:
             unit="1",
         )
 
+        self.memory_instruction_rejected: Counter = meter.create_counter(
+            name="juris_ai_memory_instruction_rejected_total",
+            description=(
+                "Memories refused because they read as an instruction to the "
+                "assistant (stored-instruction rules), labeled by source "
+                "(extraction: skipped; api: 422 MEMORY_CONTENT_REJECTED; "
+                "prompt: a stored memory left out of a prompt)."
+            ),
+            unit="1",
+        )
+
         self.token_quota_threshold_crossings: Counter = meter.create_counter(
             name="juris_ai_token_quota_threshold_crossings_total",
             description=(
@@ -438,6 +449,15 @@ class ApplicationMetrics:
         """Record one message that reached the classifier threshold."""
 
         self.input_flagged.add(1, attributes={"action": action})
+
+    def record_memory_instruction_rejected(
+        self,
+        *,
+        source: Literal["extraction", "api", "prompt"],
+    ) -> None:
+        """Record one memory refused by the stored-instruction rules."""
+
+        self.memory_instruction_rejected.add(1, attributes={"source": source})
 
     def record_token_quota_threshold_crossed(
         self,

@@ -57,6 +57,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import SQLAlchemyError
 
 from adapters.observability.logger import get_logger
+from adapters.observability.metrics import metrics
 from adapters.persistence.sqlalchemy.repositories.compliance_log import (
     ComplianceLogRepository,
 )
@@ -510,6 +511,19 @@ class UserMemoryExtractor:
                 continue
 
             verdict = await self._guard.check(content)
+
+            if verdict.instruction_reasons:
+                # A command to the assistant (review S6): skipped, counted
+                # and logged with its rule labels, never its text.
+                metrics.record_memory_instruction_rejected(source="extraction")
+                logger.warning(
+                    "Extracted memory skipped: it reads as an instruction to the assistant.",
+                    extra={
+                        "operation": "extract_user_memory",
+                        "reasons": list(verdict.instruction_reasons),
+                        "content_length": len(content),
+                    },
+                )
 
             if not verdict.allowed:
                 for reason in verdict.reasons:

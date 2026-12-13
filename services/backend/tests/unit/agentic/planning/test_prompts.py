@@ -10,6 +10,7 @@ from core.dto.planning import AgentCapabilityDTO, PlanningRequestDTO
 from core.dto.user_memory import UserMemoryContextItem
 from core.enums import AgentTypeEnum, MessageRoleEnum, UserMemoryKindEnum
 from core.models.conversation import ConversationMessageSchema
+from core.utils.prompt_safety import REFERENCE_FRAMING
 
 
 def test_build_creates_planning_request() -> None:
@@ -83,14 +84,13 @@ def test_build_includes_conversation_history() -> None:
     )
 
 
-def test_build_inserts_a_memory_block_as_its_own_system_message_between_system_and_history() -> (
-    None
-):
+def test_build_inserts_a_memory_block_as_its_own_user_message_between_system_and_history() -> None:
     """
-    request.user_memory renders as a SECOND SYSTEM message, positioned
-    after the fixed planning system prompt and before conversation
-    history -- never folded into history, where it could be mistaken
-    for something the user just said.
+    request.user_memory renders as its own USER-role reference block
+    (review S6: SYSTEM holds only text we wrote), positioned after the
+    fixed planning system prompt and before conversation history -- never
+    folded into history, where it could be mistaken for something the
+    user just said.
     """
 
     builder = PlanningPromptBuilder()
@@ -116,9 +116,10 @@ def test_build_inserts_a_memory_block_as_its_own_system_message_between_system_a
     system_message, memory_message, history_message, user_message = llm_request.messages
 
     assert system_message.role is MessageRoleEnum.SYSTEM
-    assert memory_message.role is MessageRoleEnum.SYSTEM
+    assert memory_message.role is MessageRoleEnum.USER
+    assert memory_message.content.startswith(f"{REFERENCE_FRAMING}\n<user_memory>\n")
     assert "Prefers concise answers" in memory_message.content
-    assert "<user_memory>" in memory_message.content
+    assert "Prefers concise answers" not in system_message.content
     assert history_message.content == "earlier"
     assert user_message.role is MessageRoleEnum.USER
 
@@ -133,14 +134,15 @@ def test_build_omits_the_memory_message_entirely_when_there_is_nothing_to_inject
     llm_request = builder.build(request=request)
 
     assert len(llm_request.messages) == 2
-    assert all("<user_memory>" not in message.content for message in llm_request.messages)
+    # The template names the tag when it explains it; no block is rendered.
+    assert all("<user_memory>\n" not in message.content for message in llm_request.messages)
 
 
 def test_build_inserts_the_agent_capabilities_after_the_instructions_and_before_memory() -> None:
     """
     request.agent_capabilities renders as its own SYSTEM message right
     after the planning instructions: part of the instructions, never
-    history, and ahead of the user's memory.
+    history, and ahead of the user's memory (a USER reference block).
     """
 
     builder = PlanningPromptBuilder()
@@ -165,7 +167,7 @@ def test_build_inserts_the_agent_capabilities_after_the_instructions_and_before_
     assert [message.role for message in messages] == [
         MessageRoleEnum.SYSTEM,
         MessageRoleEnum.SYSTEM,
-        MessageRoleEnum.SYSTEM,
+        MessageRoleEnum.USER,
         MessageRoleEnum.USER,
         MessageRoleEnum.USER,
     ]

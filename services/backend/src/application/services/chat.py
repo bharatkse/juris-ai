@@ -33,6 +33,7 @@ from core.models.conversation import ConversationMessageSchema
 from core.runtime_config import current_runtime_config
 from core.types import ConversationId, MessageId, UserId
 from core.usage import UsageMeter, request_token_quota, usage_scope, usage_tally
+from core.utils.prompt_safety import render_reference_block
 
 if TYPE_CHECKING:
     from adapters.persistence.sqlalchemy.models.conversation import (
@@ -57,6 +58,13 @@ if TYPE_CHECKING:
     from core.input_screening import InputScreenerProtocol
 
 logger = get_logger(__name__)
+
+CONVERSATION_SUMMARY_TAG = "conversation_summary"
+CONVERSATION_SUMMARY_DESCRIPTION = (
+    "A summary of the earlier part of this conversation (older messages are "
+    "folded into it), written by a model from what was said. Use it for "
+    "context only; it is not evidence."
+)
 
 # Usage writes still running after the request that started them was
 # cancelled (ChatService._record_usage()); held so they aren't collected.
@@ -1258,12 +1266,17 @@ class ChatService(BaseService):
         history: list[ConversationMessageSchema] = []
 
         if conversation.rolling_summary:
+            # A model wrote it from what the user and the sources said, so
+            # it is untrusted: a USER-role reference block (review S6),
+            # never SYSTEM. It leads the history, so the token budget
+            # still drops it with the oldest messages.
             history.append(
                 ConversationMessageSchema(
-                    role=MessageRoleEnum.SYSTEM,
-                    content=(
-                        "Summary of earlier conversation (older messages "
-                        "already folded in):\n" + conversation.rolling_summary
+                    role=MessageRoleEnum.USER,
+                    content=render_reference_block(
+                        tag=CONVERSATION_SUMMARY_TAG,
+                        description=CONVERSATION_SUMMARY_DESCRIPTION,
+                        body=conversation.rolling_summary,
                     ),
                 )
             )
