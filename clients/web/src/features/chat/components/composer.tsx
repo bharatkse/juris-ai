@@ -185,9 +185,10 @@ export function Composer({
                   />
                   <span className="max-w-48 truncate">{file.name}</span>
                   <span className="shrink-0">{formatFileSize(file.size)}</span>
-                  <button
+                  <Button
                     type="button"
-                    className="rounded-sm p-0.5 text-muted-foreground outline-none hover:bg-muted hover:text-danger focus-visible:ring-2 focus-visible:ring-ring"
+                    variant="ghost"
+                    size="icon-xs"
                     aria-label={`Remove ${file.name}`}
                     disabled={sending}
                     onClick={() =>
@@ -201,7 +202,7 @@ export function Composer({
                       strokeWidth={ICON_STROKE}
                       aria-hidden="true"
                     />
-                  </button>
+                  </Button>
                 </span>
               ))}
             </div>

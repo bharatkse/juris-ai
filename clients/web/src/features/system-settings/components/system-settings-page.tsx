@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Select } from "@/components/ui/select";
 import { useCapabilities } from "@/features/capabilities/queries";
 import { ApiError } from "@/lib/api/errors";
 
@@ -106,10 +107,10 @@ function SettingField({ setting, ragStatus }: { setting: SystemSetting; ragStatu
     );
   } else if (setting.value_type === "enum") {
     control = (
-      <select
+      <Select
         id={id}
         aria-label={labelFor(setting.key)}
-        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
+        className="w-full"
         value={String(setting.value)}
         disabled={disabled}
         onChange={(event) => request(event.target.value)}
@@ -119,7 +120,7 @@ function SettingField({ setting, ragStatus }: { setting: SystemSetting; ragStatu
             {choice}
           </option>
         ))}
-      </select>
+      </Select>
     );
   } else {
     const numeric = setting.value_type === "int" || setting.value_type === "float";

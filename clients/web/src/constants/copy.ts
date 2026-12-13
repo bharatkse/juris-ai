@@ -51,6 +51,8 @@ export const COPY = {
     "Juris AI is a research assistant, not a lawyer. It does not create an attorney–client relationship. Verify citations against the source text before relying on them.",
   memoryOffWarning:
     "Turning memory off permanently deletes every saved fact. This cannot be undone.",
+  matterStorage:
+    "Matters are stored in this browser for now and won't sync to other devices.",
   approvalPayloadMissing:
     "The API did not persist the tool payload on this message. Approving resumes the stored agent action on the server; there is no GET /approvals/{id} to show a dry-run.",
 } as const;

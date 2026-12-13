@@ -154,7 +154,7 @@ Work, settings, and profile menus are typed in `src/config/navigation.ts`. Rows 
 
 Matters were called Projects. `/projects` and `/projects/{id}` redirect (308) to `/matters`; the local store moves `juris:{userId}:projects` to `…:matters` on first read, and pins (v2) rename type `project` to `matter`. The proposed HTTP API keeps the `projects` name (`/api/backend/projects`; the pins adapter maps the type on the wire). `NEXT_PUBLIC_FEATURE_MATTERS_BACKEND` replaces `NEXT_PUBLIC_FEATURE_PROJECTS_BACKEND`, which is still read as a fallback.
 
-Local-backed screens show “Saved on this device”. Proposed OpenAPI-style shapes are in [`docs/api-requests/`](docs/api-requests/). Design-parity notes: [docs/design-parity.md](docs/design-parity.md).
+Matters (list, detail and the dashboard card) show an info icon: “Matters are stored in this browser for now and won't sync to other devices.” Library shows no storage note. Settings screens backed by local storage still show “Saved on this device”. Proposed OpenAPI-style shapes are in [`docs/api-requests/`](docs/api-requests/). Design-parity notes: [docs/design-parity.md](docs/design-parity.md).
 
 A hook blocks edits to `clients/web/.env.example`; copy the `NEXT_PUBLIC_FEATURE_*` table above into `.env.local` and pass the same names as Docker **build args**.
 
@@ -237,7 +237,9 @@ TypeScript writes to `.next/cache/tsconfig.tsbuildinfo`.
 
 Modes: **light** and **dark** only (default **light**). `next-themes` sets `class` on `<html>` (`attribute="class"`, `enableSystem={false}`, `disableTransitionOnChange`, storage key `juris-theme`). A blocking script in `src/features/theme/theme-script.tsx` applies the stored value before paint. Stored `system` or unknown values migrate to the env default.
 
-The light page canvas is **pure white** (`--background: 0 0% 100%` / `#FFFFFF`). Semantic tokens live in `src/config/theme.ts` and `src/styles/theme.css`. Tailwind maps them in `tailwind.config.ts` (`darkMode: "class"`). Components use `bg-background`, `bg-hover`, `bg-sidebar` — not hex or `bg-white`. Token table: [`clients/web/docs/design/runtime-tokens.md`](docs/design/runtime-tokens.md).
+The light page canvas is **pure white** (`--background: 0 0% 100%` / `#FFFFFF`). Semantic tokens live in `src/config/theme.ts` and `src/styles/theme.css`. Tailwind maps them in `tailwind.config.ts` (`darkMode: "class"`). Components use `bg-background`, `bg-hover`, `bg-sidebar` — not hex or `bg-white`; ESLint (`.eslintrc.json`) fails on raw palette classes (`bg-white`, `text-gray-500`), arbitrary colours (`bg-[#fff]`) and hex/`rgb()` in `style`. Token table: [`clients/web/docs/design/runtime-tokens.md`](docs/design/runtime-tokens.md).
+
+Shared UI (`src/components/ui/`), one of each: `Button` (variants `primary`, `secondary`, `outline`, `ghost`, `destructive`; `ghost` shows `aria-pressed` as on; sizes `sm`, `md`, `lg`, `icon`, `icon-sm`, `icon-xs`), `FileButton` (a `Button` that opens the file picker), `Select` (native, styled like `Input`), `EmptyState` (icon, title, body, action) and `InfoTip` (info icon with a tooltip). Actions are `Button`s with no colour overrides; raw `<button>`s remain only for rows (nav, menu, command palette), the switch, backdrops, citation chips and the code-block copy button, which sits on the code background in both themes.
 
 ### Change the default
 

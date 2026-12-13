@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { DeviceHint } from "@/components/ui/device-hint";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-row";
+import { Select } from "@/components/ui/select";
 import {
   usePreferences,
   usePreferencesPersistence,
@@ -23,8 +24,8 @@ export function GeneralPage() {
     >
       <SettingRow label="Language" description="UI language for this device.">
         <div className="w-full space-y-1">
-          <select
-            className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
+          <Select
+            className="w-full"
             value={prefs.data?.language ?? "en"}
             onChange={(event) => {
               if (!prefs.data) return;
@@ -36,14 +37,14 @@ export function GeneralPage() {
           >
             <option value="en">English</option>
             <option value="hi">Hindi</option>
-          </select>
+          </Select>
           <DeviceHint persistence={persistence} />
         </div>
       </SettingRow>
       <SettingRow label="Time zone">
         <div className="w-full space-y-1">
-          <select
-            className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
+          <Select
+            className="w-full"
             value={prefs.data?.timezone ?? "Asia/Kolkata"}
             onChange={(event) => {
               if (!prefs.data) return;
@@ -57,7 +58,7 @@ export function GeneralPage() {
             <option value="Asia/Kolkata">Asia/Kolkata</option>
             <option value="UTC">UTC</option>
             <option value="America/New_York">America/New_York</option>
-          </select>
+          </Select>
           <DeviceHint persistence={persistence} />
         </div>
       </SettingRow>

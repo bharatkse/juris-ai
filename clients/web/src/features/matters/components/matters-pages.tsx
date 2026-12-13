@@ -8,7 +8,9 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { DeviceHint } from "@/components/ui/device-hint";
+import { EmptyState } from "@/components/ui/empty-state";
+import { FileButton } from "@/components/ui/file-button";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Composer } from "@/features/chat/components/composer";
@@ -20,7 +22,6 @@ import {
 } from "@/features/conversations/queries";
 import {
   useAddDocument,
-  useDocumentPersistence,
   useDocuments,
 } from "@/features/documents/queries";
 import { isPinned } from "@/features/pins/order";
@@ -35,7 +36,9 @@ import {
   useUpdateMatter,
 } from "@/features/matters/queries";
 import { displayTitle, useConversationTitles } from "@/features/titles/queries";
-import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
+import { NavIcon } from "@/components/layout/nav-item";
+import { COPY } from "@/constants/copy";
+import { ICONS, ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
 export function MattersIndex() {
   const matters = useMatters();
@@ -46,13 +49,15 @@ export function MattersIndex() {
     <div className="mx-auto h-full w-full max-w-3xl overflow-y-auto px-4 py-8 sm:px-8">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-h1 font-semibold">
-            Matters
-          </h1>
+          <div className="flex items-center gap-1">
+            <h1 className="text-h1 font-semibold">Matters</h1>
+            {persistence === "local" ? (
+              <InfoTip label="Where matters are stored" text={COPY.matterStorage} />
+            ) : null}
+          </div>
           <p className="mt-2 text-body text-muted-foreground">
             Group chats, instructions, and knowledge.
           </p>
-          <DeviceHint persistence={persistence} />
         </div>
         <Button type="button" onClick={() => setOpen(true)}>
           <Plus
@@ -72,7 +77,22 @@ export function MattersIndex() {
       ) : matters.error ? (
         <p className="mt-6 text-body">Could not load matters.</p>
       ) : (matters.data ?? []).length === 0 ? (
-        <p className="mt-8 text-body text-muted-foreground">No matters yet.</p>
+        <EmptyState
+          className="mt-8"
+          icon={ICONS.matters}
+          title="No matters yet"
+          body="Group chats, instructions and documents in a matter."
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setOpen(true)}
+            >
+              Create a matter
+            </Button>
+          }
+        />
       ) : (
         <ul className="mt-6 space-y-3">
           {(matters.data ?? []).map((matter) => (
@@ -116,7 +136,6 @@ export function MatterDetail({ matterId }: { matterId: string }) {
   const pins = usePins();
   const togglePin = useTogglePin();
   const persistence = useMatterPersistence();
-  const docPersistence = useDocumentPersistence();
   const router = useRouter();
   const [instructions, setInstructions] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -168,15 +187,17 @@ export function MatterDetail({ matterId }: { matterId: string }) {
               Matters
             </Link>
           </div>
-          <h1 className="text-h1 font-semibold">
-            {data.name}
-          </h1>
+          <div className="flex items-center gap-1">
+            <h1 className="text-h1 font-semibold">{data.name}</h1>
+            {persistence === "local" ? (
+              <InfoTip label="Where matters are stored" text={COPY.matterStorage} />
+            ) : null}
+          </div>
           {data.description ? (
             <p className="mt-2 text-body text-muted-foreground">
               {data.description}
             </p>
           ) : null}
-          <DeviceHint persistence={persistence} />
         </div>
         <div className="flex gap-2">
           <Button
@@ -193,7 +214,6 @@ export function MatterDetail({ matterId }: { matterId: string }) {
             type="button"
             variant="ghost"
             size="sm"
-            className="text-danger"
             aria-label="Delete matter"
             onClick={() => setConfirmDelete(true)}
           >
@@ -234,34 +254,30 @@ export function MatterDetail({ matterId }: { matterId: string }) {
       </section>
 
       <section className="mt-8">
-        <div className="flex items-center justify-between">
-          <h2 className="text-body font-semibold">Knowledge</h2>
-          <DeviceHint persistence={docPersistence} />
-        </div>
+        <h2 className="text-body font-semibold">Knowledge</h2>
         <div className="mt-2 flex flex-wrap gap-2">
-          <label className="inline-flex cursor-pointer items-center rounded-md border border-border px-3 py-1.5 text-body hover:bg-hover">
+          <FileButton
+            variant="outline"
+            size="sm"
+            inputLabel="Upload to this matter"
+            onFile={(file) => {
+              void addDocument
+                .mutateAsync({
+                  name: file.name,
+                  mime: file.type || "application/octet-stream",
+                  size: file.size,
+                })
+                .then((doc) =>
+                  attachDoc.mutateAsync({
+                    matterId: data.id,
+                    documentId: doc.id,
+                  }),
+                );
+            }}
+          >
+            <NavIcon icon={ICONS.upload} size="inline" />
             Upload
-            <input
-              type="file"
-              className="sr-only"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (!file) return;
-                void addDocument
-                  .mutateAsync({
-                    name: file.name,
-                    mime: file.type || "application/octet-stream",
-                    size: file.size,
-                  })
-                  .then((doc) =>
-                    attachDoc.mutateAsync({
-                      matterId: data.id,
-                      documentId: doc.id,
-                    }),
-                  );
-              }}
-            />
-          </label>
+          </FileButton>
           {(documents.data ?? [])
             .filter((doc) => !data.document_ids.includes(doc.id))
             .map((doc) => (

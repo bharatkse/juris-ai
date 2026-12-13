@@ -6,7 +6,9 @@ import { RefreshCw } from "lucide-react";
 
 import { NavIcon } from "@/components/layout/nav-item";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { DeviceHint } from "@/components/ui/device-hint";
+import { EmptyState } from "@/components/ui/empty-state";
+import { InfoTip } from "@/components/ui/info-tip";
+import { COPY } from "@/constants/copy";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ICON_SIZES, ICON_STROKE, ICONS } from "@/config/navigation";
 import {
@@ -106,7 +108,14 @@ export function DashboardPage() {
 
           <DashboardSection
             title="Matters"
-            hint={<DeviceHint persistence={matterPersistence} />}
+            info={
+              matterPersistence === "local" ? (
+                <InfoTip
+                  label="Where matters are stored"
+                  text={COPY.matterStorage}
+                />
+              ) : null
+            }
             action={
               <Link
                 href="/matters"
@@ -197,12 +206,16 @@ function countLabel(count: number, noun: string): string {
 
 function DashboardSection({
   title,
+  info,
   hint,
   action,
   className,
   children,
 }: {
   title: string;
+  /** Inline next to the title (an InfoTip). */
+  info?: ReactNode;
+  /** Below the title. */
   hint?: ReactNode;
   action?: ReactNode;
   className?: string;
@@ -219,9 +232,12 @@ function DashboardSection({
     >
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0">
-          <h2 id={id} className="text-h2 font-semibold">
-            {title}
-          </h2>
+          <div className="flex items-center gap-1">
+            <h2 id={id} className="text-h2 font-semibold">
+              {title}
+            </h2>
+            {info}
+          </div>
           {hint}
         </div>
         {action}
@@ -253,21 +269,21 @@ function SectionEmpty({
   action?: { href: string; label: string };
 }) {
   return (
-    <div className="flex flex-col items-center px-4 py-8 text-center">
-      <span className="text-muted-foreground">
-        <NavIcon icon={icon} size="empty" />
-      </span>
-      <p className="mt-3 text-body font-medium">{title}</p>
-      <p className="mt-1 text-body text-muted-foreground">{body}</p>
-      {action ? (
-        <Link
-          href={action.href}
-          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-4")}
-        >
-          {action.label}
-        </Link>
-      ) : null}
-    </div>
+    <EmptyState
+      icon={icon}
+      title={title}
+      body={body}
+      action={
+        action ? (
+          <Link
+            href={action.href}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            {action.label}
+          </Link>
+        ) : null
+      }
+    />
   );
 }
 

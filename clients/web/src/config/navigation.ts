@@ -8,15 +8,15 @@ import {
   FileText,
   FolderInput,
   FolderKanban,
-  LayoutGrid,
-  List,
-  MessageSquare,
   KeyRound,
   LayoutDashboard,
+  LayoutGrid,
+  List,
   Lock,
-  Palette,
   LogOut,
+  MessageSquare,
   Moon,
+  Palette,
   Pencil,
   Pin,
   PinOff,
@@ -25,11 +25,12 @@ import {
   Search,
   Settings,
   ShieldAlert,
-  SlidersHorizontal,
   ShieldCheck,
+  SlidersHorizontal,
   SquarePen,
   Sun,
   Trash2,
+  Upload,
   User,
 } from "lucide-react";
 
@@ -87,6 +88,7 @@ export const ICONS = {
   file: FileText,
   grid: LayoutGrid,
   list: List,
+  upload: Upload,
 } as const;
 
 export type IconName = keyof typeof ICONS;

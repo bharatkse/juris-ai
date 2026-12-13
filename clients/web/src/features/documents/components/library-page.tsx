@@ -11,8 +11,10 @@ import { RowMenu } from "@/components/layout/row-menu";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormDialog } from "@/components/ui/form-dialog";
-import { DeviceHint } from "@/components/ui/device-hint";
+import { EmptyState } from "@/components/ui/empty-state";
+import { FileButton } from "@/components/ui/file-button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ICONS, ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { useCurrentUser } from "@/features/auth/use-current-user";
@@ -28,7 +30,6 @@ import {
 } from "@/features/documents/format";
 import {
   useAddDocument,
-  useDocumentPersistence,
   useDocuments,
   useRemoveDocument,
   useRenameDocument,
@@ -77,7 +78,6 @@ export function LibraryPage() {
   const remove = useRemoveDocument();
   const matters = useMatters();
   const attach = useAttachMatterDocument();
-  const persistence = useDocumentPersistence();
   const [layout, setLayout] = useState<LibraryLayout>("grid");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<LibrarySort>("recent");
@@ -105,6 +105,19 @@ export function LibraryPage() {
     writeVersioned(storage, userStoreKey(user.data.id, LAYOUT_FEATURE), next);
   }
 
+  function upload(file: File) {
+    void add
+      .mutateAsync({
+        name: file.name,
+        mime: file.type || "application/octet-stream",
+        size: file.size,
+        file,
+      })
+      .catch((error: unknown) =>
+        toast.error(error instanceof Error ? error.message : "Could not upload."),
+      );
+  }
+
   const items = sortDocuments(
     filterDocuments(documents.data ?? [], search),
     sort,
@@ -112,46 +125,19 @@ export function LibraryPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-h1 font-semibold">
-              Library
-            </h1>
-            <p className="mt-2 text-body text-muted-foreground">
-              Documents for this workspace. Chat uploads still travel with POST
-              /chat.
-            </p>
-            <DeviceHint persistence={persistence} />
-          </div>
-          <label className="inline-flex cursor-pointer items-center rounded-md bg-primary px-3 py-2 text-body font-semibold text-primary-foreground">
+      <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-h1 font-semibold">Library</h1>
+          <FileButton
+            inputLabel="Upload"
+            loading={add.isPending}
+            onFile={upload}
+          >
+            {add.isPending ? null : (
+              <NavIcon icon={ICONS.upload} size="inline" />
+            )}
             {add.isPending ? "Uploading…" : "Upload"}
-            <input
-              type="file"
-              className="sr-only"
-              aria-label="Upload"
-              disabled={add.isPending}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (!file) return;
-                void add
-                  .mutateAsync({
-                    name: file.name,
-                    mime: file.type || "application/octet-stream",
-                    size: file.size,
-                    file,
-                  })
-                  .catch((error: unknown) =>
-                    toast.error(
-                      error instanceof Error
-                        ? error.message
-                        : "Could not upload.",
-                    ),
-                  );
-              }}
-            />
-          </label>
+          </FileButton>
         </div>
 
         {add.isPending ? (
@@ -175,15 +161,14 @@ export function LibraryPage() {
           />
           <label className="flex items-center gap-2 text-body text-muted-foreground">
             Sort
-            <select
-              className="h-10 rounded-md border border-border bg-surface px-3 text-body text-foreground"
+            <Select
               value={sort}
               aria-label="Sort documents"
               onChange={(event) => setSort(event.target.value as LibrarySort)}
             >
               <option value="recent">Recent</option>
               <option value="name">Name</option>
-            </select>
+            </Select>
           </label>
           <div
             className="ml-auto inline-flex h-10 items-center gap-0.5 rounded-md border border-border bg-surface p-[3px]"
@@ -196,19 +181,17 @@ export function LibraryPage() {
                 { value: "list", label: "List", icon: ICONS.list },
               ] as const
             ).map((option) => (
-              <button
+              <Button
                 key={option.value}
                 type="button"
+                variant="ghost"
+                size="icon-sm"
                 aria-label={option.label}
                 aria-pressed={layout === option.value}
                 onClick={() => persistLayout(option.value)}
-                className={cn(
-                  "inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors duration-fast hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-                  layout === option.value && "bg-muted text-foreground",
-                )}
               >
                 <NavIcon icon={option.icon} size="menu" />
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -247,34 +230,23 @@ export function LibraryPage() {
             </Button>
           </div>
         ) : (documents.data ?? []).length === 0 ? (
-          <div className="mt-16 flex flex-col items-center text-center">
-            <span className="text-muted-foreground">
-              <NavIcon icon={ICONS.library} size="empty" />
-            </span>
-            <p className="mt-3 text-body font-medium">No documents yet</p>
-            <p className="mt-1 text-body text-muted-foreground">
-              Upload a file to keep it in your library.
-            </p>
-            <label className="mt-4 inline-flex cursor-pointer items-center rounded-md bg-primary px-3 py-2 text-body font-semibold text-primary-foreground">
-              Upload
-              <input
-                type="file"
-                className="sr-only"
-                aria-label="Upload a document"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (!file) return;
-                  void add.mutateAsync({
-                    name: file.name,
-                    mime: file.type || "application/octet-stream",
-                    size: file.size,
-                    file,
-                  });
-                }}
-              />
-            </label>
-          </div>
+          <EmptyState
+            className="mt-8"
+            icon={ICONS.library}
+            title="No documents yet"
+            body="Upload a file to keep it in your library."
+            action={
+              <FileButton
+                variant="outline"
+                size="sm"
+                inputLabel="Upload a document"
+                loading={add.isPending}
+                onFile={upload}
+              >
+                Upload
+              </FileButton>
+            }
+          />
         ) : items.length === 0 ? (
           <p className="mt-8 text-body text-muted-foreground">
             No documents match that search.
@@ -504,8 +476,8 @@ export function LibraryPage() {
                 );
             }}
           >
-            <select
-              className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
+            <Select
+              className="w-full"
               value={matterId}
               aria-label="Matter"
               onChange={(event) => setMatterId(event.target.value)}
@@ -515,7 +487,7 @@ export function LibraryPage() {
                   {matter.name}
                 </option>
               ))}
-            </select>
+            </Select>
             <div className="flex justify-end gap-2">
               <Button
                 type="button"

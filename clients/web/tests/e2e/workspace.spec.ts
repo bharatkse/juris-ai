@@ -184,12 +184,23 @@ test("matters create flow", async ({ page }) => {
   await page.goto("/matters");
   await page.getByRole("button", { name: "New matter" }).click();
   await page.getByLabel("Matter name").fill("Constitution workspace");
-  await page.getByRole("button", { name: "Create" }).click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page).toHaveURL(/\/matters\//u);
   await expect(
     page.getByRole("heading", { name: "Constitution workspace" }),
   ).toBeVisible();
-  await expect(page.getByText("Saved on this device").first()).toBeVisible();
+  await expect(page.getByText("Saved on this device")).toHaveCount(0);
+  const info = page.getByRole("button", { name: "Where matters are stored" });
+  await info.hover();
+  await expect(page.getByRole("tooltip")).toHaveText(
+    "Matters are stored in this browser for now and won't sync to other devices.",
+  );
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await info.focus();
+  await expect(page.getByRole("tooltip")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
 });
 
 test("pin from conversation menu", async ({ page }) => {
@@ -644,6 +655,10 @@ test("library cards, layout toggle, upload, and empty state", async ({
   });
   await page.goto("/library");
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+  await expect(page.getByText(/POST \/chat|Saved on this device/u)).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("button", { name: "Upload" })).toBeVisible();
   const pdfCard = page.getByRole("link", { name: "Constitution extract.pdf" });
   await expect(pdfCard).toBeVisible();
   await expect(pdfCard.locator("img")).toBeVisible();

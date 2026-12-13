@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   ICONS,
@@ -339,7 +340,7 @@ export function ConversationSidebar({
             type="button"
             size="icon"
             variant="ghost"
-            className="size-10 shrink-0 text-sidebar-foreground hover:bg-hover md:hidden"
+            className="size-10 shrink-0 md:hidden"
             onClick={onClose}
             aria-label="Close sidebar"
           >
@@ -354,7 +355,7 @@ export function ConversationSidebar({
             size="icon"
             variant="ghost"
             className={cn(
-              "hidden size-10 shrink-0 text-sidebar-foreground hover:bg-hover md:inline-flex",
+              "hidden size-10 shrink-0 md:inline-flex",
               rail && "md:hidden",
             )}
             onClick={onToggleCollapsed}
@@ -608,7 +609,7 @@ export function ConversationSidebar({
                 {canToggleHistory ? (
                   <button
                     type="button"
-                    className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-body font-normal text-sidebar-muted outline-none hover:bg-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring md:h-9"
+                    className={navRowClass(false, false)}
                     onClick={() => setExpanded(!historyExpanded)}
                   >
                     {historyExpanded ? (
@@ -754,8 +755,8 @@ export function ConversationSidebar({
                 );
             }}
           >
-            <select
-              className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
+            <Select
+              className="w-full"
               value={moveMatterId}
               onChange={(event) => setMoveMatterId(event.target.value)}
               aria-label="Matter"
@@ -765,7 +766,7 @@ export function ConversationSidebar({
                   {matter.name}
                 </option>
               ))}
-            </select>
+            </Select>
             <div className="flex justify-end gap-2">
               <Button
                 type="button"

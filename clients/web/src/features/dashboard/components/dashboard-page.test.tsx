@@ -26,6 +26,7 @@ vi.mock("@/features/titles/queries", async (importOriginal) => ({
 }));
 
 import { DashboardPage } from "./dashboard-page";
+import { COPY } from "@/constants/copy";
 
 const conv = (id: string, title: string, updated_at: string): Conversation => ({
   id,
@@ -90,7 +91,10 @@ describe("DashboardPage", () => {
       expect.stringContaining("Older chat"),
     ]);
     expect(links[0]).toHaveAttribute("href", "/app/c/b");
-    expect(within(section("Matters")).getByText("Saved on this device")).toBeInTheDocument();
+    expect(within(section("Matters")).queryByText("Saved on this device")).toBeNull();
+    expect(
+      within(section("Matters")).getByRole("button", { name: "Where matters are stored" }),
+    ).toHaveAccessibleDescription(COPY.matterStorage);
     expect(within(section("Matters")).getByRole("link", { name: /Service law/ })).toHaveAttribute(
       "href",
       "/matters/p1",
