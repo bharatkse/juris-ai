@@ -94,8 +94,9 @@ sequenceDiagram
 The runtime makes **one TOOL_CALL decision per reasoning iteration**,
 bounded by `AgentExecutionBudget` (`max_tool_calls=20`, `max_iterations=10`,
 repeated-action and no-progress limits). Tool output re-enters the next
-prompt through `BasePromptBuilder.build_context()`, wrapped in
-`<retrieved_context>` delimiters as untrusted content; any delimiter tag
+prompt through `BasePromptBuilder.build_context()`, as a USER-role
+reference block wrapped in `<retrieved_context>` delimiters (never SYSTEM;
+`agents/README.md`, "Prompt roles"); any delimiter tag
 inside the tool output is escaped first, so it stays inside the wrapper.
 
 ## Untrusted content
