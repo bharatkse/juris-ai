@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
+  BRAND_COLORS,
+  BRAND_HSL,
   DEFAULT_THEME,
   generateThemeCss,
   parseThemeMode,
@@ -64,5 +66,28 @@ describe("token palettes", () => {
     expect(lightTokens.background).toBe("0 0% 100%");
     expect(hslChannelsToRgb(lightTokens.background)).toEqual([255, 255, 255]);
     expect(THEME_BROWSER_COLORS.light.toLowerCase()).toBe("#ffffff");
+  });
+});
+
+describe("brand colors", () => {
+  it("keeps the HSL channels equal to the brand hex values", () => {
+    for (const [name, hex] of Object.entries(BRAND_COLORS)) {
+      const rgb = [1, 3, 5].map((i) =>
+        Number.parseInt(hex.slice(i, i + 2), 16),
+      );
+      expect(
+        hslChannelsToRgb(BRAND_HSL[name as keyof typeof BRAND_COLORS]),
+        name,
+      ).toEqual(rgb);
+    }
+  });
+
+  it("swaps the mark's tile and stroke between light and dark", () => {
+    const { light, dark } = palettes;
+    expect(light.tokens["brand-tile"]).toBe(BRAND_HSL.ink);
+    expect(light.tokens["brand-stroke"]).toBe(BRAND_HSL.brass);
+    expect(dark.tokens["brand-tile"]).toBe(BRAND_HSL.brass);
+    expect(dark.tokens["brand-stroke"]).toBe(BRAND_HSL.ink);
+    expect(dark.tokens["brand-node"]).toBe(BRAND_HSL.ink);
   });
 });

@@ -302,7 +302,7 @@ export function ConversationSidebar({
               rail && "md:hidden",
             )}
           >
-            <Logo inverse compact={false} />
+            <Logo size="md" />
           </Link>
           <Button
             type="button"

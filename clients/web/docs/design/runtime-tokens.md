@@ -32,5 +32,15 @@ Themes: **light** and **dark** only. Light `--background` is pure white (`0 0% 1
 | `--sidebar-border` | 220 13% 91% | 220 10% 18% | Nav edge |
 | `--selection` | 43 55% 90% | 43 30% 22% | Text selection |
 | `--skeleton` | 220 14% 94% | 220 10% 18% | Placeholders |
+| `--brand-ink` | 229.4 28.8% 11.6% (`#151826`) | same | Brand ink (`brand-ink`) |
+| `--brand-brass` | 37.9 61.3% 56.5% (`#D4A24C`) | same | Brand brass (`brand-brass`) |
+| `--brand-brass-text` | 38 65.3% 41.8% (`#B07D25`) | same | Brass for text on white (`brand-brassText`) |
+| `--brand-tile` | ink | brass | Logo mark tile |
+| `--brand-stroke` | brass | ink | Logo mark pillar, base, beam, hangers |
+| `--brand-node` | 0 0% 100% | ink | Logo mark pans and top node |
+| `--brand-wordmark` | ink | 240 10% 96.1% (`#F4F4F6`) | "Juris" in the wordmark |
+| `--brand-wordmark-accent` | brass-text | brass | "·AI" in the wordmark; ~3.5:1 on light, so ≥24px only |
 
 Radii: `--radius-sm` 6px, `--radius-md` 10px, `--radius-lg` 16px, `--radius-xl` 24px (composer). Chat column: `--chat-column` 48rem (`max-w-chat` / `max-w-3xl`).
+
+Brand: `components/brand/logo-mark.tsx` (inline SVG mark) and `logo.tsx` (lockup; wordmark in `font-display`, Space Grotesk 700). Hex values live in `BRAND_COLORS` in `theme.ts`. Favicons are App Router files in `src/app/` (`favicon.ico`, `icon.svg`, `apple-icon.png`), copied from `clients/juris-ai-brand/`.

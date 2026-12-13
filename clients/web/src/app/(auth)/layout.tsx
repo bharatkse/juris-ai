@@ -18,7 +18,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
     <div className="grid min-h-dvh bg-background lg:grid-cols-[minmax(360px,0.82fr)_1.18fr]">
       <aside className="hidden flex-col justify-between bg-sidebar p-10 text-sidebar-foreground lg:flex xl:p-14">
         <Link href="/" aria-label="Juris AI home">
-          <Logo inverse />
+          <Logo size="md" />
         </Link>
         <div className="max-w-md">
           <p className="text-label font-semibold uppercase text-primary">
@@ -59,7 +59,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
             aria-label="Juris AI home"
             className="mb-8 inline-flex lg:hidden"
           >
-            <Logo />
+            <Logo size="md" />
           </Link>
           {children}
           <LegalDisclaimer className="mt-6 lg:hidden" />

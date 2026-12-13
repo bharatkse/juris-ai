@@ -44,6 +44,14 @@ export const TOKEN_NAMES = [
   "sidebar-active",
   "selection",
   "skeleton",
+  "brand-ink",
+  "brand-brass",
+  "brand-brass-text",
+  "brand-tile",
+  "brand-stroke",
+  "brand-node",
+  "brand-wordmark",
+  "brand-wordmark-accent",
 ] as const;
 
 export type TokenName = (typeof TOKEN_NAMES)[number];
@@ -59,6 +67,34 @@ export const THEME_BROWSER_COLORS = {
   light: "#FFFFFF",
   dark: "#16191F",
 } as const;
+
+/**
+ * Juris·AI brand colors (source of truth: clients/juris-ai-brand). Ink is the
+ * light tile and wordmark, brass the strokes and dark tile, brass-text the
+ * "·AI" on white (AA for large text), dark-text the wordmark on dark.
+ */
+export const BRAND_COLORS = {
+  ink: "#151826",
+  brass: "#D4A24C",
+  brassText: "#B07D25",
+  darkText: "#F4F4F6",
+} as const;
+
+/** `BRAND_COLORS` as HSL channels, for the CSS variables. */
+export const BRAND_HSL: Record<keyof typeof BRAND_COLORS, string> = {
+  ink: "229.4 28.8% 11.6%",
+  brass: "37.9 61.3% 56.5%",
+  brassText: "38 65.3% 41.8%",
+  darkText: "240 10% 96.1%",
+};
+
+const WHITE = "0 0% 100%";
+
+const brandFixed = {
+  "brand-ink": BRAND_HSL.ink,
+  "brand-brass": BRAND_HSL.brass,
+  "brand-brass-text": BRAND_HSL.brassText,
+};
 
 /** Light: #FFFFFF canvas, #F9FAFB sidebar/hover, near-black text. */
 export const lightTokens: TokenPalette = {
@@ -98,6 +134,12 @@ export const lightTokens: TokenPalette = {
   "sidebar-active": "210 20% 98%",
   selection: "43 55% 90%",
   skeleton: "220 14% 94%",
+  ...brandFixed,
+  "brand-tile": BRAND_HSL.ink,
+  "brand-stroke": BRAND_HSL.brass,
+  "brand-node": WHITE,
+  "brand-wordmark": BRAND_HSL.ink,
+  "brand-wordmark-accent": BRAND_HSL.brassText,
 };
 
 /** Soft dark neutrals — not pure black. */
@@ -138,6 +180,12 @@ export const darkTokens: TokenPalette = {
   "sidebar-active": "220 12% 16%",
   selection: "43 30% 22%",
   skeleton: "220 10% 18%",
+  ...brandFixed,
+  "brand-tile": BRAND_HSL.brass,
+  "brand-stroke": BRAND_HSL.ink,
+  "brand-node": BRAND_HSL.ink,
+  "brand-wordmark": BRAND_HSL.darkText,
+  "brand-wordmark-accent": BRAND_HSL.brass,
 };
 
 export const palettes = {
