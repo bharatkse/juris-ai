@@ -11,6 +11,7 @@ background) and dark.
 | File | What it is |
 |---|---|
 | `logo-mark.svg` | 64×64 mark, full variant, light theme |
+| `logo-mark-dark.svg` | 64×64 mark, full variant, dark theme (the root README's logo on dark backgrounds) |
 | `icon-static.svg` | 32×32 simplified icon, light theme |
 | `favicon.svg` | 32×32 icon that swaps colors on `prefers-color-scheme` (served as `clients/web/src/app/icon.svg`) |
 | `favicon.ico` | 16, 32 and 48 px, rendered from `favicon.svg` (light) (served from `clients/web/src/app/`) |

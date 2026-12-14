@@ -110,6 +110,15 @@ Screenshots only match inside that image (fonts and rendering vary by host).
 Run on the host, `npx playwright test --config tests/layout/playwright.config.ts`
 skips them and runs everything else.
 
+### README screenshots (`tests/readme/`)
+
+`make readme-screenshots` regenerates the images in the root README
+(`docs/images/readme/`): the same build, image and mocked backend as the
+layout suite (`fixtures.ts` takes a `dataset` option), with the fictional data
+in `tests/readme/data.ts` (no real people, clients or case numbers). Then
+`tests/readme/optimise.mjs` writes palette PNGs and fails on any file of
+300 KB or more. Re-run it after a UI change that the README shows.
+
 ## API integration
 
 The browser never talks to FastAPI hosts or ports. It calls same-origin `/api/auth/*` and `/api/backend/*`. `src/lib/api/client.ts` unwraps `ApiResponse`, times out, retries **GET/HEAD** on network/502/503/504, and normalizes `ApiError`. Feature modules live in `src/features/<name>/api.ts` with TanStack Query hooks.

@@ -14,9 +14,40 @@ import {
 
 export type Theme = "light" | "dark";
 
+/**
+ * Everything the mocked backend and the device-local stores serve. The layout
+ * suite uses `layoutDataset` (edge cases: long names, long lines); the README
+ * screenshots (`tests/readme/`) pass their own with `test.use({ dataset })`.
+ */
+export interface Dataset {
+  now: Date;
+  user: { id: string } & Record<string, unknown>;
+  conversations: readonly ({ id: string } & Record<string, unknown>)[];
+  /** Message history by conversation id; others have none. */
+  messages: Readonly<Record<string, readonly unknown[]>>;
+  capabilities: Record<string, unknown>;
+  memoryItems: readonly ({ id: string } & Record<string, unknown>)[];
+  adminSettings: readonly unknown[];
+  /** Device-local stores (`juris:{uid}:{feature}`), version-1 envelopes. */
+  localStores: Readonly<Record<string, unknown>>;
+}
+
+export const layoutDataset: Dataset = {
+  now: NOW,
+  user,
+  conversations,
+  messages: { t1: messages },
+  capabilities,
+  memoryItems: [memoryItem],
+  adminSettings,
+  localStores,
+};
+
 export interface LayoutOptions {
   /** Theme stored before the first paint (`juris-theme`). */
   theme: Theme;
+  /** Data the mocked backend serves (default: the layout fixtures). */
+  dataset: Dataset;
 }
 
 interface LayoutFixtures {
@@ -43,7 +74,8 @@ function page_<T>(items: readonly T[]) {
  * Answers every backend call the app makes for the fixed data set. Anything
  * else falls through to the api-guard catch-all, which fails the test.
  */
-async function mockBackend(page: Page, signedIn: () => boolean) {
+async function mockBackend(page: Page, signedIn: () => boolean, data: Dataset) {
+  const { user, conversations, capabilities, adminSettings } = data;
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route: Route) => {
@@ -81,7 +113,7 @@ async function mockBackend(page: Page, signedIn: () => boolean) {
       if (conversation) return route.fulfill(envelope(conversation));
       const history = /^\/conversations\/([^/]+)\/messages$/u.exec(backend);
       if (history) {
-        return route.fulfill(envelope(page_(history[1] === "t1" ? messages : [])));
+        return route.fulfill(envelope(page_(data.messages[history[1]] ?? [])));
       }
       if (backend === "/capabilities") return route.fulfill(envelope(capabilities));
       if (backend === "/memory/settings") {
@@ -89,10 +121,9 @@ async function mockBackend(page: Page, signedIn: () => boolean) {
           envelope({ enabled: true, consent_updated_at: "2026-09-01T00:00:00Z" }),
         );
       }
-      if (backend === "/memory/items") return route.fulfill(envelope(page_([memoryItem])));
-      if (backend === `/memory/items/${memoryItem.id}`) {
-        return route.fulfill(envelope(memoryItem));
-      }
+      if (backend === "/memory/items") return route.fulfill(envelope(page_(data.memoryItems)));
+      const item = data.memoryItems.find((m) => backend === `/memory/items/${m.id}`);
+      if (item) return route.fulfill(envelope(item));
       if (backend === "/admin/settings") return route.fulfill(envelope(adminSettings));
       if (backend === "/health") {
         return route.fulfill(envelope({ status: "ok", service: "juris-ai" }));
@@ -105,9 +136,10 @@ async function mockBackend(page: Page, signedIn: () => boolean) {
 
 export const test = guarded.extend<LayoutOptions & LayoutFixtures>({
   theme: ["light", { option: true }],
+  dataset: [layoutDataset, { option: true }],
 
-  page: async ({ page, theme }, provide) => {
-    await page.clock.setFixedTime(NOW);
+  page: async ({ page, theme, dataset }, provide) => {
+    await page.clock.setFixedTime(dataset.now);
     await page.addInitScript(
       ({ theme, uid, stores }) => {
         localStorage.setItem("juris-theme", theme);
@@ -118,14 +150,14 @@ export const test = guarded.extend<LayoutOptions & LayoutFixtures>({
           );
         }
       },
-      { theme, uid: user.id, stores: localStores },
+      { theme, uid: dataset.user.id, stores: dataset.localStores },
     );
     await provide(page);
   },
 
-  signIn: async ({ page, context }, provide) => {
+  signIn: async ({ page, context, dataset }, provide) => {
     let signedIn = false;
-    await mockBackend(page, () => signedIn);
+    await mockBackend(page, () => signedIn, dataset);
     await provide(async () => {
       signedIn = true;
       const { hostname } = new URL(test.info().project.use.baseURL ?? "http://127.0.0.1");

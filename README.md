@@ -1,120 +1,121 @@
-# ⚖️ Juris AI
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="clients/juris-ai-brand/logo-mark-dark.svg">
+    <img src="clients/juris-ai-brand/logo-mark.svg" alt="Juris AI" width="64" height="64">
+  </picture>
+</p>
 
-**Legal research and contract review over real legal sources.**
+<h1 align="center">Juris AI</h1>
 
-Ask a question about Indian law and the system retrieves from a corpus of actual statutes to answer it, citing the retrieved sources. Share a contract's text and a contract-review agent analyzes its risks, ambiguities, and obligations. Outbound actions such as email or Slack are designed to require your explicit approval. Self-hosted, so your matters and documents stay on your own infrastructure.
+<p align="center"><strong>A research and drafting assistant for Indian law, with answers you can check.</strong></p>
 
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![CI](https://github.com/bharatkse/juris-ai/actions/workflows/ci-server.yml/badge.svg)](https://github.com/bharatkse/juris-ai/actions/workflows/ci-server.yml)
-![Python](https://img.shields.io/badge/python-3.11%2B-blue)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL%20v3-blue.svg" alt="License: AGPL v3"></a>
+  <a href="https://github.com/bharatkse/juris-ai/actions/workflows/ci-server.yml"><img src="https://github.com/bharatkse/juris-ai/actions/workflows/ci-server.yml/badge.svg" alt="CI"></a>
+</p>
 
-## Capabilities
+> **Juris AI assists legal research and drafting. It does not provide legal advice.**
 
-- **Retrieval-backed legal research** — hybrid vector + keyword retrieval over the legal corpus, reranked for relevance, with an answer-quality gate that scores answers against the retrieved evidence
-- **Contract review** — a dedicated contract agent analyzes contract text for risks, ambiguities, and obligations
-- **Human-in-the-loop approval for outbound messages** — sending an email or Slack message pauses execution for a human approval decision (LangGraph interrupt/resume); reading mail or a channel doesn't pause. Only the user who made the request can approve, reject or edit the draft, and it is sent at most once. Messaging is off by default: set `ENABLE_MESSAGING_TOOLS=true` and point `MCP_GMAIL_SERVER_URL` / `MCP_SLACK_SERVER_URL` at your messaging MCP servers
-- **PII redaction stage** — a Presidio-based output review with custom Indian ID recognizers (PAN, Aadhaar)
-- **Tamper-proof audit trail** — every request and decision is logged in a way that can't be edited or deleted afterward, independent of your chat history
-- **Usage controls** — per-user request rate limiting and a daily token-quota check
-- **Streaming responses** — `POST /chat/stream` delivers answers over Server-Sent Events
-- **Ready for real cloud deployment** — Terraform and AWS SAM/CloudFormation paths, both tested against a local AWS emulator before you touch real infrastructure
+Juris AI answers questions about Indian law from a library of real statutes and shows you the exact passages it relied on. It is built for advocates, law firms and in-house legal teams who want faster research without giving up the ability to check every claim. You run it yourself, so your matters and documents stay in your own deployment.
 
-## 🚀 Quick Start
+![A cited answer about Article 21, with the Sources panel open](docs/images/readme/answer-cited.png)
 
-```bash
-git clone https://github.com/bharatkse/juris-ai.git && cd juris-ai
-./setup.sh
+## Key features
+
+- **Answers with cited sources.** Each answer lists the statutes it draws on. Click a citation to read the passage in a side panel.
+- **A clear label when there is no source.** If nothing in the library supports an answer, it is marked **General information**, so you know to check it independently.
+- **Matters.** Group the chats, documents and standing instructions for one piece of work in one place.
+- **Document library.** Keep the statutes and files you work with, search them, and attach them to a matter.
+- **Memory (optional).** Turn it on, and Juris AI remembers preferences you state, such as how you like answers laid out. You can review, edit or delete each item, and turning memory off erases them all.
+- **Approval before anything is sent.** If your deployment connects email or Slack, Juris AI drafts the message and waits for you to approve, edit or reject it. Nothing is sent without your say-so.
+- **Light and dark mode**, and a sidebar that folds away when you want more room.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/readme/home.png" alt="A new chat with suggested starting points"><br><sub>Start a chat</sub></td>
+    <td width="50%"><img src="docs/images/readme/answer-general.png" alt="An answer labelled General information"><br><sub>An answer with no library source is labelled</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/readme/matters.png" alt="The list of matters"><br><sub>Matters</sub></td>
+    <td><img src="docs/images/readme/matter.png" alt="One matter with its instructions, documents and chats"><br><sub>One matter: instructions, documents and chats</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/readme/library.png" alt="The document library"><br><sub>Document library</sub></td>
+    <td><img src="docs/images/readme/settings.png" alt="Memory settings with saved preferences"><br><sub>Memory you can review and delete</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/readme/sidebar-collapsed-dark.png" alt="Dark mode with the sidebar folded away"><br><sub>Dark mode, sidebar folded away</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots use invented example data.</sub>
+
+## How it works
+
+When you ask a question, Juris AI works out what it needs, searches your library for the relevant passages, and writes an answer from them. Before you see it, the answer is checked against those passages and reviewed for safety and personal data. If the library has nothing relevant, you get a general answer that is clearly labelled as such.
+
+```mermaid
+flowchart LR
+    Q["Your question"] --> P["Work out what is needed"]
+    P --> S["Search the library"]
+    S --> D["Draft an answer"]
+    D --> C{"Supported by the passages?"}
+    C -- "Yes" --> A["Answer with citations"]
+    C -- "No source found" --> G["Answer labelled General information"]
 ```
 
-First run builds the image locally (a few minutes) — this will switch to a fast image pull once the first versioned release is published. `setup.sh` generates real secrets, prompts only for your `GROQ_API_KEY` ([get one here](https://console.groq.com/keys)), and waits for a real health check before printing the URL.
+## Trust & safety
 
-- Swagger UI: http://localhost:8001/docs
+- **Citations you can check.** Cited answers point to the passage they rely on, and they are checked against it before you see them.
+- **Screened questions.** Each message is screened for attempts to override the assistant's instructions. Clear attempts are refused.
+- **Safety and privacy review.** Every answer is reviewed for harmful content, and personal identifiers such as PAN and Aadhaar numbers are masked.
+- **An audit trail that can't be edited.** Every request and decision is recorded in a log that can't be changed or deleted afterwards.
+- **Where your data goes.** Conversations, matters, documents and memory are stored in your own deployment. To write an answer, your question and the relevant library passages are sent to the language model provider your deployment uses (Groq by default). If web search is used, the search terms go to public search engines. Full detail is in the developer guide.
+- **Know the limits.** Juris AI can be wrong or out of date, and it knows only what you tell it about your matter. It is not legal advice and does not create a lawyer–client relationship. Verify every answer against the source before you rely on it.
 
-## Deployment Tiers
+## Quick start
 
-| Tier                                   | What                                                                                                                                                      | Best for                                                       |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| **1 — `setup.sh`** (Quick Start above) | Auto-generates secrets, prompts only for `GROQ_API_KEY`, waits for a real health check                                                                    | Just want it running                                           |
-| **2 — Manual configuration**           | `cp services/backend/env.example services/backend/.env`, fill in every value yourself, then start the stacks with `./setup.sh --install` (compose files live under `docker/`) | Full control over configuration, or scripting your own install |
+You need Docker, Git and Make, plus a [Groq key](https://console.groq.com/keys) for the language model.
 
-Developer setup (running from source, tests) or a cloud deploy (Terraform/AWS SAM)? See [`docs/guides/development.md`](docs/guides/development.md).
+1. Get the code:
 
-## Architecture
+   ```bash
+   git clone https://github.com/bharatkse/juris-ai.git && cd juris-ai
+   ```
 
-Under the hood, a multi-agent system plans, researches, and reasons before answering, with a privacy and safety review stage (harmful-content check, PII redaction) on generated responses; a response the review can't clear, including when the safety check itself can't complete, is regenerated once and otherwise replaced with a fixed refusal. Full technical breakdown: [`docs/architecture/overview.md`](docs/architecture/overview.md); per-component workflows live in `services/backend/src/agentic/*/README.md` and `packages/rag/README.md`.
+2. Install and start the server. It asks for your Groq key and waits until everything is healthy:
 
-## Repository Map
+   ```bash
+   ./setup.sh --install
+   ```
 
-```text
-juris-ai/
-├── services/
-│   ├── backend/                # FastAPI backend -- source, tests, Poetry project
-│   └── mcp-sandbox-messaging/  # Sandbox messaging MCP server for the live messaging tests
-├── packages/
-│   └── rag/            # juris-rag: ingestion, embeddings, hybrid retrieval, rerank, evals
-├── clients/
-│   └── web/           # Next.js web app (auth, chat, citations, settings)
-├── docker/
-│   ├── server/         # Backend app Docker Compose stack + Dockerfile
-│   ├── dependencies/   # Postgres, Redis, Floci (local AWS emulator) stacks
-│   ├── development/    # Ollama (local LLM), SearXNG, MCP stacks
-│   ├── observability/  # OTel collector, Prometheus, Tempo, Grafana
-│   └── clients/        # Web client compose overlay + Dockerfile
-├── docs/               # Project-wide: architecture, guides, runbooks, debug write-ups
-├── iac/
-│   ├── terraform/      # Multi-cloud IaC (AWS built and parity-tested; GCP/Azure are stubs)
-│   └── cloud/          # AWS SAM/CloudFormation templates (original deploy path)
-├── legal/              # Commercial licensing terms
-├── tests/              # Repo-level tests (Claude Code hooks) -- `make test-root`
-├── setup.sh           # Installer and stack lifecycle (install/reinstall/cleanup/uninstall)
-└── Makefile           # Build, test, lint, migrate, deploy -- run `make help` from here
-                       # Configuration template: services/backend/env.example
-```
+3. Start the web app:
 
-The web workspace sidebar has New chat, Search, Library, and Matters navigation, an always-visible collapsible Pinned section, and a limited then expandable Chats and tasks history (newest first, no date headings). Only the history list scrolls, and the profile block stays pinned. New chat is lazy: it opens an empty draft and creates a conversation only on the first message. Matters is a single row to `/matters` (formerly Projects; `/projects` redirects there). Library cards can show a thumbnail when the API provides one; otherwise see [clients/web/docs/api-requests/library-thumbnails.md](clients/web/docs/api-requests/library-thumbnails.md). The web client guide is [`clients/web/README.md`](clients/web/README.md).
+   ```bash
+   make web-up
+   ```
 
-## Data Processing & Privacy
+4. Open <http://127.0.0.1:3100> and create an account.
 
-Describes what the code actually does — not a legal privacy policy. If you deploy this for others, you own your own compliance obligations.
+The first install builds everything locally, so it takes a few minutes. For a full development setup, running from source and tests, see the [developer guide](docs/guides/development.md).
 
-| What                      | Detail                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| LLM inference             | **Groq** (`GROQ_API_KEY`) — chat messages + retrieved context, always on                                                                                                                                                                                                                                                                                                                                                                |
-| Web search                | **SearXNG** (self-hosted, `docker/development/`), which forwards queries to Google/Bing/Yahoo — only when the web-research tool runs. A Brave client exists but isn't wired in                                                                                                                                                                                                                                                          |
-| Tracing                   | **LangSmith** — off by default; can include conversation content if enabled                                                                                                                                                                                                                                                                                                                                                             |
-| PII redaction             | Presidio-based, on generated output only; custom `IN_PAN`/`IN_AADHAAR` recognizers                                                                                                                                                                                                                                                                                                                                                      |
-| Local data                | Legal corpus is local public-domain PDFs (`packages/rag/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra                                                                                                                                                                                                                                                              |
-| Retention                 | No automatic deletion — conversations/messages persist in Postgres until you remove them                                                                                                                                                                                                                                                                                                                                                |
-| Cross-conversation memory | Off by default (opt-in). When a user turns it on, short preference/profile facts they state are saved and reused in later conversations, sent to the LLM provider on every request that injects them; turning it off deletes them immediately. Unlike conversation history, saved memories DO expire automatically (sliding retention window). See [`services/backend/docs/user-memory.md`](services/backend/docs/user-memory.md) |
+## Status and roadmap
 
-## Feature configuration
+Juris AI is under active development. Coming next:
 
-RAG and where the planner's model runs are runtime settings: both modes of
-each are supported, and an admin switches them on a running server (Settings
-→ System, or the admin settings API), no restart. With nothing configured
-the behaviour is the original one (RAG on, local planner with Groq
-failover). Details, precedence, the behaviour matrix and the runbook:
-[`services/backend/docs/configuration.md`](services/backend/docs/configuration.md).
+- A usage page showing how much of your allowance you have used
+- Matters saved on the server, so they follow you across devices
+- Uploading your own documents to the library for use in answers
+- Citation markers inside the answer text, next to the sentence they support
 
-| Setting | Env bootstrap | Default | Effect |
-| ------- | ------------- | ------- | ------ |
-| `rag.enabled` | `RAG_ENABLED` | `true` | `false`: no retrieval, reranker or embedding model; answers are general information (`answer_basis` `general_knowledge`; the web shows a label) |
-| `routing.provider` | `ROUTING_LLM_PROVIDER` | `default` | `local`: planning on the local Ollama model only; `503 PLANNING_LOCAL_MODEL_UNAVAILABLE` if it fails |
-| `routing.local_fallback_to_remote` | `LOCAL_ROUTING_FALLBACK_TO_REMOTE` | `false` | `true`: local routing may fall back to the remote planner |
-| `llm.local.*`, `planner.timeout_s`, `rag.*` | see the doc | | applied on the next request |
+## For developers
 
-- Values stored in the database win over env vars, which win over code defaults; `RUNTIME_SETTINGS_LOCKED` pins keys to their env value.
-- `GET /api/v1/capabilities` tells the web client what this deployment can do; RAG-dependent UI is hidden when RAG is off.
-- `make server-run-profile PROFILE=rag-off-local-routing` starts the API with an example profile's bootstrap values; `make test-rag-off` runs the test suite in the RAG-off configuration (CI runs both).
-
-## Verification
-
-| Area               | Status                                                                                                              |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Compliance logging | Real, DB-trigger-enforced immutability on `compliance_log` — verified by e2e tests against a real Postgres instance |
-| Streaming          | `POST /chat/stream` is covered by end-to-end tests                                                                  |
-| Test suite         | 2,257 backend + 118 `juris_rag` unit tests and 108 smoke tests passing (2026-12-08) · coverage via Codecov in CI    |
+- [Developer guide](docs/guides/development.md): setup, configuration, testing, deployment, the technical overview and repository layout
+- [Architecture overview](docs/architecture/overview.md)
+- [Runtime settings and feature flags](services/backend/docs/configuration.md)
+- [Server reference](services/backend/docs/api.md)
+- [Web client guide](clients/web/README.md)
+- [Brand assets](clients/juris-ai-brand/README.md)
 
 ## Contributing
 
