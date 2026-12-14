@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -25,20 +26,6 @@ const SOURCE_LABEL: Record<SystemSetting["source"], string> = {
   env: "Environment",
   default: "Default",
 };
-
-function Badge({ children, tone = "muted" }: { children: string; tone?: "muted" | "warning" }) {
-  return (
-    <span
-      className={
-        tone === "warning"
-          ? "rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-caption text-foreground"
-          : "rounded-full border border-border px-2 py-0.5 text-caption text-muted-foreground"
-      }
-    >
-      {children}
-    </span>
-  );
-}
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {

@@ -543,6 +543,19 @@ export interface components {
             /** Tool Calls */
             tool_calls?: number | null;
         };
+        /**
+         * AnswerBasisEnum
+         * @description What an accepted assistant answer rests on (``answer_basis`` in its
+         *     metadata). The answer text carries no label for it; clients show one.
+         *
+         *     LIBRARY: judged against passages retrieved from the indexed library.
+         *     GENERAL_KNOWLEDGE: the library had nothing on the question (or
+         *     document search is off), so the answer comes from general knowledge
+         *     and cites nothing. TOOL_EVIDENCE: built from tool or upload results
+         *     with document search off, accepted without evidence scoring.
+         * @enum {string}
+         */
+        AnswerBasisEnum: "library" | "general_knowledge" | "tool_evidence";
         /** ApiResponseModel[ApprovalResponse] */
         ApiResponseModel_ApprovalResponse_: {
             /** Success */
@@ -1342,6 +1355,8 @@ export interface components {
             metadata: {
                 [key: string]: unknown;
             };
+            /** @description For an assistant answer: what it rests on, from `metadata.answer_basis`. `general_knowledge` means nothing in the library covered the question (or document search is off), so the answer has no citations; the content carries no label for it. Absent for a user message and for an answer that was not gated. */
+            answer_basis?: components["schemas"]["AnswerBasisEnum"] | null;
             /** Citations */
             citations: components["schemas"]["Citation"][];
             /** Sources */
@@ -1449,8 +1464,8 @@ export interface components {
             groundedness?: number | null;
             /** Relevance */
             relevance?: number | null;
-            /** Answer Basis */
-            answer_basis?: string | null;
+            /** @description What the answer rests on: `library` (retrieved passages), `general_knowledge` (nothing in the library, or document search is off: no citations; clients label it) or `tool_evidence` (tool or upload results with document search off). Absent when no answer was gated (a refusal, failure or approval request). */
+            answer_basis?: components["schemas"]["AnswerBasisEnum"] | null;
             /**
              * Answered
              * @default true

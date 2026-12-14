@@ -1632,6 +1632,16 @@
         "title": "AIUsageModel",
         "description": "AI execution information."
       },
+      "AnswerBasisEnum": {
+        "type": "string",
+        "enum": [
+          "library",
+          "general_knowledge",
+          "tool_evidence"
+        ],
+        "title": "AnswerBasisEnum",
+        "description": "What an accepted assistant answer rests on (``answer_basis`` in its\nmetadata). The answer text carries no label for it; clients show one.\n\nLIBRARY: judged against passages retrieved from the indexed library.\nGENERAL_KNOWLEDGE: the library had nothing on the question (or\ndocument search is off), so the answer comes from general knowledge\nand cites nothing. TOOL_EVIDENCE: built from tool or upload results\nwith document search off, accepted without evidence scoring."
+      },
       "ApiResponseModel_ApprovalResponse_": {
         "properties": {
           "success": {
@@ -3603,6 +3613,17 @@
             "title": "Metadata",
             "description": "What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`."
           },
+          "answer_basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnswerBasisEnum"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an assistant answer: what it rests on, from `metadata.answer_basis`. `general_knowledge` means nothing in the library covered the question (or document search is off), so the answer has no citations; the content carries no label for it. Absent for a user message and for an answer that was not gated."
+          },
           "citations": {
             "items": {
               "$ref": "#/components/schemas/Citation"
@@ -3916,13 +3937,13 @@
           "answer_basis": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/AnswerBasisEnum"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Answer Basis"
+            "description": "What the answer rests on: `library` (retrieved passages), `general_knowledge` (nothing in the library, or document search is off: no citations; clients label it) or `tool_evidence` (tool or upload results with document search off). Absent when no answer was gated (a refusal, failure or approval request)."
           },
           "answered": {
             "type": "boolean",

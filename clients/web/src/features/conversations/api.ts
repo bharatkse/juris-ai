@@ -34,6 +34,7 @@ export function normalizeMessage(response: MessageResponse): Message {
     status: response.status,
     error_code: response.error_code ?? null,
     content: response.content,
+    answer_basis: response.answer_basis ?? null,
     metadata,
     created_at: response.created_at,
   };

@@ -52,6 +52,8 @@ const responseMetadataSchema = z
     agents: z.array(z.string()).default([]),
     workflow: z.string().nullish(),
     approval: approvalSchema.nullish(),
+    // Unknown values pass as a string; only "general_knowledge" gets a badge.
+    answer_basis: z.string().nullish(),
   })
   .passthrough();
 
