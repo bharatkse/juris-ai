@@ -17,6 +17,10 @@ class ClientError(AppError):
     status_code = HTTPStatus.INTERNAL_SERVER_ERROR
     error_code = "CLIENT_ERROR"
     default_message = "An unexpected error occurred while communicating with an external service."
+    # Messages here are built from what a provider or service sent back
+    # (hosts, URLs, its own error text): never shown to the client, even
+    # for a 4xx such as a provider's 429 or 401. Logged server-side.
+    expose_message = False
 
 
 class ClientConfigurationError(ClientError):
