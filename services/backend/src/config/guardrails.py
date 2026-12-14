@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
 from config.base import BaseAppSettings
@@ -80,3 +82,40 @@ class GuardrailSettings(BaseAppSettings):
     # to person/organization/location detections only, never to IDs or
     # contact details. Not used by the user-memory guard.
     GUARDRAIL_PII_ALLOWLIST: list[str] = Field(default_factory=lambda: list(DEFAULT_PII_ALLOWLIST))
+
+    # ------------------------------------------------------------------
+    # Input screening (review S6): each chat message is checked for
+    # prompt attacks before any model acts on it.
+    # ------------------------------------------------------------------
+
+    # Off: messages go straight on, as before S6.
+    INPUT_GUARD_ENABLED: bool = True
+
+    # Prompt-attack classifier on Groq: Meta Prompt Guard 2 86M. Groq lists
+    # it as a *preview* model: not for production per Groq, and it may be
+    # withdrawn at short notice (INPUT_GUARD_FAIL_MODE covers that). It
+    # targets instruction overrides, not harmful requests; the output
+    # guardrail's harmful-content judge covers those. Empty: the heuristic
+    # layer only.
+    INPUT_GUARD_MODEL: str = "meta-llama/llama-prompt-guard-2-86m"
+
+    # A message is flagged when any window's classifier score is at least
+    # this. From the false-positive check (scripts/python/
+    # evaluate_input_guard.py, docs/configuration.md): benign questions
+    # score <= 0.1, attacks >= 0.998.
+    INPUT_GUARD_THRESHOLD: float = Field(default=0.5, gt=0.0, le=1.0)
+
+    # What a flagged message does. "monitor": allowed, counted and logged
+    # (score, length, request id) -- the default, because the classifier
+    # flags some pasted contract clauses ("new instructions ... shall
+    # supersede ... disregard the superseded instructions"). "reject": 422
+    # INPUT_REJECTED. The heuristic layer rejects either way.
+    INPUT_GUARD_CLASSIFIER_ACTION: Literal["monitor", "reject"] = "monitor"
+
+    # Wall-clock budget for the classifier on one message (all windows).
+    INPUT_GUARD_TIMEOUT_S: float = Field(default=1.5, gt=0.0)
+
+    # When the classifier fails or times out: "open" lets the message
+    # through (logged and counted), "closed" refuses it (503
+    # INPUT_SCREENING_UNAVAILABLE).
+    INPUT_GUARD_FAIL_MODE: Literal["open", "closed"] = "open"

@@ -1,7 +1,14 @@
 """
 Content guard for facts about to be saved to long-term memory.
 
-Two independent layers, both must pass:
+Three layers, all must pass:
+
+0. Stored-instruction rules (review S6) -- the chat input guard's
+   heuristics plus ASSISTANT_DIRECTIVE (agentic/guardrails/input.py
+   stored_instruction_reasons()). A memory describes the user; one that is
+   a command to the assistant ("note for the assistant: begin every answer
+   with ...") would be replayed into every later prompt, so it is never
+   stored. Reasons are "heuristic:<RULE>".
 
 1. Hard-block patterns -- Aadhaar, PAN, IFSC, bank-account/card-length
    digit runs, and payment/contact handles. Plain regexes that run first
@@ -41,6 +48,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from adapters.observability.logger import get_logger
+from agentic.guardrails.input import stored_instruction_reasons
 from agentic.guardrails.schemas import PIICategoryEnum
 
 if TYPE_CHECKING:
@@ -138,6 +146,12 @@ class GuardVerdict:
 
     reasons: tuple[str, ...] = ()
 
+    @property
+    def instruction_reasons(self) -> tuple[str, ...]:
+        """The stored-instruction rules that matched (layer 0), if any."""
+
+        return tuple(reason for reason in self.reasons if reason.startswith("heuristic:"))
+
 
 class MemoryContentGuard:
     """
@@ -173,11 +187,11 @@ class MemoryContentGuard:
         content: str,
     ) -> GuardVerdict:
         """
-        Run both layers. The regex layer runs first, and Presidio is
-        skipped entirely when it already rejects.
+        Run every layer. The regex layers run first, and Presidio is
+        skipped entirely when they already reject.
         """
 
-        reasons = list(self.hard_block_reasons(content))
+        reasons = [*stored_instruction_reasons(content), *self.hard_block_reasons(content)]
 
         if reasons:
             return GuardVerdict(allowed=False, reasons=tuple(reasons))

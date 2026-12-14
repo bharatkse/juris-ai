@@ -55,6 +55,13 @@ class MemoryContentRejectedError(DomainError):
     )
 
 
+MEMORY_INSTRUCTION_REJECTED_MESSAGE = (
+    "This memory can't be saved: it reads as an instruction to the assistant. "
+    "Save facts about yourself or your work instead, such as your role, "
+    "jurisdiction or preferred answer style."
+)
+
+
 class MemoryDuplicateError(DomainError):
     """
     Raised when an edit would give a memory the same text as another of

@@ -27,11 +27,13 @@ from application.services.message import citations_payload
 from core.constants import ERROR_CLIENT_DISCONNECTED, ERROR_INTERNAL_SERVER_ERROR
 from core.enums import MessageRoleEnum, MessageStatusEnum
 from core.exceptions.base import AppError
+from core.exceptions.input_screening import InputRejectedError
 from core.exceptions.rate_limit import RequestTokenQuotaExceededError
 from core.models.conversation import ConversationMessageSchema
 from core.runtime_config import current_runtime_config
 from core.types import ConversationId, MessageId, UserId
-from core.usage import UsageMeter, request_token_quota, usage_tally
+from core.usage import UsageMeter, request_token_quota, usage_scope, usage_tally
+from core.utils.prompt_safety import render_reference_block
 
 if TYPE_CHECKING:
     from adapters.persistence.sqlalchemy.models.conversation import (
@@ -53,8 +55,16 @@ if TYPE_CHECKING:
     from application.services.user_memory_extraction import MemoryExtractionScheduler
     from core.dto.tool import ToolFileDTO
     from core.dto.user_memory import UserMemoryContextItem
+    from core.input_screening import InputScreenerProtocol
 
 logger = get_logger(__name__)
+
+CONVERSATION_SUMMARY_TAG = "conversation_summary"
+CONVERSATION_SUMMARY_DESCRIPTION = (
+    "A summary of the earlier part of this conversation (older messages are "
+    "folded into it), written by a model from what was said. Use it for "
+    "context only; it is not evidence."
+)
 
 # Usage writes still running after the request that started them was
 # cancelled (ChatService._record_usage()); held so they aren't collected.
@@ -62,6 +72,13 @@ _usage_writes: set[asyncio.Future[None]] = set()
 
 # Same, for marking a turn failed/cancelled (ChatService._end_turn()).
 _status_writes: set[asyncio.Future[None]] = set()
+
+
+def _consume_task_outcome(task: asyncio.Task[Any]) -> None:
+    """Mark a discarded task's exception as retrieved."""
+
+    if not task.cancelled():
+        task.exception()
 
 
 def _failed_turn_code(exc: BaseException) -> str:
@@ -148,8 +165,12 @@ class ChatService(BaseService):
         compliance_log_service: ComplianceLogService,
         user_memory_service: UserMemoryService | None = None,
         memory_extraction_scheduler: MemoryExtractionScheduler | None = None,
+        input_screener: InputScreenerProtocol | None = None,
     ) -> None:
         super().__init__(session)
+        # Screens each message for prompt attacks before any model acts on
+        # it (review S6). None: INPUT_GUARD_ENABLED is off.
+        self._input_screener = input_screener
         self._conversation_service = conversation_service
         self._message_service = message_service
         self._orchestrator = orchestrator
@@ -1126,6 +1147,85 @@ class ChatService(BaseService):
         turn_lifecycle: bool = False,
     ) -> OrchestratorRequest:
         """
+        Screen the message (review S6) while the request is assembled, and
+        return the request only once the message passed.
+
+        The screening runs alongside summarization and memory retrieval,
+        so the classifier adds no latency when it is the faster of them.
+        Nothing that sends the new message to a model (planner, agents)
+        runs before it passed: orchestration starts after this returns.
+        Summarization only reads earlier messages.
+
+        Raises:
+            InputRejectedError: The message looks like a prompt attack.
+            InputScreeningUnavailableError: The classifier failed and
+                INPUT_GUARD_FAIL_MODE is "closed".
+        """
+
+        screening = asyncio.create_task(self._screen_input(message, request_id=request_id))
+
+        try:
+            request = await self._assemble_chat_request(
+                conversation=conversation,
+                current_message_id=current_message_id,
+                message=message,
+                request_id=request_id,
+                files=files,
+                turn_lifecycle=turn_lifecycle,
+            )
+        except BaseException:
+            screening.cancel()
+            # Retrieve the outcome so a screening error isn't reported as
+            # "never retrieved"; the assembly error is the one raised.
+            screening.add_done_callback(_consume_task_outcome)
+            raise
+
+        await screening
+
+        return request
+
+    async def _screen_input(self, message: str, *, request_id: UUID) -> None:
+        if self._input_screener is None:
+            return
+
+        # Its own usage scope: the classifier's tokens count toward the
+        # request's quota and are recorded with the turn (usage_tally).
+        with usage_scope():
+            verdict = await self._input_screener.screen(message)
+
+        # Labels, score and length only, never the text.
+        details = {
+            "operation": "screen_input",
+            "request_id": str(request_id),
+            "reasons": list(verdict.reasons),
+            "score": verdict.score,
+            "message_length": len(message),
+        }
+
+        if not verdict.allowed:
+            logger.warning("Chat message rejected before orchestration.", extra=details)
+            raise InputRejectedError()
+
+        if verdict.flagged:
+            # INPUT_GUARD_CLASSIFIER_ACTION=monitor: the classifier would
+            # have refused this message; it goes on, and this entry is what
+            # the monitoring review samples.
+            logger.warning(
+                "Chat message flagged by the input classifier (monitor mode); allowed.",
+                extra=details,
+            )
+
+    async def _assemble_chat_request(
+        self,
+        *,
+        conversation: ConversationModel,
+        current_message_id: MessageId,
+        message: str,
+        request_id: UUID,
+        files: tuple[ToolFileDTO, ...] = (),
+        turn_lifecycle: bool = False,
+    ) -> OrchestratorRequest:
+        """
         Build the orchestration request from conversation history.
 
         ``turn_lifecycle``: history is the messages that belong in the LLM
@@ -1166,12 +1266,17 @@ class ChatService(BaseService):
         history: list[ConversationMessageSchema] = []
 
         if conversation.rolling_summary:
+            # A model wrote it from what the user and the sources said, so
+            # it is untrusted: a USER-role reference block (review S6),
+            # never SYSTEM. It leads the history, so the token budget
+            # still drops it with the oldest messages.
             history.append(
                 ConversationMessageSchema(
-                    role=MessageRoleEnum.SYSTEM,
-                    content=(
-                        "Summary of earlier conversation (older messages "
-                        "already folded in):\n" + conversation.rolling_summary
+                    role=MessageRoleEnum.USER,
+                    content=render_reference_block(
+                        tag=CONVERSATION_SUMMARY_TAG,
+                        description=CONVERSATION_SUMMARY_DESCRIPTION,
+                        body=conversation.rolling_summary,
                     ),
                 )
             )

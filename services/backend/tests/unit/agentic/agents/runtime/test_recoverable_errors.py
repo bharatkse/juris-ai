@@ -219,8 +219,10 @@ async def test_a_rejected_parameter_is_fed_back_and_corrected() -> None:
 
     assert result.result.termination_reason is None
     harness.hybrid_retriever.retrieve.assert_awaited_once_with(query="s. 43", top_k=5)
+    # The note (SYSTEM) names the tool; the error text is reference material.
+    assert "Your call to tool 'retriever' failed; see reference material." in harness.prompt(1)
     assert (
-        "Your call to tool 'retriever' failed: "
+        "Error from tool 'retriever': "
         "Invalid parameters for tool 'retriever': 'top_k' must be <= 10." in harness.prompt(1)
     )
     assert "100000" not in harness.prompt(1)

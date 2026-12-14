@@ -35,6 +35,7 @@ from application.services.message import MessageService
 from application.services.usage import UsageService
 from application.services.user_memory import UserMemoryService
 from application.services.user_memory_extraction import MemoryExtractionScheduler
+from core.input_screening import InputScreenerProtocol
 
 # ============================================================================
 # Repositories
@@ -153,6 +154,20 @@ def get_ai_orchestrator(
 # ============================================================================
 
 
+def get_input_screener(
+    request: Request,
+) -> InputScreenerProtocol | None:
+    """
+    Return the application-scoped input guardrail (review S6), built once
+    at startup (main.py's lifespan). None only when INPUT_GUARD_ENABLED is
+    off; a missing attribute is a wiring bug and fails loudly.
+    """
+
+    screener: InputScreenerProtocol | None = request.app.state.input_guardrail
+
+    return screener
+
+
 def get_chat_service(
     session: AsyncSession = Depends(
         get_db_session,
@@ -184,6 +199,9 @@ def get_chat_service(
     memory_extraction_scheduler: MemoryExtractionScheduler = Depends(
         get_memory_extraction_scheduler,
     ),
+    input_screener: InputScreenerProtocol | None = Depends(
+        get_input_screener,
+    ),
 ) -> ChatService:
     """
     Create a ChatService.
@@ -200,4 +218,5 @@ def get_chat_service(
         compliance_log_service=compliance_log_service,
         user_memory_service=user_memory_service,
         memory_extraction_scheduler=memory_extraction_scheduler,
+        input_screener=input_screener,
     )

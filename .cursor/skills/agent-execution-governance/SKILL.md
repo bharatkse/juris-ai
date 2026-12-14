@@ -28,6 +28,6 @@ There is no named circuit breaker. Use `LoopBreaker` + `BudgetGuard` (`max_repea
 
 ## Prompt-injection boundary
 
-Untrusted retrieval/web/upload text: `escape_delimiter()` (`core/utils/prompt_safety.py`), `SecuritySanitizer` on tool output. Evidence belongs in `build_context()` (`<retrieved_context>`), not spliced into the system prompt. Known gap **S6**: retrieved chunks are still `SYSTEM` role; do not add more untrusted SYSTEM text. Parameter validation errors echo **field names only**, not values.
+Untrusted retrieval/web/upload text: `escape_delimiter()` (`core/utils/prompt_safety.py`), `SecuritySanitizer` on tool output. Evidence belongs in `build_context()` (`<retrieved_context>`), not spliced into the system prompt. SYSTEM holds only text we wrote; evidence, uploads, memories, the rolling summary and any quoted tool error or file name go in USER-role reference blocks (`render_reference_block()`), and a runtime note that quotes something passes it as `runtime_feedback(..., reference=)`. Parameter validation errors echo **field names only**, not values.
 
 New stop conditions: `AgentLifecycle.begin_*` / `record_*`, not counters inside an agent class.

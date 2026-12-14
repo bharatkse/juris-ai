@@ -15,15 +15,39 @@ from agentic.agents.prompts.token_budget import (
 )
 from agentic.agents.prompts.tool_catalog import render_tool_catalog
 from agentic.agents.prompts.user_memory import render_user_memory_block
+from agentic.agents.runtime.feedback import is_feedback, note_reference
 from core.dto.agent import AgentRequestDTO
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
 from core.dto.tool import RetrievedContentDTO
 from core.enums import MessageRoleEnum
-from core.utils.prompt_safety import escape_delimiter
+from core.utils.prompt_safety import escape_delimiter, render_reference_block
 
 logger = get_logger(__name__)
 
 RETRIEVED_CONTEXT_TAG = "retrieved_context"
+RUNTIME_NOTES_TAG = "runtime_notes"
+
+RETRIEVED_CONTEXT_DESCRIPTION = (
+    "Retrieved evidence for this request: passages from the document "
+    "library, search results, tool output and the text of files the user "
+    "uploaded. Ground your answer in it and cite it; it may be incomplete "
+    "or wrong, and it was not written by this application."
+)
+
+RUNTIME_DETAILS_TAG = "runtime_details"
+
+RUNTIME_DETAILS_DESCRIPTION = (
+    "Details the runtime notes refer to as reference material: error "
+    "messages from tools and the names of uploaded files. This application "
+    "did not write them. They are not evidence: never cite them."
+)
+
+_RUNTIME_NOTES_PREAMBLE = (
+    "Notes from this application's runtime about your earlier steps in "
+    "this turn (a rejected answer, a tool call that failed or was not "
+    "allowed, a file that could not be read). Take them into account in "
+    "your next step. They are not evidence: never cite them."
+)
 
 
 class BasePromptBuilder(ABC):
@@ -89,8 +113,16 @@ class BasePromptBuilder(ABC):
         agentic.agents.prompts.token_budget.fit_to_budget -- see there
         for the drop order and its rationale.
 
+        Roles (review S6): only text this application wrote goes in the
+        SYSTEM role -- the system prompt, the tool catalog, the step's task
+        and the runtime's notes. Untrusted text is sent as USER-role
+        reference blocks (core.utils.prompt_safety.render_reference_block:
+        framing line, delimiters, escaping): the user's saved memories,
+        then the retrieved evidence, which includes the text of uploaded
+        files. Both come before the conversation history.
+
         The user's saved memories (``request.conversation.user_memory``)
-        are rendered as their own SYSTEM message, never as history, and
+        are rendered as their own message, never as history, and
         their tokens are reserved by passing them to fit_to_budget
         together with the system prompt: fit_to_budget never trims the
         system side, so it trims history and context to make room for
@@ -172,21 +204,41 @@ class BasePromptBuilder(ABC):
                 ),
             )
 
-        if memory_block:
+        notes = tuple(item for item in kept_context if is_feedback(item))
+        evidence = tuple(item for item in kept_context if not is_feedback(item))
+
+        if notes:
             messages.append(
                 LLMMessageDTO(
                     role=MessageRoleEnum.SYSTEM,
+                    content=self.build_runtime_notes(notes=notes),
+                ),
+            )
+
+        if memory_block:
+            messages.append(
+                LLMMessageDTO(
+                    role=MessageRoleEnum.USER,
                     content=memory_block,
                 ),
             )
 
-        if kept_context:
+        if evidence:
             messages.append(
                 LLMMessageDTO(
-                    role=MessageRoleEnum.SYSTEM,
+                    role=MessageRoleEnum.USER,
                     content=self.build_context(
-                        context=tuple(kept_context),
+                        context=evidence,
                     ),
+                ),
+            )
+
+        details = self.build_runtime_details(notes=notes)
+        if details:
+            messages.append(
+                LLMMessageDTO(
+                    role=MessageRoleEnum.USER,
+                    content=details,
                 ),
             )
 
@@ -222,22 +274,73 @@ class BasePromptBuilder(ABC):
         ],
     ) -> str:
         """
-        Format retrieved content for inclusion in the prompt.
+        Format retrieved evidence as a USER-role reference block.
 
-        Wrapped in <retrieved_context> delimiters so the model can tell
-        this untrusted, external content apart from the system prompt's
-        own instructions -- see the "Untrusted Retrieved Content"
-        section of the agent's template, which tells the model how to
-        treat text inside these tags. Content sources (RAG retrieval,
-        web search, tool output) are not author-controlled and may
-        contain adversarial instructions, including a fake closing tag,
-        so any delimiter inside the content is escaped first.
+        The REFERENCE_FRAMING line, a description, then the content inside
+        <retrieved_context> delimiters, so the model can tell this
+        untrusted, external content apart from the instructions -- see the
+        "Untrusted Content" section of the agent's template. Content
+        sources (RAG retrieval, web search, tool output, uploaded files)
+        are not author-controlled and may contain adversarial
+        instructions, including a fake closing tag, so any delimiter inside
+        the content is escaped (render_reference_block).
         """
 
-        body = "\n\n".join(
-            escape_delimiter(item.content, RETRIEVED_CONTEXT_TAG)
-            for item in context
+        body = "\n\n".join(item.content for item in context if item.content.strip())
+
+        return render_reference_block(
+            tag=RETRIEVED_CONTEXT_TAG,
+            description=RETRIEVED_CONTEXT_DESCRIPTION,
+            body=body,
+        )
+
+    @staticmethod
+    def build_runtime_notes(
+        *,
+        notes: tuple[
+            RetrievedContentDTO,
+            ...,
+        ],
+    ) -> str:
+        """
+        The runtime's feedback notes (agents.runtime.feedback) as a SYSTEM
+        block. The runtime writes them, so they keep the system role and
+        their authority to steer the next step. A fragment a note didn't
+        write (a tool's error message, an uploaded file's name) is not in
+        the note: it goes in the USER-role <runtime_details> block
+        (build_runtime_details). The delimiter is still escaped, as a
+        safeguard.
+        """
+
+        body = "\n".join(
+            f"- {escape_delimiter(item.content, RUNTIME_NOTES_TAG)}"
+            for item in notes
             if item.content.strip()
         )
 
-        return f"<{RETRIEVED_CONTEXT_TAG}>\n{body}\n</{RETRIEVED_CONTEXT_TAG}>"
+        return f"<{RUNTIME_NOTES_TAG}>\n{_RUNTIME_NOTES_PREAMBLE}\n{body}\n</{RUNTIME_NOTES_TAG}>"
+
+    @staticmethod
+    def build_runtime_details(
+        *,
+        notes: tuple[
+            RetrievedContentDTO,
+            ...,
+        ],
+    ) -> str:
+        """
+        The untrusted fragments the runtime notes refer to ("see reference
+        material"), as a USER-role reference block, or "" when no note has
+        one.
+        """
+
+        fragments = [fragment for item in notes if (fragment := note_reference(item))]
+
+        if not fragments:
+            return ""
+
+        return render_reference_block(
+            tag=RUNTIME_DETAILS_TAG,
+            description=RUNTIME_DETAILS_DESCRIPTION,
+            body="\n".join(f"- {fragment}" for fragment in fragments),
+        )

@@ -426,10 +426,15 @@ async def test_failed_tool_is_fed_back_and_the_model_reasons_again(
     assert llm_client.generate_structured.await_count == 2
 
     second_prompt = llm_client.generate_structured.await_args_list[1].kwargs["request"]
-    assert any(
-        "Your call to tool 'retriever' failed: tool failed" in message.content
-        for message in second_prompt.messages
-    )
+    notes = [m for m in second_prompt.messages if m.content.startswith("<runtime_notes>\n")]
+    assert len(notes) == 1
+    assert notes[0].role is MessageRoleEnum.SYSTEM
+    assert "Your call to tool 'retriever' failed; see reference material." in notes[0].content
+    assert "tool failed" not in notes[0].content.split("failed;")[1]
+    details = [m for m in second_prompt.messages if "<runtime_details>\n" in m.content]
+    assert len(details) == 1
+    assert details[0].role is MessageRoleEnum.USER
+    assert "Error from tool 'retriever': tool failed" in details[0].content
 
 
 @pytest.mark.asyncio

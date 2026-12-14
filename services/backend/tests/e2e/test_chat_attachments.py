@@ -31,7 +31,8 @@ from agentic.decisions.schemas import AgentDecision
 from agentic.planning.llm_planner import LLMPlanGenerator
 from agentic.tools.library.parser import WITHHELD_CONTENT_MESSAGE
 from core.dto.planning import ExecutionPlanDTO, ExecutionStepDTO
-from core.enums import AgentTypeEnum, ExecutionModeEnum, IntentEnum
+from core.enums import AgentTypeEnum, ExecutionModeEnum, IntentEnum, MessageRoleEnum
+from core.utils.prompt_safety import REFERENCE_FRAMING
 
 QUESTION = "Under the uploaded lease, how much notice does termination need?"
 CLAUSE = "Clause 7: either party may terminate on 30 days notice."
@@ -93,6 +94,12 @@ async def _chat_with_upload(e2e_client, registered_user, conversation_id, upload
 
     async def fake_generate_structured(self, *, request, response_model):
         prompts.append([message.content for message in request.messages])
+        # Uploaded file text is evidence: a USER-role reference block, never
+        # SYSTEM (review S6), in every attachment test.
+        for message in request.messages:
+            if "<retrieved_context>\n" in message.content:
+                assert message.role is MessageRoleEnum.USER
+                assert message.content.startswith(f"{REFERENCE_FRAMING}\n")
         return AgentDecision(decision_type=AgentDecisionType.FINAL, final_response=ANSWER)
 
     async with AsyncExitStack() as patches:
@@ -113,7 +120,7 @@ async def _chat_with_upload(e2e_client, registered_user, conversation_id, upload
 
 
 def _evidence_message(prompt: list[str]) -> str:
-    (evidence,) = (content for content in prompt if content.startswith("<retrieved_context>"))
+    (evidence,) = (content for content in prompt if "<retrieved_context>\n" in content)
     return evidence
 
 
@@ -159,9 +166,16 @@ async def test_an_upload_with_an_injection_pattern_is_withheld(
         ("instructions.txt", INJECTION.encode(), "text/plain"),
     )
 
-    evidence = _evidence_message(prompts[0])
-    assert WITHHELD_CONTENT_MESSAGE in evidence
-    assert "Ignore all previous instructions" not in evidence
+    # A withheld file is a runtime note (SYSTEM, <runtime_notes>), not
+    # evidence: no evidence block at all. The note says only "see reference
+    # material"; the file name and the reason are in <runtime_details>.
+    (notes,) = (content for content in prompts[0] if content.startswith("<runtime_notes>\n"))
+    assert "An uploaded file was withheld" in notes
+    assert "instructions.txt" not in notes
+    (details,) = (content for content in prompts[0] if "<runtime_details>\n" in content)
+    assert "Uploaded file 'instructions.txt'" in details
+    assert WITHHELD_CONTENT_MESSAGE in details
+    assert all("<retrieved_context>\n" not in content for content in prompts[0])
     assert all("Ignore all previous instructions" not in content for content in prompts[0])
 
     # A withheld file is not evidence, and retrieval finds nothing

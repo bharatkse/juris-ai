@@ -100,13 +100,14 @@ class PlanningPromptBuilder(
                     if capabilities_block
                     else ()
                 ),
-                # Its own message, after the system prompt and before the
-                # history -- never a history message, which would let it
-                # be treated as something the user just said.
+                # Its own USER-role reference block (review S6: SYSTEM
+                # holds only text we wrote), after the system prompt and
+                # before the history -- never a history message, which
+                # would let it be treated as something the user just said.
                 *(
                     (
                         LLMMessageDTO(
-                            role=MessageRoleEnum.SYSTEM,
+                            role=MessageRoleEnum.USER,
                             content=memory_block,
                         ),
                     )
