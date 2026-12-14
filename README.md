@@ -99,7 +99,7 @@ failover). Details, precedence, the behaviour matrix and the runbook:
 
 | Setting | Env bootstrap | Default | Effect |
 | ------- | ------------- | ------- | ------ |
-| `rag.enabled` | `RAG_ENABLED` | `true` | `false`: no retrieval, reranker or embedding model; answers are labeled general information |
+| `rag.enabled` | `RAG_ENABLED` | `true` | `false`: no retrieval, reranker or embedding model; answers are general information (`answer_basis` `general_knowledge`; the web shows a label) |
 | `routing.provider` | `ROUTING_LLM_PROVIDER` | `default` | `local`: planning on the local Ollama model only; `503 PLANNING_LOCAL_MODEL_UNAVAILABLE` if it fails |
 | `routing.local_fallback_to_remote` | `LOCAL_ROUTING_FALLBACK_TO_REMOTE` | `false` | `true`: local routing may fall back to the remote planner |
 | `llm.local.*`, `planner.timeout_s`, `rag.*` | see the doc | | applied on the next request |

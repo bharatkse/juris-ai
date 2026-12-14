@@ -191,7 +191,7 @@ class BaseAgent:
             ),
         )
 
-    async def draft_general_knowledge(self, *, question: str, label: str) -> str:
+    async def draft_general_knowledge(self, *, question: str) -> str:
         """
         One plain answer when the indexed library has nothing to cite.
 
@@ -208,8 +208,7 @@ class BaseAgent:
                         "You are a legal information assistant. The user's question "
                         "is not covered by the indexed document library, so answer "
                         "briefly (at most about 200 words) from well-established "
-                        "general knowledge. Begin with this sentence exactly: "
-                        f"{label} Do not cite sources, documents, page numbers, "
+                        "general knowledge. Do not cite sources, documents, page numbers, "
                         "or bracketed references, and do not quote any document "
                         "verbatim. If you are not confident of the answer, say so."
                     ),

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from agentic.evaluation.judging.faithfulness_backend import FaithfulnessBackend
+from core.enums import AnswerBasisEnum
 from core.exceptions.rag import SimilarityUnavailableError
 from core.judge_availability import judge_availability_probe
 from core.usage import fallback_answered
@@ -306,14 +307,15 @@ class AnswerEvaluationSummary:
     # no budget was left to improve it (the scores are the rejected
     # answer's); True for an accepted answer.
     verified: bool = True
-    # "library": judged against retrieved evidence. "general_knowledge":
-    # the library had nothing on the question, and the answer was
-    # accepted from the model's general knowledge with an explicit label,
-    # after a relevance and invented-citation check (continuation's
-    # answer_without_library); with RAG_ENABLED=false the relevance check
-    # is skipped by design. "tool_evidence" (RAG_ENABLED=false only): built
-    # from tool or upload results, accepted without evidence scoring.
-    answer_basis: str = "library"
+    # LIBRARY: judged against retrieved evidence. GENERAL_KNOWLEDGE: the
+    # library had nothing on the question, and the answer was accepted
+    # from the model's general knowledge after a relevance and
+    # invented-citation check (continuation's answer_without_library);
+    # with RAG_ENABLED=false the relevance check is skipped by design.
+    # The answer text carries no label: clients show one from this field.
+    # TOOL_EVIDENCE (RAG_ENABLED=false only): built from tool or upload
+    # results, accepted without evidence scoring.
+    answer_basis: AnswerBasisEnum = AnswerBasisEnum.LIBRARY
 
 
 class AnswerEvaluator:

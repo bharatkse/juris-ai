@@ -30,6 +30,7 @@ from agentic.evaluation.answer import AnswerQualityPolicy
 from agentic.policy.guard import AgentPolicyGuard
 from agentic.policy.tool_permission import ToolPermissionGuard
 from agentic.tools.result import ToolEvidence, ToolResult
+from core.enums import AnswerBasisEnum
 from tests.unit.agentic.agents.runtime.test_no_evidence_and_lifecycle import (  # noqa: F401
     AGENT_ID,
     GK_BODY,
@@ -104,12 +105,12 @@ async def test_without_a_library_a_general_knowledge_answer_is_accepted_without_
     result = await continuation.execute(handle=handle, initial_result=await handle.reason())
 
     assert handle.lifecycle.state.status is AgentExecutionStatus.COMPLETED
+    # No label in the text; answer_basis marks it (clients show the label).
     answer = handle.lifecycle.state.partial_response
-    assert answer.startswith(LIBRARY_DISABLED_LABEL)
-    assert answer.count("general information") == 1
-    assert GK_BODY in answer
+    assert answer == GK_BODY
+    assert LIBRARY_DISABLED_LABEL not in answer
     summary = result.evaluation_summary
-    assert summary.answer_basis == "general_knowledge"
+    assert summary.answer_basis is AnswerBasisEnum.GENERAL_KNOWLEDGE
     assert summary.verified is True
     assert summary.relevance is None
     continuation._answer_evaluator.evaluate.assert_not_awaited()
@@ -165,7 +166,7 @@ async def test_an_unscored_answer_with_evidence(
     if accepted:
         assert gated is None
         assert summary.verified is True
-        assert summary.answer_basis == "tool_evidence"
+        assert summary.answer_basis is AnswerBasisEnum.TOOL_EVIDENCE
         assert summary.relevance is None
         continuation._answer_evaluator.evaluate.assert_not_awaited()
     else:

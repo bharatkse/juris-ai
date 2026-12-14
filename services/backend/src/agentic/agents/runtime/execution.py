@@ -491,7 +491,6 @@ class AgentExecutionHandle:
         self,
         *,
         question: str,
-        label: str,
     ) -> str | None:
         """
         One general-knowledge draft, under the same budgets as reason().
@@ -517,10 +516,7 @@ class AgentExecutionHandle:
         self._reasoning_calls += 1
         try:
             with deadline_within(max(turn_remaining, 0.0)):
-                return await self._agent.draft_general_knowledge(
-                    question=question,
-                    label=label,
-                )
+                return await self._agent.draft_general_knowledge(question=question)
         except asyncio.CancelledError:
             self._lifecycle.cancel()
             raise

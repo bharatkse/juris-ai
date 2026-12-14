@@ -120,12 +120,14 @@ async def test_chat_article_21_off_corpus_answers_as_labeled_general_knowledge(
     really has) and the coverage judge says it doesn't address the
     question. The agent reasons once (with a "library has nothing" note,
     not evidence) and answers; the gate labels it as general knowledge
-    instead of running a corrective retrieval. Faked: planner, coverage
+    instead of running a corrective retrieval: answer_basis
+    general_knowledge, and no label sentence in the content (clients show
+    one). Faked: planner, coverage
     verdict, the agent's decision; real: retrieval tool, lifecycle,
     relevance scoring, persistence.
     """
 
-    from agentic.agents.runtime.continuation import GENERAL_KNOWLEDGE_LABEL
+    from agentic.agents.runtime.continuation import GENERAL_KNOWLEDGE_LABEL, LIBRARY_DISABLED_LABEL
 
     hermetic_llm.coverage = False
     reason_contexts: list[tuple] = []
@@ -151,9 +153,13 @@ async def test_chat_article_21_off_corpus_answers_as_labeled_general_knowledge(
         )
 
     assert response.status_code == 200, response.text
-    content = response.json()["data"]["response"]["content"]
-    assert content.startswith(GENERAL_KNOWLEDGE_LABEL)
-    assert GENERAL_KNOWLEDGE in content
+    body = response.json()["data"]
+    content = body["response"]["content"]
+    assert content == GENERAL_KNOWLEDGE
+    for label in (GENERAL_KNOWLEDGE_LABEL, LIBRARY_DISABLED_LABEL):
+        assert label not in content
+    assert body["response"]["citations"] == []
+    assert body["assistant_message"]["answer_basis"] == "general_knowledge"
     assert GENERIC_FAILURE not in content
     assert len(reason_contexts) == 1
     # The IT Act chunk never reached the model as evidence.
@@ -172,3 +178,13 @@ async def test_chat_article_21_off_corpus_answers_as_labeled_general_knowledge(
     assert assistant.message_metadata["answer_basis"] == "general_knowledge"
     assert assistant.message_metadata["answered"] is True
     assert assistant.message_metadata["termination_reason"] == "completed"
+
+    listed = await e2e_client.get(
+        f"/api/v1/conversations/{conversation_id}/messages",
+        headers=registered_user["headers"],
+    )
+    assert listed.status_code == 200, listed.text
+    by_id = {item["id"]: item for item in listed.json()["data"]["items"]}
+    assert by_id[assistant.id]["answer_basis"] == "general_knowledge"
+    assert by_id[assistant.id]["content"] == GENERAL_KNOWLEDGE
+    assert by_id[assistant.id]["metadata"]["answer_basis"] == "general_knowledge"

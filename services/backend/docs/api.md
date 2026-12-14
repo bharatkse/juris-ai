@@ -258,7 +258,8 @@ Each item:
 | `status`          | `complete` for every user message and every finished answer. With `chat.turn_lifecycle` on, an answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved |
 | `error_code`      | Why a `failed` or `cancelled` answer has no content: the error code the request ended with (for example `PLANNING_TIMEOUT`), or `CLIENT_DISCONNECTED`. Absent otherwise |
 | `content`         | The message text |
-| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library` or `general_knowledge`) and `answered` (`false` for a turn that produced no answer), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `approval` if it asked for another one |
+| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library`, `general_knowledge` or `tool_evidence`) and `answered` (`false` for a turn that produced no answer), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `approval` if it asked for another one |
+| `answer_basis`    | For an answer: `metadata.answer_basis` as a typed field (`library`, `general_knowledge` or `tool_evidence`). `general_knowledge` means nothing in the library covered the question (or document search is off), so the answer has no citations; its `content` carries no label for it, and clients show one. Absent for a user message and for an answer that was not gated |
 | `citations`       | Citations stored with an answer (same shape as in the chat response); `[]` when none |
 | `sources`         | Sources stored with an answer (same shape as in the chat response); `[]` when none |
 | `created_at`      | When the message was saved |
@@ -451,15 +452,18 @@ removed in a later release.
 - **Questions the library doesn't cover:** each agent step retrieves
   first, then asks a judge model whether the passages address the
   question. When nothing relevant is found, the answer is given from
-  general knowledge, starting with "Not found in the indexed library;
-  this is general information, not a cited source." and citing nothing
-  (`metadata.answer_basis` is `general_knowledge`). An answer that cites
+  general knowledge and cites nothing. The text carries no label: the
+  message's `answer_basis` (and `metadata.answer_basis`, and
+  `response_metadata.answer_basis` on the stream's `complete` event) is
+  `general_knowledge`, and clients show the label. Answers saved before
+  this change start with "Not found in the indexed library; this is
+  general information, not a cited source." (clients strip it). An answer that cites
   a source anyway, or isn't relevant to the question, is replaced with
   the fixed "no sources" reply. `ALLOW_GENERAL_KNOWLEDGE=false` gives
   that reply without the general-knowledge answer. With the runtime
-  setting `rag.enabled=false` nothing is retrieved and an answer starts
+  setting `rag.enabled=false` nothing is retrieved (older answers start
   with "Document search isn't enabled in this deployment; this answer is
-  general information, not a cited source." instead; the evidence scoring
+  general information, not a cited source." instead); the evidence scoring
   is skipped by design, and the invented-citation check still applies
   (`metadata.answer_basis` is `general_knowledge`, or `tool_evidence` for
   an answer built from uploads or tool results). See
@@ -539,7 +543,8 @@ correction, the last draft is the final answer.
 `complete` is sent after the assistant message is saved. Its `content` is
 empty when the answer already reached the client (slices, or a draft plus
 any correction), else the whole text (a refusal or fallback). `metadata`:
-`status: "complete"`, `citations`, `sources`, `usage`, `response_metadata`,
+`status: "complete"`, `citations`, `sources`, `usage`, `response_metadata`
+(its `answer_basis`: `library`, `general_knowledge` or `tool_evidence`),
 `approval`, `conversation_id`, `user_message_id`, `assistant_message_id`,
 and the deprecated `user_event_id`, `assistant_event_id` (the same IDs, kept
 for older clients). What is saved is always the reviewed answer. With

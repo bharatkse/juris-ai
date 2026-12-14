@@ -9,7 +9,7 @@ from pydantic import BaseModel, ValidationError
 from adapters.persistence.sqlalchemy.models.message import Message
 from api.schemas.chat import ChatResponse, ChatStreamCompleteMetadata
 from api.schemas.message import MessageResponse
-from core.enums import MessageRoleEnum, MessageStatusEnum
+from core.enums import AnswerBasisEnum, MessageRoleEnum, MessageStatusEnum
 from core.types import MessageId
 from tests.unit.factories.message import MessageFactory
 
@@ -93,3 +93,44 @@ def test_old_names_are_marked_deprecated_in_the_schema(
         assert properties[name].get("deprecated") is True, name
     for name in current:
         assert "deprecated" not in properties[name], name
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ({"answer_basis": "general_knowledge"}, AnswerBasisEnum.GENERAL_KNOWLEDGE),
+        ({"answer_basis": "library"}, AnswerBasisEnum.LIBRARY),
+        ({"answer_basis": "tool_evidence"}, AnswerBasisEnum.TOOL_EVIDENCE),
+        ({"answer_basis": "something_new"}, None),
+        ({"answer_basis": None}, None),
+        ({}, None),
+    ],
+)
+def test_message_response_types_answer_basis_from_metadata(
+    stored: dict, expected: AnswerBasisEnum | None
+) -> None:
+    message = MessageFactory.build(
+        role=MessageRoleEnum.ASSISTANT,
+        content="Article 21 protects life and personal liberty.",
+        message_metadata={"agents": ["legal"], **stored},
+    )
+
+    response = MessageResponse.from_message(message)
+
+    assert response.answer_basis == expected
+    assert response.model_dump(mode="json")["answer_basis"] == (
+        expected.value if expected else None
+    )
+
+
+def test_answer_basis_is_an_enum_in_the_message_and_stream_schemas() -> None:
+    values = ["library", "general_knowledge", "tool_evidence"]
+    message = MessageResponse.model_json_schema(mode="serialization")
+    complete = ChatStreamCompleteMetadata.model_json_schema(mode="serialization")
+
+    assert message["$defs"]["AnswerBasisEnum"]["enum"] == values
+    assert complete["$defs"]["AnswerBasisEnum"]["enum"] == values
+    assert {"$ref": "#/$defs/AnswerBasisEnum"} in message["properties"]["answer_basis"]["anyOf"]
+    assert {"$ref": "#/$defs/AnswerBasisEnum"} in complete["$defs"]["ResponseMetadata"][
+        "properties"
+    ]["answer_basis"]["anyOf"]

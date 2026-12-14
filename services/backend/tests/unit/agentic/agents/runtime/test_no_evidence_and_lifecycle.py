@@ -53,7 +53,7 @@ from core.dto.agent import AgentContextDTO, AgentRequestDTO
 from core.dto.clients.llm import LLMResponseDTO, LLMTokenUsageDTO
 from core.dto.conversation import ConversationDTO
 from core.dto.message import MessageDTO
-from core.enums import MessageRoleEnum
+from core.enums import AnswerBasisEnum, MessageRoleEnum
 from core.exceptions.client import (
     ClientAuthenticationError,
     ClientConnectionError,
@@ -201,7 +201,36 @@ def _gk_reply(text: str) -> LLMResponseDTO:
 
 
 @pytest.mark.asyncio
-async def test_a_judged_miss_answers_from_general_knowledge_with_a_label_and_completes(
+async def test_a_label_the_model_writes_is_stripped_from_a_general_knowledge_answer(
+    execution: AgentExecution,
+    llm_client: AsyncMock,
+) -> None:
+    """The old label sentence, if the model still writes it, never reaches the answer."""
+
+    judge = EvidenceCoverageJudge(
+        judge=AsyncMock(return_value='{"covered": false, "reason": "handloom articles"}')
+    )
+    continuation = _continuation(
+        tool_results=[_search_result(HANDLOOM_CHUNK)],
+        evaluation=_evaluation(relevance=0.82),
+        judge=judge,
+    )
+    llm_client.generate_structured.return_value = AgentDecision(
+        decision_type=AgentDecisionType.FINAL,
+        final_response=f"{GENERAL_KNOWLEDGE_LABEL}\n\n{GK_BODY}",
+    )
+
+    handle = await execution.start(agent_id=AGENT_ID, request=_request())
+    await continuation.seed_evidence(handle=handle)
+    result = await continuation.execute(handle=handle, initial_result=await handle.reason())
+
+    assert handle.lifecycle.state.status is AgentExecutionStatus.COMPLETED
+    assert handle.lifecycle.state.partial_response == GK_BODY
+    assert result.evaluation_summary.answer_basis is AnswerBasisEnum.GENERAL_KNOWLEDGE
+
+
+@pytest.mark.asyncio
+async def test_a_judged_miss_answers_from_general_knowledge_marked_by_answer_basis(
     execution: AgentExecution,
     llm_client: AsyncMock,
 ) -> None:
@@ -209,7 +238,8 @@ async def test_a_judged_miss_answers_from_general_knowledge_with_a_label_and_com
     The seed found only the Handlooms Act's "articles"; the coverage judge
     says that doesn't address the question. The agent still reasons (with
     a note, not evidence), answers FINAL, and _gate_final gates it as
-    general knowledge: labeled, relevant, no corrective retrieval.
+    general knowledge: relevant, no corrective retrieval, answer_basis
+    GENERAL_KNOWLEDGE and no label in the text.
     """
 
     judge = EvidenceCoverageJudge(
@@ -237,11 +267,11 @@ async def test_a_judged_miss_answers_from_general_knowledge_with_a_label_and_com
     result = await continuation.execute(handle=handle, initial_result=initial)
 
     assert handle.lifecycle.state.status is AgentExecutionStatus.COMPLETED
+    # The text carries no label: answer_basis marks it, clients show one.
     answer = handle.lifecycle.state.partial_response
-    assert answer.startswith(GENERAL_KNOWLEDGE_LABEL)
-    assert answer.count(GENERAL_KNOWLEDGE_LABEL) == 1
-    assert GK_BODY in answer
-    assert result.evaluation_summary.answer_basis == "general_knowledge"
+    assert answer == GK_BODY
+    assert "general information" not in answer
+    assert result.evaluation_summary.answer_basis is AnswerBasisEnum.GENERAL_KNOWLEDGE
     assert result.evaluation_summary.groundedness is None
     # One reasoning call, no corrective retrieval (only the seed searched).
     assert llm_client.generate_structured.await_count == 1
@@ -477,7 +507,8 @@ async def test_two_empty_searches_stop_the_loop_and_answer(
     )
 
     assert llm_client.generate_structured.await_count == 2
-    assert result.result.decision.final_response.startswith(GENERAL_KNOWLEDGE_LABEL)
+    assert result.result.decision.final_response == GK_BODY
+    assert result.evaluation_summary.answer_basis is AnswerBasisEnum.GENERAL_KNOWLEDGE
     assert handle.lifecycle.state.status is AgentExecutionStatus.COMPLETED
     assert len(result.tool_results) == 2
 
