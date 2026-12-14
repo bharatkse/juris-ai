@@ -87,7 +87,7 @@ provider selection in the LLM layer, so `answer.provider` was not added;
 | `retriever` tool | offered to the planner and agents | not registered for the turn: neither the planner nor any agent prompt sees it |
 | Seed retrieval, coverage judge | run before the first reasoning call | skipped |
 | Answer checks | embedding relevance, groundedness judge, corrective retrieval, invented-citation check | invented-citation check only; evidence scoring is skipped by design |
-| Answer label (no library evidence) | "Not found in the indexed library; this is general information, not a cited source." | "Document search isn't enabled in this deployment; this answer is general information, not a cited source." |
+| Answer label (no library evidence) | none in the text: `answer_basis` `general_knowledge`; clients show the label | same |
 | Stored `answer_basis` | `library` or `general_knowledge` | `general_knowledge`, or `tool_evidence` for an answer built from tool or upload results |
 | Citations panel (web) | shown | hidden |
 | Uploaded files | parsed and used as evidence | parsed and used as evidence (parsing is not RAG) |
@@ -99,16 +99,18 @@ provider selection in the LLM layer, so `answer.provider` was not added;
 | Local model down or too slow | plan made by the failover provider | 503 `PLANNING_LOCAL_MODEL_UNAVAILABLE` with `Retry-After`, logged with the base URL and model; no Groq call unless `routing.local_fallback_to_remote` |
 | Planner prompt | as is | history fitted to the local model's token budget |
 
-The label text lives in one constant each
+Answers carry no label text; clients label them from `answer_basis`
+(typed on the message and on the stream's `complete` event). Answers
+saved earlier start with one of the old sentences
 (`agentic/agents/runtime/continuation.py`: `GENERAL_KNOWLEDGE_LABEL`,
-`LIBRARY_DISABLED_LABEL`); clients that localize should key on
-`answer_basis`, not the text.
+`LIBRARY_DISABLED_LABEL`, kept so a sentence the model writes itself is
+stripped); the web client strips them and shows its label.
 
 ### Features that depend on RAG, and their typed responses
 
 | Feature | With RAG off |
 |---|---|
-| Library-backed chat answers | labeled general-knowledge answer (200), no citations |
+| Library-backed chat answers | general-knowledge answer (200, `answer_basis` `general_knowledge`), no citations |
 | Turning saved memory on (`PUT /memory/settings`) | 409 `RAG_DISABLED` "Saved memory needs document search, which isn't enabled in this deployment." |
 | Memory lookup during a chat turn, extraction after it | skipped silently (memory needs embeddings) |
 | Anything else that asks for embeddings | 409 `RAG_DISABLED` |

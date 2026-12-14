@@ -35,12 +35,12 @@ test.describe("profile stays pinned to the bottom of the sidebar", () => {
       expect(collapsed.gap, "collapsed").toBeLessThanOrEqual(PINNED_PX);
       expect(Math.abs(collapsed.y - expanded.y), "same height after toggle").toBeLessThanOrEqual(1);
 
-      const target = route.path.startsWith("/projects") ? "Library" : "Projects";
+      const target = route.path.startsWith("/matters") ? "Library" : "Matters";
       await page
         .getByRole("complementary", { name: "Workspace navigation" })
         .getByRole("link", { name: target, exact: true })
         .click();
-      await page.waitForURL(target === "Library" ? /\/library$/u : /\/projects$/u);
+      await page.waitForURL(target === "Library" ? /\/library$/u : /\/matters$/u);
       await settle(page);
       const afterRoute = await profileGap(page);
       expect(afterRoute.gap, "collapsed, after a route change").toBeLessThanOrEqual(PINNED_PX);

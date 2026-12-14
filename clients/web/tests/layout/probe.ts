@@ -33,7 +33,13 @@ export function measureLayout(allowed: {
 
   const offScaleFonts = new Set<string>();
   for (const element of document.body.querySelectorAll("*")) {
-    if (element.closest("svg, script, style, noscript, option")) continue;
+    // The brand wordmark is artwork with its own sizes (components/brand/logo.tsx).
+    if (
+      element.closest(
+        "svg, script, style, noscript, option, [data-brand-wordmark]",
+      )
+    )
+      continue;
     const ownText = [...element.childNodes].some(
       (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
     );

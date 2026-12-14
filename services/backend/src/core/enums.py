@@ -68,6 +68,23 @@ class MessageStatusEnum(StrEnum):
     CANCELLED = "cancelled"
 
 
+class AnswerBasisEnum(StrEnum):
+    """
+    What an accepted assistant answer rests on (``answer_basis`` in its
+    metadata). The answer text carries no label for it; clients show one.
+
+    LIBRARY: judged against passages retrieved from the indexed library.
+    GENERAL_KNOWLEDGE: the library had nothing on the question (or
+    document search is off), so the answer comes from general knowledge
+    and cites nothing. TOOL_EVIDENCE: built from tool or upload results
+    with document search off, accepted without evidence scoring.
+    """
+
+    LIBRARY = "library"
+    GENERAL_KNOWLEDGE = "general_knowledge"
+    TOOL_EVIDENCE = "tool_evidence"
+
+
 class SortOrderEnum(StrEnum):
     ASC = "asc"
     DESC = "desc"

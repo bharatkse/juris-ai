@@ -6,6 +6,8 @@ Not implemented on FastAPI. Client default: `NEXT_PUBLIC_FEATURE_PINS_BACKEND=lo
 { "type": "conversation" | "project", "id": "string" }
 ```
 
+The UI calls projects "matters"; the web client maps `"matter"` to `"project"` on the wire (`features/pins/adapters/http.ts`) until the backend settles the name.
+
 | Method | Path | Request | Response |
 |---|---|---|---|
 | GET | `/pins` | — | `PinItem[]` (user order) |

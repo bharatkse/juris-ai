@@ -8,6 +8,7 @@ import { ArrowLeft, MessageSquareOff, RefreshCw } from "lucide-react";
 import { Composer } from "@/features/chat/components/composer";
 import { MessageList } from "@/features/chat/components/message-list";
 import { ChatErrorBanner } from "@/features/chat/components/quota-banner";
+import { chatErrorMessage, logChatError } from "@/features/chat/error-copy";
 import { SidePanel } from "@/components/layout/side-panel";
 import { CitationDrawer } from "@/features/citations/components/citation-drawer";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -152,6 +153,9 @@ export function ConversationView({
   const send = useSendMessage(conversationId);
   const approvalDecision = useApprovalDecision(conversationId);
   const approvalResume = useApprovalResume(conversationId);
+  useEffect(() => {
+    if (approvalDecision.error) logChatError("approval decision failed", approvalDecision.error);
+  }, [approvalDecision.error]);
   const [userFiles, setUserFiles] = useState<Record<string, File[]>>({});
   const [recentMessages, setRecentMessages] = useState<Message[]>([]);
   const [citationPanel, setCitationPanel] = useState<CitationPanelState | null>(
@@ -219,8 +223,8 @@ export function ConversationView({
               : [409, 410, 422].includes(approvalDecision.error.httpStatus)
                 ? "This approval can no longer be processed. Refresh the conversation."
                 : approvalDecision.error.requestId
-                  ? `${approvalDecision.error.message} Request ID ${approvalDecision.error.requestId}.`
-                  : approvalDecision.error.message,
+                  ? `${chatErrorMessage(approvalDecision.error.code)} Request ID ${approvalDecision.error.requestId}.`
+                  : chatErrorMessage(approvalDecision.error.code),
         }
       : approvalDecision.error && approvalDecision.variables
         ? {

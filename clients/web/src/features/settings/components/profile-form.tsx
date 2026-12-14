@@ -16,6 +16,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import {
   profileFormValues,
@@ -98,9 +99,7 @@ export function ProfileForm({
             strokeWidth={ICON_STROKE}
             aria-hidden="true"
           />
-          <span className="text-label font-semibold uppercase">
-            Profile
-          </span>
+          <span className="text-label font-semibold uppercase">Profile</span>
         </div>
         <CardTitle>Personal details</CardTitle>
         <CardDescription>
@@ -175,17 +174,17 @@ export function ProfileForm({
             </div>
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="settings-gender">Gender</Label>
-              <select
+              <Select
                 id="settings-gender"
                 disabled={disabled}
-                className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full"
                 {...register("gender")}
               >
                 <option value="">Not provided</option>
                 <option value="male">Male</option>
                 <option value="female">Female</option>
                 <option value="other">Other</option>
-              </select>
+              </Select>
               <FieldError message={errors.gender?.message} />
             </div>
           </div>

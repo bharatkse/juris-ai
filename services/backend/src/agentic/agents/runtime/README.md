@@ -106,7 +106,8 @@ coverage judge says the passages don't address the question (the
 passages are then not recorded as evidence; `LIBRARY_MISS_NOTE` is added
 as a runtime note). The agent still reasons; on a miss `_gate_final`
 gates its FINAL as general knowledge (`_gate_general_knowledge_final()`:
-`GENERAL_KNOWLEDGE_LABEL` prefixed, no citation marks, relevance at
+`answer_basis` `GENERAL_KNOWLEDGE`, no label in the text (any the model
+wrote is stripped), no citation marks, relevance at
 least `min_relevance`) or replaces it with `NO_SOURCES_ANSWER_MESSAGE`
 (NO_EVIDENCE), without a corrective retrieval. After
 `NO_EVIDENCE_TOOL_STEPS` consecutive empty searches the loop calls

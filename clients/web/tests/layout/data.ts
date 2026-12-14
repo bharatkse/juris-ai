@@ -1,4 +1,4 @@
-/** Fixed fixtures for the layout suite: one user, five chats, one project, one document. */
+/** Fixed fixtures for the layout suite: one user, five chats, one matter, one document. */
 
 import type { MessageResponse } from "../../src/types/api";
 
@@ -126,10 +126,10 @@ const seededAt = "2026-09-15T09:00:00Z";
 
 /** Device-local stores (`juris:{uid}:{feature}`), version-1 envelopes. */
 export const localStores = {
-  projects: [
+  matters: [
     {
       id: "p1",
-      name: "Service law matters with a deliberately long project name for truncation",
+      name: "Service law matters with a deliberately long matter name for truncation",
       description: "Disciplinary inquiries",
       instructions: "",
       conversation_ids: ["t1"],

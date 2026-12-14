@@ -7,6 +7,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { MessageList } from "@/features/chat/components/message-list";
+import { LEGACY_NOT_FOUND_LABEL } from "@/features/chat/answer-basis";
+import { capabilitiesKeys } from "@/features/capabilities/queries";
 import type { ChatStreamProgress } from "@/features/chat/stream";
 import type { Message } from "@/types/api";
 
@@ -192,5 +194,105 @@ describe("MessageList failed and cancelled turns", () => {
       }),
     );
     expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
+  });
+});
+
+describe("MessageList general-information badge", () => {
+  const BODY = "Article 21 protects life and personal liberty.";
+
+  function answer(extra: Partial<Message> = {}): Message {
+    return {
+      id: "a1",
+      conversation_id: "c",
+      parent_message_id: null,
+      role: "assistant",
+      status: "complete",
+      content: BODY,
+      metadata: {},
+      created_at: "2026-09-15T10:00:00Z",
+      ...extra,
+    };
+  }
+
+  function list(messages: Message[], rag?: "enabled" | "disabled") {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, enabled: false } },
+    });
+    if (rag) client.setQueryData(capabilitiesKeys.all, { rag });
+    return (
+      <QueryClientProvider client={client}>
+        <MessageList
+          messages={messages}
+          answerDetails={{}}
+          approvalStates={{}}
+          userFiles={{}}
+          onOpenCitations={vi.fn()}
+          onApprovalDecision={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+  }
+
+  it("shows the badge above a general_knowledge answer with a keyboard-reachable tip", async () => {
+    render(list([answer({ answer_basis: "general_knowledge" })]));
+
+    const article = screen.getByRole("article", { name: "Juris AI response" });
+    const badge = screen.getByText("General information");
+    expect(article.firstElementChild).toContainElement(badge);
+    const tip = screen.getByRole("button", { name: "About general information" });
+    expect(tip).toHaveAccessibleDescription(
+      "No matching passage was found in the library. This answer draws on general legal knowledge and has no citations. Verify it before relying on it.",
+    );
+    // The scrollable message log is the first tab stop, the tip the next.
+    const user = userEvent.setup();
+    await user.tab();
+    await user.tab();
+    expect(tip).toHaveFocus();
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "No matching passage was found in the library.",
+      { normalizeWhitespace: true },
+    );
+  });
+
+  it("uses the document-search-off tip when RAG is off", () => {
+    render(list([answer({ answer_basis: "general_knowledge" })], "disabled"));
+    expect(
+      screen.getByRole("button", { name: "About general information" }),
+    ).toHaveAccessibleDescription(
+      "Document search isn't enabled, so this answer draws on general legal knowledge and has no citations. Verify it before relying on it.",
+    );
+  });
+
+  it("shows no badge on a library answer", () => {
+    render(list([answer({ answer_basis: "library" })], "enabled"));
+    expect(screen.queryByText("General information")).not.toBeInTheDocument();
+  });
+
+  it("strips the legacy sentence from a stored answer and badges it", () => {
+    render(
+      list([answer({ content: `${LEGACY_NOT_FOUND_LABEL}\n\n${BODY}` })]),
+    );
+    expect(screen.getByText("General information")).toBeInTheDocument();
+    expect(screen.getByText(BODY)).toBeInTheDocument();
+    expect(
+      screen.queryByText(LEGACY_NOT_FOUND_LABEL, { exact: false }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("copies the answer without the badge or the legacy sentence", async () => {
+    const user = userEvent.setup();
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue(undefined);
+    render(
+      list([
+        answer({
+          content: `${LEGACY_NOT_FOUND_LABEL}\n\n${BODY}`,
+          answer_basis: "general_knowledge",
+        }),
+      ]),
+    );
+    await user.click(screen.getByRole("button", { name: "Copy message" }));
+    expect(writeText).toHaveBeenCalledWith(BODY);
   });
 });

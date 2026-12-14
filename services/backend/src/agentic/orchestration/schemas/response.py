@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agentic.guardrails.schemas import GuardrailActionEnum
 from core.dto.agent_action import AgentActionRequestDTO
-from core.enums import ApprovalStatusEnum
+from core.enums import AnswerBasisEnum, ApprovalStatusEnum
 from core.types import ConversationId
 
 
@@ -117,8 +117,16 @@ class ResponseMetadata(BaseModel):
     groundedness: float | None = None
 
     relevance: float | None = None
-    # "library" or "general_knowledge"; None when no answer was gated.
-    answer_basis: str | None = None
+    answer_basis: AnswerBasisEnum | None = Field(
+        default=None,
+        description=(
+            "What the answer rests on: `library` (retrieved passages), "
+            "`general_knowledge` (nothing in the library, or document search "
+            "is off: no citations; clients label it) or `tool_evidence` "
+            "(tool or upload results with document search off). Absent when "
+            "no answer was gated (a refusal, failure or approval request)."
+        ),
+    )
     # False when the turn produced no answer: a provider failure, a
     # timeout, a budget stop, a quality-gate or no-sources replacement,
     # or the orchestrator's fallback. Persisted with the assistant message

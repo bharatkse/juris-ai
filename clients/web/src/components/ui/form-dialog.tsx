@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { Modal } from "@/components/ui/modal";
 
 /**
- * Modal dialog for small forms (rename, move, new project): the shared
+ * Modal dialog for small forms (rename, move, new matter): the shared
  * `Modal` shell with a visible title.
  */
 export function FormDialog({

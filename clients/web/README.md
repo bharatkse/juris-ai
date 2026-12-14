@@ -110,13 +110,24 @@ Screenshots only match inside that image (fonts and rendering vary by host).
 Run on the host, `npx playwright test --config tests/layout/playwright.config.ts`
 skips them and runs everything else.
 
+### README screenshots (`tests/readme/`)
+
+`make readme-screenshots` regenerates the images in the root README
+(`docs/images/readme/`): the same build, image and mocked backend as the
+layout suite (`fixtures.ts` takes a `dataset` option), with the fictional data
+in `tests/readme/data.ts` (no real people, clients or case numbers). Then
+`tests/readme/optimise.mjs` writes palette PNGs and fails on any file of
+300 KB or more. Re-run it after a UI change that the README shows.
+
 ## API integration
 
 The browser never talks to FastAPI hosts or ports. It calls same-origin `/api/auth/*` and `/api/backend/*`. `src/lib/api/client.ts` unwraps `ApiResponse`, times out, retries **GET/HEAD** on network/502/503/504, and normalizes `ApiError`. Feature modules live in `src/features/<name>/api.ts` with TanStack Query hooks.
 
 There is no `GET /auth/me`. `/api/auth/me` decodes JWT `sub` and loads `GET /users/{id}`. Messages are `GET /conversations/{id}/messages` (not `/events`).
 
-Copy lives in `src/constants/copy.ts`.
+Copy lives in `src/constants/copy.ts`. UI copy never names the implementation: `src/constants/ui-copy.test.ts` fails on "endpoint", "API" (except "API keys"), "FastAPI", "NEXT_PUBLIC_", "route", "POST /" or "GET /" in JSX text or any prose string in `src/` (`console.*` arguments excepted). Chat stream protocol errors show `COPY.answerFailed` and log the detail with `console.error`. Every other chat error (the error banner, failed turns, approval decisions) shows copy chosen by error code from `src/features/chat/error-copy.ts`, with a generic fallback for unknown codes; the server's message, which can name hosts, URLs or settings, goes only to `console.error` (`logChatError`).
+
+**General-information answers.** An answer the library didn't cover carries `answer_basis: "general_knowledge"` (on the message, and in the stream `complete` event's `response_metadata`); its text has no label. The answer shows a warning-tone `Badge` "General information" above it with an `InfoTip` (a "document search isn't enabled" variant when RAG is off). Messages stored before the change start with the old sentence ("Not found in the indexed library; …" or "Document search isn't enabled in this deployment; …"): `presentAnswer()` (`src/features/chat/answer-basis.ts`) strips it from the start and shows the badge instead. Copy takes the stripped text, never the badge.
 
 ## Navigation and icons
 
@@ -129,12 +140,14 @@ Work, settings, and profile menus are typed in `src/config/navigation.ts`. Rows 
 | `/app`, `/app/c/{id}`                                                                                                           | Chat sidebar      |
 | `/library` (`/app/documents`, `/documents` redirect)                                                                            | Chat sidebar      |
 | `/app/approvals`                                                                                                                | Chat sidebar      |
-| `/projects`, `/projects/{id}`                                                                                                   | Chat sidebar      |
+| `/matters`, `/matters/{id}`                                                                                                   | Chat sidebar      |
 | `/dashboard`                                                                                                                    | Chat sidebar      |
-| `/settings/{profile,general,appearance,memory,notifications,integrations,permissions,privacy,usage,api-keys,system,help,admin}` | Settings nav only |
+| `/settings/{profile,general,appearance,memory,privacy,usage,system,help,admin}` | Settings nav only |
 | `/settings/memory/{id}`                                                                                                         | Memory detail     |
 
 `/app/settings` and `/app/memory` redirect to `/settings/profile` and `/settings/memory`.
+
+Notifications, Integrations, Permissions and API keys are hidden until they have a backend: `HIDDEN_SETTINGS_PAGE_IDS` in `src/config/hidden-pages.ts` keeps them out of the settings nav and profile menu, and middleware answers their paths with HTTP 404 (a page's own `notFound()` comes too late: the root `loading.tsx` has already streamed a 200). The layout suite checks the 404s. Remove an id there to bring a page back. Admin stays gated by its capability. Help shows no Documentation row until there is user help to link (`HELP_DOCUMENTATION_URL` in `placeholder-pages.tsx`).
 
 ## Feature backends
 
@@ -145,14 +158,16 @@ Work, settings, and profile menus are typed in `src/config/navigation.ts`. Rows 
 | Feature                     | Default | HTTP today                     | Contract                                                                              |
 | --------------------------- | ------- | ------------------------------ | ------------------------------------------------------------------------------------- |
 | Memory                      | `http`  | all (settings, list, get, add, edit, delete, clear all) | [docs/api-requests/memory.md](docs/api-requests/memory.md) |
-| Projects                    | `local` | none                           | [docs/api-requests/projects.md](docs/api-requests/projects.md)                  |
+| Matters                     | `local` | none                           | [docs/api-requests/matters.md](docs/api-requests/matters.md)                          |
 | Pins                        | `local` | none                           | [docs/api-requests/pins.md](docs/api-requests/pins.md)                          |
 | Library                     | `local` | none                           | [docs/api-requests/documents.md](docs/api-requests/documents.md); thumbnails and file bytes: [docs/api-requests/library-thumbnails.md](docs/api-requests/library-thumbnails.md) |
 | Preferences / notifications | `local` | none                           | [docs/api-requests/preferences.md](docs/api-requests/preferences.md)            |
 | Conversation titles         | `local` | no PATCH route                 | same                                                                                  |
 | Integrations / API keys     | `local` | none                           | same                                                                                  |
 
-Local-backed screens show “Saved on this device”. Proposed OpenAPI-style shapes are in [`docs/api-requests/`](docs/api-requests/). Design-parity notes: [docs/design-parity.md](docs/design-parity.md).
+Matters were called Projects. `/projects` and `/projects/{id}` redirect (308) to `/matters`; the local store moves `juris:{userId}:projects` to `…:matters` on first read, and pins (v2) rename type `project` to `matter`. The proposed HTTP API keeps the `projects` name (`/api/backend/projects`; the pins adapter maps the type on the wire). `NEXT_PUBLIC_FEATURE_MATTERS_BACKEND` replaces `NEXT_PUBLIC_FEATURE_PROJECTS_BACKEND`, which is still read as a fallback.
+
+Matters (list, detail and the dashboard card) show an info icon: “Matters are stored in this browser for now and won't sync to other devices.” Library shows no storage note. The same info icon appears where a setting really is browser-only: General (preferences), the profile photo, and Memory when its backend is `local`. Proposed OpenAPI-style shapes are in [`docs/api-requests/`](docs/api-requests/). Design-parity notes: [docs/design-parity.md](docs/design-parity.md).
 
 A hook blocks edits to `clients/web/.env.example`; copy the `NEXT_PUBLIC_FEATURE_*` table above into `.env.local` and pass the same names as Docker **build args**.
 
@@ -235,7 +250,9 @@ TypeScript writes to `.next/cache/tsconfig.tsbuildinfo`.
 
 Modes: **light** and **dark** only (default **light**). `next-themes` sets `class` on `<html>` (`attribute="class"`, `enableSystem={false}`, `disableTransitionOnChange`, storage key `juris-theme`). A blocking script in `src/features/theme/theme-script.tsx` applies the stored value before paint. Stored `system` or unknown values migrate to the env default.
 
-The light page canvas is **pure white** (`--background: 0 0% 100%` / `#FFFFFF`). Semantic tokens live in `src/config/theme.ts` and `src/styles/theme.css`. Tailwind maps them in `tailwind.config.ts` (`darkMode: "class"`). Components use `bg-background`, `bg-hover`, `bg-sidebar` — not hex or `bg-white`. Token table: [`clients/web/docs/design/runtime-tokens.md`](docs/design/runtime-tokens.md).
+The light page canvas is **pure white** (`--background: 0 0% 100%` / `#FFFFFF`). Semantic tokens live in `src/config/theme.ts` and `src/styles/theme.css`. Tailwind maps them in `tailwind.config.ts` (`darkMode: "class"`). Components use `bg-background`, `bg-hover`, `bg-sidebar` — not hex or `bg-white`; ESLint (`.eslintrc.json`) fails on raw palette classes (`bg-white`, `text-gray-500`), arbitrary colours (`bg-[#fff]`) and hex/`rgb()` in `style`. Token table: [`clients/web/docs/design/runtime-tokens.md`](docs/design/runtime-tokens.md).
+
+Shared UI (`src/components/ui/`), one of each: `Button` (variants `primary`, `secondary`, `outline`, `ghost`, `destructive`; `ghost` shows `aria-pressed` as on; sizes `sm`, `md`, `lg`, `icon`, `icon-sm`, `icon-xs`), `FileButton` (a `Button` that opens the file picker), `Select` (native, styled like `Input`), `EmptyState` (icon, title, body, action), `InfoTip` (info icon with a tooltip) and `Badge` (rounded label, tones `muted` and `warning`; not a control). Actions are `Button`s with no colour overrides; raw `<button>`s remain only for rows (nav, menu, command palette), the switch, backdrops, citation chips and the code-block copy button, which sits on the code background in both themes.
 
 ### Change the default
 
@@ -246,8 +263,8 @@ Primary and accent are tokens only; do not edit components to rebrand.
 ## Layout
 
 - **Shell** (`src/components/layout/app-shell.tsx`): `h-dvh`, slim header, left sidebar ~260px.
-- **Sidebar** (`conversation-sidebar.tsx`): New chat, Search, Library, Projects, and Dashboard as matching `NavItem` rows. Projects opens `/projects`; Dashboard opens `/dashboard`. Pinned stays visible and collapsible. Chats and tasks preview 8 items, then Show more. Group labels are Yesterday and Previous 7 days only; today and older items have no header. Each conversation row has a message icon. Only that list scrolls; the profile block stays pinned. Row menus portal to the right of the “…” button. The sidebar collapses to an icon rail on desktop and becomes an overlay drawer below 768px. New chat navigates to `/app` and does not POST a conversation.
-- **Dashboard** (`/dashboard`): recent conversations (`GET /conversations`, newest `updated_at` first), device-local projects ("Saved on this device"), and a 7-day activity list counted from conversation `updated_at` only (a chat counts once, on its last active day; with more than one page of chats it says how many it is based on). Each section has loading, empty, and error states. No usage or token numbers until the backend has a usage endpoint. Sign-in still lands on `/app`.
+- **Sidebar** (`conversation-sidebar.tsx`): New chat, Search, Library, Matters, and Dashboard as matching `NavItem` rows. Matters opens `/matters`; Dashboard opens `/dashboard`. Pinned stays visible and collapsible. Chats and tasks preview 8 items, then Show more. The list is newest first with no date headings. Each conversation row has a message icon. Only that list scrolls; the profile block stays pinned. Row menus portal to the right of the “…” button. The logo is a row like the nav rows (mark in the icon column, links to `/app`). The sidebar collapses to an icon rail on desktop, where the mark alone is the expand button (tooltip "Juris AI"; ⌘/Ctrl+B also toggles) and becomes an overlay drawer below 768px. New chat navigates to `/app` and does not POST a conversation.
+- **Dashboard** (`/dashboard`): recent conversations (`GET /conversations`, newest `updated_at` first), device-local matters (with the storage info icon), and a 7-day activity list counted from conversation `updated_at` only (a chat counts once, on its last active day; with more than one page of chats it says how many it is based on). Each section has loading, empty, and error states. No usage or token numbers until the backend has a usage endpoint. Sign-in still lands on `/app`.
 - **Library** (`/library`): responsive document cards with a persisted grid/list toggle, search, sort, upload, and ingestion status. Thumbnails use `thumbnail_url` when the API sends one, otherwise a client-side first-page render for PDFs the browser already has, otherwise a file-type icon. Missing HTTP thumbnail and download routes are listed under Backend gaps.
 - **Chat** (`features/chat/components/`): `max-w-chat` column; assistant prose without a bubble; user bubble `max-w-[80%]`; composer rounded ~24px with circular Send / Stop.
 - **Panel** (`side-panel.tsx`): resizable right rail on desktop, full-screen sheet on mobile (citations / sources).

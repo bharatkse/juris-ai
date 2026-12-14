@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import { Button } from "@/components/ui/button";
 import { Composer } from "@/features/chat/components/composer";
 import { handOffFirstMessage } from "@/features/chat/first-message";
 import type { SendMessageInput } from "@/features/chat/queries";
@@ -64,10 +65,12 @@ export function EmptyWorkspace() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-2">
             {STARTER_PROMPTS.map((starter) => (
-              <button
+              <Button
                 type="button"
                 key={starter.id}
-                className="rounded-full border border-border bg-surface px-3 py-1.5 text-body text-foreground outline-none transition-colors duration-fast hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+                variant="outline"
+                size="sm"
+                className="rounded-full font-normal"
                 disabled={createConversation.isPending || busy}
                 onClick={() =>
                   startConversation({
@@ -78,7 +81,7 @@ export function EmptyWorkspace() {
                 }
               >
                 {starter.title}
-              </button>
+              </Button>
             ))}
           </div>
         </div>

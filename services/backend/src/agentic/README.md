@@ -38,11 +38,12 @@ the evidence-coverage judge (`evaluation/evidence_coverage.py`) says the
 passages don't address the question, the agent still reasons (a
 greeting or a tool request needs no library), with a runtime note that
 the library has nothing on it. Its FINAL is then gated as general
-knowledge in `_gate_final`: labeled, citing nothing, relevant to the
-question (`answer_basis=general_knowledge`), else the "no sources"
+knowledge in `_gate_final`: citing nothing, relevant to the question,
+and marked `answer_basis=general_knowledge` (no label in the text;
+clients show one), else the "no sources"
 answer; no corrective retrieval. Inside the loop,
 `NO_EVIDENCE_TOOL_STEPS` (default 2) consecutive empty searches stop
-searching: `answer_without_library()` drafts one labeled answer, gated
+searching: `answer_without_library()` drafts one general-knowledge answer, gated
 the same way. `AIOrchestrator` logs one `turn_timing`
 line per turn (authorize, plan, execute, validate, aggregate,
 guardrails) and sets the same numbers on the orchestration span.

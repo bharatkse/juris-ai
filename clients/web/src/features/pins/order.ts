@@ -1,5 +1,5 @@
 export interface PinItem {
-  type: "conversation" | "project";
+  type: "conversation" | "matter";
   id: string;
 }
 

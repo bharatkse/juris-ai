@@ -7,6 +7,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentic.orchestration.schemas.response import Citation, Source
+from core.enums import AnswerBasisEnum
 
 
 class AggregationMetadata(BaseModel):
@@ -37,8 +38,8 @@ class AggregationMetadata(BaseModel):
 
     relevance: float | None = None
 
-    # "library" or "general_knowledge" (AnswerEvaluationSummary).
-    answer_basis: str | None = None
+    # AnswerEvaluationSummary.answer_basis of the first response that has one.
+    answer_basis: AnswerBasisEnum | None = None
 
 
 class AggregatedResponse(BaseModel):

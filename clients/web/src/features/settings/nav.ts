@@ -1,4 +1,5 @@
 export {
+  isSettingsPageHidden,
   isSettingsPathActive,
   SETTINGS_NAV,
   visibleSettingsNav,

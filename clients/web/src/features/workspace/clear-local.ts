@@ -2,7 +2,7 @@ import { browserStorage, clearUserStores } from "@/lib/local-store";
 
 export const LOCAL_FEATURES = [
   "memory",
-  "projects",
+  "matters",
   "pins",
   "documents",
   "preferences",

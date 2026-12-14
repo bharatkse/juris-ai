@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { NavItem } from "@/components/layout/nav-item";
+import { Select } from "@/components/ui/select";
 import {
   ICON_SIZES,
   ICON_STROKE,
@@ -63,9 +64,9 @@ export function SettingsNav() {
         <label htmlFor="settings-mobile-nav" className="sr-only">
           Settings section
         </label>
-        <select
+        <Select
           id="settings-mobile-nav"
-          className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
+          className="w-full"
           value={active?.href ?? ""}
           onChange={(event) => router.push(event.target.value)}
         >
@@ -79,7 +80,7 @@ export function SettingsNav() {
               {item.label}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
     </aside>
   );

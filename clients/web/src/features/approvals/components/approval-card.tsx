@@ -258,7 +258,7 @@ export function ApprovalCard({
       <div className="mt-4 flex flex-wrap gap-2">
         <Button
           type="button"
-          variant="gold"
+          variant="primary"
           size="sm"
           loading={pending}
           onClick={() =>
@@ -271,9 +271,8 @@ export function ApprovalCard({
         </Button>
         <Button
           type="button"
-          variant="outline"
+          variant="destructive"
           size="sm"
-          className="border-danger/35 text-danger hover:bg-danger/15"
           disabled={pending}
           onClick={() =>
             void onDecision("reject", {

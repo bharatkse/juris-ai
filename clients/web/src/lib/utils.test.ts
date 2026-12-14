@@ -8,7 +8,7 @@ describe("getSafeNextPath", () => {
       "/app/c/conv_123?source=login",
     );
     expect(getSafeNextPath("/settings/memory")).toBe("/settings/memory");
-    expect(getSafeNextPath("/projects/abc")).toBe("/projects/abc");
+    expect(getSafeNextPath("/matters/abc")).toBe("/matters/abc");
     expect(getSafeNextPath("/dashboard")).toBe("/dashboard");
   });
 

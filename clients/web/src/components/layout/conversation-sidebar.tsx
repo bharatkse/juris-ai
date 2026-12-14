@@ -6,10 +6,16 @@ import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, ChevronUp, PanelLeft, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 
-import { Logo } from "@/components/brand/logo";
+import { Wordmark } from "@/components/brand/logo";
+import { LogoMark } from "@/components/brand/logo-mark";
 import { ConversationRow } from "@/components/layout/conversation-row";
-import { ProjectRow } from "@/components/layout/project-row";
-import { NavItem } from "@/components/layout/nav-item";
+import { MatterRow } from "@/components/layout/matter-row";
+import {
+  NAV_ICON_SLOT,
+  NAV_LABEL_CLASS,
+  NavItem,
+  navRowClass,
+} from "@/components/layout/nav-item";
 import { SidebarSection } from "@/components/layout/sidebar-section";
 import { ProfileMenu } from "@/components/layout/profile-menu";
 import { useRailTooltip } from "@/components/layout/rail-tooltip";
@@ -21,27 +27,33 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ICONS, ICON_SIZES, ICON_STROKE, SIDEBAR_SECTIONS, WORK_NAV } from "@/config/navigation";
+import {
+  ICONS,
+  ICON_SIZES,
+  ICON_STROKE,
+  SIDEBAR_SECTIONS,
+  WORK_NAV,
+} from "@/config/navigation";
 import {
   SIDEBAR_HISTORY_EXPANDED_FEATURE,
   SIDEBAR_HISTORY_PREVIEW_COUNT,
 } from "@/config/sidebar";
 import { defaultCapabilities } from "@/features/auth/capabilities";
+import { sortByUpdated } from "@/features/dashboard/activity";
 import {
   flattenConversations,
-  groupConversationsByRecency,
   isListedConversation,
-  takeConversationGroups,
   useArchiveConversation,
   useConversations,
 } from "@/features/conversations/queries";
 import { isPinned, movePin, type PinItem } from "@/features/pins/order";
 import { usePins, useReorderPins, useTogglePin } from "@/features/pins/queries";
 import {
-  useAttachProjectConversation,
-  useProjects,
-} from "@/features/projects/queries";
+  useAttachMatterConversation,
+  useMatters,
+} from "@/features/matters/queries";
 import {
   displayTitle,
   useConversationTitles,
@@ -111,15 +123,15 @@ export function ConversationSidebar({
   const pins = usePins();
   const togglePin = useTogglePin();
   const reorderPins = useReorderPins();
-  const projects = useProjects();
-  const attachToProject = useAttachProjectConversation();
+  const matters = useMatters();
+  const attachToMatter = useAttachMatterConversation();
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [pinMenuFor, setPinMenuFor] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Conversation | null>(null);
   const [renameTarget, setRenameTarget] = useState<Conversation | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [moveTarget, setMoveTarget] = useState<Conversation | null>(null);
-  const [moveProjectId, setMoveProjectId] = useState("");
+  const [moveMatterId, setMoveMatterId] = useState("");
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [newChatPending, setNewChatPending] = useState(false);
@@ -142,10 +154,10 @@ export function ConversationSidebar({
   const loaded = allListed.filter(
     (conversation) => !pinnedConversationIds.has(conversation.id),
   );
-  const grouped = groupConversationsByRecency(loaded);
-  const visibleGroups = historyExpanded
-    ? grouped
-    : takeConversationGroups(grouped, SIDEBAR_HISTORY_PREVIEW_COUNT);
+  const newestFirst = sortByUpdated(loaded);
+  const visibleConversations = historyExpanded
+    ? newestFirst
+    : newestFirst.slice(0, SIDEBAR_HISTORY_PREVIEW_COUNT);
   const canToggleHistory =
     loaded.length > SIDEBAR_HISTORY_PREVIEW_COUNT ||
     Boolean(conversations.hasNextPage);
@@ -287,28 +299,48 @@ export function ConversationSidebar({
         inert={mobile && !open ? true : undefined}
         {...railTooltip.handlers}
       >
-        <div
-          className={cn(
-            "flex h-12 shrink-0 items-center px-2",
-            rail && "md:justify-center",
-          )}
-        >
+        <div className="flex h-12 shrink-0 items-center gap-1 px-2">
           <Link
             href="/app"
             onClick={onClose}
             aria-label="Juris AI workspace"
             className={cn(
-              "rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              navRowClass(false, false),
+              "flex-1",
               rail && "md:hidden",
             )}
           >
-            <Logo inverse compact={false} />
+            <span className={NAV_ICON_SLOT} aria-hidden="true">
+              <LogoMark size={20} variant="compact" decorative />
+            </span>
+            <span className={NAV_LABEL_CLASS}>
+              <Wordmark size="sm" />
+            </span>
           </Link>
+          {rail ? (
+            // Collapsed rail (desktop only): the mark is the expand control.
+            <button
+              type="button"
+              onClick={onToggleCollapsed}
+              aria-label="Expand sidebar"
+              aria-expanded={false}
+              aria-controls="conversation-sidebar"
+              data-rail-tip="Juris AI"
+              className={cn(
+                navRowClass(false, true),
+                "hidden shrink-0 md:flex",
+              )}
+            >
+              <span className={NAV_ICON_SLOT} aria-hidden="true">
+                <LogoMark size={20} variant="compact" decorative />
+              </span>
+            </button>
+          ) : null}
           <Button
             type="button"
             size="icon"
             variant="ghost"
-            className="ml-auto size-10 text-sidebar-foreground hover:bg-hover md:hidden"
+            className="size-10 shrink-0 md:hidden"
             onClick={onClose}
             aria-label="Close sidebar"
           >
@@ -322,12 +354,15 @@ export function ConversationSidebar({
             type="button"
             size="icon"
             variant="ghost"
-            className="ml-auto hidden size-10 text-sidebar-foreground hover:bg-hover md:inline-flex"
+            className={cn(
+              "hidden size-10 shrink-0 md:inline-flex",
+              rail && "md:hidden",
+            )}
             onClick={onToggleCollapsed}
-            aria-label={rail ? "Expand sidebar" : "Collapse sidebar"}
-            aria-pressed={rail}
-            data-rail-tip={rail ? "Expand sidebar (⌘B)" : undefined}
-            title={rail ? undefined : "Collapse sidebar (⌘B)"}
+            aria-label="Collapse sidebar"
+            aria-expanded
+            aria-controls="conversation-sidebar"
+            title="Collapse sidebar (⌘B)"
           >
             <PanelLeft
               className={ICON_SIZES.nav}
@@ -387,9 +422,9 @@ export function ConversationSidebar({
                     pin.type === "conversation"
                       ? conversationById(pin.id)
                       : undefined;
-                  const project =
-                    pin.type === "project"
-                      ? projects.data?.find((item) => item.id === pin.id)
+                  const matter =
+                    pin.type === "matter"
+                      ? matters.data?.find((item) => item.id === pin.id)
                       : undefined;
                   const pinKey = `${pin.type}:${pin.id}`;
                   const moveActions = [
@@ -435,13 +470,13 @@ export function ConversationSidebar({
                         setDragIndex(null);
                       }}
                     >
-                      {pin.type === "project" ? (
-                        <ProjectRow
-                          project={{
+                      {pin.type === "matter" ? (
+                        <MatterRow
+                          matter={{
                             id: pin.id,
-                            name: project?.name ?? "Project",
+                            name: matter?.name ?? "Matter",
                           }}
-                          active={pathname === `/projects/${pin.id}`}
+                          active={pathname === `/matters/${pin.id}`}
                           onClick={onClose}
                           actions={moveActions}
                         />
@@ -512,85 +547,69 @@ export function ConversationSidebar({
                 </p>
               </div>
             ) : (
-              <div className="space-y-3">
-                {visibleGroups.map((bucket) => (
-                  <div
-                    key={bucket.group}
-                    className={bucket.label ? undefined : "pt-1 first:pt-0"}
-                  >
-                    {bucket.label ? (
-                      <p className="flex h-9 items-center px-2.5 text-caption font-medium text-sidebar-muted">
-                        {bucket.label}
-                      </p>
-                    ) : null}
-                    <div className="space-y-0.5">
-                      {bucket.items.map((conversation) => {
-                        const href = `/app/c/${conversation.id}`;
-                        const pinTarget: PinItem = {
-                          type: "conversation",
-                          id: conversation.id,
-                        };
-                        return (
-                          <ConversationRow
-                            key={conversation.id}
-                            href={href}
-                            title={titleOf(conversation)}
-                            active={pathname === href}
-                            onClick={onClose}
-                            menuOpen={menuFor === conversation.id}
-                            onMenuOpenChange={(next) =>
-                              setMenuFor(next ? conversation.id : null)
-                            }
-                            actions={[
-                              {
-                                icon: isPinned(pinItems, pinTarget)
-                                  ? ICONS.unpin
-                                  : ICONS.pinned,
-                                label: isPinned(pinItems, pinTarget)
-                                  ? "Unpin"
-                                  : "Pin",
-                                onClick: () => {
-                                  void togglePin.mutateAsync(pinTarget);
-                                },
-                              },
-                              {
-                                icon: ICONS.rename,
-                                label: "Rename",
-                                onClick: () => {
-                                  setRenameTarget(conversation);
-                                  setRenameValue(titleOf(conversation));
-                                },
-                              },
-                              {
-                                icon: ICONS.moveToProject,
-                                label: "Move to project",
-                                onClick: () => {
-                                  setMoveTarget(conversation);
-                                  setMoveProjectId(
-                                    projects.data?.[0]?.id ?? "",
-                                  );
-                                },
-                              },
-                              {
-                                icon: ICONS.delete,
-                                label: "Delete",
-                                danger: true,
-                                onClick: () => {
-                                  setArchiveTarget(conversation);
-                                },
-                              },
-                            ]}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
+              <div className="space-y-0.5">
+                {visibleConversations.map((conversation) => {
+                  const href = `/app/c/${conversation.id}`;
+                  const pinTarget: PinItem = {
+                    type: "conversation",
+                    id: conversation.id,
+                  };
+                  return (
+                    <ConversationRow
+                      key={conversation.id}
+                      href={href}
+                      title={titleOf(conversation)}
+                      active={pathname === href}
+                      onClick={onClose}
+                      menuOpen={menuFor === conversation.id}
+                      onMenuOpenChange={(next) =>
+                        setMenuFor(next ? conversation.id : null)
+                      }
+                      actions={[
+                        {
+                          icon: isPinned(pinItems, pinTarget)
+                            ? ICONS.unpin
+                            : ICONS.pinned,
+                          label: isPinned(pinItems, pinTarget)
+                            ? "Unpin"
+                            : "Pin",
+                          onClick: () => {
+                            void togglePin.mutateAsync(pinTarget);
+                          },
+                        },
+                        {
+                          icon: ICONS.rename,
+                          label: "Rename",
+                          onClick: () => {
+                            setRenameTarget(conversation);
+                            setRenameValue(titleOf(conversation));
+                          },
+                        },
+                        {
+                          icon: ICONS.moveToMatter,
+                          label: "Move to matter",
+                          onClick: () => {
+                            setMoveTarget(conversation);
+                            setMoveMatterId(matters.data?.[0]?.id ?? "");
+                          },
+                        },
+                        {
+                          icon: ICONS.delete,
+                          label: "Delete",
+                          danger: true,
+                          onClick: () => {
+                            setArchiveTarget(conversation);
+                          },
+                        },
+                      ]}
+                    />
+                  );
+                })}
 
                 {canToggleHistory ? (
                   <button
                     type="button"
-                    className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-body font-normal text-sidebar-muted outline-none hover:bg-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring md:h-9"
+                    className={navRowClass(false, false)}
                     onClick={() => setExpanded(!historyExpanded)}
                   >
                     {historyExpanded ? (
@@ -670,7 +689,7 @@ export function ConversationSidebar({
                 void setTitle
                   .mutateAsync({ id: renameTarget.id, title: next })
                   .then(() => {
-                    toast.success("Chat renamed on this device.");
+                    toast.success("Chat renamed.");
                     setRenameTarget(null);
                   })
                   .catch((error: unknown) =>
@@ -708,25 +727,25 @@ export function ConversationSidebar({
         onOpenChange={(next) => {
           if (!next) setMoveTarget(null);
         }}
-        title="Move to project"
+        title="Move to matter"
       >
-        {!moveTarget ? null : (projects.data ?? []).length === 0 ? (
+        {!moveTarget ? null : (matters.data ?? []).length === 0 ? (
           <p className="mt-3 text-body text-muted-foreground">
-            Create a project first.
+            Create a matter first.
           </p>
         ) : (
           <form
             className="mt-4 space-y-4"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!moveProjectId) return;
-              void attachToProject
+              if (!moveMatterId) return;
+              void attachToMatter
                 .mutateAsync({
-                  projectId: moveProjectId,
+                  matterId: moveMatterId,
                   conversationId: moveTarget.id,
                 })
                 .then(() => {
-                  toast.success("Moved to project.");
+                  toast.success("Moved to matter.");
                   setMoveTarget(null);
                 })
                 .catch((error: unknown) =>
@@ -736,18 +755,18 @@ export function ConversationSidebar({
                 );
             }}
           >
-            <select
-              className="h-10 w-full rounded-md border border-border bg-surface px-3 text-body"
-              value={moveProjectId}
-              onChange={(event) => setMoveProjectId(event.target.value)}
-              aria-label="Project"
+            <Select
+              className="w-full"
+              value={moveMatterId}
+              onChange={(event) => setMoveMatterId(event.target.value)}
+              aria-label="Matter"
             >
-              {(projects.data ?? []).map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
+              {(matters.data ?? []).map((matter) => (
+                <option key={matter.id} value={matter.id}>
+                  {matter.name}
                 </option>
               ))}
-            </select>
+            </Select>
             <div className="flex justify-end gap-2">
               <Button
                 type="button"

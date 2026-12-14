@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import { Logo } from "@/components/brand/logo";
+import { LogoMark } from "@/components/brand/logo-mark";
 import { ThemeToggle } from "@/features/theme/theme-toggle";
 import { LegalDisclaimer } from "@/components/legal-disclaimer";
 import { buttonVariants } from "@/components/ui/button";
@@ -41,7 +42,7 @@ export default function LandingPage() {
       <header className="border-b border-border">
         <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-5 sm:px-8">
           <Link href="/" aria-label="Juris AI home">
-            <Logo />
+            <Logo size="md" />
           </Link>
           <nav className="flex items-center gap-1 sm:gap-3" aria-label="Account">
             <ThemeToggle />
@@ -161,7 +162,7 @@ export default function LandingPage() {
       </main>
 
       <footer className="mx-auto flex max-w-7xl flex-col gap-5 px-5 py-8 sm:px-8 md:flex-row md:items-center md:justify-between">
-        <Logo compact />
+        <LogoMark size={32} />
         <LegalDisclaimer className="max-w-2xl md:text-right" />
       </footer>
     </div>

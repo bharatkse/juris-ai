@@ -58,7 +58,7 @@ class SettingLockedError(ConflictError):
     def __init__(self, *, key: str) -> None:
         super().__init__(
             message=(
-                f"Setting {key!r} is locked by the deployment (RUNTIME_SETTINGS_LOCKED) "
+                f"Setting {key!r} is locked by this deployment's configuration "
                 "and can't be changed here."
             ),
             error_code=ERROR_SETTINGS_KEY_LOCKED,

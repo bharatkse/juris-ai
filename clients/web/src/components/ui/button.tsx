@@ -11,10 +11,12 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         primary: "bg-foreground text-background hover:bg-foreground/90",
-        gold: "bg-primary text-primary-foreground hover:bg-primary/90",
+        secondary: "bg-muted text-foreground hover:bg-hover",
         outline:
           "border border-border bg-transparent text-foreground hover:bg-surface",
-        ghost: "text-muted-foreground hover:bg-muted hover:text-foreground",
+        // aria-pressed: toggle buttons (view switches) show their on state.
+        ghost:
+          "text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground",
         destructive: "bg-danger text-danger-foreground hover:bg-danger/90",
       },
       size: {
@@ -22,6 +24,8 @@ export const buttonVariants = cva(
         md: "h-10 px-4",
         lg: "h-12 px-5 text-h2",
         icon: "size-10 p-0",
+        "icon-sm": "size-8 p-0",
+        "icon-xs": "size-5 rounded-sm p-0",
       },
     },
     defaultVariants: {

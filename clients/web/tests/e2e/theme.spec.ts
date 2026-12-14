@@ -44,9 +44,11 @@ test.describe("theming", () => {
 
   test("theme toggle is keyboard accessible after mount", async ({ page }) => {
     await page.goto("/");
-    const toggle = page.getByRole("button", { name: /Switch to dark theme/i });
-    await expect(toggle).toBeVisible();
+    const toggle = page.getByRole("switch", { name: "Dark theme" });
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
     await toggle.press("Enter");
     await expect(page.locator("html")).toHaveClass(/dark/);
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
   });
 });

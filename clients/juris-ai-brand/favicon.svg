@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<style>.t{fill:#151826}.s{stroke:#D4A24C}.n{fill:#fff}@media (prefers-color-scheme:dark){.t{fill:#D4A24C}.s{stroke:#151826}.n{fill:#151826}}</style>
+<rect class="t" width="32" height="32" rx="7"/>
+<g class="s" stroke-width="2.6" stroke-linecap="round"><line x1="16" y1="9" x2="16" y2="24"/><line x1="11" y1="24" x2="21" y2="24"/><line x1="7" y1="11.5" x2="25" y2="11.5"/></g>
+<circle class="n" cx="7" cy="17.5" r="3.3"/><circle class="n" cx="25" cy="17.5" r="3.3"/><circle class="n" cx="16" cy="7" r="2.8"/>
+</svg>

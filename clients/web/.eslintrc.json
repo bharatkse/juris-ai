@@ -44,6 +44,22 @@
           {
             "selector": "JSXOpeningElement:has(JSXAttribute[name.name='strokeWidth']) > JSXAttribute[name.name='className'] Literal[value=/(^|\\s)size-(3|3\\.5|4|5|6|nav-icon|\\[[^\\]]*\\])(\\s|$)/]",
             "message": "Size icons with ICON_SIZES.<role> from @/config/navigation (nav, inline, menu, chip, empty), not a raw size-* class."
+          },
+          {
+            "selector": "Literal[value=/(^|\\s|:)((?:bg|text|border|ring|fill|stroke|from|to|via|outline|divide|placeholder|decoration|caret|accent|shadow)-(?:white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d{2,3})(?:\\/\\d+)?|[a-z-]+-\\[(?:#|rgba?\\(|hsla?\\((?!var)))/u]",
+            "message": "Colours come from theme tokens (bg-background, bg-surface, border-border, text-muted-foreground, bg-primary, brand-*, …) in tailwind.config.ts, not raw palette classes (bg-white, text-gray-500) or arbitrary values (bg-[#fff])."
+          },
+          {
+            "selector": "TemplateElement[value.raw=/(^|\\s|:)((?:bg|text|border|ring|fill|stroke|from|to|via|outline|divide|placeholder|decoration|caret|accent|shadow)-(?:white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d{2,3})(?:\\/\\d+)?|[a-z-]+-\\[(?:#|rgba?\\(|hsla?\\((?!var)))/u]",
+            "message": "Colours come from theme tokens (bg-background, bg-surface, border-border, text-muted-foreground, bg-primary, brand-*, …) in tailwind.config.ts, not raw palette classes (bg-white, text-gray-500) or arbitrary values (bg-[#fff])."
+          },
+          {
+            "selector": "JSXAttribute[name.name='style'] Literal[value=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(|hsla?\\((?!var)/u]",
+            "message": "Colours come from theme tokens: no hex, rgb() or hsl() literals in style; use hsl(var(--token)) or a token class."
+          },
+          {
+            "selector": "JSXAttribute[name.name='style'] TemplateElement[value.raw=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(|hsla?\\((?!var)/u]",
+            "message": "Colours come from theme tokens: no hex, rgb() or hsl() literals in style; use hsl(var(--token)) or a token class."
           }
         ]
       }

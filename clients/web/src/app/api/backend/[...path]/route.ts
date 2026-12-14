@@ -70,7 +70,7 @@ async function proxy(
     return bffError(
       404,
       "RESOURCE_NOT_FOUND",
-      "That backend route is not available.",
+      "This service isn't available right now. Try again later.",
     );
   }
 

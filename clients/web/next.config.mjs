@@ -11,6 +11,17 @@ const nextConfig = {
     config.resolve.alias.encoding = false;
     return config;
   },
+  // Projects were renamed Matters: keep old links and bookmarks working.
+  async redirects() {
+    return [
+      { source: "/projects", destination: "/matters", permanent: true },
+      {
+        source: "/projects/:path*",
+        destination: "/matters/:path*",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       {

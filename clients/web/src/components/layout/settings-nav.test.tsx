@@ -23,12 +23,12 @@ afterEach(() => {
 
 describe("SettingsNav", () => {
   it("returns to the last workspace route of this tab", async () => {
-    sessionStorage.setItem(LAST_WORKSPACE_ROUTE_KEY, "/projects/p1");
+    sessionStorage.setItem(LAST_WORKSPACE_ROUTE_KEY, "/matters/p1");
     render(<SettingsNav />);
     await waitFor(() =>
       expect(screen.getByRole("link", { name: "Back to chat" })).toHaveAttribute(
         "href",
-        "/projects/p1",
+        "/matters/p1",
       ),
     );
   });

@@ -206,7 +206,8 @@ async def test_rag_off_via_the_admin_api_makes_no_rag_calls(
     assert caps["memory"] is False
     assert response.status_code == 200, response.text
     content = response.json()["data"]["response"]["content"]
-    assert content.startswith(LIBRARY_DISABLED_LABEL)
+    assert LIBRARY_DISABLED_LABEL not in content
+    assert response.json()["data"]["assistant_message"]["answer_basis"] == "general_knowledge"
     assert response.json()["data"]["response"]["citations"] == []
     assert calls.retrieval == []
     assert calls.groq == []
@@ -239,7 +240,9 @@ async def test_rag_back_on_retrieves_again_on_the_next_turn(
 
     assert response.status_code == 200, response.text
     assert calls.retrieval == [ARTICLE_21]  # the seed retrieval is back
-    assert response.json()["data"]["response"]["content"].startswith(GENERAL_KNOWLEDGE_LABEL)
+    data = response.json()["data"]
+    assert GENERAL_KNOWLEDGE_LABEL not in data["response"]["content"]
+    assert data["assistant_message"]["answer_basis"] == "general_knowledge"
     assert (await _capabilities(e2e_client, registered_user))["rag"] == "enabled"
 
 
@@ -263,10 +266,12 @@ async def test_a_mid_turn_change_does_not_affect_the_turn_in_flight(
     response = await _chat(e2e_client, registered_user, conversation_id)
 
     # The turn kept the snapshot it started with (RAG on): the seed
-    # retrieval ran and the label is the library-miss one.
+    # retrieval ran, so it is a library miss answered from general knowledge.
     assert response.status_code == 200, response.text
     assert calls.retrieval == [ARTICLE_21]
-    assert response.json()["data"]["response"]["content"].startswith(GENERAL_KNOWLEDGE_LABEL)
+    data = response.json()["data"]
+    assert data["assistant_message"]["answer_basis"] == "general_knowledge"
+    assert GENERAL_KNOWLEDGE_LABEL not in data["response"]["content"]
     # The next turn sees the change.
     assert (await _capabilities(e2e_client, registered_user))["rag"] == "disabled"
 
@@ -332,14 +337,16 @@ async def test_with_rag_off_the_stream_ends_with_the_labeled_answer(
         assert response.status_code == 200
         raw = (await response.aread()).decode("utf-8")
 
-    streamed = "".join(
-        json.loads(line[len("data:") :])["content"]
-        for line in raw.splitlines()
-        if line.startswith("data:")
-    )
+    events = [
+        json.loads(line[len("data:") :]) for line in raw.splitlines() if line.startswith("data:")
+    ]
+    streamed = "".join(event["content"] for event in events)
     assert "event: error" not in raw
-    assert streamed.startswith(LIBRARY_DISABLED_LABEL)
+    assert LIBRARY_DISABLED_LABEL not in streamed
     assert ANSWER in streamed
+    complete = events[-1]
+    assert complete["is_final"] is True
+    assert complete["metadata"]["response_metadata"]["answer_basis"] == "general_knowledge"
     assert calls.retrieval == []
     assert (await _assistant(conversation_id)).content == streamed
 

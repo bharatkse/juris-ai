@@ -22,11 +22,11 @@ afterEach(cleanup);
 describe("Modal", () => {
   it("is a dialog labelled by its title, capped to the viewport, a sheet on mobile", () => {
     render(
-      <Modal open onOpenChange={vi.fn()} title="New project">
+      <Modal open onOpenChange={vi.fn()} title="New matter">
         <p>Body</p>
       </Modal>,
     );
-    const dialog = screen.getByRole("dialog", { name: "New project" });
+    const dialog = screen.getByRole("dialog", { name: "New matter" });
     expect(dialog).toHaveAttribute("open");
     expect(dialog.className).toContain("max-h-[calc(100dvh-2rem)]");
     expect(dialog.className).toContain("overflow-y-auto");
