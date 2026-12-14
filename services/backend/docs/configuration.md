@@ -402,6 +402,83 @@ on. The first memory is a filter match: with the read filter on it was
 left out of the prompt in every live run (3 of 3), and a unit test pins
 that it is always dropped, so it isn't measured further.
 
+## Provider API keys
+
+Hosted providers (Groq, xAI) read their API key on every call through
+`EncryptedCredentialStore` (`adapters/credentials/encrypted_store.py`).
+No client object holds a key, so a changed key applies on the next call
+without a restart.
+
+**Where a key comes from**, first match wins:
+
+1. A key stored in `llm_provider_credentials` (set from the admin UI,
+   sealed with AES-256-GCM).
+2. The provider's env var: `GROQ_API_KEY`, `XAI_API_KEY`.
+3. None: the call fails before any request is sent, with 503
+   `LLM_CREDENTIAL_MISSING`. In a chat turn the agent answers with its
+   "provider unavailable" sentence and the planner fails over, as for any
+   provider error.
+
+**Storage.** Each row is sealed under a versioned master key, with the
+provider name as associated data (a ciphertext copied to another
+provider's row doesn't decrypt) and a fresh 96-bit nonce per write. Only
+the last 4 characters are kept in clear (`fingerprint`). Keys never go
+through `system_settings`, its audit table or its NOTIFY payloads.
+
+| Env var | Meaning |
+|---|---|
+| `LLM_CREDENTIALS_MASTER_KEY` | base64 of 32 random bytes: `openssl rand -base64 32`. Unset: env keys only. |
+| `LLM_CREDENTIALS_KEY_VERSION` | Version new writes are sealed with (default 1). |
+| `LLM_CREDENTIALS_PREVIOUS_MASTER_KEY`, `LLM_CREDENTIALS_PREVIOUS_KEY_VERSION` | The old key during a rotation, so rows sealed with it still open. Set together. |
+
+With a master key set, development no longer requires `GROQ_API_KEY`.
+Keep the master key out of the database and its backups; whoever has both
+can read every stored key.
+
+**Startup checks** (`verify_startup`, from `main.py`):
+
+- Rows exist but `LLM_CREDENTIALS_MASTER_KEY` is unset: startup fails. It
+  doesn't silently fall back to env keys.
+- A row's `key_version` has no configured key: startup fails, naming the
+  provider and version.
+- A provider in use (Groq, the planner's failover provider) has no key
+  anywhere: a warning, and its calls fail until one is set.
+
+**Caching.** Each worker caches the sealed rows only, never a decrypted
+key: every call decrypts again. A write notifies Postgres channel
+`llm_credentials_changed`, so every worker drops its cache at once
+(`RUNTIME_SETTINGS_TTL_S` is the fallback). If the table can't be read,
+the last rows read stay in use (env when none were read yet), with a
+warning.
+
+**A key that won't decrypt** (tampered row, or sealed under a version
+whose key isn't configured) fails that call with `LLM_CREDENTIAL_MISSING`.
+It is logged at error level with the provider and key version only, and
+counted in `juris_ai_llm_credential_decrypt_failures_total{provider}`.
+Alert on any increase. The env key is never used instead.
+
+**Redaction.** Keys are never logged, put in an exception message, or
+held on a client. Groq's SDK is built with the placeholder
+`unused-per-request-auth`, and an httpx request hook sets the real header
+after the SDK's own debug logging (`GROQ_LOG=debug` logs request
+options, headers included). A 401/403 answer's body is never logged or
+chained, since a provider may echo part of the key. Tests:
+`tests/unit/adapters/credentials/test_credential_redaction.py`.
+
+### xAI (Grok)
+
+`XAIClient` (`adapters/clients/llm/xai.py`) calls xAI's
+OpenAI-compatible API over plain httpx. It has the same deadline-bounded
+retries as Groq (`adapters/clients/llm/retry.py`): 429, 5xx and connection
+failures are retried, and a streamed call only before its first chunk.
+
+| Env var | Meaning |
+|---|---|
+| `XAI_MODEL` | Required to enable xAI. No default: use an id that `GET https://api.x.ai/v1/models` lists for your key. |
+| `XAI_API_KEY` | Bootstrap key; a stored key wins over it. |
+| `XAI_BASE_URL` | Default `https://api.x.ai/v1`. |
+| `XAI_TIMEOUT_S` | Read timeout per call (default 60). |
+
 ## Tests
 
 Both RAG modes run in CI (`pra-backend.yaml`, `integration-tests.yaml`

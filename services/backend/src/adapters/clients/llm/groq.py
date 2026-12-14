@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import AsyncIterator
+from contextvars import ContextVar
 from typing import Any
 
 import httpx
@@ -16,14 +17,18 @@ from groq import (
     APITimeoutError,
     AsyncGroq,
     AuthenticationError,
+    DefaultAsyncHttpxClient,
     InternalServerError,
+    PermissionDeniedError,
     RateLimitError,
 )
+from pydantic import SecretStr
 
 from adapters.clients.helper import map_exception
 from adapters.clients.llm.base import LLMClient
+from adapters.clients.llm.retry import retry_wait
 from adapters.observability.logger import get_logger
-from core.deadline import remaining_seconds
+from core.credentials import CredentialStore
 from core.dto.clients.llm import (
     LLMMessageDTO,
     LLMRequestDTO,
@@ -31,8 +36,10 @@ from core.dto.clients.llm import (
     LLMStreamChunkDTO,
     LLMTokenUsageDTO,
 )
+from core.enums import LLMProviderEnum
 from core.exceptions.client import (
     ClientAuthenticationError,
+    ClientAuthorizationError,
     ClientConnectionError,
     ClientInvalidResponseError,
     ClientProviderError,
@@ -89,20 +96,6 @@ def _rate_limit_error(exc: Exception) -> Exception:
     return ClientRateLimitError()
 
 
-def _retry_after_seconds(exc: Exception) -> float | None:
-    response = getattr(exc, "response", None)
-    headers = getattr(response, "headers", None)
-    if headers is None:
-        return None
-    value = headers.get("retry-after")
-    if value is None:
-        return None
-    try:
-        return max(float(value), 0.0)
-    except ValueError:
-        return None
-
-
 def _connect_timed_out(exc: BaseException) -> bool:
     """
     An APITimeoutError raised while connecting (httpx.ConnectTimeout in
@@ -143,56 +136,45 @@ def _retryable(exc: BaseException) -> bool:
     return _json_generation_failed(exc)
 
 
-# Retries are done here, not by the SDK: the SDK sleeps through any
-# retry-after (19 s observed on 2026-12-04) whether or not the turn has
-# that long left. Here a wait is taken only if it, plus one useful
-# attempt, fits in core.deadline.remaining_seconds().
-_MAX_RETRIES = 2
-_BACKOFF_SECONDS = (1.0, 2.0)
-_MIN_ATTEMPT_SECONDS = 3.0
-# Upper bound on one wait when no deadline is set (e.g. scripts).
-_NO_DEADLINE_MAX_WAIT_SECONDS = 30.0
-
-
-def _retry_wait(exc: Exception, attempt: int) -> float | None:
+def _rejected_key(
+    exc: BaseException,
+) -> ClientAuthenticationError | ClientAuthorizationError | None:
     """
-    Seconds to wait before retry number attempt + 1, or None when the
-    retry budget or the deadline is used up (the caller re-raises).
+    The client error for a 401/403, or None for anything else. A provider
+    may echo (part of) the key in that answer's body, so it is never
+    logged, kept in a message, or chained as the cause.
     """
 
-    retry_after = _retry_after_seconds(exc)
-    wait = (
-        0.0
-        if _json_generation_failed(exc)
-        else retry_after
-        if retry_after is not None
-        else _BACKOFF_SECONDS[min(attempt, len(_BACKOFF_SECONDS) - 1)]
-    )
-    left = remaining_seconds()
-    budget = left if left is not None else _NO_DEADLINE_MAX_WAIT_SECONDS
-    if attempt + 1 > _MAX_RETRIES or wait + _MIN_ATTEMPT_SECONDS > budget:
-        log.warning(
-            "Groq call not retried: retry budget or deadline exhausted.",
-            extra={
-                "operation": "groq_retry_skipped",
-                "error_type": type(exc).__name__,
-                "attempt": attempt + 1,
-                "retry_after_seconds": retry_after,
-                "time_left_seconds": None if left is None else round(left, 1),
-            },
-        )
-        return None
-    log.warning(
-        "Groq call failed; retrying within the deadline.",
-        extra={
-            "operation": "groq_retry",
-            "error_type": type(exc).__name__,
-            "attempt": attempt + 1,
-            "wait_seconds": wait,
-            "time_left_seconds": None if left is None else round(left, 1),
-        },
-    )
-    return wait
+    if isinstance(exc, AuthenticationError):
+        return ClientAuthenticationError()
+    if isinstance(exc, PermissionDeniedError):
+        return ClientAuthorizationError()
+    return None
+
+
+# The SDK insists on an api_key at construction (and reads GROQ_API_KEY
+# when given None). It gets this constant instead, which is never sent:
+# _authorize() below replaces the header on every request.
+PLACEHOLDER_API_KEY = "unused-per-request-auth"
+
+# The key for the request in flight, set by _create() around one SDK call
+# and read by _authorize(). Context-local: concurrent calls each see their
+# own, and it is reset as soon as the call returns. Not passed as
+# extra_headers: the SDK logs request options, headers included, at debug
+# level (GROQ_LOG=debug); the httpx hook runs after that log line.
+_request_api_key: ContextVar[SecretStr | None] = ContextVar("groq_request_api_key", default=None)
+
+
+async def _authorize(request: httpx.Request) -> None:
+    """httpx request hook: the Authorization header from the call's key."""
+
+    key = _request_api_key.get()
+    if key is None:
+        # Only reachable if the SDK sends a request outside _create();
+        # the placeholder is then rejected by Groq as a 401.
+        log.warning("Groq request sent without a per-request API key.")
+        return
+    request.headers["Authorization"] = f"Bearer {key.get_secret_value()}"
 
 
 class GroqClient(LLMClient):
@@ -203,13 +185,17 @@ class GroqClient(LLMClient):
     def __init__(
         self,
         *,
-        api_key: str | None,
+        credentials: CredentialStore,
         model: str,
         send_response_schema: bool = False,
     ) -> None:
+        # No key is held here: each call reads it from ``credentials``
+        # (database over env), so a changed key applies on the next call.
+        self._credentials = credentials
         self._client = AsyncGroq(
-            api_key=api_key,
+            api_key=PLACEHOLDER_API_KEY,
             max_retries=0,
+            http_client=DefaultAsyncHttpxClient(event_hooks={"request": [_authorize]}),
         )
         self._model = model
         # settings.llm.GROQ_SEND_RESPONSE_SCHEMA (review A20).
@@ -218,13 +204,13 @@ class GroqClient(LLMClient):
     async def aclose(self) -> None:
         await self._client.close()
 
-    async def _create(self, **request_kwargs: Any) -> Any:
+    async def _create(self, api_key: SecretStr, **request_kwargs: Any) -> Any:
         """
         chat.completions.create with deadline-bounded retries.
 
         429 (rate limit), 5xx, connection errors (a connect timeout
         included, not a read timeout) and a failed JSON generation
-        (json_validate_failed, output_parse_failed) are retried up to _MAX_RETRIES times, waiting retry-after when the
+        (json_validate_failed, output_parse_failed) are retried up to retry.MAX_RETRIES times, waiting retry-after when the
         provider sends it (a failed generation: no wait). A wait that
         would not leave _MIN_ATTEMPT_SECONDS before the deadline is not
         taken: the error is raised at once, so the caller can answer
@@ -236,20 +222,41 @@ class GroqClient(LLMClient):
         json_validate_failed in ~50 calls, each of which used to end
         the turn with "the model provider took too long" or "is
         unavailable".
+
+        ``api_key`` is the call's key (_api_key()), applied to the request
+        by the _authorize() hook.
         """
 
-        attempt = 0
-        while True:
-            try:
-                return await self._client.chat.completions.create(**request_kwargs)
-            except (APIStatusError, APIConnectionError) as exc:
-                if not _retryable(exc):
-                    raise
-                wait = _retry_wait(exc, attempt)
-                if wait is None:
-                    raise
-            attempt += 1
-            await asyncio.sleep(wait)
+        token = _request_api_key.set(api_key)
+        try:
+            attempt = 0
+            while True:
+                try:
+                    return await self._client.chat.completions.create(**request_kwargs)
+                except (APIStatusError, APIConnectionError) as exc:
+                    if not _retryable(exc):
+                        raise
+                    wait = retry_wait(
+                        provider=self.provider,
+                        exc=exc,
+                        attempt=attempt,
+                        immediate=_json_generation_failed(exc),
+                    )
+                    if wait is None:
+                        raise
+                attempt += 1
+                await asyncio.sleep(wait)
+        finally:
+            _request_api_key.reset(token)
+
+    async def _api_key(self) -> SecretStr:
+        """
+        This call's key. Read before the SDK call, outside its error
+        mapping, so a missing or undecryptable key surfaces as itself
+        (LLMCredentialMissingError, 503) and is never retried.
+        """
+
+        return await self._credentials.get_api_key(LLMProviderEnum.GROQ)
 
     @property
     def provider(
@@ -313,12 +320,25 @@ class GroqClient(LLMClient):
             },
         )
 
+        api_key = await self._api_key()
+
         try:
             response = await self._create(
+                api_key,
                 **request_kwargs,
             )
 
         except Exception as exc:
+            rejected = _rejected_key(exc)
+            if rejected is not None:
+                log.error(
+                    "Provider '%s' rejected the API key (HTTP %s); response body not logged.",
+                    self.provider,
+                    getattr(exc, "status_code", None),
+                    extra={"model": self.model},
+                )
+                raise rejected from None
+
             log.exception(
                 "Failed to generate completion using provider '%s', model '%s'.",
                 self.provider,
@@ -433,8 +453,11 @@ class GroqClient(LLMClient):
         if request.response_format is not None:
             request_kwargs["response_format"] = request.response_format
 
+        api_key = await self._api_key()
+
         try:
             stream = await self._create(
+                api_key,
                 **request_kwargs,
             )
 
@@ -461,6 +484,16 @@ class GroqClient(LLMClient):
                 )
 
         except Exception as exc:
+            rejected = _rejected_key(exc)
+            if rejected is not None:
+                log.error(
+                    "Provider '%s' rejected the API key (HTTP %s); response body not logged.",
+                    self.provider,
+                    getattr(exc, "status_code", None),
+                    extra={"model": self.model},
+                )
+                raise rejected from None
+
             log.exception(
                 "Failed to stream completion using provider '%s', model '%s'.",
                 self.provider,

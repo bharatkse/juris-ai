@@ -223,6 +223,16 @@ class ApplicationMetrics:
             unit="1",
         )
 
+        self.llm_credential_decrypt_failures: Counter = meter.create_counter(
+            name="juris_ai_llm_credential_decrypt_failures_total",
+            description=(
+                "Stored provider API keys that couldn't be decrypted at call "
+                "time (tampered, or sealed under a master key version that "
+                "isn't configured), labeled by provider."
+            ),
+            unit="1",
+        )
+
     def increment_health_checks(
         self,
         *,
@@ -407,6 +417,11 @@ class ApplicationMetrics:
         """
 
         self.answer_retries_skipped.add(1, attributes={"reason": reason})
+
+    def record_llm_credential_decrypt_failure(self, *, provider: str) -> None:
+        """Record a stored provider key that couldn't be decrypted."""
+
+        self.llm_credential_decrypt_failures.add(1, attributes={"provider": provider})
 
     def record_token_quota_rejection(
         self,

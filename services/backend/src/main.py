@@ -18,6 +18,7 @@ from redis.exceptions import RedisError
 
 from adapters.observability.logger import get_logger, setup_logging
 from adapters.observability.telemetry import configure_telemetry, shutdown_telemetry
+from adapters.persistence.sqlalchemy.repositories.llm_credential import LLM_CREDENTIALS_CHANNEL
 from adapters.persistence.sqlalchemy.session import session_factory
 from api.exception_handlers import register_exception_handlers
 from api.middleware.request_context import RequestContextMiddleware
@@ -38,6 +39,7 @@ from wiring.factories.clients import (
     warm_up_token_counter,
 )
 from wiring.factories.guardrails import create_input_guardrail_service
+from wiring.factories.llm_resolver import build_credential_store, hosted_providers_in_use
 from wiring.factories.roles import seed_default_roles
 from wiring.factories.user_memory import (
     create_memory_content_guard,
@@ -265,14 +267,27 @@ async def lifespan(
                 ttl_seconds=settings.features.RUNTIME_SETTINGS_TTL_S,
                 listen_dsn=listen_dsn_for(settings),
             )
+            # Provider API keys (llm_provider_credentials over env). Its
+            # cached sealed rows are dropped when a write is notified.
+            credential_store = build_credential_store(settings=settings)
+            runtime_settings.on_notify(LLM_CREDENTIALS_CHANNEL, credential_store.invalidate)
             await runtime_settings.start()
             app.state.runtime_settings = runtime_settings
             log_feature_configuration(runtime_settings.current())
+            # Refuses to start with stored keys the configured master keys
+            # can't open; warns for a provider in use with no key at all.
+            await credential_store.verify_startup(
+                expected_providers=hosted_providers_in_use(settings),
+            )
 
             # Built once and shared: the orchestrator and user memory
             # must use the same process-lifetime embedding model, not
             # two loaded copies (see wiring/factories/rag.py).
-            clients = create_clients(settings=settings, runtime_config=runtime_settings.current())
+            clients = create_clients(
+                settings=settings,
+                runtime_config=runtime_settings.current(),
+                credentials=credential_store,
+            )
             runtime_settings.on_change(clients.rag_runtime.on_settings_change)
             app.state.rag_runtime = clients.rag_runtime
 

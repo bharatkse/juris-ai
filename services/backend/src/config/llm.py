@@ -197,6 +197,16 @@ class LLMSettings(BaseAppSettings):
     MEMORY_EXTRACTION_MODEL: GroqModelEnum = GroqModelEnum.GPT_OSS_20B
     BRAVE_API_KEY: SecretStr | None = None
 
+    # xAI (Grok), OpenAI-compatible (adapters/clients/llm/xai.py). The key
+    # is a bootstrap fallback: a key stored from the admin UI
+    # (llm_provider_credentials) wins over it. XAI_MODEL has no default on
+    # purpose: set it to an id xAI's GET /v1/models lists for your key.
+    # Unset, no xAI client is built.
+    XAI_API_KEY: SecretStr | None = None
+    XAI_BASE_URL: str = "https://api.x.ai/v1"
+    XAI_MODEL: str | None = None
+    XAI_TIMEOUT_S: float = Field(default=60.0, gt=0)
+
     # LangSmith Observability
     LANGSMITH_TRACING: bool = False
     LANGSMITH_TRACING_V2: bool = False

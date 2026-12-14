@@ -197,11 +197,15 @@ async def test_lifespan(
     runtime_settings.stop = AsyncMock()
     runtime_settings.snapshot = AsyncMock()
 
+    credential_store = MagicMock()
+    credential_store.verify_startup = AsyncMock()
+
     with (
         patch.object(main, "warm_up_local_llm", AsyncMock()) as warm_up,
         patch.object(main, "warm_up_token_counter", AsyncMock()) as token_warm_up,
         patch.object(main, "RuntimeSettingsService", return_value=runtime_settings) as settings_cls,
         patch.object(main, "log_feature_configuration") as log_features,
+        patch.object(main, "build_credential_store", return_value=credential_store),
     ):
         async with main.lifespan(app):
             # The scheduler is already on app.state DURING the yielded
@@ -253,7 +257,17 @@ async def test_lifespan(
     runtime_settings.start.assert_awaited_once_with()
     log_features.assert_called_once_with(runtime_settings.current.return_value)
     mock_create_clients.assert_called_once_with(
-        settings=main.settings, runtime_config=runtime_settings.current.return_value
+        settings=main.settings,
+        runtime_config=runtime_settings.current.return_value,
+        credentials=credential_store,
+    )
+    # Provider API keys: the store's cache follows credential writes on
+    # every worker, and stored keys the master keys can't open stop startup.
+    runtime_settings.on_notify.assert_called_once_with(
+        "llm_credentials_changed", credential_store.invalidate
+    )
+    credential_store.verify_startup.assert_awaited_once_with(
+        expected_providers=main.hosted_providers_in_use(main.settings)
     )
     runtime_settings.on_change.assert_called_once_with(clients.rag_runtime.on_settings_change)
     assert app.state.runtime_settings is runtime_settings

@@ -161,6 +161,63 @@ async def test_listeners_hear_about_a_changed_config(factory) -> None:
     assert seen == [(True, False)]
 
 
+class _FakeConnection:
+    def __init__(self, ready) -> None:
+        self.listeners: dict[str, object] = {}
+        self._ready = ready
+
+    async def add_listener(self, channel: str, listener) -> None:
+        self.listeners[channel] = listener
+        if len(self.listeners) == 2:
+            self._ready.set()
+
+    def is_closed(self) -> bool:
+        return False
+
+    async def close(self) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_notify_callbacks_listen_on_their_own_channel(factory, monkeypatch) -> None:
+    import asyncio
+
+    import asyncpg
+
+    ready = asyncio.Event()
+    connection = _FakeConnection(ready)
+
+    async def connect(_dsn: str) -> _FakeConnection:
+        return connection
+
+    monkeypatch.setattr(asyncpg, "connect", connect)
+    service = await _service(factory)
+    service._listen_dsn = "postgresql://unused"
+    heard: list[str | None] = []
+    service.on_notify("llm_credentials_changed", heard.append)
+
+    task = asyncio.create_task(service._listen())
+    await asyncio.wait_for(ready.wait(), timeout=2)
+    await asyncio.sleep(0)
+    connection.listeners["llm_credentials_changed"](None, 1, "llm_credentials_changed", "xai")
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert set(connection.listeners) == {"system_settings_changed", "llm_credentials_changed"}
+    # None after (re)connecting: anything may have changed while it was down.
+    assert heard == [None, "xai"]
+
+
+@pytest.mark.asyncio
+async def test_notify_callbacks_are_registered_before_start(factory) -> None:
+    service = await _service(factory)
+    service._listen_task = object()  # started
+
+    with pytest.raises(RuntimeError, match="before start"):
+        service.on_notify("llm_credentials_changed", lambda _payload: None)
+
+
 # --- SystemSettingsService (admin writes) --------------------------------------------
 
 

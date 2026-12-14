@@ -11,6 +11,7 @@ from .knowledge_chunk import KnowledgeChunk
 from .knowledge_embedding import KnowledgeEmbedding
 from .knowledge_sources import KnowledgeSource
 from .library import Library
+from .llm_credential import LLMProviderCredential
 from .message import Message
 from .refresh_token import RefreshToken
 from .role import PermissionModel, RoleModel
@@ -38,6 +39,7 @@ __all__ = [
     "ComplianceLog",
     "UserMemory",
     "SystemSetting",
+    "LLMProviderCredential",
     "SystemSettingAudit",
     "RefreshToken",
 ]

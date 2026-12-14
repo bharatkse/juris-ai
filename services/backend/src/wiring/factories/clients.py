@@ -12,6 +12,7 @@ from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.clients.resolver import LLMResolver
 from adapters.observability.logger import get_logger
 from agentic.agents.prompts.token_budget import count_tokens
+from core.credentials import CredentialStore
 from core.enums import LLMProviderEnum
 from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer
@@ -31,15 +32,19 @@ def create_clients(
     *,
     settings: Settings,
     runtime_config: RuntimeConfig | None = None,
+    credentials: CredentialStore | None = None,
 ) -> ClientContainer:
     """
     ``runtime_config``: the effective runtime settings at startup
     (RuntimeSettingsService), which decide whether the RAG models are
     loaded now. Omitted: core.runtime_config's current values.
+
+    ``credentials``: the provider API key store main.py built and checked
+    at startup (build_credential_store()). Omitted: one is built.
     """
 
     config = runtime_config or current_runtime_config()
-    llm_resolver: LLMResolver = build_llm_resolver(settings=settings)
+    llm_resolver: LLMResolver = build_llm_resolver(settings=settings, credentials=credentials)
     mcp_registry: MCPServerRegistry = build_mcp_registry(settings=settings)
     # Built once, shared by build_rag_pipeline() (embedding memoization)
     # and build_faithfulness_backend() (judge memoization, wired in

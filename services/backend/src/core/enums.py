@@ -92,6 +92,7 @@ class SortOrderEnum(StrEnum):
 
 class LLMProviderEnum(StrEnum):
     GROQ = "groq"
+    XAI = "xai"
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
     OLLAMA = "ollama"
