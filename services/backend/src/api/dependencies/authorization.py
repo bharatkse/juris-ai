@@ -24,7 +24,7 @@ at the type-checker level — FastAPI dependencies are opt-in per route.
 The failure mode this guards against (a route someone forgot to add
 this to) is caught at RUNTIME instead, loudly: any ACL-scoped tool that
 executes without this having run raises RuntimeError the moment it
-reads allowed_library_ids (see application/context/request.py), rather
+reads allowed_library_ids (see core/request_context.py), rather
 than silently proceeding as if unrestricted. Missing the dependency is
 still a bug to fix, but it fails safe (500, logged, visible) instead of
 failing open (a real information-disclosure incident).
@@ -37,7 +37,7 @@ from fastapi import Depends
 from adapters.persistence.sqlalchemy.models.user import User
 from api.dependencies.auth import get_current_user
 from application.authorization.service import AuthorizationService
-from application.context.request import get_request_context
+from core.request_context import get_request_context
 from wiring.factories.authorization import create_authorization
 
 

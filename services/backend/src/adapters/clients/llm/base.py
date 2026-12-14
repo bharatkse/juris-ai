@@ -11,6 +11,7 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -19,8 +20,15 @@ from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from adapters.observability.tracing import set_span_attributes, span
 from core.deadline import remaining_seconds
-from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMStreamChunkDTO
+from core.dto.clients.llm import (
+    LLMRequestDTO,
+    LLMResponseDTO,
+    LLMStreamChunkDTO,
+    LLMTokenUsageDTO,
+)
 from core.exceptions.client import ClientInvalidResponseError, ClientTimeoutError
+from core.llm_usage import LLMUsageEvent, LLMUsageStatus, emit_llm_usage
+from core.request_context import current_request_context
 from core.usage import check_request_token_quota, record_llm_usage
 
 log = get_logger(__name__)
@@ -34,6 +42,39 @@ T = TypeVar(
     "T",
     bound=BaseModel,
 )
+
+
+def _usage_event(
+    *,
+    request: LLMRequestDTO,
+    provider: str,
+    model: str,
+    usage: LLMTokenUsageDTO | None,
+    status: LLMUsageStatus,
+    started: float,
+) -> LLMUsageEvent:
+    """
+    One call's usage event. User, conversation and turn come from the
+    request context of the task making the call; counts only, no text.
+    """
+
+    context = current_request_context()
+    role = request.metadata.get(LLM_ROLE_METADATA_KEY)
+    return LLMUsageEvent(
+        user_id=context.user_id if context is not None else None,
+        conversation_id=context.conversation_id if context is not None else None,
+        request_id=context.request_id if context is not None else None,
+        role=role if isinstance(role, str) else None,
+        provider=provider,
+        model=model,
+        status=status,
+        latency_ms=round((time.perf_counter() - started) * 1000),
+        created_at=datetime.now(UTC),
+        input_tokens=usage.prompt_tokens if usage is not None else None,
+        output_tokens=usage.completion_tokens if usage is not None else None,
+        reasoning_tokens=usage.reasoning_tokens if usage is not None else None,
+        total_tokens=usage.total_tokens if usage is not None else None,
+    )
 
 
 class LLMClient(ABC):
@@ -74,10 +115,10 @@ class LLMClient(ABC):
         """
         raise NotImplementedError
 
-    async def warm_up(self) -> None:
+    async def warm_up(self, *, model: str | None = None) -> None:
         """
-        Load the model ahead of the first real call (application startup).
-        A no-op here for hosted providers, which have nothing to load.
+        Load ``model`` (default: the client's own) ahead of the first real
+        call. A no-op here for hosted providers, which have nothing to load.
         """
 
         return None
@@ -184,6 +225,23 @@ class LLMClient(ABC):
                 model=response.model if response is not None else self.model,
                 duration=time.perf_counter() - start,
                 usage=response.usage if response is not None else None,
+            )
+            # One row per call, ok or failed (llm_usage_events). Retries
+            # inside the client are one call: only the attempt that
+            # answered returns usage.
+            emit_llm_usage(
+                _usage_event(
+                    request=request,
+                    provider=response.provider if response is not None else self.provider,
+                    model=(
+                        response.model
+                        if response is not None
+                        else request.inference.model or self.model
+                    ),
+                    usage=response.usage if response is not None else None,
+                    status="ok" if response is not None else "error",
+                    started=start,
+                )
             )
 
             # The request's total, for the user's token quota
@@ -322,14 +380,48 @@ class LLMClient(ABC):
 
         return result
 
-    @abstractmethod
-    def stream(
+    async def stream(
         self,
         *,
         request: LLMRequestDTO,
     ) -> AsyncIterator[LLMStreamChunkDTO]:
         """
-        Stream a completion.
+        Stream a completion: the provider's _stream(), recorded as one
+        usage event when it ends (the usage from the final chunk; status
+        ok only when the stream ran to its end). Clients that delegate to
+        another client's stream() (failover, the role-bound client)
+        override this instead, so nothing is recorded twice.
+        """
+
+        started = time.perf_counter()
+        usage: LLMTokenUsageDTO | None = None
+        status: LLMUsageStatus = "error"
+        try:
+            async for chunk in self._stream(request=request):
+                if chunk.usage is not None:
+                    usage = chunk.usage
+                yield chunk
+            status = "ok"
+        finally:
+            emit_llm_usage(
+                _usage_event(
+                    request=request,
+                    provider=self.provider,
+                    model=request.inference.model or self.model,
+                    usage=usage,
+                    status=status,
+                    started=started,
+                )
+            )
+
+    def _stream(
+        self,
+        *,
+        request: LLMRequestDTO,
+    ) -> AsyncIterator[LLMStreamChunkDTO]:
+        """
+        The provider's stream, wrapped by stream(); put the usage on the
+        final chunk when the provider sends it.
 
         Declared without ``async`` deliberately: an ``async def``
         abstract method whose body never ``yield``s (just ``raise``s)
@@ -343,7 +435,7 @@ class LLMClient(ABC):
         this fix). A plain method returning ``AsyncIterator[...]`` is
         exactly what an async-generator-function call site expects,
         and concrete subclasses still implement it as
-        ``async def stream(...)`` with real ``yield`` statements --
+        ``async def _stream(...)`` with real ``yield`` statements --
         Python itself doesn't require the abstract and concrete
         signatures to match on ``async``-ness, only mypy's shape
         inference cared.

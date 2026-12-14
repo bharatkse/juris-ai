@@ -106,7 +106,10 @@ def _query_client(settings: Settings, transport_for) -> RoleBoundLLMClient:
 
     resolver._client_factory = with_mock_transport
     _mock(resolver.get(LLMProviderEnum.GROQ), transport_for)
-    return RoleBoundLLMClient(resolver=RoleLLMResolver(resolver=resolver), role=LLMRoleEnum.QUERY)
+    return RoleBoundLLMClient(
+        resolver=RoleLLMResolver(resolver=resolver, catalog=settings.llm.LLM_MODEL_CATALOG),
+        role=LLMRoleEnum.QUERY,
+    )
 
 
 def _mock(client, transport_for) -> None:

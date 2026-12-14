@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -85,6 +86,27 @@ def _retryable(exc: Exception) -> bool:
         # is safe to repeat.
         return isinstance(exc, httpx.ConnectTimeout)
     return isinstance(exc, httpx.TransportError)
+
+
+def _usage(usage: Any) -> LLMTokenUsageDTO | None:
+    """
+    An OpenAI-style usage object as ours. reasoning_tokens from
+    completion_tokens_details when xAI sends it (reasoning models).
+    """
+
+    if not isinstance(usage, dict):
+        return None
+    try:
+        details = usage.get("completion_tokens_details")
+        reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else None
+        return LLMTokenUsageDTO(
+            prompt_tokens=int(usage["prompt_tokens"]),
+            completion_tokens=int(usage["completion_tokens"]),
+            total_tokens=int(usage["total_tokens"]),
+            reasoning_tokens=reasoning if isinstance(reasoning, int) else None,
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def _failure(exc: Exception, *, model: str) -> tuple[ClientError, ProviderErrorDetail]:
@@ -183,25 +205,23 @@ class XAIClient(LLMClient):
                 message=f"Provider '{self.provider}' returned an empty completion."
             )
 
-        usage = payload.get("usage")
         return LLMResponseDTO(
             content=content,
             provider=self.provider,
             model=payload.get("model") or body["model"],
             finish_reason=choice.get("finish_reason"),
-            usage=(
-                LLMTokenUsageDTO(
-                    prompt_tokens=usage["prompt_tokens"],
-                    completion_tokens=usage["completion_tokens"],
-                    total_tokens=usage["total_tokens"],
-                )
-                if isinstance(usage, dict)
-                else None
-            ),
+            usage=_usage(payload.get("usage")),
             metadata={"id": payload.get("id")},
         )
 
-    async def stream(self, *, request: LLMRequestDTO) -> AsyncIterator[LLMStreamChunkDTO]:
+    async def _stream(self, *, request: LLMRequestDTO) -> AsyncIterator[LLMStreamChunkDTO]:
+        """
+        Stream a completion. Sent with stream_options.include_usage: xAI's
+        usage comes in a last chunk with no choices, after the one with the
+        finish_reason, so that final chunk is held until the stream ends
+        and carries it.
+        """
+
         body = self._body(request, stream=True)
         api_key = await self._credentials.get_api_key(LLMProviderEnum.XAI)
 
@@ -210,6 +230,8 @@ class XAIClient(LLMClient):
         except Exception as exc:
             raise self._failed(exc, model=body["model"], operation="xai_stream") from None
 
+        final: LLMStreamChunkDTO | None = None
+        usage: LLMTokenUsageDTO | None = None
         try:
             async for line in response.aiter_lines():
                 if not line.startswith("data:"):
@@ -223,20 +245,26 @@ class XAIClient(LLMClient):
                     raise ClientInvalidResponseError(
                         message="xAI sent a stream chunk that isn't JSON."
                     ) from None
+                usage = _usage(chunk.get("usage")) or usage
                 choices = chunk.get("choices") or []
                 if not choices:
                     continue
                 choice = choices[0]
                 delta = choice.get("delta") or {}
                 finish_reason = choice.get("finish_reason")
-                if not delta.get("content") and finish_reason is None:
+                if finish_reason is not None:
+                    final = LLMStreamChunkDTO(
+                        content=delta.get("content") or "",
+                        is_final=True,
+                        finish_reason=finish_reason,
+                    )
+                    continue
+                if not delta.get("content"):
                     # Reasoning (delta.reasoning_content) or a role-only chunk.
                     continue
-                yield LLMStreamChunkDTO(
-                    content=delta.get("content") or "",
-                    is_final=finish_reason is not None,
-                    finish_reason=finish_reason,
-                )
+                yield LLMStreamChunkDTO(content=delta["content"])
+            if final is not None:
+                yield replace(final, usage=usage)
         except httpx.HTTPError as exc:
             raise self._failed(exc, model=body["model"], operation="xai_stream") from None
         finally:
@@ -294,8 +322,11 @@ class XAIClient(LLMClient):
         }
         if stream:
             body["stream"] = True
+            body["stream_options"] = {"include_usage": True}
         if inference.top_p is not None:
             body["top_p"] = inference.top_p
+        if inference.reasoning_effort is not None:
+            body["reasoning_effort"] = inference.reasoning_effort
         if inference.max_output_tokens is not None:
             body["max_completion_tokens"] = inference.max_output_tokens
         if request.response_format is not None:

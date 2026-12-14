@@ -234,3 +234,18 @@ async def test_a_connect_timeout_with_no_time_left_is_not_retried(monkeypatch) -
 
     sleep.assert_not_awaited()
     create.assert_awaited_once()
+
+
+@pytest.mark.parametrize("effort", ["high", None])
+async def test_reasoning_effort_is_passed_to_the_sdk_only_when_set(effort: str | None) -> None:
+    from dataclasses import replace
+
+    create = AsyncMock(return_value=_ok())
+    request = build_llm_request()
+    request = replace(request, inference=replace(request.inference, reasoning_effort=effort))
+
+    await _client(create).generate(request=request)
+
+    kwargs = create.await_args.kwargs
+    assert ("reasoning_effort" in kwargs) is (effort is not None)
+    assert kwargs.get("reasoning_effort") == effort

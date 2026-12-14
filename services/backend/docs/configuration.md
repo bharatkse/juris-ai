@@ -90,7 +90,7 @@ still reports `answer_provider: "default"`.
 A role's value is a JSON object:
 
 ```json
-{"provider": "xai", "model": "grok-4.7", "temperature": 0.2, "max_tokens": 2048}
+{"provider": "xai", "model": "grok-4.7", "temperature": 0.2, "max_tokens": 2048, "reasoning_effort": "low"}
 ```
 
 | Field | Meaning |
@@ -99,6 +99,7 @@ A role's value is a JSON object:
 | `model` | must be listed for that provider in `LLM_MODEL_CATALOG` |
 | `temperature` | optional, 0 to 2. Set: replaces the caller's temperature. Unset: the caller's is kept. |
 | `max_tokens` | optional, 1 to 131072. A cap: the smaller of the caller's output limit and this one applies. |
+| `reasoning_effort` | optional, `low`, `medium` or `high`. Sent only when the catalog marks the model `supports_reasoning_effort`; otherwise dropped. Unset: the provider's default. Bootstrap: `LLM_ROUTING_REASONING_EFFORT` (default `low`), `LLM_QUERY_REASONING_EFFORT` (default unset). |
 
 **Bootstrap values.** With no row in `system_settings`, a role comes from
 env: `LLM_ROUTING_PROVIDER` (default `local`) and `LLM_QUERY_PROVIDER`
@@ -107,16 +108,29 @@ when that is unset, the provider's default model: `LLM_LOCAL_MODEL`,
 `GROQ_MODEL` or `XAI_MODEL` (default `grok-4.7`). `XAI_MODEL` is only that
 default. It doesn't turn xAI on or off.
 
-**The catalog.** `LLM_MODEL_CATALOG` (env, JSON object
-`{"provider": ["model", ...]}`) lists the models a role may name. A write
-naming any other model is refused with 422 `SETTINGS_INVALID_VALUE`.
-Default:
+**The catalog.** `LLM_MODEL_CATALOG` (env, JSON object; default in
+`config/model_catalog.py`) lists the models a role may name, with what each
+can do:
 
-| Provider | Models |
-|---|---|
-| `groq` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `llama-3.3-70b-versatile` |
-| `xai` | `grok-4.7`, `grok-4.6`, `grok-4.5`, `grok-4.3`, `grok-4.20-0309-reasoning`, `grok-4.20-0309-non-reasoning` |
-| `local` | `qwen3:8b`, `qwen3:4b` |
+```json
+{"xai": {"grok-4.7": {"supports_structured_output": true, "reasoning": true, "supports_reasoning_effort": true}}}
+```
+
+A write is refused with 422 `SETTINGS_INVALID_VALUE` when it names a model
+not in the catalog, or one without `supports_structured_output`. Both roles
+need structured output: the planner decodes a plan and the agents decode
+each `AgentDecision` against a JSON schema. Default:
+
+| Provider | Model | Structured output | Reasoning | `reasoning_effort` sent |
+|---|---|---|---|---|
+| `groq` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b` | yes | yes | yes |
+| `xai` | `grok-4.7`, `grok-4.6`, `grok-4.5`, `grok-4.3` | yes | yes | yes |
+| `xai` | `grok-4.20-0309-reasoning` | yes | yes | no (xAI doesn't document it for this model) |
+| `xai` | `grok-4.20-0309-non-reasoning` | yes | no | no |
+| `local` | `qwen3:8b`, `qwen3:4b` | yes | no | no |
+
+`llama-3.3-70b-versatile` is not listed: Groq gives it JSON object mode
+only, not `json_schema`.
 
 Excluded from xAI: `grok-imagine-*` (image and video models) and
 `grok-4.20-multi-agent-0309`, which xAI serves on its Responses API only,
@@ -143,15 +157,24 @@ provider without a key is not refused, but its calls fail with 503
 - Agents: the `LLM_LOCAL=ollama` failover is skipped when `llm.query` is
   itself local (metric outcome `skipped_same_provider`).
 
-**Local warm-up.** At startup, `llm.local.model` is loaded only if a role
-uses the local provider. A role on another local model loads cold on its
-first call.
+**Local warm-up.** At startup, the local models the roles name are loaded
+in the background, `llm.routing`'s first (`LocalModelWarmer`,
+`wiring/factories/clients.py`). A role change that names another local model
+warms it again. Nothing is loaded when no role is local.
 
 **Token budgets.** Prompts are fitted to the role model's budget
-(`LLM_MODEL_BUDGETS` over `config/model_budget.py`). A model with no entry,
-including every Grok model, gets the conservative default: an 8192-token
-window and 1024 reserved output tokens. Add an `LLM_MODEL_BUDGETS` entry
-before giving a Grok model long documents.
+(`LLM_MODEL_BUDGETS` over `config/model_budget.py`). Every default catalog
+model has one; startup logs a warning naming any catalog model without one,
+which would get the conservative default (an 8192-token window, 1024
+reserved output tokens). Grok budgets:
+
+- Context window from each model's xAI page: 500k for `grok-4.5` to
+  `grok-4.7`, 1M for `grok-4.3` and `grok-4.20-0309-*`.
+- Prompt capped at 200,000 tokens: xAI bills prompts of 200k or more at
+  twice the rate.
+- Output: 2048 tokens reserved. **Unverified**: xAI doesn't state a
+  maximum output for any of these models; 2048 is our reservation, not
+  their limit.
 
 **Tracing.** Every `generate()` is one span, `chat {model}`, with
 `gen_ai.system`, `gen_ai.request.model`, `gen_ai.response.model`, the
@@ -564,9 +587,10 @@ provider, model, HTTP status, error type and the provider's request id
 - They are on the error as `provider_detail`.
 
 The SDK or httpx exception is not chained (`raise ... from None`).
-Tests: `tests/unit/adapters/clients/llm/test_provider_errors.py`. Errors
-from local Ollama calls are not filtered this way: that traffic stays on
-the host.
+Local Ollama errors are kept to the same fields (provider, model, status
+when Ollama gave one, error type): the traffic stays on the host, but its
+errors would still put the user's documents in log retention.
+Tests: `tests/unit/adapters/clients/llm/test_provider_errors.py`.
 
 ### xAI (Grok)
 

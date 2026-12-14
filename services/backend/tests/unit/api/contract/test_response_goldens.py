@@ -61,7 +61,6 @@ from api.dependencies.system_settings import (
 )
 from api.dependencies.user import get_user_service
 from api.dependencies.user_memory import get_user_memory_service
-from application.context.request import RequestContext
 from application.services.auth import TokenPair
 from application.services.capabilities import Capabilities
 from application.services.system_settings import SettingView
@@ -73,6 +72,7 @@ from core.enums import (
     UserMemoryKindEnum,
     UserMemoryStatusEnum,
 )
+from core.request_context import RequestContext
 from main import app
 
 GOLDENS = Path(__file__).parent / "goldens"

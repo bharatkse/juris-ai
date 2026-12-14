@@ -404,3 +404,17 @@ async def test_structured_output_a_model_rejects_is_a_clean_provider_error() -> 
     assert "json_schema" not in caught.value.message
     assert caught.value.provider_detail is not None
     assert caught.value.provider_detail.status_code == 400
+
+
+@pytest.mark.parametrize("effort", ["low", None])
+async def test_reasoning_effort_is_in_the_body_only_when_set(effort: str | None) -> None:
+    from dataclasses import replace
+
+    server = _Server(httpx.Response(200, json=_completion()))
+    request = build_llm_request()
+    request = replace(request, inference=replace(request.inference, reasoning_effort=effort))
+
+    await _client(server).generate(request=request)
+
+    assert server.bodies[0].get("reasoning_effort") == effort
+    assert ("reasoning_effort" in server.bodies[0]) is (effort is not None)

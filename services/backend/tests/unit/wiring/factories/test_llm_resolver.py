@@ -19,6 +19,7 @@ from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.xai import XAIClient
 from adapters.clients.resolver import LLMResolver
 from config import AppSettings, LLMSettings, Settings
+from config.model_catalog import default_model_catalog
 from config.security import SecuritySettings
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO, LLMResponseDTO
 from core.dto.inference import LLMInferenceConfig
@@ -38,6 +39,8 @@ from wiring.factories.llm_resolver import (
     build_llm_resolver,
     hosted_providers_in_use,
 )
+
+CATALOG = default_model_catalog()
 
 
 def _settings(**llm: object) -> Settings:
@@ -129,7 +132,9 @@ async def test_pooled_clients_are_closed_with_the_resolver() -> None:
 def test_routing_and_query_on_the_same_provider_and_model_share_a_client() -> None:
     resolver = build_llm_resolver(settings=_settings(), credentials=StaticCredentialStore())
     same = LLMRoleConfig(provider="xai", model="grok-4.7")
-    roles = RoleLLMResolver(resolver=resolver, config=lambda: _config(routing=same, query=same))
+    roles = RoleLLMResolver(
+        resolver=resolver, catalog=CATALOG, config=lambda: _config(routing=same, query=same)
+    )
 
     assert roles.get(LLMRoleEnum.ROUTING) is roles.get(LLMRoleEnum.QUERY)
 
@@ -138,6 +143,7 @@ def test_routing_and_query_on_different_models_get_different_clients() -> None:
     resolver = build_llm_resolver(settings=_settings(), credentials=StaticCredentialStore())
     roles = RoleLLMResolver(
         resolver=resolver,
+        catalog=CATALOG,
         config=lambda: _config(
             routing=LLMRoleConfig(provider="xai", model="grok-4.20-0309-non-reasoning"),
             query=LLMRoleConfig(provider="xai", model="grok-4.7"),
@@ -177,7 +183,7 @@ def _bound(config: RuntimeConfig, role: LLMRoleEnum = LLMRoleEnum.QUERY):
         def client_for(self, provider: LLMProviderEnum, model: str) -> _Recording:
             return clients.setdefault((provider.value, model), _Recording(model))
 
-    roles = RoleLLMResolver(resolver=_Resolver(), config=lambda: config)  # type: ignore[arg-type]
+    roles = RoleLLMResolver(resolver=_Resolver(), catalog=CATALOG, config=lambda: config)  # type: ignore[arg-type]
     return RoleBoundLLMClient(resolver=roles, role=role), clients
 
 
@@ -246,7 +252,7 @@ async def test_a_role_changed_mid_turn_applies_from_the_next_turn(
             return _Recording(model)
 
     client = RoleBoundLLMClient(
-        resolver=RoleLLMResolver(resolver=_Resolver()),  # type: ignore[arg-type]
+        resolver=RoleLLMResolver(resolver=_Resolver(), catalog=CATALOG),  # type: ignore[arg-type]
         role=LLMRoleEnum.QUERY,
     )
 
@@ -281,3 +287,40 @@ def test_groq_the_planner_failover_and_each_hosted_role_need_a_key() -> None:
         LLMProviderEnum.GROQ,
         LLMProviderEnum.XAI,
     }
+
+
+@pytest.mark.parametrize(
+    ("role", "sent"),
+    [
+        # A reasoning model that takes the parameter gets the role's effort.
+        (LLMRoleConfig(provider="xai", model="grok-4.7", reasoning_effort="low"), "low"),
+        (
+            LLMRoleConfig(provider="groq", model="openai/gpt-oss-20b", reasoning_effort="high"),
+            "high",
+        ),
+        # Unset: the provider's default.
+        (LLMRoleConfig(provider="xai", model="grok-4.7"), None),
+        # xAI doesn't document it for grok-4.20-0309-reasoning, nor any
+        # non-reasoning model: never sent.
+        (
+            LLMRoleConfig(provider="xai", model="grok-4.20-0309-reasoning", reasoning_effort="low"),
+            None,
+        ),
+        (
+            LLMRoleConfig(
+                provider="xai", model="grok-4.20-0309-non-reasoning", reasoning_effort="low"
+            ),
+            None,
+        ),
+        (LLMRoleConfig(provider="local", model="qwen3:8b", reasoning_effort="low"), None),
+    ],
+)
+async def test_reasoning_effort_is_sent_only_to_a_model_that_takes_it(
+    role: LLMRoleConfig, sent: str | None
+) -> None:
+    client, clients = _bound(_config(query=role))
+
+    # The caller's own effort never leaks past the role either.
+    await client.generate(request=_request(reasoning_effort="medium"))
+
+    assert clients[(role.provider, role.model)].requests[0].inference.reasoning_effort == sent

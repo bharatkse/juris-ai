@@ -15,11 +15,13 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from ollama import ResponseError
 
 from adapters.clients.llm import groq as groq_module
 from adapters.clients.llm import xai as xai_module
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient
+from adapters.clients.llm.local import LocalLLMClient
 from adapters.clients.llm.xai import XAIClient
 from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientError
@@ -121,3 +123,35 @@ async def test_a_stream_that_fails_keeps_none_of_the_providers_body(
     assert caught.value.__cause__ is None
     assert caught.value.provider_detail is not None
     assert caught.value.provider_detail.status_code == 400
+
+
+def _ollama_error(status: int) -> Exception:
+    return ResponseError(f"model failed on: {PROMPT}", status_code=status)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [_ollama_error(400), _ollama_error(500), ConnectionError(PROMPT), TimeoutError(PROMPT)],
+    ids=["400", "500", "connection", "timeout"],
+)
+async def test_an_ollama_failure_keeps_none_of_its_message(
+    error: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Ollama is local, but its errors land in log retention all the same."""
+
+    client = LocalLLMClient(base_url="http://ollama:11434", model="qwen3:8b")
+    client._client.chat = AsyncMock(side_effect=error)
+    request = build_llm_request(messages=(build_llm_message(content=PROMPT),))
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(ClientError) as caught:
+        await client.generate(request=request)
+
+    assert PROMPT not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__ is True
+    detail = caught.value.provider_detail
+    assert detail is not None
+    assert (detail.provider, detail.model) == (LLMProviderEnum.LOCAL.value, "qwen3:8b")
+    for record in caplog.records:
+        assert PROMPT not in record.getMessage()
+        assert PROMPT not in json.dumps(record.__dict__, default=str)

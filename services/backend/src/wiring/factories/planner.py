@@ -109,7 +109,9 @@ def create_planner(
             # local model alone unless routing.local_fallback_to_remote;
             # read per request (_routing_for).
             llm_client=RoleBoundLLMClient(
-                resolver=RoleLLMResolver(resolver=clients.llm_resolver),
+                resolver=RoleLLMResolver(
+                    resolver=clients.llm_resolver, catalog=settings.llm.LLM_MODEL_CATALOG
+                ),
                 role=LLMRoleEnum.ROUTING,
             ),
             fallback_llm_client=_failover_client(clients=clients, settings=settings),

@@ -6,7 +6,7 @@ from typing import cast
 
 from fastapi import Request
 
-from application.context.request import RequestContext
+from core.request_context import RequestContext
 
 
 def get_request_context(request: Request) -> RequestContext:

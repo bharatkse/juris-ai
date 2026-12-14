@@ -231,7 +231,13 @@ def test_the_turn_defaults_are_a_60_s_turn_with_a_15_s_answer_reserve() -> None:
 def test_an_llm_role_is_coerced_to_its_full_shape() -> None:
     assert spec_for("llm.query").validate(
         {"provider": "xai", "model": " grok-4.7 ", "temperature": 1}
-    ) == {"provider": "xai", "model": "grok-4.7", "temperature": 1.0, "max_tokens": None}
+    ) == {
+        "provider": "xai",
+        "model": "grok-4.7",
+        "temperature": 1.0,
+        "max_tokens": None,
+        "reasoning_effort": None,
+    }
 
 
 @pytest.mark.parametrize(
@@ -245,6 +251,7 @@ def test_an_llm_role_is_coerced_to_its_full_shape() -> None:
         ({"provider": "groq", "model": "m", "max_tokens": 0}, "max_tokens must be"),
         ({"provider": "groq", "model": "m", "max_tokens": 1.5}, "max_tokens must be"),
         ({"provider": "groq", "model": "m", "api_key": "x"}, "unknown field"),
+        ({"provider": "groq", "model": "m", "reasoning_effort": "max"}, "reasoning_effort must be"),
     ],
 )
 def test_an_invalid_llm_role_is_rejected(value: object, reason: str) -> None:
@@ -303,7 +310,14 @@ def test_a_local_role_without_a_base_url_is_allowed_as_before() -> None:
 
 
 def test_a_catalog_from_env_decides_which_models_a_role_may_use() -> None:
-    settings = _settings(llm={"LLM_MODEL_CATALOG": {"xai": ["grok-4.7"], "groq": ["m"]}})
+    settings = _settings(
+        llm={
+            "LLM_MODEL_CATALOG": {
+                "xai": {"grok-4.7": {"supports_structured_output": True}},
+                "groq": {"m": {"supports_structured_output": True}},
+            }
+        }
+    )
     values = _values()
     values["llm.query"] = {"provider": "groq", "model": "m"}
     values["llm.routing"] = {"provider": "xai", "model": "grok-4.7"}
@@ -326,7 +340,10 @@ def test_role_defaults_and_their_env_source() -> None:
         "model": "grok-4.7",
         "temperature": None,
         "max_tokens": None,
+        "reasoning_effort": None,
     }
+    # Planning is a short structured decision: low effort unless set.
+    assert defaults["llm.routing"].value["reasoning_effort"] == "low"
     assert from_env["llm.query"].source == "env"
 
 
@@ -339,3 +356,47 @@ def test_roles_reach_the_runtime_config() -> None:
     assert config.llm_query.provider == "xai"
     assert config.llm_query.temperature == 0.5
     assert config.llm_routing.provider == "local"
+
+
+@pytest.mark.parametrize("role_key", ["llm.routing", "llm.query"])
+def test_a_role_needs_a_model_with_structured_output(role_key: str) -> None:
+    """
+    The planner (ExecutionPlanResponseSchema) and the agents (AgentDecision)
+    only call generate_structured(): both roles need json_schema output.
+    """
+
+    settings = _settings(
+        llm={
+            "LLM_MODEL_CATALOG": {
+                "groq": {
+                    "openai/gpt-oss-120b": {"supports_structured_output": True},
+                    "llama-3.3-70b-versatile": {"supports_structured_output": False},
+                },
+                "local": {"qwen3:8b": {"supports_structured_output": True}},
+            }
+        }
+    )
+    values = _values()
+    values[role_key] = {"provider": "groq", "model": "llama-3.3-70b-versatile"}
+
+    with pytest.raises(SettingValidationError, match="doesn't support structured output") as raised:
+        validate_combination(values, settings=settings)
+
+    assert raised.value.key == role_key
+    assert raised.value.status_code == 422
+
+
+def test_the_default_catalog_lists_only_models_that_can_serve_a_role() -> None:
+    from config.model_catalog import default_model_catalog
+
+    catalog = default_model_catalog()
+
+    assert all(
+        entry.supports_structured_output for models in catalog.values() for entry in models.values()
+    )
+    # JSON Object mode only on Groq: no json_schema, so no role can use it.
+    assert "llama-3.3-70b-versatile" not in catalog["groq"]
+    # Reasoning, but xAI doesn't document reasoning_effort for it.
+    entry = catalog["xai"]["grok-4.20-0309-reasoning"]
+    assert entry.reasoning and not entry.supports_reasoning_effort
+    assert not catalog["xai"]["grok-4.20-0309-non-reasoning"].reasoning

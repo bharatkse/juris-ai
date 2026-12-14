@@ -11,9 +11,9 @@ from adapters.observability.metrics import metrics
 from api.dependencies.context import get_request_context
 from api.schemas.health import HealthResponse
 from api.utilities.api_response import ApiResponse
-from application.context.request import RequestContext
 from config.settings import get_settings
 from core.models.response import ApiResponseModel
+from core.request_context import RequestContext
 
 logger = get_logger(__name__)
 

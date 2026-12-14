@@ -203,21 +203,26 @@ async def test_lifespan(
     credential_store.verify_startup = AsyncMock()
 
     with (
-        patch.object(main, "warm_up_local_llm", AsyncMock()) as warm_up,
+        patch.object(main, "LocalModelWarmer") as warmer_cls,
         patch.object(main, "warm_up_token_counter", AsyncMock()) as token_warm_up,
         patch.object(main, "RuntimeSettingsService", return_value=runtime_settings) as settings_cls,
         patch.object(main, "log_feature_configuration") as log_features,
         patch.object(main, "build_credential_store", return_value=credential_store),
     ):
+        warmer_cls.return_value.stop = AsyncMock()
         async with main.lifespan(app):
             # The scheduler is already on app.state DURING the yielded
             # lifetime, not only after -- built once here, not per request.
             assert app.state.memory_extraction_scheduler is scheduler
             clients.llm_resolver.aclose.assert_not_awaited()
 
-    # The planner's local model is warmed up in the background, from the
-    # shared clients, without holding up startup.
-    warm_up.assert_called_once_with(clients)
+    # The local models the LLM roles name are warmed up in the background,
+    # from the shared clients, and again when a role changes.
+    warmer = warmer_cls.return_value
+    warmer_cls.assert_called_once_with(clients)
+    warmer.start.assert_called_once_with(runtime_settings.current.return_value)
+    runtime_settings.on_change.assert_any_call(warmer.on_settings_change)
+    warmer.stop.assert_awaited_once()
     # So are the RAG models' weights (built, not loaded, by create_clients).
     clients.rag_runtime.warm_up.assert_called_once_with()
     # And the token counter's encoding (tiktoken), off the event loop.
@@ -273,7 +278,7 @@ async def test_lifespan(
             main.settings, runtime_settings.current.return_value
         )
     )
-    runtime_settings.on_change.assert_called_once_with(clients.rag_runtime.on_settings_change)
+    runtime_settings.on_change.assert_any_call(clients.rag_runtime.on_settings_change)
     assert app.state.runtime_settings is runtime_settings
     assert app.state.rag_runtime is clients.rag_runtime
 

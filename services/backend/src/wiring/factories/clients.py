@@ -5,6 +5,7 @@ Runtime client composition.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from typing import TYPE_CHECKING
 
@@ -96,47 +97,91 @@ async def close_clients(clients: ClientContainer) -> None:
             )
 
 
-async def warm_up_local_llm(clients: ClientContainer) -> None:
+def local_role_models(config: RuntimeConfig) -> tuple[str, ...]:
     """
-    Load the local model (llm.local.model), when an LLM role uses the local
-    provider, so the first requests after startup don't wait for a cold
-    load (~80 s on a CPU host, longer than PLANNER_TIMEOUT_S; review R18).
-    A role on another local model (llm.routing.model) still loads cold on
-    its first call. Run in the background by main.py's
-    lifespan. Logs how long it took; a failure (Ollama down) is logged
-    and never raised (the planner fails over, if configured to).
+    The local models the LLM roles name, routing first (the planner runs
+    before the answer), without repeats; empty when no role is local.
     """
 
-    config = current_runtime_config()
-    if LLMProviderEnum.LOCAL.value not in (config.llm_routing.provider, config.llm_query.provider):
+    models: list[str] = []
+    for role in (config.llm_routing, config.llm_query):
+        if role.provider == LLMProviderEnum.LOCAL.value and role.model not in models:
+            models.append(role.model)
+    return tuple(models)
+
+
+async def warm_up_local_llm(clients: ClientContainer, config: RuntimeConfig) -> None:
+    """
+    Load the local models the LLM roles name (llm.routing's first), so
+    the first requests don't wait for a cold load (~80 s on a CPU host,
+    longer than PLANNER_TIMEOUT_S; review R18). Not llm.local.model: a role
+    may name another local model. Logs how long each took; a failure
+    (Ollama down) is logged and never raised (the planner fails over, if
+    configured to).
+    """
+
+    models = local_role_models(config)
+    if not models:
         log.info(
             "Local LLM warm-up skipped: no LLM role uses the local provider.",
             extra={"operation": "warm_up_local_llm"},
         )
         return
 
-    started = time.monotonic()
-
-    try:
-        await clients.llm_resolver.get(LLMProviderEnum.LOCAL).warm_up()
-    except Exception as exc:
-        log.warning(
-            "Local LLM warm-up failed.",
+    local = clients.llm_resolver.get(LLMProviderEnum.LOCAL)
+    for model in models:
+        started = time.monotonic()
+        try:
+            await local.warm_up(model=model)
+        except Exception as exc:
+            log.warning(
+                "Local LLM warm-up failed.",
+                extra={
+                    "operation": "warm_up_local_llm",
+                    "model": model,
+                    "error_type": type(exc).__name__,
+                    "duration_seconds": round(time.monotonic() - started, 1),
+                },
+            )
+            continue
+        log.info(
+            "Local LLM warmed up.",
             extra={
                 "operation": "warm_up_local_llm",
-                "error_type": type(exc).__name__,
+                "model": model,
                 "duration_seconds": round(time.monotonic() - started, 1),
             },
         )
-        return
 
-    log.info(
-        "Local LLM warmed up.",
-        extra={
-            "operation": "warm_up_local_llm",
-            "duration_seconds": round(time.monotonic() - started, 1),
-        },
-    )
+
+class LocalModelWarmer:
+    """
+    Runs warm_up_local_llm() in the background at startup and again when
+    a settings change names different local role models
+    (RuntimeSettingsService.on_change), so a role switched to a local
+    model is loaded before its first turn. One warm-up at a time: a newer
+    change cancels the one in flight.
+    """
+
+    def __init__(self, clients: ClientContainer) -> None:
+        self._clients = clients
+        self._task: asyncio.Task[None] | None = None
+
+    def start(self, config: RuntimeConfig) -> None:
+        if self._task is not None:
+            self._task.cancel()
+        self._task = asyncio.create_task(warm_up_local_llm(self._clients, config))
+
+    def on_settings_change(self, old: RuntimeConfig, new: RuntimeConfig) -> None:
+        if local_role_models(new) and local_role_models(new) != local_role_models(old):
+            self.start(new)
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
 
 
 async def warm_up_token_counter() -> None:

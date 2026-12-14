@@ -46,7 +46,9 @@ class RuntimeConfig:
     chat_turn_lifecycle: bool = False
     # LLM roles (core/llm_roles.py): the planner's primary model and the
     # agents' model. Defaults: the behaviour before roles existed.
-    llm_routing: LLMRoleConfig = LLMRoleConfig(provider="local", model="qwen3:8b")
+    llm_routing: LLMRoleConfig = LLMRoleConfig(
+        provider="local", model="qwen3:8b", reasoning_effort="low"
+    )
     llm_query: LLMRoleConfig = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
 
     @property

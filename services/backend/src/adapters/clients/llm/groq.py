@@ -8,6 +8,7 @@ import asyncio
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextvars import ContextVar
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -119,6 +120,27 @@ def _retryable(exc: BaseException) -> bool:
     if isinstance(exc, RateLimitError | InternalServerError | APIConnectionError):
         return not _too_large(exc)
     return _json_generation_failed(exc)
+
+
+def _usage(usage: Any) -> LLMTokenUsageDTO | None:
+    """The SDK's CompletionUsage as ours, reasoning tokens included when sent."""
+
+    if usage is None:
+        return None
+    details = getattr(usage, "completion_tokens_details", None)
+    reasoning = getattr(details, "reasoning_tokens", None)
+    return LLMTokenUsageDTO(
+        prompt_tokens=usage.prompt_tokens,
+        completion_tokens=usage.completion_tokens,
+        total_tokens=usage.total_tokens,
+        reasoning_tokens=reasoning if isinstance(reasoning, int) else None,
+    )
+
+
+def _chunk_usage(chunk: Any) -> Any:
+    """A stream chunk's usage: chunk.usage, or Groq's own x_groq.usage."""
+
+    return getattr(chunk, "usage", None) or getattr(getattr(chunk, "x_groq", None), "usage", None)
 
 
 def _request_id(exc: BaseException) -> str | None:
@@ -333,6 +355,9 @@ class GroqClient(LLMClient):
         if inference.top_p is not None:
             request_kwargs["top_p"] = inference.top_p
 
+        if inference.reasoning_effort is not None:
+            request_kwargs["reasoning_effort"] = inference.reasoning_effort
+
         if inference.max_output_tokens is not None:
             request_kwargs["max_tokens"] = inference.max_output_tokens
 
@@ -409,27 +434,21 @@ class GroqClient(LLMClient):
             provider=self.provider,
             model=model,
             finish_reason=choice.finish_reason,
-            usage=(
-                LLMTokenUsageDTO(
-                    prompt_tokens=response.usage.prompt_tokens,
-                    completion_tokens=response.usage.completion_tokens,
-                    total_tokens=response.usage.total_tokens,
-                )
-                if response.usage
-                else None
-            ),
+            usage=_usage(response.usage),
             metadata={
                 "id": response.id,
             },
         )
 
-    async def stream(
+    async def _stream(
         self,
         *,
         request: LLMRequestDTO,
     ) -> AsyncIterator[LLMStreamChunkDTO]:
         """
-        Stream a completion.
+        Stream a completion. The final chunk is held until the stream ends
+        so it can carry the usage Groq sends on its last chunk
+        (x_groq.usage; Groq's SDK has no stream_options).
         """
 
         log.info(
@@ -453,6 +472,9 @@ class GroqClient(LLMClient):
         if inference.top_p is not None:
             request_kwargs["top_p"] = inference.top_p
 
+        if inference.reasoning_effort is not None:
+            request_kwargs["reasoning_effort"] = inference.reasoning_effort
+
         if inference.max_output_tokens is not None:
             request_kwargs["max_tokens"] = inference.max_output_tokens
 
@@ -467,7 +489,12 @@ class GroqClient(LLMClient):
                 **request_kwargs,
             )
 
+            final: LLMStreamChunkDTO | None = None
+            usage: LLMTokenUsageDTO | None = None
+
             async for chunk in stream:
+                usage = _usage(_chunk_usage(chunk)) or usage
+
                 if not chunk.choices:
                     continue
 
@@ -482,12 +509,17 @@ class GroqClient(LLMClient):
                         self.provider,
                         choice.finish_reason,
                     )
+                    final = LLMStreamChunkDTO(
+                        content=choice.delta.content or "",
+                        is_final=True,
+                        finish_reason=choice.finish_reason,
+                    )
+                    continue
 
-                yield LLMStreamChunkDTO(
-                    content=choice.delta.content or "",
-                    is_final=choice.finish_reason is not None,
-                    finish_reason=choice.finish_reason,
-                )
+                yield LLMStreamChunkDTO(content=choice.delta.content or "")
+
+            if final is not None:
+                yield replace(final, usage=usage)
 
         except Exception as exc:
             error, detail = _failure(exc, model=model)

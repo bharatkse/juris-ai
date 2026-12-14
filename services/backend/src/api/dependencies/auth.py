@@ -18,6 +18,7 @@ from adapters.security.jwt import decode_token, get_subject, is_token_type
 from adapters.security.password import PasswordService
 from api.dependencies.user import get_user_repository
 from application.services.auth import AuthenticationService
+from core.request_context import current_request_context
 
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl="/api/v1/auth/login",
@@ -71,6 +72,13 @@ async def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is inactive",
         )
+
+    # The request's user, for whatever records per-user usage below the
+    # API (the LLM clients' usage events). Same object for every task of
+    # the request, so the stream's generator sees it too.
+    context = current_request_context()
+    if context is not None:
+        context.user_id = user.id
 
     return user
 

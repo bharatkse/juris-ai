@@ -30,6 +30,7 @@ from core.exceptions.base import AppError
 from core.exceptions.input_screening import InputRejectedError
 from core.exceptions.rate_limit import RequestTokenQuotaExceededError
 from core.models.conversation import ConversationMessageSchema
+from core.request_context import current_request_context
 from core.runtime_config import current_runtime_config
 from core.types import ConversationId, MessageId, UserId
 from core.usage import UsageMeter, request_token_quota, usage_scope, usage_tally
@@ -131,6 +132,18 @@ def _complete_metadata(
     }
 
 
+def _bind_conversation(conversation_id: str) -> None:
+    """
+    Name the turn's conversation in the request context, once it is
+    owner-checked, so the LLM calls it makes are attributed to it
+    (llm_usage_events).
+    """
+
+    context = current_request_context()
+    if context is not None:
+        context.conversation_id = conversation_id
+
+
 class ChatService(BaseService):
     """
     Coordinates chat interactions.
@@ -212,6 +225,7 @@ class ChatService(BaseService):
             conversation_id=conversation_id,
             user_id=user_id,
         )
+        _bind_conversation(conversation.id)
 
         if current_runtime_config().chat_turn_lifecycle:
             return await self._chat_turn(
@@ -347,6 +361,7 @@ class ChatService(BaseService):
             conversation_id=conversation_id,
             user_id=user_id,
         )
+        _bind_conversation(conversation.id)
 
         if current_runtime_config().chat_turn_lifecycle:
             # aclosing: closing this generator (a client that went away)

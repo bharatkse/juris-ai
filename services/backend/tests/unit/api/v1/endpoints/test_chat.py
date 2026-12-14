@@ -18,10 +18,10 @@ from api.schemas.chat import ChatStreamResponse, ConversationEventResponse
 from api.utilities.api_response import ApiResponse
 from api.v1.endpoints.chat import chat, stream_chat
 from application.authorization.service import AuthorizationService
-from application.context.request import bind_request_context
 from core.constants import ERROR_INTERNAL_SERVER_ERROR
 from core.exceptions.base import AppError
 from core.exceptions.client import ClientProviderError
+from core.request_context import bind_request_context
 from tests.builders.api.schemas import build_chat_request
 from tests.builders.application.chat import (
     build_chat_result,

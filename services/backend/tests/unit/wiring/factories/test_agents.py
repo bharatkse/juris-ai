@@ -28,6 +28,7 @@ def _build(*, failover: bool):
             llm=SimpleNamespace(
                 agent_local_failover=failover,
                 LLM_LOCAL_FAILOVER_MIN_SECONDS=45.0,
+                LLM_MODEL_CATALOG=settings.llm.LLM_MODEL_CATALOG,
             ),
         ),
         clients=SimpleNamespace(llm_resolver=resolver),
@@ -86,3 +87,32 @@ def test_llm_local_defaults_to_no_failover_and_rejects_unknown_values() -> None:
 
     with pytest.raises(ValidationError):
         LLMSettings(LLM_LOCAL="groq", SEARXNG_BASE_URL="http://searxng:8080")
+
+
+def test_startup_warns_about_a_catalog_model_with_no_budget(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from config.model_catalog import ModelCapabilities
+    from wiring.factories.agents import install_token_budgets
+
+    llm = LLMSettings(
+        LLM_MODEL_CATALOG={
+            "xai": {"grok-4.7": ModelCapabilities(supports_structured_output=True)},
+            "groq": {"brand-new": ModelCapabilities(supports_structured_output=True)},
+        }
+    )
+
+    with caplog.at_level("WARNING"):
+        install_token_budgets(llm)
+
+    warnings = [r for r in caplog.records if "no token budget" in r.getMessage()]
+    assert [r.models for r in warnings] == [["groq/brand-new"]]
+
+
+def test_the_default_catalog_needs_no_warning(caplog: pytest.LogCaptureFixture) -> None:
+    from wiring.factories.agents import install_token_budgets
+
+    with caplog.at_level("WARNING"):
+        install_token_budgets(LLMSettings())
+
+    assert not [r for r in caplog.records if "no token budget" in r.getMessage()]

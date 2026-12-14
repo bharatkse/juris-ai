@@ -4,7 +4,7 @@ Request context middleware.
 
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from application.context.request import bind_request_context
+from core.request_context import bind_request_context
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):

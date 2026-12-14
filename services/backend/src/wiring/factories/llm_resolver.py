@@ -21,7 +21,7 @@ bloating the client composition entrypoint.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -33,6 +33,7 @@ from adapters.clients.resolver import LLMResolver
 from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.persistence.sqlalchemy.session import session_factory
 from adapters.security.credential_crypto import StorageCipher
+from config.model_catalog import ModelCapabilities
 from core.credentials import CredentialStore
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMStreamChunkDTO
 from core.enums import LLMProviderEnum
@@ -153,10 +154,18 @@ class RoleLLMResolver:
         self,
         *,
         resolver: LLMResolver,
+        catalog: Mapping[str, Mapping[str, ModelCapabilities]],
         config: Callable[[], RuntimeConfig] = current_runtime_config,
     ) -> None:
         self._resolver = resolver
+        self._catalog = catalog
         self._config = config
+
+    def takes_reasoning_effort(self, role_config: LLMRoleConfig) -> bool:
+        """Whether the role's model accepts reasoning_effort (LLM_MODEL_CATALOG)."""
+
+        entry = self._catalog.get(role_config.provider, {}).get(role_config.model)
+        return entry is not None and entry.supports_reasoning_effort
 
     def role_config(self, role: LLMRoleEnum) -> LLMRoleConfig:
         config = self._config()
@@ -177,8 +186,9 @@ class RoleBoundLLMClient(LLMClient):
     client's own generate()/stream(), which do the metrics, token usage and
     span, so nothing is counted twice. The request is bound to the role:
     its model, its temperature when set, its max_tokens as a cap (the
-    smaller of the caller's and the role's), and the role name in
-    metadata for the span. ``provider`` and ``model`` report the current
+    smaller of the caller's and the role's), its reasoning_effort when the
+    model takes it (otherwise none is sent), and the role name in metadata
+    for the span and the usage event. ``provider`` and ``model`` report the current
     role, so token budgets (limits_for(model)) and the planner's circuit
     breaker follow a change.
     """
@@ -241,6 +251,11 @@ class RoleBoundLLMClient(LLMClient):
                     else inference.temperature
                 ),
                 max_output_tokens=max_tokens,
+                reasoning_effort=(
+                    role_config.reasoning_effort
+                    if self._roles.takes_reasoning_effort(role_config)
+                    else None
+                ),
             ),
             metadata={**request.metadata, LLM_ROLE_METADATA_KEY: self._role.value},
         )

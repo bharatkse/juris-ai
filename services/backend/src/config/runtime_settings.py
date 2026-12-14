@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from urllib.parse import urlparse
 
+from config.model_catalog import capabilities_for
+from core.dto.inference import REASONING_EFFORTS
 from core.exceptions.settings import SettingNotFoundError, SettingValidationError
 from core.llm_roles import LLMRoleConfig
 from core.runtime_config import RuntimeConfig
@@ -38,7 +40,7 @@ _DURATION = re.compile(r"^-?\d+(\.\d+)?(ms|s|m|h)?$")
 MAX_VALUE_CHARS = 2048
 # Providers an LLM role (core/llm_roles.py) may name.
 LLM_ROLE_PROVIDERS = ("local", "groq", "xai")
-_LLM_ROLE_FIELDS = frozenset({"provider", "model", "temperature", "max_tokens"})
+_LLM_ROLE_FIELDS = frozenset({"provider", "model", "temperature", "max_tokens", "reasoning_effort"})
 _MAX_ROLE_TOKENS = 131_072
 
 
@@ -116,8 +118,9 @@ class SettingSpec:
 
     def _validate_llm_role(self, value: Any) -> dict[str, Any]:
         """
-        Shape only: {provider, model, temperature?, max_tokens?}. Whether
-        the model is in the catalog is a cross-key rule
+        Shape only: {provider, model, temperature?, max_tokens?,
+        reasoning_effort?}. Whether the model is in the catalog, and can
+        serve a role, is a cross-key rule
         (validate_combination), since the catalog is configuration.
         """
 
@@ -146,11 +149,15 @@ class SettingSpec:
             or not 1 <= max_tokens <= _MAX_ROLE_TOKENS
         ):
             return self._fail(f"max_tokens must be a whole number from 1 to {_MAX_ROLE_TOKENS}")
+        reasoning_effort = value.get("reasoning_effort")
+        if reasoning_effort is not None and reasoning_effort not in REASONING_EFFORTS:
+            return self._fail(f"reasoning_effort must be one of {', '.join(REASONING_EFFORTS)}")
         return LLMRoleConfig(
             provider=provider,
             model=model.strip(),
             temperature=None if temperature is None else float(temperature),
             max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
         ).to_value()
 
     def _fail(self, reason: str) -> NoReturn:
@@ -428,13 +435,25 @@ def validate_combination(values: Mapping[str, Any], *, settings: Settings) -> No
     # deployment without Ollama.
     for role_key in ("llm.routing", "llm.query"):
         role = values[role_key]
-        catalog = settings.llm.LLM_MODEL_CATALOG.get(role["provider"], [])
-        if role["model"] not in catalog:
+        capabilities = capabilities_for(
+            settings.llm.LLM_MODEL_CATALOG, role["provider"], role["model"]
+        )
+        if capabilities is None:
             raise SettingValidationError(
                 key=role_key,
                 message=(
                     f"{role_key}: {role['model']!r} is not in "
                     f"LLM_MODEL_CATALOG[{role['provider']!r}]."
+                ),
+            )
+        if not capabilities.supports_structured_output:
+            # The planner and the agents only call generate_structured()
+            # (ExecutionPlanResponseSchema, AgentDecision).
+            raise SettingValidationError(
+                key=role_key,
+                message=(
+                    f"{role_key}: {role['model']!r} doesn't support structured output "
+                    "(json_schema), which the planner and the agents need."
                 ),
             )
     if values["routing.provider"] == "local" and values["llm.routing"]["provider"] != "local":

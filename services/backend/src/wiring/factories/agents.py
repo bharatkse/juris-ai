@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.failover import FailoverLLMClient
+from adapters.observability.logger import get_logger
 from agentic.agents.contract import ContractAgent
 from agentic.agents.legal import LegalAgent
 from agentic.agents.prompts.token_budget import (
@@ -29,7 +30,7 @@ from agentic.agents.prompts.token_budget import (
     estimate_tokens,
     install_model_budgets,
 )
-from config.model_budget import merge_budget_overrides
+from config.model_budget import merge_budget_overrides, models_without_budget
 from core.dto.clients.llm import LLMRequestDTO
 from core.dto.inference import InferencePolicy
 from core.enums import LLMProviderEnum
@@ -38,7 +39,28 @@ from wiring.containers import ClientContainer, RegistryContainer
 from wiring.factories.llm_resolver import RoleBoundLLMClient, RoleLLMResolver
 
 if TYPE_CHECKING:
+    from config.llm import LLMSettings
     from config.settings import Settings
+
+log = get_logger(__name__)
+
+
+def install_token_budgets(llm: LLMSettings) -> None:
+    """
+    Install LLM_MODEL_BUDGETS over the code defaults, and warn about any
+    LLM_MODEL_CATALOG model left without a budget: a role may still name
+    it, and its prompts are then fitted to the small unknown-model
+    fallback (budget_for()).
+    """
+
+    budgets = merge_budget_overrides(llm.LLM_MODEL_BUDGETS)
+    install_model_budgets(budgets)
+    unbudgeted = models_without_budget(llm.LLM_MODEL_CATALOG, budgets)
+    if unbudgeted:
+        log.warning(
+            "LLM_MODEL_CATALOG models with no token budget; add them to LLM_MODEL_BUDGETS.",
+            extra={"operation": "startup", "models": unbudgeted},
+        )
 
 
 def register_agents(
@@ -58,7 +80,7 @@ def register_agents(
     per-request cap (8000 tokens for Groq on-demand), not the model's
     131072-token window.
     """
-    install_model_budgets(merge_budget_overrides(settings.llm.LLM_MODEL_BUDGETS))
+    install_token_budgets(settings.llm)
 
     inference_policy = InferencePolicy(
         default_temperature=settings.llm.LLM_TEMPERATURE,
@@ -116,7 +138,9 @@ def build_agent_llm_client(
     """
 
     primary = RoleBoundLLMClient(
-        resolver=RoleLLMResolver(resolver=clients.llm_resolver),
+        resolver=RoleLLMResolver(
+            resolver=clients.llm_resolver, catalog=settings.llm.LLM_MODEL_CATALOG
+        ),
         role=LLMRoleEnum.QUERY,
     )
 

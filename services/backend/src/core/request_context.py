@@ -1,8 +1,9 @@
 """
-Application request context.
+Request context.
 
-Carries request-scoped values that may be needed across the application
-and agentic execution flow.
+Carries request-scoped values that may be needed across the application,
+agentic execution and adapters (the LLM clients' usage events read the
+user, conversation and request from it).
 
 The context is stored in a ContextVar because application components and
 tools are created once and reused across requests. Request-specific values
@@ -98,6 +99,10 @@ class RequestContext:
 
     trace_id: str | None = None
 
+    # The authenticated user, set by get_current_user() once the token is
+    # resolved; None before that and on public routes.
+    user_id: str | None = None
+
     # Mutable during a request so LLM/tool usage can be accumulated.
     ai: AIUsageModel | None = None
 
@@ -165,6 +170,17 @@ def get_request_context() -> RequestContext:
         )
 
     return context
+
+
+def current_request_context() -> RequestContext | None:
+    """
+    The bound request context, or None outside one (startup, background
+    jobs, scripts). For readers that only record what they find, such as
+    the LLM usage events; ACL checks use get_request_context(), which
+    raises.
+    """
+
+    return _request_context.get()
 
 
 @contextmanager

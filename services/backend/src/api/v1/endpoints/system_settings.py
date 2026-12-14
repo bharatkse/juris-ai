@@ -19,9 +19,9 @@ from api.schemas.system_settings import (
     UpdateSystemSettingRequest,
 )
 from api.utilities.api_response import ApiResponse
-from application.context.request import get_request_context
 from application.services.system_settings import SettingView, SystemSettingsService
 from core.models.response import ApiResponseModel
+from core.request_context import get_request_context
 
 router = APIRouter(
     prefix="/admin/settings",

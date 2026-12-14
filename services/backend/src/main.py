@@ -33,9 +33,9 @@ from core.utils.file_system import ensure_dir
 from wiring.composition import create_ai_orchestrator
 from wiring.factories.agent_policies import seed_default_agent_policies
 from wiring.factories.clients import (
+    LocalModelWarmer,
     close_clients,
     create_clients,
-    warm_up_local_llm,
     warm_up_token_counter,
 )
 from wiring.factories.guardrails import create_input_guardrail_service
@@ -292,8 +292,11 @@ async def lifespan(
             app.state.rag_runtime = clients.rag_runtime
 
             # In the background: startup doesn't wait for a model load
-            # (~80 s cold on a CPU host), and a failure only logs.
-            local_llm_warm_up = asyncio.create_task(warm_up_local_llm(clients))
+            # (~80 s cold on a CPU host), and a failure only logs. The
+            # local models the LLM roles name; again when a role changes.
+            local_model_warmer = LocalModelWarmer(clients)
+            local_model_warmer.start(runtime_settings.current())
+            runtime_settings.on_change(local_model_warmer.on_settings_change)
             # Same for the RAG models' weights (built, not loaded, by
             # create_clients()): a no-op when RAG is off at startup.
             rag_warm_up = asyncio.create_task(clients.rag_runtime.warm_up())
@@ -341,7 +344,8 @@ async def lifespan(
                 await memory_extraction_scheduler.shutdown(
                     timeout_seconds=MEMORY_EXTRACTION_SHUTDOWN_TIMEOUT_SECONDS,
                 )
-                for warm_up in (local_llm_warm_up, rag_warm_up, token_counter_warm_up):
+                await local_model_warmer.stop()
+                for warm_up in (rag_warm_up, token_counter_warm_up):
                     warm_up.cancel()
                     with suppress(asyncio.CancelledError):
                         await warm_up

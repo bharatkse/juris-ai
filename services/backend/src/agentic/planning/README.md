@@ -63,9 +63,9 @@ the SYSTEM role carries only the planner's own instructions
 has already passed input screening (`guardrails/README.md`) before the
 planner sees it.
 
-The local model is loaded at startup in the background
-(`wiring/factories/clients.py` `warm_up_local_llm()`, from `main.py`'s
-lifespan; the duration is logged) and kept loaded for `LLM_LOCAL_KEEP_ALIVE`
+When `llm.routing` is local, its model is loaded at startup in the
+background (`wiring/factories/clients.py` `LocalModelWarmer`, from `main.py`'s
+lifespan; the duration is logged), again when the role changes, and kept loaded for `LLM_LOCAL_KEEP_ALIVE`
 after each call, so planning rarely meets a cold load. A failover is
 counted in `juris_ai_llm_failovers_total{primary="local", fallback="groq"}`.
 

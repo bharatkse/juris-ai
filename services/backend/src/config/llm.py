@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import Field, SecretStr
 
 from config.base import BaseAppSettings
+from config.model_catalog import ModelCapabilities, default_model_catalog
+from core.dto.inference import ReasoningEffort
 from core.enums import GroqModelEnum, LLMMODELEnum
 
 
@@ -208,29 +210,13 @@ class LLMSettings(BaseAppSettings):
     XAI_MODEL: str = "grok-4.7"
     XAI_TIMEOUT_S: float = Field(default=60.0, gt=0)
 
-    # The models a role may name, per provider (runtime settings llm.routing
-    # and llm.query are validated against it). JSON in env, so a new model
-    # id needs no code change. xAI: the chat models GET /v1/models listed on
-    # 2026-12-14, without grok-imagine-* (image/video) and
-    # grok-4.20-multi-agent-0309 (Responses API only, not chat completions).
-    LLM_MODEL_CATALOG: dict[str, list[str]] = Field(
-        default_factory=lambda: {
-            # Not llama-3.1-8b-instant: 404 on this account (GroqModelEnum).
-            "groq": [
-                GroqModelEnum.GPT_OSS_120B.value,
-                GroqModelEnum.GPT_OSS_20B.value,
-                GroqModelEnum.LLAMA_3_3_70B.value,
-            ],
-            "xai": [
-                "grok-4.7",
-                "grok-4.6",
-                "grok-4.5",
-                "grok-4.3",
-                "grok-4.20-0309-reasoning",
-                "grok-4.20-0309-non-reasoning",
-            ],
-            "local": [LLMMODELEnum.QWEN3_8B.value, LLMMODELEnum.QWEN3_4B.value],
-        }
+    # The models a role may name, per provider, with their capabilities
+    # (config/model_catalog.py has the defaults and their sources). JSON in
+    # env, {"provider": {"model": {"supports_structured_output": true,
+    # "reasoning": false, "supports_reasoning_effort": false}}}, so a new
+    # model id needs no code change. Replaces the default catalog whole.
+    LLM_MODEL_CATALOG: dict[str, dict[str, ModelCapabilities]] = Field(
+        default_factory=default_model_catalog
     )
 
     # Bootstrap values of the two LLM roles (core/llm_roles.py), used until
@@ -240,8 +226,13 @@ class LLMSettings(BaseAppSettings):
     # on Groq.
     LLM_ROUTING_PROVIDER: Literal["local", "groq", "xai"] = "local"
     LLM_ROUTING_MODEL: str | None = None
+    # Sent only to a model that takes it (catalog supports_reasoning_effort).
+    # Planning is a short structured decision: low by default.
+    LLM_ROUTING_REASONING_EFFORT: ReasoningEffort | None = "low"
     LLM_QUERY_PROVIDER: Literal["local", "groq", "xai"] = "groq"
     LLM_QUERY_MODEL: str | None = None
+    # None: the provider's default for the model.
+    LLM_QUERY_REASONING_EFFORT: ReasoningEffort | None = None
 
     # LangSmith Observability
     LANGSMITH_TRACING: bool = False
@@ -274,6 +265,7 @@ class LLMSettings(BaseAppSettings):
             "model": self.LLM_ROUTING_MODEL or self.default_model_for(self.LLM_ROUTING_PROVIDER),
             "temperature": None,
             "max_tokens": None,
+            "reasoning_effort": self.LLM_ROUTING_REASONING_EFFORT,
         }
 
     @property
@@ -285,6 +277,7 @@ class LLMSettings(BaseAppSettings):
             "model": self.LLM_QUERY_MODEL or self.default_model_for(self.LLM_QUERY_PROVIDER),
             "temperature": None,
             "max_tokens": None,
+            "reasoning_effort": self.LLM_QUERY_REASONING_EFFORT,
         }
 
     @property
