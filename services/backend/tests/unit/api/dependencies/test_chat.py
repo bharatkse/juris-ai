@@ -75,6 +75,7 @@ def test_get_chat_service(
     compliance_log_service = MagicMock()
     user_memory_service = MagicMock()
     memory_extraction_scheduler = MagicMock()
+    input_screener = MagicMock()
 
     service = MagicMock()
 
@@ -91,6 +92,7 @@ def test_get_chat_service(
         compliance_log_service=compliance_log_service,
         user_memory_service=user_memory_service,
         memory_extraction_scheduler=memory_extraction_scheduler,
+        input_screener=input_screener,
     )
 
     assert result is service
@@ -106,4 +108,5 @@ def test_get_chat_service(
         compliance_log_service=compliance_log_service,
         user_memory_service=user_memory_service,
         memory_extraction_scheduler=memory_extraction_scheduler,
+        input_screener=input_screener,
     )

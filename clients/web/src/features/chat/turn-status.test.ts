@@ -32,6 +32,15 @@ describe("turnStatusCopy", () => {
     ).toMatch(/Something went wrong/u);
   });
 
+  it("explains a message the input guard refused, without naming the rule", () => {
+    const copy = turnStatusCopy({
+      status: "failed",
+      error_code: "INPUT_REJECTED",
+    });
+    expect(copy?.message).toMatch(/rephrase your question/u);
+    expect(copy?.message).not.toMatch(/INSTRUCTION|heuristic|classifier/u);
+  });
+
   it("marks cancelled and streaming rows, and leaves complete ones alone", () => {
     expect(turnStatusCopy({ status: "cancelled" })?.title).toBe("Stopped");
     expect(turnStatusCopy({ status: "streaming" })?.title).toBe(
@@ -71,5 +80,22 @@ describe("retryableTurn", () => {
         message("a1", "assistant", "failed"),
       ])?.user.id,
     ).toBe("u1");
+  });
+
+  it("does not offer retry for a refused message: resending would be refused again", () => {
+    expect(
+      retryableTurn([
+        message("u1", "user"),
+        message("a1", "assistant", "failed", { error_code: "INPUT_REJECTED" }),
+      ]),
+    ).toBeNull();
+    expect(
+      retryableTurn([
+        message("u1", "user"),
+        message("a1", "assistant", "failed", {
+          error_code: "INPUT_SCREENING_UNAVAILABLE",
+        }),
+      ])?.assistant.id,
+    ).toBe("a1");
   });
 });

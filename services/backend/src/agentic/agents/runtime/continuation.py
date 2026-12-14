@@ -595,11 +595,16 @@ class AgentContinuationService:
         if "approval_decision" in tool_result.execution_metadata:
             return False
 
+        # The note is the runtime's own text; the tool's error message is
+        # a reference fragment (USER role, review S6).
         feedback = runtime_feedback(
-            f"Your call to tool '{tool_result.tool_name}' failed: "
-            f"{tool_result.error or 'the tool returned an error.'} "
-            "Correct the call, use a different tool, or answer from the "
-            "evidence you have.",
+            f"Your call to tool '{tool_result.tool_name}' failed; see reference "
+            "material. Correct the call, use a different tool, or answer from "
+            "the evidence you have.",
+            reference=(
+                f"Error from tool '{tool_result.tool_name}': "
+                f"{tool_result.error or 'the tool returned an error.'}"
+            ),
         )
 
         if not self._record_progress(handle=handle, context=(feedback,)):

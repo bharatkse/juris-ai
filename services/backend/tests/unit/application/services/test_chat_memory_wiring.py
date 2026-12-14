@@ -507,7 +507,8 @@ async def test_switch_on_keeps_a_matching_memory_out_of_the_built_prompt(
 
     assert not any(SECRET_MEMORY in content for content in contents_on)
     assert not any("Delhi High Court" in content for content in contents_on)
-    assert not any("<user_memory>" in content for content in contents_on)
+    # The rendered block (the agent template names the tag in its rules).
+    assert not any("<user_memory>\n" in content for content in contents_on)
     repository.search_similar.assert_not_awaited()
     repository.list_live_by_kind.assert_not_awaited()
     repository.touch.assert_not_awaited()

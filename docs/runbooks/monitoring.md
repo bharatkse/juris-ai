@@ -245,6 +245,71 @@ Grafana
 
 ---
 
+# Alerts
+
+Prometheus loads its rules from `docker/observability/alert-rules.yml`
+(`rule_files` in `prometheus.yml`). No Alertmanager is deployed: firing
+alerts show at http://localhost:9090/alerts and in Grafana's alerting view.
+
+## InputGuardClassifierErrorRateHigh
+
+**What it means.** The prompt-attack classifier that screens every chat
+message (Meta Prompt Guard 2 on Groq, `INPUT_GUARD_MODEL`) failed or timed
+out for more than 10% of its calls over 10 minutes, with at least 20 calls
+in that window. The heuristic layer still runs either way.
+
+**Impact.** Depends on `INPUT_GUARD_FAIL_MODE`:
+
+- `open` (default): messages are answered, screened by the heuristic layer
+  alone. Nobody is refused; attack wording the heuristics miss reaches the
+  planner and agents unscored.
+- `closed`: those messages are refused with 503
+  `INPUT_SCREENING_UNAVAILABLE` (`Retry-After: 30`). Users see the failure.
+
+**Check, in order.**
+
+1. Which result is failing. In Prometheus:
+   `sum by (result) (rate(juris_ai_input_classifier_calls_total[10m]))`.
+   `timeout` points at latency (step 3); `error` at the provider or the
+   model (step 2).
+2. The API log: `Prompt-attack classifier failed.` (with a traceback) for
+   errors, `Prompt-attack classifier unavailable; INPUT_GUARD_FAIL_MODE
+   decides.` (with `result`) for both. A 404 or "model not found" /
+   "decommissioned" from Groq means the model is gone: Groq lists Prompt
+   Guard 2 as a **preview** model, which it may withdraw at short notice.
+   A 429 means the Groq account's rate limit or daily cap; the classifier
+   shares that account with the planner failover, the agents and the
+   judges, so check those for errors too. Groq's status page covers
+   outages.
+3. For timeouts: the budget is `INPUT_GUARD_TIMEOUT_S` (default 1.5 s) for
+   all of a message's windows. Long pasted messages need several windows
+   (about 1,200 characters each, up to 10 scored at once), so a burst of
+   long messages can time out where short ones don't.
+
+**Fix.**
+
+- Model withdrawn or failing for a long time: set `INPUT_GUARD_MODEL=`
+  (empty) and restart. The guard then runs the heuristic layer only and
+  makes no classifier calls, so the alert clears. Record it as an open
+  operational item: screening is weaker until a replacement is chosen and
+  rerun through `scripts/python/evaluate_input_guard.py`
+  (`docs/configuration.md`, "Input screening").
+- Provider outage or rate limit: nothing to change in fail-open mode; the
+  alert clears when Groq recovers. In fail-closed mode, decide whether
+  refusing every message is acceptable for the outage's length; if not,
+  set `INPUT_GUARD_FAIL_MODE=open` and restart.
+- Timeouts only: raise `INPUT_GUARD_TIMEOUT_S` a little (it adds to a
+  turn's latency only when the classifier is the slowest of the work it
+  runs beside: memory retrieval and summarization).
+
+The input guard's other metrics, for context:
+`juris_ai_input_screens_total{outcome,layer}` (layer `fail_open` counts the
+messages let through during a failure),
+`juris_ai_guardrail_input_classifier_score` and
+`juris_ai_guardrail_input_flagged_total{action}`.
+
+---
+
 # LangSmith Configuration for Juris-AI
 
 LangSmith is specifically useful for understanding the AI execution path—LLM calls, agent/tool execution, prompts, outputs, latency, token usage, etc. LangChain/LangGraph integrations can automatically produce traces when tracing is enabled

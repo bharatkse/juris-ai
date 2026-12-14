@@ -37,6 +37,7 @@ from wiring.factories.clients import (
     warm_up_local_llm,
     warm_up_token_counter,
 )
+from wiring.factories.guardrails import create_input_guardrail_service
 from wiring.factories.roles import seed_default_roles
 from wiring.factories.user_memory import (
     create_memory_content_guard,
@@ -284,6 +285,13 @@ async def lifespan(
             token_counter_warm_up = asyncio.create_task(warm_up_token_counter())
 
             app.state.embedding_provider = clients.embedding_provider
+
+            # Screens each chat message for prompt attacks (review S6);
+            # None when INPUT_GUARD_ENABLED is off.
+            app.state.input_guardrail = create_input_guardrail_service(
+                settings=settings,
+                llm_resolver=clients.llm_resolver,
+            )
 
             app.state.ai_orchestrator = create_ai_orchestrator(
                 checkpointer=checkpointer,

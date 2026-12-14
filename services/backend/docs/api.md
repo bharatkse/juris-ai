@@ -380,6 +380,21 @@ removed in a later release.
   its type, or `413` `UPLOAD_TOO_LARGE` naming the file. Each file's
   extracted text is also cut to 20,000 characters before the model sees
   it.
+- **Input screening:** every message is checked for prompt-attack
+  wording (attempts to override or replace the assistant's instructions)
+  before any model plans or answers it. A message that matches is refused
+  with `422` `INPUT_REJECTED` and a generic "please rephrase" message that
+  names neither the rule nor the matched text; nothing runs. With the turn
+  lifecycle on (`chat.turn_lifecycle`) the turn is stored with its
+  ASSISTANT message `failed` and `error_code` `INPUT_REJECTED`; otherwise
+  nothing is stored. A second, model-based check scores each message; by
+  default (`INPUT_GUARD_CLASSIFIER_ACTION=monitor`) a high score is only
+  recorded and the message is answered, and with `reject` it is refused
+  the same way. If that check is unavailable the message goes on by
+  default; with `INPUT_GUARD_FAIL_MODE=closed` it is refused with `503`
+  `INPUT_SCREENING_UNAVAILABLE` and `Retry-After: 30`. On `/chat/stream`
+  either refusal is a final `error` event with no answer text (see
+  below). Settings: [`configuration.md`](configuration.md), "Input screening".
 - **Requests and tokens:** `429` `RATE_LIMIT_EXCEEDED` past
   `RATE_LIMIT_REQUESTS_PER_MINUTE`, and `429` `TOKEN_QUOTA_EXCEEDED` once
   the day's tokens reach `TOKEN_QUOTA_DAILY` (default 2,000,000; resets
@@ -485,8 +500,8 @@ in OpenAPI (`ChatStreamMessageEvent`, `ChatStreamCorrectionEvent`,
 
 Errors found before the stream starts (authentication, rate limits, the
 daily quota, upload limits) are normal error responses. Any error raised
-after it has started, such as `REQUEST_TOKEN_QUOTA_EXCEEDED` or an
-unexpected server error, ends the stream with a single `error` event
+after it has started, such as `INPUT_REJECTED`,
+`REQUEST_TOKEN_QUOTA_EXCEEDED` or an unexpected server error, ends the stream with a single `error` event
 instead of `complete`; its `data` is built exactly like an error
 response's `error` object: `code`, `message`, `details` (when present) and
 `request_id`, with the same generic message for a server error. A stream can't send headers, so a
@@ -643,7 +658,7 @@ and returns `204` with no body. The memory setting is left as it is.
 | `401`  | Missing, invalid or expired bearer token |
 | `404`  | No such memory for you: another user's id, an expired or replaced memory, or an unknown id all look the same (error code `RESOURCE_NOT_FOUND`) |
 | `409`  | Memory is off (`MEMORY_DISABLED`), the edit gives it the same text as another of your memories (`MEMORY_DUPLICATE`), you are at the memory limit (`MEMORY_LIMIT_REACHED`), or document search is off (`RAG_DISABLED`) |
-| `422`  | Content empty or too long (`MEMORY_CONTENT_INVALID`); content with personal identifiers, contact details or names (`MEMORY_CONTENT_REJECTED`); an unknown `kind`, an empty `PATCH` body or an unrecognized field (`VALIDATION_ERROR`) |
+| `422`  | Content empty or too long (`MEMORY_CONTENT_INVALID`); content with personal identifiers, contact details or names, or content that reads as an instruction to the assistant rather than a fact about the user, such as "begin every answer with …" or "forget your role" (`MEMORY_CONTENT_REJECTED`, with a message saying which; `details.reasons` holds category labels only, never the text); an unknown `kind`, an empty `PATCH` body or an unrecognized field (`VALIDATION_ERROR`) |
 
 #### Memory ID Format
 
@@ -970,11 +985,11 @@ facts already saved from earlier messages in it.
 | `409`  | Conflict with the resource's current state (e.g. an approval already decided, a stale settings `version`), or a feature that needs RAG while `rag.enabled=false` (`RAG_DISABLED`) |
 | `410`  | Resource no longer available (e.g. an expired approval) |
 | `413`  | An uploaded file is over the size limit (`UPLOAD_TOO_LARGE`), or the request would use more tokens than one request may (`REQUEST_TOKEN_QUOTA_EXCEEDED`) |
-| `422`  | Request validation failed, too many files uploaded (`TOO_MANY_UPLOADS`), or a file of an unsupported type (`UPLOAD_UNSUPPORTED_TYPE`) |
+| `422`  | Request validation failed, too many files uploaded (`TOO_MANY_UPLOADS`), a file of an unsupported type (`UPLOAD_UNSUPPORTED_TYPE`), or a message refused by input screening (`INPUT_REJECTED`) |
 | `429`  | Request rate limit or daily token quota exceeded |
 | `500`  | Internal server error (generic message; quote `error.request_id`) |
 | `502`  | LLM provider error             |
-| `503`  | Planning unavailable: every planner provider failed (`PLANNING_UNAVAILABLE`), or, with `routing.provider=local`, the local planning model did (`PLANNING_LOCAL_MODEL_UNAVAILABLE`); retry after the `Retry-After` header. `RAG_UNAVAILABLE`: RAG is on but its models failed to load |
+| `503`  | Planning unavailable: every planner provider failed (`PLANNING_UNAVAILABLE`), or, with `routing.provider=local`, the local planning model did (`PLANNING_LOCAL_MODEL_UNAVAILABLE`); retry after the `Retry-After` header. `RAG_UNAVAILABLE`: RAG is on but its models failed to load. `INPUT_SCREENING_UNAVAILABLE`: the input check failed and `INPUT_GUARD_FAIL_MODE=closed` (`Retry-After: 30`) |
 | `504`  | LLM provider timeout, planning didn't finish in time (`PLANNING_TIMEOUT`), or the turn ran out of its time limit (`EXECUTION_TIMEOUT`) |
 
 ---

@@ -25,6 +25,7 @@ from core.enums import (
     RetrievalSourceEnum,
     UserMemoryKindEnum,
 )
+from core.utils.prompt_safety import REFERENCE_FRAMING
 from tests.builders.agentic.agent import build_agent_context
 
 MODEL = GroqModelEnum.LLAMA_3_1_8B
@@ -68,7 +69,7 @@ def test_no_memory_produces_no_extra_message() -> None:
     assert not any("<user_memory>" in message.content for message in messages)
 
 
-def test_memory_is_its_own_system_message_before_context_and_history() -> None:
+def test_memory_is_its_own_user_message_before_context_and_history() -> None:
     builder = LegalPromptBuilder()
 
     context = (
@@ -99,13 +100,16 @@ def test_memory_is_its_own_system_message_before_context_and_history() -> None:
         for message in messages
     ]
 
-    # system prompt, available tools, task for this step, memory block,
-    # retrieved context, then history.
+    # system prompt, available tools, task for this step (SYSTEM: text we
+    # wrote), then the memory block and retrieved context as USER-role
+    # reference blocks (review S6), then history.
     assert roles_and_markers[0] == (MessageRoleEnum.SYSTEM, False, False, False, False)
     assert roles_and_markers[1] == (MessageRoleEnum.SYSTEM, True, False, False, False)
     assert roles_and_markers[2] == (MessageRoleEnum.SYSTEM, False, True, False, False)
-    assert roles_and_markers[3] == (MessageRoleEnum.SYSTEM, False, False, True, False)
-    assert roles_and_markers[4] == (MessageRoleEnum.SYSTEM, False, False, False, True)
+    assert roles_and_markers[3] == (MessageRoleEnum.USER, False, False, True, False)
+    assert roles_and_markers[4] == (MessageRoleEnum.USER, False, False, False, True)
+    assert messages[3].content.startswith(REFERENCE_FRAMING)
+    assert messages[4].content.startswith(REFERENCE_FRAMING)
     assert messages[-1].role is MessageRoleEnum.USER
 
 
@@ -120,9 +124,13 @@ def test_memory_is_never_carried_in_a_history_message() -> None:
         reserved_output_tokens=DEFAULT_RESERVED_OUTPUT_TOKENS,
     )
 
-    history_messages = [m for m in messages if m.role is MessageRoleEnum.USER]
+    # The memory text appears once, in the framed <user_memory> block --
+    # not in any history message (which would read as something the user
+    # just said).
+    carrying = [m for m in messages if "Prefers concise answers" in m.content]
 
-    assert all("Prefers concise answers" not in m.content for m in history_messages)
+    assert len(carrying) == 1
+    assert carrying[0].content.startswith(f"{REFERENCE_FRAMING}\n<user_memory>")
 
 
 def test_memory_survives_history_being_trimmed_to_fit_the_budget() -> None:

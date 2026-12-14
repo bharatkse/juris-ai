@@ -96,7 +96,7 @@ def test_instruction_and_arguments_are_rendered_below_the_system_prompt_above_ev
 
     task_index = next(i for i, c in enumerate(contents) if c.startswith(STEP_TASK_HEADING))
     tools_index = next(i for i, c in enumerate(contents) if c.startswith(TOOL_CATALOG_HEADING))
-    evidence_index = next(i for i, c in enumerate(contents) if c.startswith("<retrieved_context>"))
+    evidence_index = next(i for i, c in enumerate(contents) if "<retrieved_context>\n" in c)
 
     assert tools_index < task_index < evidence_index
     assert messages[task_index].role is MessageRoleEnum.SYSTEM
