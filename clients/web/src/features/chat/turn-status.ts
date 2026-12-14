@@ -1,3 +1,4 @@
+import { CHAT_ERROR_COPY } from "@/features/chat/error-copy";
 import type { Message } from "@/types/api";
 
 /** How an assistant row that did not complete reads (design decision 3). */
@@ -7,18 +8,6 @@ export interface TurnStatusCopy {
   message: string;
 }
 
-const FAILED_BY_CODE: Record<string, string> = {
-  EXECUTION_TIMEOUT: "The answer took too long and was stopped.",
-  INPUT_REJECTED:
-    "This message looked like an attempt to change the assistant's instructions, so it wasn't processed. Please rephrase your question.",
-  INPUT_SCREENING_UNAVAILABLE:
-    "Messages couldn't be checked right now. Please try again shortly.",
-  PLANNING_TIMEOUT: "Planning the research took too long.",
-  PLANNING_UNAVAILABLE: "The research service was unavailable.",
-  REQUEST_TOKEN_QUOTA_EXCEEDED: "This request needed more tokens than allowed.",
-  TOKEN_QUOTA_EXCEEDED: "Your daily token quota is used up.",
-};
-
 export function turnStatusCopy(
   message: Pick<Message, "status" | "error_code">,
 ): TurnStatusCopy | null {
@@ -27,7 +16,7 @@ export function turnStatusCopy(
       tone: "error",
       title: "This answer failed",
       message:
-        (message.error_code && FAILED_BY_CODE[message.error_code]) ||
+        (message.error_code && CHAT_ERROR_COPY[message.error_code]) ||
         "Something went wrong before the answer was finished.",
     };
   }

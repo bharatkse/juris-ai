@@ -6,6 +6,7 @@ import { AlertTriangle, Clock3, RefreshCw } from "lucide-react";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { logChatError } from "@/features/chat/error-copy";
 import {
   getChatErrorPresentation,
   remainingRetrySeconds,
@@ -25,6 +26,7 @@ export function ChatErrorBanner({
   onBlockedChange: (blocked: boolean) => void;
 }) {
   const presentation = useMemo(() => getChatErrorPresentation(error), [error]);
+  useEffect(() => logChatError("request failed", error), [error]);
   const [elapsed, setElapsed] = useState(0);
   const remaining = remainingRetrySeconds(
     presentation.retryAfterSeconds,

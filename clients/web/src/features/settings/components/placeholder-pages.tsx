@@ -218,12 +218,31 @@ export function ApiKeysPage() {
   );
 }
 
+/**
+ * Where the user help lives. None yet, so Help shows no Documentation row:
+ * set a URL here to bring it back.
+ */
+const HELP_DOCUMENTATION_URL: string | null = null;
+
 export function HelpPage() {
   return (
-    <SettingsSection level={1} title="Help" description="Documentation and shortcuts.">
-      <SettingRow label="Documentation">
-        <p className="text-body text-muted-foreground">clients/web/README.md</p>
-      </SettingRow>
+    <SettingsSection
+      level={1}
+      title="Help"
+      description={HELP_DOCUMENTATION_URL ? "Documentation and shortcuts." : "Keyboard shortcuts."}
+    >
+      {HELP_DOCUMENTATION_URL ? (
+        <SettingRow label="Documentation">
+          <a
+            href={HELP_DOCUMENTATION_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="text-body underline underline-offset-4"
+          >
+            Open the help guide
+          </a>
+        </SettingRow>
+      ) : null}
       <SettingRow
         label="Keyboard shortcuts"
         description="Press ? anywhere in the workspace."

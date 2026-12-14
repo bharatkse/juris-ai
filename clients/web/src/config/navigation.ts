@@ -34,6 +34,7 @@ import {
   User,
 } from "lucide-react";
 
+import { HIDDEN_SETTINGS_PAGE_IDS } from "@/config/hidden-pages";
 import type { Capabilities } from "@/features/auth/capabilities";
 
 /** Stroke for every lucide icon (lint-enforced; the logo mark is the one exception). */
@@ -237,17 +238,10 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
   { id: "admin", href: "/settings/admin", label: "Admin", icon: "admin" },
 ] as const;
 
-/**
- * Settings pages that have no working backend yet. They are left out of the
- * settings nav and the profile menu, and their routes render not-found.
- * Remove an id here to bring its page back.
- */
-export const HIDDEN_SETTINGS_PAGES: ReadonlySet<SettingsNavItem["id"]> = new Set([
-  "notifications",
-  "integrations",
-  "permissions",
-  "api-keys",
-]);
+/** Hidden settings pages: see `config/hidden-pages.ts` (also read by middleware). */
+export const HIDDEN_SETTINGS_PAGES: ReadonlySet<SettingsNavItem["id"]> = new Set(
+  HIDDEN_SETTINGS_PAGE_IDS,
+);
 
 export function isSettingsPageHidden(id: SettingsNavItem["id"]): boolean {
   return HIDDEN_SETTINGS_PAGES.has(id);

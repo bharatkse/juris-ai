@@ -557,6 +557,85 @@ test("shows distinct rate-limit and token-quota banners", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("chat errors show copy for the code, never the server's message", async ({
+  page,
+}) => {
+  const serverMessage =
+    "Cannot reach Ollama at http://ollama:11434. Start the Ollama service, or set GROQ_API_KEY in .env.";
+  const leak = /ollama|11434|GROQ_API_KEY|\.env\b/iu;
+  const consoleErrors: string[] = [];
+  page.on("console", (entry) => {
+    if (entry.type() === "error") consoleErrors.push(entry.text());
+  });
+  await authenticate(page);
+  let chatCalls = 0;
+
+  await page.route("**/api/backend/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace("/api/backend", "");
+
+    if (path === "/conversations") {
+      await fulfillJson(route, conversationPage([conversation]));
+      return;
+    }
+    if (path === `/conversations/${conversation.id}`) {
+      await fulfillJson(route, conversation);
+      return;
+    }
+    if (path === `/conversations/${conversation.id}/messages`) {
+      await fulfillJson(route, messagePage([]));
+      return;
+    }
+    if (path === "/chat/stream" && request.method() === "POST") {
+      chatCalls += 1;
+      const error = {
+        success: false,
+        error: { code: "CLIENT_CONNECTION_ERROR", message: serverMessage },
+        metadata: { request_id: `req-conn-${chatCalls}` },
+      };
+      // First an HTTP error, then an error event inside the stream.
+      await route.fulfill(
+        chatCalls === 1
+          ? { status: 503, contentType: "application/json", body: JSON.stringify(error) }
+          : {
+              status: 200,
+              contentType: "text/event-stream",
+              body: `event: error\ndata: ${JSON.stringify(error)}\n\n`,
+            },
+      );
+      return;
+    }
+
+    await route.fulfill({ status: 404, body: "Unhandled mock route" });
+  });
+
+  const pageText = () =>
+    page.evaluate(() =>
+      [
+        document.body.innerText,
+        ...[...document.querySelectorAll("*")].flatMap((element) =>
+          [...element.attributes]
+            .filter((attribute) => attribute.name !== "xmlns")
+            .map((attribute) => attribute.value),
+        ),
+      ].join("\n"),
+    );
+
+  await page.goto(`/app/c/${conversation.id}`);
+  for (const requestId of ["req-conn-1", "req-conn-2"]) {
+    await page.getByLabel("Legal question").fill("Explain Article 21");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText(`Request ID: ${requestId}`)).toBeVisible();
+    await expect(
+      page.getByText(
+        "The legal research service is unavailable right now. Please try again shortly.",
+      ),
+    ).toBeVisible();
+    expect(await pageText()).not.toMatch(leak);
+  }
+  expect(consoleErrors.some((text) => text.includes("[chat] request failed"))).toBe(true);
+});
+
 test("shows permission denied for another user's conversation", async ({
   page,
 }) => {

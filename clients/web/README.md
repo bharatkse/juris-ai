@@ -125,7 +125,7 @@ The browser never talks to FastAPI hosts or ports. It calls same-origin `/api/au
 
 There is no `GET /auth/me`. `/api/auth/me` decodes JWT `sub` and loads `GET /users/{id}`. Messages are `GET /conversations/{id}/messages` (not `/events`).
 
-Copy lives in `src/constants/copy.ts`. UI copy never names the implementation: `src/constants/ui-copy.test.ts` fails on "endpoint", "API" (except "API keys"), "FastAPI", "NEXT_PUBLIC_", "route", "POST /" or "GET /" in JSX text or any prose string in `src/` (`console.*` arguments excepted). Chat stream protocol errors show `COPY.answerFailed` and log the detail with `console.error`.
+Copy lives in `src/constants/copy.ts`. UI copy never names the implementation: `src/constants/ui-copy.test.ts` fails on "endpoint", "API" (except "API keys"), "FastAPI", "NEXT_PUBLIC_", "route", "POST /" or "GET /" in JSX text or any prose string in `src/` (`console.*` arguments excepted). Chat stream protocol errors show `COPY.answerFailed` and log the detail with `console.error`. Every other chat error (the error banner, failed turns, approval decisions) shows copy chosen by error code from `src/features/chat/error-copy.ts`, with a generic fallback for unknown codes; the server's message, which can name hosts, URLs or settings, goes only to `console.error` (`logChatError`).
 
 **General-information answers.** An answer the library didn't cover carries `answer_basis: "general_knowledge"` (on the message, and in the stream `complete` event's `response_metadata`); its text has no label. The answer shows a warning-tone `Badge` "General information" above it with an `InfoTip` (a "document search isn't enabled" variant when RAG is off). Messages stored before the change start with the old sentence ("Not found in the indexed library; …" or "Document search isn't enabled in this deployment; …"): `presentAnswer()` (`src/features/chat/answer-basis.ts`) strips it from the start and shows the badge instead. Copy takes the stripped text, never the badge.
 
@@ -147,7 +147,7 @@ Work, settings, and profile menus are typed in `src/config/navigation.ts`. Rows 
 
 `/app/settings` and `/app/memory` redirect to `/settings/profile` and `/settings/memory`.
 
-Notifications, Integrations, Permissions and API keys are hidden until they have a backend: `HIDDEN_SETTINGS_PAGES` in `src/config/navigation.ts` keeps them out of the settings nav and profile menu, and their routes render not-found. Remove an id there to bring a page back. Admin stays gated by its capability.
+Notifications, Integrations, Permissions and API keys are hidden until they have a backend: `HIDDEN_SETTINGS_PAGE_IDS` in `src/config/hidden-pages.ts` keeps them out of the settings nav and profile menu, and middleware answers their paths with HTTP 404 (a page's own `notFound()` comes too late: the root `loading.tsx` has already streamed a 200). The layout suite checks the 404s. Remove an id there to bring a page back. Admin stays gated by its capability. Help shows no Documentation row until there is user help to link (`HELP_DOCUMENTATION_URL` in `placeholder-pages.tsx`).
 
 ## Feature backends
 
