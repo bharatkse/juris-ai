@@ -10,8 +10,9 @@ import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { DeviceHint } from "@/components/ui/device-hint";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useCapabilities } from "@/features/capabilities/queries";
@@ -130,11 +131,15 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-h1 font-semibold">Memory</h1>
+        <div className="flex items-center gap-1">
+          <h1 className="text-h1 font-semibold">Memory</h1>
+          {persistence === "local" ? (
+            <InfoTip label="Where memories are stored" text={COPY.memoryStorage} />
+          ) : null}
+        </div>
         <p className="mt-2 text-body leading-6 text-muted-foreground">
           Facts the assistant can reuse across conversations.
         </p>
-        <DeviceHint persistence={persistence} />
       </div>
 
       {settings.error && !settings.data ? (
@@ -207,17 +212,19 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
                 aria-label="Search memories"
               />
               <div className="flex gap-2">
-                <select
-                  className="h-9 flex-1 rounded-md border border-border bg-surface px-2 text-caption"
+                <Select
+                  size="sm"
+                  className="flex-1"
                   value={sort}
                   onChange={(event) => setSort(event.target.value as MemorySort)}
                   aria-label="Sort memories"
                 >
                   <option value="updated">Updated</option>
                   <option value="created">Created</option>
-                </select>
-                <select
-                  className="h-9 flex-1 rounded-md border border-border bg-surface px-2 text-caption"
+                </Select>
+                <Select
+                  size="sm"
+                  className="flex-1"
                   value={kind}
                   onChange={(event) => setKind(event.target.value)}
                   aria-label="Filter by source"
@@ -228,7 +235,7 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
                       {value}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
@@ -281,7 +288,7 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="w-full text-danger"
+                className="w-full"
                 onClick={() => setConfirmClear(true)}
               >
                 Clear all memory
@@ -488,8 +495,8 @@ function MemoryEditor({
           </p>
         ) : null}
       </div>
-      <select
-        className="h-9 w-full rounded-md border border-border bg-surface px-2 text-body"
+      <Select
+        className="w-full"
         value={kind}
         onChange={(event) => onKind(event.target.value)}
         aria-label="Memory kind"
@@ -502,7 +509,7 @@ function MemoryEditor({
         {MEMORY_KINDS.some((value) => value === kind) ? null : (
           <option value={kind}>{kind}</option>
         )}
-      </select>
+      </Select>
       {error ? (
         <Alert tone="error">
           <AlertDescription>{error}</AlertDescription>

@@ -61,6 +61,7 @@ from core.dto.agent_action import INTERRUPT_MESSAGE_ID_KEY, AgentActionRequestDT
 from core.dto.tool import RetrievedContentDTO
 from core.enums import (
     ActionTypeEnum,
+    AnswerBasisEnum,
     ExecutionStatusEnum,
     MessageRoleEnum,
     RetrievalSourceEnum,
@@ -136,9 +137,11 @@ NO_SOURCES_ANSWER_MESSAGE = (
     "rephrasing the question or naming the specific act or section."
 )
 
-# Prefixed to an answer that is not from the indexed library. The gate
-# accepts it only when this sentence is present and the answer does not
-# invent a library citation.
+# The sentences that used to start a general-knowledge answer. The answer
+# text no longer carries one: it is marked by metadata answer_basis
+# (AnswerBasisEnum.GENERAL_KNOWLEDGE) and clients show the label. Kept so
+# _strip_label removes them if a model still writes one; clients strip
+# them from answers stored before the change.
 GENERAL_KNOWLEDGE_LABEL = (
     "Not found in the indexed library; this is general information, not a cited source."
 )
@@ -1009,7 +1012,7 @@ class AgentContinuationService:
             return None, AnswerEvaluationSummary(
                 groundedness=None,
                 relevance=None,
-                answer_basis="tool_evidence",
+                answer_basis=AnswerBasisEnum.TOOL_EVIDENCE,
             )
 
         evaluation = await self._answer_evaluator.evaluate(
@@ -1118,8 +1121,8 @@ class AgentContinuationService:
     ) -> None:
         """
         chat.provisional_stream: publish the FINAL before it is gated, in the
-        form the gate would accept (a general-knowledge answer carries its
-        label). A draft the deterministic checks below are certain to
+        form the gate would accept (a general-knowledge answer without any
+        label the model wrote). A draft the deterministic checks below are certain to
         replace is not published, so it never needs a correction: a
         general-knowledge answer that cites a source (_cites_sources), and,
         with RAG off, an answer with no evidence when evidence is required.
@@ -1129,7 +1132,7 @@ class AgentContinuationService:
             body = _strip_label(answer)
             if not body.strip() or _cites_sources(body):
                 return
-            publish_draft(f"{self._general_knowledge_label}\n\n{body}", evidence=evidence)
+            publish_draft(body, evidence=evidence)
             return
 
         if (
@@ -1295,10 +1298,6 @@ class AgentContinuationService:
         content = (tool_result.content or "").strip()
         return not content or content in NON_EVIDENCE_CONTENT
 
-    @property
-    def _general_knowledge_label(self) -> str:
-        return GENERAL_KNOWLEDGE_LABEL if self._library_available_fn() else LIBRARY_DISABLED_LABEL
-
     def library_miss(self, handle: AgentExecutionHandle) -> bool:
         """Whether seed_evidence found nothing that addresses the question."""
 
@@ -1339,9 +1338,9 @@ class AgentContinuationService:
         Answer once when the indexed library has nothing on the question.
 
         With AnswerQualityPolicy.allow_general_knowledge: one draft from
-        the model's general knowledge, prefixed with
-        GENERAL_KNOWLEDGE_LABEL, accepted only if it is relevant to the
-        question and cites nothing (_gate_general_knowledge). Otherwise,
+        the model's general knowledge, accepted only if it is relevant to
+        the question and cites nothing (_gate_general_knowledge), and
+        marked answer_basis GENERAL_KNOWLEDGE (no label in the text). Otherwise,
         or when that gate rejects it, the fixed NO_SOURCES_ANSWER_MESSAGE
         (NO_EVIDENCE). Never re-enters the tool loop.
         """
@@ -1350,10 +1349,7 @@ class AgentContinuationService:
             return self._no_sources(handle=handle, tool_results=tool_results)
 
         question = self._request_question(handle.request)
-        draft = await handle.draft_general_knowledge(
-            question=question,
-            label=self._general_knowledge_label,
-        )
+        draft = await handle.draft_general_knowledge(question=question)
 
         if draft is None:
             # Budget, clock or provider failure: the lifecycle already
@@ -1370,9 +1366,8 @@ class AgentContinuationService:
         if summary is None:
             return self._no_sources(handle=handle, tool_results=tool_results)
 
-        answer = f"{self._general_knowledge_label}\n\n{body}"
         result = handle.accept_final(
-            answer=answer,
+            answer=body,
             reason="indexed library has no evidence for this question",
         )
         return AgentContinuationResult(
@@ -1412,7 +1407,7 @@ class AgentContinuationService:
             return AnswerEvaluationSummary(
                 groundedness=None,
                 relevance=None,
-                answer_basis="general_knowledge",
+                answer_basis=AnswerBasisEnum.GENERAL_KNOWLEDGE,
             )
 
         evaluation = await self._answer_evaluator.evaluate(
@@ -1440,7 +1435,7 @@ class AgentContinuationService:
             groundedness=None,
             relevance=evaluation.relevance,
             verified=True,
-            answer_basis="general_knowledge",
+            answer_basis=AnswerBasisEnum.GENERAL_KNOWLEDGE,
         )
 
     async def _gate_general_knowledge_final(
@@ -1461,10 +1456,9 @@ class AgentContinuationService:
         if summary is None:
             return self._reject_no_sources(handle=handle)
 
-        labeled = f"{self._general_knowledge_label}\n\n{body}"
         if decision is not None:
-            decision.final_response = labeled
-        handle.lifecycle.set_partial_response(labeled)
+            decision.final_response = body
+        handle.lifecycle.set_partial_response(body)
         return None, summary
 
     @staticmethod

@@ -1,3 +1,4 @@
+import { HIDDEN_SETTINGS_PAGES, SETTINGS_NAV } from "../../src/config/navigation";
 import { expect, settle, test } from "./fixtures";
 
 const ERROR_TEXT = /something went wrong|page not found|could not be found|^not found$/iu;
@@ -59,5 +60,22 @@ test("every profile menu link renders", async ({ page, signIn }) => {
     await settle(page);
     const headings = await page.locator("h1").allTextContents();
     expect.soft(headings, `${href}: one h1`).toHaveLength(1);
+  }
+});
+
+test("hidden settings pages return 404 and are not linked", async ({ page, signIn }) => {
+  const hidden = SETTINGS_NAV.filter((item) => HIDDEN_SETTINGS_PAGES.has(item.id));
+  expect(hidden.length, "HIDDEN_SETTINGS_PAGES ids are in SETTINGS_NAV").toBe(
+    HIDDEN_SETTINGS_PAGES.size,
+  );
+  await signIn();
+  await page.goto("/settings/profile");
+  await settle(page);
+  for (const item of hidden) {
+    await expect(page.locator(`a[href="${item.href}"]`), item.href).toHaveCount(0);
+  }
+  for (const item of hidden) {
+    const response = await page.goto(item.href);
+    expect.soft(response?.status(), item.href).toBe(404);
   }
 });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { COPY } from "@/constants/copy";
 import { isChatStreamingEnabled } from "@/config/env";
 import { buildChatFormData, type SendChatInput } from "@/features/chat/api";
 import { AUTH_UNAUTHORIZED_EVENT, apiStream } from "@/lib/api/client";
@@ -51,6 +52,8 @@ const responseMetadataSchema = z
     agents: z.array(z.string()).default([]),
     workflow: z.string().nullish(),
     approval: approvalSchema.nullish(),
+    // Unknown values pass as a string; only "general_knowledge" gets a badge.
+    answer_basis: z.string().nullish(),
   })
   .passthrough();
 
@@ -162,10 +165,12 @@ export function accumulateStreamContent(
   return incoming;
 }
 
-function streamProtocolError(message: string, requestId?: string): ApiError {
+/** The detail goes to the console; the user sees a plain retry message. */
+function streamProtocolError(detail: string, requestId?: string): ApiError {
+  console.error(`[chat stream] ${detail}`, { requestId });
   return new ApiError({
     code: "STREAM_PROTOCOL_ERROR",
-    message,
+    message: COPY.answerFailed,
     httpStatus: 502,
     requestId,
   });

@@ -910,7 +910,7 @@ dev: ## Post-install dev steps (DB role, model pull, migrations, deploy) after s
 .PHONY: web-install web-dev web-lint web-typecheck web-test web-test-theme \
 	web-e2e web-design-capture web-build web-docker-build web-up web-up-dev \
 	web-down web-logs web-restart web-shell web-clean web-ci web-api-types openapi-dump \
-	web-layout-build web-layout-test web-layout-update web-check
+	web-layout-build web-layout-test web-layout-update readme-screenshots web-check
 
 web-install: ## Install clients/web npm dependencies from the lockfile
 	@echo '$(CYAN)Installing web dependencies...$(RESET)'
@@ -1002,10 +1002,11 @@ web-ci: ## Lint, typecheck, test, and build clients/web (pre-PR)
 # build rewriting .next mid-run can't serve it stale chunks.
 WEB_PLAYWRIGHT_VERSION ?= $(shell node -p "require('$(WEB_DIR)/package-lock.json').packages['node_modules/@playwright/test'].version" 2>/dev/null)
 WEB_PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v$(WEB_PLAYWRIGHT_VERSION)-noble
-WEB_LAYOUT_RUN = docker run --rm --init --ipc=host \
-	--user "$$(id -u):$$(id -g)" -e HOME=/tmp -e CI=1 -e LAYOUT_VISUAL=1 \
+WEB_PLAYWRIGHT_DOCKER = docker run --rm --init --ipc=host \
+	--user "$$(id -u):$$(id -g)" -e HOME=/tmp -e CI=1 \
 	-e NEXT_DIST_DIR=.next-layout \
-	-v "$(WEB_DIR):/work" -w /work $(WEB_PLAYWRIGHT_IMAGE) \
+	-v "$(WEB_DIR):/work" -w /work
+WEB_LAYOUT_RUN = $(WEB_PLAYWRIGHT_DOCKER) -e LAYOUT_VISUAL=1 $(WEB_PLAYWRIGHT_IMAGE) \
 	npx playwright test --config tests/layout/playwright.config.ts
 
 # next build rewrites next-env.d.ts to point at its dist dir; restore it.
@@ -1023,6 +1024,18 @@ web-layout-update: web-layout-build ## Regenerate the layout screenshot baseline
 	@echo '$(CYAN)Updating web layout baselines in $(WEB_PLAYWRIGHT_IMAGE)...$(RESET)'
 	@$(WEB_LAYOUT_RUN) --update-snapshots
 	@echo '$(GREEN)Baselines written to clients/web/tests/layout/__screenshots__$(RESET)'
+
+# README screenshots (clients/web/tests/readme): same build and image as the
+# layout suite, fictional data, then palette PNGs under 300 KB. Playwright
+# clears test-results/readme (raw captures in shots/) at the start of a run.
+README_SCREENSHOTS_DIR ?= docs/images/readme
+
+readme-screenshots: web-layout-build ## Regenerate the README screenshots in docs/images/readme (mocked, fictional data)
+	@echo '$(CYAN)Capturing README screenshots in $(WEB_PLAYWRIGHT_IMAGE)...$(RESET)'
+	@$(WEB_PLAYWRIGHT_DOCKER) $(WEB_PLAYWRIGHT_IMAGE) \
+		npx playwright test --config tests/readme/playwright.config.ts
+	@cd $(WEB_DIR) && node tests/readme/optimise.mjs test-results/readme/shots $(CURDIR)/$(README_SCREENSHOTS_DIR)
+	@echo '$(GREEN)Screenshots written to $(README_SCREENSHOTS_DIR)$(RESET)'
 
 web-check: ## Lint, typecheck, unit tests, build, and the layout suite for clients/web
 	@$(MAKE) web-lint

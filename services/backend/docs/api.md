@@ -101,8 +101,9 @@ envelope):
 `expires_in` is in seconds (default 60 minutes). `refresh_expires_in` is
 the refresh token's lifetime in seconds (`REFRESH_TOKEN_TTL`, default 7
 days). Each login starts a new token *family* (one per signed-in client). Status codes: `200`
-authenticated; `401` invalid email or password (`{"detail": "Invalid email or password"}`);
-`403` inactive account; `422` missing form field.
+authenticated; `401` `UNAUTHORIZED` invalid email or password (message
+"Invalid email or password"); `403` `FORBIDDEN` inactive account; `422`
+`VALIDATION_ERROR` missing form field.
 
 #### Access Token (refresh)
 
@@ -123,9 +124,10 @@ keep the new one.
   client has to sign in again. The user's other logins are unaffected.
 
 Status codes: `200`; `401` invalid, expired, revoked, reused or
-non-refresh token, or an unavailable user (`{"detail": "Invalid refresh token"}`,
-`{"detail": "Invalid token type"}`, `{"detail": "Refresh token reuse detected"}`,
-`{"detail": "User is not available"}`); `422` missing `refresh_token`.
+non-refresh token, or an unavailable user (`UNAUTHORIZED`, with the message
+"Invalid refresh token", "Invalid token type", "Refresh token reuse
+detected" or "User is not available"); `422` `VALIDATION_ERROR` missing
+`refresh_token`.
 
 #### Logout
 
@@ -258,7 +260,8 @@ Each item:
 | `status`          | `complete` for every user message and every finished answer. With `chat.turn_lifecycle` on, an answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved |
 | `error_code`      | Why a `failed` or `cancelled` answer has no content: the error code the request ended with (for example `PLANNING_TIMEOUT`), or `CLIENT_DISCONNECTED`. Absent otherwise |
 | `content`         | The message text |
-| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library` or `general_knowledge`) and `answered` (`false` for a turn that produced no answer), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `approval` if it asked for another one |
+| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library`, `general_knowledge` or `tool_evidence`) and `answered` (`false` for a turn that produced no answer), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `approval` if it asked for another one |
+| `answer_basis`    | For an answer: `metadata.answer_basis` as a typed field (`library`, `general_knowledge` or `tool_evidence`). `general_knowledge` means nothing in the library covered the question (or document search is off), so the answer has no citations; its `content` carries no label for it, and clients show one. Absent for a user message and for an answer that was not gated |
 | `citations`       | Citations stored with an answer (same shape as in the chat response); `[]` when none |
 | `sources`         | Sources stored with an answer (same shape as in the chat response); `[]` when none |
 | `created_at`      | When the message was saved |
@@ -451,15 +454,18 @@ removed in a later release.
 - **Questions the library doesn't cover:** each agent step retrieves
   first, then asks a judge model whether the passages address the
   question. When nothing relevant is found, the answer is given from
-  general knowledge, starting with "Not found in the indexed library;
-  this is general information, not a cited source." and citing nothing
-  (`metadata.answer_basis` is `general_knowledge`). An answer that cites
+  general knowledge and cites nothing. The text carries no label: the
+  message's `answer_basis` (and `metadata.answer_basis`, and
+  `response_metadata.answer_basis` on the stream's `complete` event) is
+  `general_knowledge`, and clients show the label. Answers saved before
+  this change start with "Not found in the indexed library; this is
+  general information, not a cited source." (clients strip it). An answer that cites
   a source anyway, or isn't relevant to the question, is replaced with
   the fixed "no sources" reply. `ALLOW_GENERAL_KNOWLEDGE=false` gives
   that reply without the general-knowledge answer. With the runtime
-  setting `rag.enabled=false` nothing is retrieved and an answer starts
+  setting `rag.enabled=false` nothing is retrieved (older answers start
   with "Document search isn't enabled in this deployment; this answer is
-  general information, not a cited source." instead; the evidence scoring
+  general information, not a cited source." instead); the evidence scoring
   is skipped by design, and the invented-citation check still applies
   (`metadata.answer_basis` is `general_knowledge`, or `tool_evidence` for
   an answer built from uploads or tool results). See
@@ -539,7 +545,8 @@ correction, the last draft is the final answer.
 `complete` is sent after the assistant message is saved. Its `content` is
 empty when the answer already reached the client (slices, or a draft plus
 any correction), else the whole text (a refusal or fallback). `metadata`:
-`status: "complete"`, `citations`, `sources`, `usage`, `response_metadata`,
+`status: "complete"`, `citations`, `sources`, `usage`, `response_metadata`
+(its `answer_basis`: `library`, `general_knowledge` or `tool_evidence`),
 `approval`, `conversation_id`, `user_message_id`, `assistant_message_id`,
 and the deprecated `user_event_id`, `assistant_event_id` (the same IDs, kept
 for older clients). What is saved is always the reviewed answer. With
@@ -762,8 +769,8 @@ endpoints no longer return, since every decision now resumes.)
 | Status | Description |
 | :----: | ----------- |
 | `200`  | Decision saved; `resume_status` gives the resume outcome |
-| `401`  | Missing, invalid or expired bearer token (`{"detail": ...}`) |
-| `403`  | The caller is not the user who requested this approval (error code `FORBIDDEN`), or the caller's account is inactive (`{"detail": ...}`) |
+| `401`  | Missing, invalid or expired bearer token (`UNAUTHORIZED`) |
+| `403`  | The caller is not the user who requested this approval, or the caller's account is inactive (`FORBIDDEN`) |
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
 | `409`  | The approval has already been decided (error code `APPROVAL_ALREADY_DECIDED`; `details.current_status` gives its status) |
 | `410`  | The approval has expired (error code `APPROVAL_EXPIRED`) |
@@ -803,7 +810,7 @@ before it finished. It is never retried automatically.
 | Status | Description |
 | :----: | ----------- |
 | `200`  | Resume retried; `resume_status` gives the outcome |
-| `401`  | Missing, invalid or expired bearer token (`{"detail": ...}`) |
+| `401`  | Missing, invalid or expired bearer token (`UNAUTHORIZED`) |
 | `403`  | The caller is not the user who requested this approval (error code `FORBIDDEN`), or the caller's account is inactive |
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
 | `409`  | The approval hasn't been decided yet, its resume already finished, or another request is resuming it (error code `APPROVAL_RESUME_NOT_ALLOWED`) |
@@ -970,6 +977,33 @@ facts already saved from earlier messages in it.
 (`422`).
 
 ---
+
+## Error responses
+
+Every error, including authentication failures, unknown paths
+(`RESOURCE_NOT_FOUND`), wrong methods (`METHOD_NOT_ALLOWED`) and request
+validation, uses the standard envelope (`ErrorResponse` in OpenAPI):
+
+```json
+{"success": false, "error": {"code": "VALIDATION_ERROR", "message": "Some of the submitted values are invalid.", "details": {"fields": {"refresh_token": ["Field required"]}}, "request_id": "..."}, "metadata": {"request_id": "..."}}
+```
+
+- `code` is always present; clients choose their copy from it.
+- `message` is the error's own text only when it is written for the
+  client: a `4xx` error, or a `5xx` error meant for clients (planning
+  `503`/`504`, `EXECUTION_TIMEOUT`, `RAG_DISABLED`/`RAG_UNAVAILABLE`,
+  `INPUT_SCREENING_UNAVAILABLE`). Errors relayed from a model provider or
+  another service (`CLIENT_*`) never show their text. Every other error
+  gets a generic message for its status, without `details`.
+- With `DEBUG` off, a message that would show a URL, host, IP address,
+  environment variable name, file path or exception text is replaced the
+  same way, as is one whose `details` would show any of these but an
+  environment-style name (`details` carry `UPPER_SNAKE` category labels by
+  design). The full error is logged with the request ID.
+- A `422` from request validation lists each invalid field and its
+  messages in `details.fields` (path without `body`/`query`), never the
+  submitted values.
+- The `/chat/stream` `error` event's `data` is this `error` object.
 
 ## Response Codes
 

@@ -99,6 +99,16 @@ const config: Config = {
         },
         selection: hsl("selection"),
         skeleton: hsl("skeleton"),
+        brand: {
+          ink: hsl("brand-ink"),
+          brass: hsl("brand-brass"),
+          brassText: hsl("brand-brass-text"),
+          tile: hsl("brand-tile"),
+          stroke: hsl("brand-stroke"),
+          node: hsl("brand-node"),
+          wordmark: hsl("brand-wordmark"),
+          "wordmark-accent": hsl("brand-wordmark-accent"),
+        },
       },
       fontFamily: {
         sans: [
@@ -109,6 +119,13 @@ const config: Config = {
           "-apple-system",
           "BlinkMacSystemFont",
           '"Segoe UI"',
+          "sans-serif",
+        ],
+        display: [
+          "var(--font-display)",
+          '"Space Grotesk"',
+          "ui-sans-serif",
+          "system-ui",
           "sans-serif",
         ],
         serif: [

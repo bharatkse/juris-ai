@@ -324,22 +324,22 @@ test("capture versioned design references", async ({ page }, testInfo) => {
     }, theme);
   }
 
-  async function createProjectFromList() {
-    await page.getByRole("link", { name: "Projects", exact: true }).click();
-    await expect(page).toHaveURL(/\/projects$/u);
+  async function createMatterFromList() {
+    await page.getByRole("link", { name: "Matters", exact: true }).click();
+    await expect(page).toHaveURL(/\/matters$/u);
     const closeDrawer = page.getByRole("button", { name: "Close sidebar" });
     if (await closeDrawer.isVisible()) await closeDrawer.click();
-    await page.getByRole("button", { name: "New project" }).click();
+    await page.getByRole("button", { name: "New matter" }).click();
     await page
       .getByRole("dialog")
-      .getByLabel("Project name")
-      .fill("Design sidebar project");
+      .getByLabel("Matter name")
+      .fill("Design sidebar matter");
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Create" })
       .click();
     await expect(
-      page.getByRole("heading", { name: "Design sidebar project" }),
+      page.getByRole("heading", { name: "Design sidebar matter" }),
     ).toBeVisible();
   }
 
@@ -381,7 +381,7 @@ test("capture versioned design references", async ({ page }, testInfo) => {
     ).toBeVisible();
     await capture(page, `${prefix}-${theme}-sidebar-expanded.png`);
     await capture(page, `${prefix}-${theme}-sidebar-pinned-empty.png`);
-    await capture(page, `${prefix}-${theme}-projects-empty.png`);
+    await capture(page, `${prefix}-${theme}-matters-empty.png`);
     const rowStyles = await page.evaluate(() => {
       const search = document.querySelector('[data-nav-id="search"]');
       const library = document.querySelector('[data-nav-id="library"]');
@@ -407,10 +407,10 @@ test("capture versioned design references", async ({ page }, testInfo) => {
         page.getByRole("complementary", { name: "Workspace navigation" }),
       ).toBeVisible();
       await capture(page, `${prefix}-${theme}-sidebar-drawer.png`);
-      if (theme === "dark") await createProjectFromList();
+      if (theme === "dark") await createMatterFromList();
       await page.getByRole("button", { name: "Close sidebar" }).click();
     } else {
-      if (theme === "dark") await createProjectFromList();
+      if (theme === "dark") await createMatterFromList();
     }
 
     scenario.current = "thread";
@@ -438,12 +438,10 @@ test("capture versioned design references", async ({ page }, testInfo) => {
     ).toBeVisible();
     await capture(page, `${prefix}-${theme}-sidebar-pinned-items.png`);
     await expect(page.getByText("Recents", { exact: true })).toHaveCount(0);
-    await expect(page.getByText("Yesterday", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Show more" }).click();
     await expect(
-      page.getByText("Previous 7 days", { exact: true }),
+      page.getByRole("link", { name: /Yesterday's contract review/u }),
     ).toBeVisible();
-    await expect(page.getByText("Older", { exact: true })).toBeVisible();
     await capture(page, `${prefix}-${theme}-sidebar-long-history.png`);
     await capture(page, `${prefix}-${theme}-sidebar-history-scroll.png`);
     const longConversationMenu = page.getByRole("button", {
@@ -491,9 +489,9 @@ test("capture versioned design references", async ({ page }, testInfo) => {
     ).toBeVisible();
     await capture(page, `${prefix}-${theme}-memory.png`);
 
-    await page.goto("/projects");
-    await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
-    await capture(page, `${prefix}-${theme}-projects.png`);
+    await page.goto("/matters");
+    await expect(page.getByRole("heading", { name: "Matters" })).toBeVisible();
+    await capture(page, `${prefix}-${theme}-matters.png`);
 
     await page.evaluate(() => {
       localStorage.removeItem("juris:design-user:library-layout");

@@ -1,3 +1,5 @@
+import { renameLegacyMatterPath } from "@/lib/legacy-routes";
+
 /**
  * The last workspace route this tab visited, so Settings → "Back to chat"
  * returns there. Per tab (sessionStorage); storage errors (private mode,
@@ -11,7 +13,7 @@ const WORKSPACE_PREFIXES = [
   "/dashboard",
   "/library",
   "/documents",
-  "/projects",
+  "/matters",
 ];
 
 export function isWorkspaceRoute(path: string): boolean {
@@ -35,7 +37,8 @@ export function rememberWorkspaceRoute(path: string): void {
 
 export function readWorkspaceRoute(): string {
   try {
-    const stored = globalThis.sessionStorage?.getItem(LAST_WORKSPACE_ROUTE_KEY);
+    const raw = globalThis.sessionStorage?.getItem(LAST_WORKSPACE_ROUTE_KEY);
+    const stored = raw ? renameLegacyMatterPath(raw) : raw;
     return stored && isWorkspaceRoute(stored) ? stored : DEFAULT_WORKSPACE_ROUTE;
   } catch {
     return DEFAULT_WORKSPACE_ROUTE;

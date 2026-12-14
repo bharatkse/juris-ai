@@ -41,11 +41,14 @@ class AppError(Exception):
     default_message: str = "An unexpected error occurred."
     details: dict[str, Any] | None = None
     headers: dict[str, str] | None = None
-    # A client sees a 4xx error's message and details. For a 5xx error it
-    # sees only the code and a generic message (api/exception_handlers.py
-    # public_error()), since the text may describe internals; a 5xx error
-    # whose message is written for the client sets this to True.
-    expose_message: bool = False
+    # Whether the message is written for the client. None (the default):
+    # a 4xx error's message is, a 5xx error's isn't, since its text may
+    # describe internals. True: a 5xx error whose message is written for
+    # the client. False: never shown, e.g. text relayed from an upstream
+    # provider. Shown messages and their details are still checked for
+    # hosts, URLs, env names and exception text unless DEBUG is on
+    # (api/exception_handlers.py public_error()).
+    expose_message: bool | None = None
 
     def __init__(
         self,

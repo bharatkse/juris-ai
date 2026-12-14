@@ -4,7 +4,7 @@ import { isPinned, movePin, togglePin, type PinItem } from "@/features/pins/orde
 
 const items: PinItem[] = [
   { type: "conversation", id: "c1" },
-  { type: "project", id: "p1" },
+  { type: "matter", id: "p1" },
   { type: "conversation", id: "c2" },
 ];
 
@@ -30,8 +30,8 @@ describe("pin ordering", () => {
   });
 
   it("prepends a newly pinned item", () => {
-    const next = togglePin(items, { type: "project", id: "p2" });
-    expect(next[0]).toEqual({ type: "project", id: "p2" });
+    const next = togglePin(items, { type: "matter", id: "p2" });
+    expect(next[0]).toEqual({ type: "matter", id: "p2" });
     expect(next).toHaveLength(4);
   });
 });

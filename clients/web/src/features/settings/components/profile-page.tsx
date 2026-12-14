@@ -8,7 +8,8 @@ import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { DeviceHint } from "@/components/ui/device-hint";
+import { InfoTip } from "@/components/ui/info-tip";
+import { COPY } from "@/constants/copy";
 import { Input } from "@/components/ui/input";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-row";
 import {
@@ -95,7 +96,18 @@ export function ProfilePage() {
         title="Profile"
         description="How you appear in this workspace."
       >
-        <SettingRow label="Avatar" description="Initials are used when no image is set.">
+        <SettingRow
+          label="Avatar"
+          description="Initials are used when no image is set."
+          info={
+            persistence === "local" ? (
+              <InfoTip
+                label="Where your photo is stored"
+                text={COPY.avatarStorage}
+              />
+            ) : null
+          }
+        >
           <div className="flex items-center gap-3">
             <span className="grid size-12 place-items-center overflow-hidden rounded-full border border-border bg-hover text-body font-semibold">
               {avatar ? (
@@ -149,7 +161,6 @@ export function ProfilePage() {
                   Remove
                 </Button>
               ) : null}
-              <DeviceHint persistence={persistence} />
             </div>
           </div>
         </SettingRow>
@@ -233,10 +244,7 @@ export function ProfilePage() {
         ) : null}
       </form>
 
-      <SettingsSection
-        title="Danger zone"
-        description="Account deletion is not available on the API yet."
-      >
+      <SettingsSection title="Danger zone">
         <SettingRow
           label="Delete account"
           description="This would permanently remove your workspace data."
@@ -256,7 +264,7 @@ export function ProfilePage() {
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title="Delete account?"
-        description="The API has no delete-account route. This action is blocked until the backend ships it."
+        description="Account deletion isn't available yet. Contact your administrator."
         confirmLabel="Understood"
         onConfirm={() => {
           setConfirmDelete(false);

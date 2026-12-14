@@ -371,6 +371,134 @@ test("approves an inline action and appends the resumed message", async ({
   await expect(page.getByText("The approved action completed.")).toBeVisible();
 });
 
+test("general-information answers show a badge, not the old sentence", async ({
+  page,
+  context,
+}) => {
+  await authenticate(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const legacy =
+    "Not found in the indexed library; this is general information, not a cited source.";
+  const storedBody = "A writ of mandamus compels a public authority to act.";
+  const streamedBody = "Article 21 protects life and personal liberty.";
+  const row = (
+    id: string,
+    role: "user" | "assistant",
+    content: string,
+    extra: Partial<MessageResponse> = {},
+  ) =>
+    ({
+      id,
+      conversation_id: conversation.id,
+      parent_message_id: null,
+      role,
+      status: "complete",
+      content,
+      metadata: {},
+      citations: [],
+      sources: [],
+      created_at: "2026-09-15T10:00:00Z",
+      ...extra,
+    }) satisfies MessageResponse;
+  // A message stored before answer_basis replaced the sentence.
+  let history = [
+    row("u_old", "user", "What is mandamus?"),
+    row("a_old", "assistant", `${legacy}\n\n${storedBody}`, {
+      metadata: { answer_basis: "general_knowledge" },
+      created_at: "2026-09-15T10:00:01Z",
+    }),
+  ];
+
+  await page.route("**/api/backend/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace("/api/backend", "");
+    if (path === "/conversations") {
+      await fulfillJson(route, conversationPage([conversation]));
+      return;
+    }
+    if (path === `/conversations/${conversation.id}`) {
+      await fulfillJson(route, conversation);
+      return;
+    }
+    if (path === `/conversations/${conversation.id}/messages`) {
+      await fulfillJson(route, messagePage(history));
+      return;
+    }
+    if (path === "/chat/stream" && request.method() === "POST") {
+      history = [
+        ...history,
+        row("u_new", "user", "Explain Article 21", {
+          created_at: "2026-09-15T10:01:00Z",
+        }),
+        row("a_new", "assistant", streamedBody, {
+          parent_message_id: "u_new",
+          metadata: { agents: ["legal"], answer_basis: "general_knowledge" },
+          answer_basis: "general_knowledge",
+          created_at: "2026-09-15T10:01:01Z",
+        }),
+      ];
+      const completion = {
+        content: streamedBody,
+        is_final: true,
+        metadata: {
+          status: "complete",
+          citations: [],
+          sources: [],
+          usage: { prompt_tokens: 20, completion_tokens: 30, total_tokens: 50 },
+          response_metadata: {
+            agents: ["legal"],
+            answer_basis: "general_knowledge",
+            answered: true,
+          },
+          approval: null,
+          conversation_id: conversation.id,
+          user_message_id: "u_new",
+          assistant_message_id: "a_new",
+          user_event_id: "u_new",
+          assistant_event_id: "a_new",
+        },
+      } satisfies ChatStreamComplete;
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: `event: complete\ndata: ${JSON.stringify(completion)}\n\n`,
+      });
+      return;
+    }
+    await route.fulfill({ status: 404, body: "Unhandled mock route" });
+  });
+
+  await page.goto(`/app/c/${conversation.id}`);
+  const answers = page.getByRole("article", { name: "Juris AI response" });
+  await expect(answers.first().getByText(storedBody)).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByText(legacy)).toHaveCount(0);
+  await expect(answers.first().getByText("General information")).toBeVisible();
+
+  await page.getByLabel("Legal question").fill("Explain Article 21");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(answers).toHaveCount(2);
+  const streamed = answers.nth(1);
+  await expect(streamed.getByText(streamedBody)).toBeVisible();
+  await expect(streamed.getByText("General information")).toBeVisible();
+
+  // The tip is reachable by keyboard and explains the badge.
+  const tip = streamed.getByRole("button", { name: "About general information" });
+  await tip.focus();
+  await expect(tip).toBeFocused();
+  await expect(page.getByRole("tooltip")).toContainText(
+    "No matching passage was found in the library.",
+  );
+
+  // Copying takes the answer only: no badge text, no old sentence.
+  await answers.first().hover();
+  await answers.first().getByRole("button", { name: "Copy message" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    storedBody,
+  );
+});
+
 test("shows distinct rate-limit and token-quota banners", async ({ page }) => {
   await authenticate(page);
   let chatCalls = 0;
@@ -427,6 +555,85 @@ test("shows distinct rate-limit and token-quota banners", async ({ page }) => {
   await expect(
     page.getByText("Daily token quota reached. Try again tomorrow."),
   ).toBeVisible();
+});
+
+test("chat errors show copy for the code, never the server's message", async ({
+  page,
+}) => {
+  const serverMessage =
+    "Cannot reach Ollama at http://ollama:11434. Start the Ollama service, or set GROQ_API_KEY in .env.";
+  const leak = /ollama|11434|GROQ_API_KEY|\.env\b/iu;
+  const consoleErrors: string[] = [];
+  page.on("console", (entry) => {
+    if (entry.type() === "error") consoleErrors.push(entry.text());
+  });
+  await authenticate(page);
+  let chatCalls = 0;
+
+  await page.route("**/api/backend/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace("/api/backend", "");
+
+    if (path === "/conversations") {
+      await fulfillJson(route, conversationPage([conversation]));
+      return;
+    }
+    if (path === `/conversations/${conversation.id}`) {
+      await fulfillJson(route, conversation);
+      return;
+    }
+    if (path === `/conversations/${conversation.id}/messages`) {
+      await fulfillJson(route, messagePage([]));
+      return;
+    }
+    if (path === "/chat/stream" && request.method() === "POST") {
+      chatCalls += 1;
+      const error = {
+        success: false,
+        error: { code: "CLIENT_CONNECTION_ERROR", message: serverMessage },
+        metadata: { request_id: `req-conn-${chatCalls}` },
+      };
+      // First an HTTP error, then an error event inside the stream.
+      await route.fulfill(
+        chatCalls === 1
+          ? { status: 503, contentType: "application/json", body: JSON.stringify(error) }
+          : {
+              status: 200,
+              contentType: "text/event-stream",
+              body: `event: error\ndata: ${JSON.stringify(error)}\n\n`,
+            },
+      );
+      return;
+    }
+
+    await route.fulfill({ status: 404, body: "Unhandled mock route" });
+  });
+
+  const pageText = () =>
+    page.evaluate(() =>
+      [
+        document.body.innerText,
+        ...[...document.querySelectorAll("*")].flatMap((element) =>
+          [...element.attributes]
+            .filter((attribute) => attribute.name !== "xmlns")
+            .map((attribute) => attribute.value),
+        ),
+      ].join("\n"),
+    );
+
+  await page.goto(`/app/c/${conversation.id}`);
+  for (const requestId of ["req-conn-1", "req-conn-2"]) {
+    await page.getByLabel("Legal question").fill("Explain Article 21");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText(`Request ID: ${requestId}`)).toBeVisible();
+    await expect(
+      page.getByText(
+        "The legal research service is unavailable right now. Please try again shortly.",
+      ),
+    ).toBeVisible();
+    expect(await pageText()).not.toMatch(leak);
+  }
+  expect(consoleErrors.some((text) => text.includes("[chat] request failed"))).toBe(true);
 });
 
 test("shows permission denied for another user's conversation", async ({

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { isSettingsPathActive, visibleSettingsNav } from "@/features/settings/nav";
+import {
+  isSettingsPageHidden,
+  isSettingsPathActive,
+  visibleSettingsNav,
+} from "@/features/settings/nav";
 import { profileMenuItems } from "@/features/settings/profile-menu-items";
 
 describe("settings navigation", () => {
@@ -9,15 +13,29 @@ describe("settings navigation", () => {
     expect(items.map((item) => item.id)).not.toContain("permissions");
   });
 
-  it("always lists Help; gates Admin and Permissions", () => {
+  it("always lists Help; gates Admin", () => {
     const ids = (admin: boolean, permissions: boolean) =>
       visibleSettingsNav({ admin, permissions }).map((item) => item.id);
     expect(ids(false, false)).toContain("help");
     expect(ids(false, false)).not.toContain("admin");
-    expect(ids(false, false)).not.toContain("permissions");
-    expect(ids(true, true)).toEqual(
-      expect.arrayContaining(["help", "admin", "permissions"]),
-    );
+    expect(ids(true, true)).toEqual(expect.arrayContaining(["help", "admin"]));
+  });
+
+  it("leaves hidden pages out even with every capability", () => {
+    const ids = visibleSettingsNav({
+      admin: true,
+      permissions: true,
+      manageSettings: true,
+    }).map((item) => item.id);
+    for (const hidden of [
+      "notifications",
+      "integrations",
+      "permissions",
+      "api-keys",
+    ] as const) {
+      expect(isSettingsPageHidden(hidden)).toBe(true);
+      expect(ids).not.toContain(hidden);
+    }
   });
 
   it("marks gated items active on their own routes", () => {
@@ -51,11 +69,12 @@ describe("profile menu items", () => {
     expect(ids).toContain("memory");
   });
 
-  it("shows role-gated items when allowed", () => {
+  it("shows Admin when allowed; hidden pages stay out", () => {
     const ids = profileMenuItems({ admin: true, permissions: true }).map(
       (item) => item.id,
     );
     expect(ids).toContain("admin");
-    expect(ids).toContain("permissions");
+    expect(ids).not.toContain("permissions");
+    expect(ids).not.toContain("integrations");
   });
 });

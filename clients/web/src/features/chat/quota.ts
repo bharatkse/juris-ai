@@ -1,3 +1,4 @@
+import { chatErrorMessage } from "@/features/chat/error-copy";
 import type { NormalizedApiError } from "@/lib/api/errors";
 
 export interface ChatErrorPresentation {
@@ -30,10 +31,11 @@ export function getChatErrorPresentation(
     };
   }
 
+  // Never error.message: the server's text can name hosts or settings.
   return {
     kind: "general",
     title: "Juris AI could not complete this request",
-    message: error.message,
+    message: chatErrorMessage(error.code),
     retryable: true,
   };
 }

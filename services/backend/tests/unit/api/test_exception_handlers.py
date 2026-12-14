@@ -9,14 +9,18 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 
 from api.exception_handlers import (
     GENERIC_ERROR_MESSAGE,
     app_exception_handler,
+    http_exception_handler,
     public_error,
     register_exception_handlers,
     unhandled_exception_handler,
+    validation_exception_handler,
 )
 from core.constants import ERROR_INTERNAL_SERVER_ERROR, HTTP_500_INTERNAL_SERVER_ERROR
 from core.exceptions.base import AppError
@@ -160,11 +164,21 @@ def test_register_exception_handlers() -> None:
         app,
     )
 
-    assert app.add_exception_handler.call_count == 2
+    assert app.add_exception_handler.call_count == 4
 
     app.add_exception_handler.assert_any_call(
         AppError,
         app_exception_handler,
+    )
+
+    app.add_exception_handler.assert_any_call(
+        StarletteHTTPException,
+        http_exception_handler,
+    )
+
+    app.add_exception_handler.assert_any_call(
+        RequestValidationError,
+        validation_exception_handler,
     )
 
     app.add_exception_handler.assert_any_call(

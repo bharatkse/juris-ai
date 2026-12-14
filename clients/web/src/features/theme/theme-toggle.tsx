@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { DEFAULT_THEME, type ThemeMode } from "@/config/theme";
 import { useTheme } from "@/features/theme/provider";
-import { cn } from "@/lib/utils";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
 export function ThemeToggle({ className }: { className?: string }) {
@@ -23,17 +23,19 @@ export function ThemeToggle({ className }: { className?: string }) {
         ? resolvedTheme
         : DEFAULT_THEME;
   const next: ThemeMode = current === "dark" ? "light" : "dark";
-  const label = next === "dark" ? "Switch to dark theme" : "Switch to light theme";
 
   if (!mounted) {
     return (
-      <button
+      <Button
         type="button"
-        className={cn(
-          "inline-flex size-9 items-center justify-center rounded-md text-muted-foreground",
-          className,
-        )}
-        aria-label="Switch theme"
+        variant="ghost"
+        size="icon"
+        className={className}
+        // Same name and role as the other dark-theme switches; checked is
+        // unknown until the stored theme is read after mount.
+        role="switch"
+        aria-checked={false}
+        aria-label="Dark theme"
         disabled
       >
         <Sun
@@ -41,19 +43,19 @@ export function ThemeToggle({ className }: { className?: string }) {
           strokeWidth={ICON_STROKE}
           aria-hidden="true"
         />
-      </button>
+      </Button>
     );
   }
 
   return (
-    <button
+    <Button
       type="button"
-      className={cn(
-        "inline-flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-fast hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-        className,
-      )}
-      aria-label={label}
-      aria-pressed={current === "dark"}
+      variant="ghost"
+      size="icon"
+      className={className}
+      role="switch"
+      aria-checked={current === "dark"}
+      aria-label="Dark theme"
       onClick={() => setTheme(next)}
     >
       {current === "dark" ? (
@@ -69,6 +71,6 @@ export function ThemeToggle({ className }: { className?: string }) {
           aria-hidden="true"
         />
       )}
-    </button>
+    </Button>
   );
 }

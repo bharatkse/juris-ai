@@ -3,6 +3,7 @@ import { extendTailwindMerge } from "tailwind-merge";
 
 import { COPY } from "@/constants/copy";
 import { FONT_SIZE_TOKENS } from "@/config/typography";
+import { renameLegacyMatterPath } from "@/lib/legacy-routes";
 
 export const LEGAL_DISCLAIMER = COPY.legalDisclaimer;
 
@@ -27,7 +28,10 @@ export function getSafeNextPath(
   }
 
   try {
-    const parsed = new URL(candidate, "https://juris.local");
+    const parsed = new URL(
+      renameLegacyMatterPath(candidate),
+      "https://juris.local",
+    );
     if (
       parsed.origin !== "https://juris.local" ||
       parsed.pathname !== "/app" &&
@@ -35,8 +39,8 @@ export function getSafeNextPath(
       parsed.pathname !== "/settings" &&
       !parsed.pathname.startsWith("/settings/") &&
       parsed.pathname !== "/dashboard" &&
-      parsed.pathname !== "/projects" &&
-      !parsed.pathname.startsWith("/projects/")
+      parsed.pathname !== "/matters" &&
+      !parsed.pathname.startsWith("/matters/")
     ) {
       return fallback;
     }

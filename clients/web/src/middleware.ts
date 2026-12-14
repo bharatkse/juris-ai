@@ -1,11 +1,17 @@
 import { type NextRequest, NextResponse } from "next/server";
 
+import { isHiddenSettingsPath, NOT_FOUND_PATH } from "@/config/hidden-pages";
 import {
   ACCESS_TOKEN_COOKIE,
   REFRESH_TOKEN_COOKIE,
 } from "@/lib/server/auth";
 
 export function middleware(request: NextRequest): NextResponse {
+  // Before auth, so a hidden page is a 404 signed in or out.
+  if (isHiddenSettingsPath(request.nextUrl.pathname)) {
+    return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url));
+  }
+
   const hasAccessToken = Boolean(
     request.cookies.get(ACCESS_TOKEN_COOKIE)?.value,
   );
@@ -32,7 +38,7 @@ export const config = {
   matcher: [
     "/app/:path*",
     "/settings/:path*",
-    "/projects/:path*",
+    "/matters/:path*",
     "/dashboard",
     "/library",
     "/documents",

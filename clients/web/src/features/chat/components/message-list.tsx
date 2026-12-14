@@ -16,10 +16,17 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { ApprovalCard } from "@/features/approvals/components/approval-card";
 import { AssistantMarkdown } from "@/features/chat/components/assistant-markdown";
+import {
+  GENERAL_INFORMATION_BADGE,
+  GENERAL_INFORMATION_TIPS,
+  presentAnswer,
+} from "@/features/chat/answer-basis";
 import { ragAvailable, useCapabilities } from "@/features/capabilities/queries";
 import { CitationChip } from "@/features/citations/components/citation-chip";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { formatFileSize } from "@/features/chat/files";
 import { shouldVirtualizeMessages } from "@/features/chat/virtualization";
@@ -383,7 +390,10 @@ function AssistantMessage({
   // With RAG off for this deployment there is no library to cite: the
   // citations panel is hidden (GET /capabilities), not shown empty.
   const capabilities = useCapabilities();
-  const citations = ragAvailable(capabilities.data)
+  const ragOn = ragAvailable(capabilities.data);
+  // The badge is UI only: `answer.content` (shown and copied) has no label.
+  const answer = presentAnswer(message, ragOn);
+  const citations = ragOn
     ? (details?.citations ?? message.metadata.citations ?? [])
     : [];
   const sources = details?.sources ?? message.metadata.sources ?? [];
@@ -397,9 +407,16 @@ function AssistantMessage({
         className="w-full text-chat-assistant-foreground"
         aria-label="Juris AI response"
       >
-        {message.content ? (
-          <AssistantMarkdown content={message.content} />
+        {answer.generalInformation ? (
+          <div className="mb-3 flex items-center gap-1">
+            <Badge tone="warning">{GENERAL_INFORMATION_BADGE}</Badge>
+            <InfoTip
+              label="About general information"
+              text={GENERAL_INFORMATION_TIPS[answer.generalInformation]}
+            />
+          </div>
         ) : null}
+        {answer.content ? <AssistantMarkdown content={answer.content} /> : null}
         <TurnStatusNotice message={message} retry={retry} />
         {citations.length ? (
           <div className="mt-5 border-t border-border pt-4">
@@ -458,7 +475,7 @@ function AssistantMessage({
               : ""}
           </p>
         ) : null}
-        {message.content ? <CopyButton text={message.content} /> : null}
+        {answer.content ? <CopyButton text={answer.content} /> : null}
       </article>
     </div>
   );

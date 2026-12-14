@@ -15,6 +15,10 @@ used only there is left as Pydantic generated it. A schema shared by both
 (e.g. ``Citation``) gets the JSON rule, which is the looser of the two and
 so true of both.
 
+Every 422 response is documented as the standard error envelope
+(``ErrorResponse``), which ``api/exception_handlers.py`` sends for request
+validation, in place of FastAPI's ``HTTPValidationError``.
+
 Request schemas are never touched. ``make openapi-dump`` writes this
 document for the web client (``clients/web/openapi/openapi.json``).
 """
@@ -45,9 +49,54 @@ def build_openapi(app: FastAPI) -> dict[str, Any]:
         description=app.description,
         routes=app.routes,
     )
+    document_validation_errors(schema)
     match_required_to_wire(schema)
     app.openapi_schema = schema
     return schema
+
+
+_ERROR_RESPONSE = "ErrorResponse"
+_FASTAPI_VALIDATION_SCHEMAS = ("HTTPValidationError", "ValidationError")
+
+
+def document_validation_errors(schema: dict[str, Any]) -> None:
+    """
+    Document each 422 as the error envelope, not FastAPI's default body.
+    """
+
+    components = schema.setdefault("components", {}).setdefault("schemas", {})
+    replaced = False
+    for path in schema.get("paths", {}).values():
+        for operation in path.values():
+            response = operation.get("responses", {}).get("422")
+            if response is None:
+                continue
+            response["description"] = "Validation error"
+            response["content"] = {_JSON: {"schema": {"$ref": f"{_REF_PREFIX}{_ERROR_RESPONSE}"}}}
+            replaced = True
+    if not replaced:
+        return
+    components[_ERROR_RESPONSE] = {
+        "title": _ERROR_RESPONSE,
+        "description": (
+            "An error response. For a 422, `error.details.fields` maps each "
+            "invalid field to its messages."
+        ),
+        "type": "object",
+        "properties": {
+            "success": {"type": "boolean", "const": False, "title": "Success"},
+            "error": {"$ref": f"{_REF_PREFIX}ErrorDetailModel"},
+            "metadata": {"$ref": f"{_REF_PREFIX}MetadataModel"},
+        },
+        "required": ["success", "error", "metadata"],
+    }
+    others = {
+        name: body for name, body in components.items() if name not in _FASTAPI_VALIDATION_SCHEMAS
+    }
+    referenced = set(_refs([schema.get("paths", {}), others]))
+    for name in _FASTAPI_VALIDATION_SCHEMAS:
+        if name not in referenced:
+            components.pop(name, None)
 
 
 def match_required_to_wire(schema: dict[str, Any]) -> None:

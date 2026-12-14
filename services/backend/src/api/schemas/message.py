@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from agentic.orchestration.schemas.response import Citation, Source
-from core.enums import MessageRoleEnum, MessageStatusEnum
+from core.enums import AnswerBasisEnum, MessageRoleEnum, MessageStatusEnum
 from core.types import ConversationId, MessageId
 
 if TYPE_CHECKING:
@@ -74,6 +74,17 @@ class MessageResponse(BaseModel):
         ),
     )
 
+    answer_basis: AnswerBasisEnum | None = Field(
+        default=None,
+        description=(
+            "For an assistant answer: what it rests on, from "
+            "`metadata.answer_basis`. `general_knowledge` means nothing in the "
+            "library covered the question (or document search is off), so the "
+            "answer has no citations; the content carries no label for it. "
+            "Absent for a user message and for an answer that was not gated."
+        ),
+    )
+
     citations: list[Citation] = Field(
         default_factory=list,
     )
@@ -103,6 +114,8 @@ class MessageResponse(BaseModel):
         """
 
         stored = message.citations or {}
+        metadata = message.message_metadata or {}
+        basis = metadata.get("answer_basis")
 
         return cls(
             id=message.id,
@@ -112,7 +125,13 @@ class MessageResponse(BaseModel):
             status=MessageStatusEnum(message.status or MessageStatusEnum.COMPLETE),
             error_code=message.error_code,
             content=message.content,
-            metadata=message.message_metadata or {},
+            metadata=metadata,
+            # Unknown or missing values (older rows) read as None.
+            answer_basis=(
+                AnswerBasisEnum(basis)
+                if isinstance(basis, str) and basis in AnswerBasisEnum._value2member_map_
+                else None
+            ),
             citations=stored.get("citations") or [],
             sources=stored.get("sources") or [],
             created_at=message.created_at,

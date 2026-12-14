@@ -33,7 +33,7 @@ import { rememberWorkspaceRoute } from "@/lib/last-workspace-route";
 
 function pageTitle(pathname: string, conversationTitle?: string): string {
   if (pathname.startsWith("/settings")) return "Settings";
-  if (pathname.startsWith("/projects")) return "Projects";
+  if (pathname.startsWith("/matters")) return "Matters";
   if (pathname === "/dashboard") return "Dashboard";
   if (
     pathname === "/library" ||
