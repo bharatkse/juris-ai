@@ -9,8 +9,15 @@ XAI_BASE_URL (https://api.x.ai/v1), over plain httpx (no SDK).
   connection failures, a connect timeout included (no request reached
   xAI), within the turn's deadline (adapters/clients/llm/retry.py). A
   streamed call is retried only before its first chunk.
-- Errors map onto the core ClientError hierarchy like GroqClient's. A
-  401/403 body is never kept (a provider may echo part of the key).
+- Errors map onto the core ClientError hierarchy like GroqClient's, each
+  carrying only a sanitized ProviderErrorDetail (status, error type,
+  request id). No provider body is logged, kept or chained: it can echo
+  the request (the user's documents) or part of the key.
+- Reasoning models: the answer is ``message.content``; the reasoning
+  trace xAI returns beside it (``reasoning_content``) is never read, and
+  stream chunks carrying only reasoning are skipped. The output cap is
+  sent as ``max_completion_tokens`` (``max_tokens`` is deprecated there;
+  it caps visible output, not reasoning).
 - No tool calling: LLMRequestDTO carries no tools (agents decide through
   the decision schema, review A19).
 
@@ -51,35 +58,18 @@ from core.exceptions.client import (
     ClientRequestTooLargeError,
     ClientServiceUnavailableError,
     ClientTimeoutError,
+    ProviderErrorDetail,
 )
 
 log = get_logger(__name__)
 
 _COMPLETIONS_PATH = "/chat/completions"
 _CONNECT_TIMEOUT_SECONDS = 5.0
-# Most characters of a provider error body kept in an exception message
-# (logged server-side; ClientError messages are never shown to clients).
-_ERROR_TEXT_CHARS = 300
 _STREAM_DONE = "[DONE]"
 
 
 class _XAIStatusError(httpx.HTTPStatusError):
     """A non-2xx answer; carries the response for retry-after."""
-
-
-def _error_text(response: httpx.Response) -> str:
-    """xAI's error message, shortened. Never called for 401/403."""
-
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text[:_ERROR_TEXT_CHARS]
-    if isinstance(body, dict):
-        text = body.get("error") or body.get("message") or body.get("code") or ""
-        if isinstance(text, dict):
-            text = text.get("message") or ""
-        return str(text)[:_ERROR_TEXT_CHARS]
-    return str(body)[:_ERROR_TEXT_CHARS]
 
 
 def _too_large(response: httpx.Response) -> bool:
@@ -97,28 +87,39 @@ def _retryable(exc: Exception) -> bool:
     return isinstance(exc, httpx.TransportError)
 
 
-def _map_error(exc: Exception) -> ClientError:
-    if isinstance(exc, _XAIStatusError):
-        response = exc.response
+def _failure(exc: Exception, *, model: str) -> tuple[ClientError, ProviderErrorDetail]:
+    """The client error for a failed call, with only a sanitized detail."""
+
+    response = exc.response if isinstance(exc, _XAIStatusError) else None
+    detail = ProviderErrorDetail(
+        provider=LLMProviderEnum.XAI.value,
+        model=model,
+        error_type=type(exc).__name__.lstrip("_"),
+        status_code=response.status_code if response is not None else None,
+        request_id=response.headers.get("x-request-id") if response is not None else None,
+    )
+    error: ClientError
+    if response is not None:
         status = response.status_code
         if status == 401:
-            return ClientAuthenticationError()
-        if status == 403:
-            return ClientAuthorizationError()
-        if status == 429:
-            return ClientRateLimitError()
-        if status == 413:
-            return ClientRequestTooLargeError(message=_error_text(response) or None)
-        if status >= 500:
-            return ClientServiceUnavailableError(
-                message=f"xAI returned {status}: {_error_text(response)}"
-            )
-        return ClientProviderError(message=f"xAI returned {status}: {_error_text(response)}")
-    if isinstance(exc, httpx.TimeoutException):
-        return ClientTimeoutError()
-    if isinstance(exc, httpx.TransportError):
-        return ClientConnectionError()
-    return ClientProviderError(message=f"xAI call failed: {type(exc).__name__}")
+            error = ClientAuthenticationError()
+        elif status == 403:
+            error = ClientAuthorizationError()
+        elif status == 429:
+            error = ClientRateLimitError()
+        elif status == 413:
+            error = ClientRequestTooLargeError(message=detail.summary())
+        elif status >= 500:
+            error = ClientServiceUnavailableError(message=detail.summary())
+        else:
+            error = ClientProviderError(message=detail.summary())
+    elif isinstance(exc, httpx.TimeoutException):
+        error = ClientTimeoutError()
+    elif isinstance(exc, httpx.TransportError):
+        error = ClientConnectionError()
+    else:
+        error = ClientProviderError(message=detail.summary())
+    return error.with_detail(detail), detail
 
 
 class XAIClient(LLMClient):
@@ -161,22 +162,16 @@ class XAIClient(LLMClient):
         try:
             response = await self._send(api_key, body, stream=False)
         except Exception as exc:
-            log.warning(
-                "xAI completion failed.",
-                extra={
-                    "provider": self.provider,
-                    "model": body["model"],
-                    "error_type": type(exc).__name__,
-                },
-            )
-            raise _map_error(exc) from exc
+            raise self._failed(exc, model=body["model"], operation="xai_generate") from None
 
         try:
             payload = response.json()
             choice = payload["choices"][0]
             content = choice["message"]["content"]
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
-            raise ClientInvalidResponseError(message="xAI returned no completion choices.") from exc
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise ClientInvalidResponseError(
+                message="xAI returned no completion choices."
+            ) from None
 
         if not isinstance(content, str) or not content.strip():
             log.error(
@@ -213,15 +208,7 @@ class XAIClient(LLMClient):
         try:
             response = await self._send(api_key, body, stream=True)
         except Exception as exc:
-            log.warning(
-                "xAI streamed completion failed.",
-                extra={
-                    "provider": self.provider,
-                    "model": body["model"],
-                    "error_type": type(exc).__name__,
-                },
-            )
-            raise _map_error(exc) from exc
+            raise self._failed(exc, model=body["model"], operation="xai_stream") from None
 
         try:
             async for line in response.aiter_lines():
@@ -232,27 +219,37 @@ class XAIClient(LLMClient):
                     break
                 try:
                     chunk = json.loads(data)
-                except ValueError as exc:
+                except ValueError:
                     raise ClientInvalidResponseError(
                         message="xAI sent a stream chunk that isn't JSON."
-                    ) from exc
+                    ) from None
                 choices = chunk.get("choices") or []
                 if not choices:
                     continue
                 choice = choices[0]
                 delta = choice.get("delta") or {}
                 finish_reason = choice.get("finish_reason")
+                if not delta.get("content") and finish_reason is None:
+                    # Reasoning (delta.reasoning_content) or a role-only chunk.
+                    continue
                 yield LLMStreamChunkDTO(
                     content=delta.get("content") or "",
                     is_final=finish_reason is not None,
                     finish_reason=finish_reason,
                 )
         except httpx.HTTPError as exc:
-            raise _map_error(exc) from exc
+            raise self._failed(exc, model=body["model"], operation="xai_stream") from None
         finally:
             await response.aclose()
 
     # -- internals -----------------------------------------------------------
+
+    def _failed(self, exc: Exception, *, model: str, operation: str) -> ClientError:
+        error, detail = _failure(exc, model=model)
+        log.warning(
+            "LLM provider call failed.", extra={"operation": operation, **detail.log_fields()}
+        )
+        return error
 
     async def _send(
         self, api_key: SecretStr, body: dict[str, Any], *, stream: bool
@@ -300,7 +297,7 @@ class XAIClient(LLMClient):
         if inference.top_p is not None:
             body["top_p"] = inference.top_p
         if inference.max_output_tokens is not None:
-            body["max_tokens"] = inference.max_output_tokens
+            body["max_completion_tokens"] = inference.max_output_tokens
         if request.response_format is not None:
             body["response_format"] = request.response_format
         return body

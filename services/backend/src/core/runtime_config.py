@@ -21,6 +21,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+from core.llm_roles import LLMRoleConfig
+
 
 @dataclass(frozen=True, slots=True)
 class RuntimeConfig:
@@ -42,6 +44,10 @@ class RuntimeConfig:
     turn_answer_reserve_s: float = 15.0
     chat_provisional_stream: bool = False
     chat_turn_lifecycle: bool = False
+    # LLM roles (core/llm_roles.py): the planner's primary model and the
+    # agents' model. Defaults: the behaviour before roles existed.
+    llm_routing: LLMRoleConfig = LLMRoleConfig(provider="local", model="qwen3:8b")
+    llm_query: LLMRoleConfig = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
 
     @property
     def local_routing(self) -> bool:

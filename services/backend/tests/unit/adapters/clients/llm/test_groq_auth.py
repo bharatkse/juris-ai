@@ -114,3 +114,86 @@ async def test_the_placeholder_is_what_the_sdk_would_send_without_the_hook() -> 
     await client.generate(request=build_llm_request())
 
     assert recorder.auth_headers == [f"Bearer {PLACEHOLDER_API_KEY}"]
+
+
+async def test_concurrent_calls_each_send_their_own_key() -> None:
+    """
+    Two calls in flight at once on one client, with different keys: the key
+    travels in a ContextVar set for that call only, so neither sees the
+    other's. The server holds both requests until both have arrived.
+    """
+
+    import asyncio
+    from contextvars import ContextVar
+
+    caller: ContextVar[str] = ContextVar("caller")
+
+    class _PerCallerStore(StaticCredentialStore):
+        async def get_api_key(self, provider: LLMProviderEnum):  # type: ignore[override]
+            self.reads += 1
+            from pydantic import SecretStr
+
+            return SecretStr(KEY_1 if caller.get() == "one" else KEY_2)
+
+    both_arrived = asyncio.Event()
+    seen: dict[str, str] = {}
+
+    async def server(request: httpx.Request) -> httpx.Response:
+        prompt = json.loads(request.content)["messages"][-1]["content"]
+        seen[prompt] = request.headers["Authorization"]
+        if len(seen) == 2:
+            both_arrived.set()
+        await asyncio.wait_for(both_arrived.wait(), timeout=5)
+        return httpx.Response(200, json=_COMPLETION)
+
+    client = GroqClient(credentials=_PerCallerStore(), model="m")
+    client._client._client._transport = httpx.MockTransport(server)
+
+    from tests.builders.adapters.clients.llm import build_llm_message
+
+    async def call(name: str) -> None:
+        caller.set(name)
+        await client.generate(
+            request=build_llm_request(messages=(build_llm_message(content=name),))
+        )
+
+    await asyncio.gather(call("one"), call("two"))
+
+    assert seen == {"one": f"Bearer {KEY_1}", "two": f"Bearer {KEY_2}"}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://evil.example.com/openai/v1/chat/completions",
+        "https://api.groq.com.evil.example/openai/v1/chat/completions",
+        "https://api.groq.com/other/path",
+    ],
+)
+async def test_the_hook_sets_the_key_only_on_requests_to_groq_s_base_url(url: str) -> None:
+    from pydantic import SecretStr
+
+    from adapters.clients.llm import groq as groq_module
+
+    hook = groq_module._authorizer(httpx.URL("https://api.groq.com/openai/v1/"))
+    token = groq_module._request_api_key.set(SecretStr(KEY_1))
+    try:
+        foreign = httpx.Request("POST", url)
+        await hook(foreign)
+        groq = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+        await hook(groq)
+    finally:
+        groq_module._request_api_key.reset(token)
+
+    assert "Authorization" not in foreign.headers
+    assert groq.headers["Authorization"] == f"Bearer {KEY_1}"
+
+
+async def test_the_key_is_gone_from_the_context_after_the_call() -> None:
+    from adapters.clients.llm import groq as groq_module
+
+    client = _client(StaticCredentialStore({LLMProviderEnum.GROQ: KEY_1}), _Recorder())
+
+    await client.generate(request=build_llm_request())
+
+    assert groq_module._request_api_key.get() is None

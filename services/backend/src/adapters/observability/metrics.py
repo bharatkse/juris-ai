@@ -117,7 +117,7 @@ class ApplicationMetrics:
             description=(
                 "Calls a primary LLM provider couldn't serve, labeled by "
                 "primary/fallback provider, reason (error type) and outcome "
-                "(attempted|skipped_context|skipped_deadline|failed)."
+                "(attempted|skipped_context|skipped_deadline|skipped_same_provider|failed)."
             ),
             unit="1",
         )
@@ -363,7 +363,9 @@ class ApplicationMetrics:
         primary: str,
         fallback: str,
         reason: str,
-        outcome: Literal["attempted", "skipped_context", "skipped_deadline", "failed"],
+        outcome: Literal[
+            "attempted", "skipped_context", "skipped_deadline", "skipped_same_provider", "failed"
+        ],
     ) -> None:
         """
         Record one call the primary LLM provider couldn't serve.

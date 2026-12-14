@@ -17,12 +17,18 @@ from pydantic import BaseModel, ValidationError
 
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
+from adapters.observability.tracing import set_span_attributes, span
 from core.deadline import remaining_seconds
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMStreamChunkDTO
 from core.exceptions.client import ClientInvalidResponseError, ClientTimeoutError
 from core.usage import check_request_token_quota, record_llm_usage
 
 log = get_logger(__name__)
+
+# request.metadata key naming the LLM role a call was made for
+# (core/llm_roles.py), set by wiring's RoleBoundLLMClient and recorded on
+# the call's span as juris.llm.role.
+LLM_ROLE_METADATA_KEY = "llm_role"
 
 T = TypeVar(
     "T",
@@ -105,11 +111,52 @@ class LLMClient(ABC):
         total time), so it's left out rather than given a
         half-meaningful number.
 
+        Each call is one OpenTelemetry span, "chat {model}", with the
+        GenAI attributes (gen_ai.system, gen_ai.request.model,
+        gen_ai.response.model, token usage) and the LLM role when the call
+        was made for one. Never the prompt, the answer or a key. stream()
+        has no span: nothing in production streams from an LLM client.
+
         Before the provider is called, the request's token quota is
         checked (core.usage): a call that would take the request past
         TOKEN_QUOTA_PER_REQUEST raises
         RequestTokenQuotaExceededError and is never made.
         """
+
+        requested_model = request.inference.model or self.model
+        with span(
+            f"chat {requested_model}",
+            attributes={
+                "gen_ai.operation.name": "chat",
+                "gen_ai.system": self.provider,
+                "gen_ai.request.model": requested_model,
+                "gen_ai.request.temperature": request.inference.temperature,
+                "gen_ai.request.max_tokens": request.inference.max_output_tokens,
+                "juris.llm.role": request.metadata.get(LLM_ROLE_METADATA_KEY),
+            },
+        ) as current_span:
+            response = await self._generate_instrumented(request=request)
+            set_span_attributes(
+                current_span,
+                {
+                    "gen_ai.response.model": response.model,
+                    "gen_ai.response.finish_reasons": response.finish_reason,
+                    "gen_ai.usage.input_tokens": (
+                        response.usage.prompt_tokens if response.usage else None
+                    ),
+                    "gen_ai.usage.output_tokens": (
+                        response.usage.completion_tokens if response.usage else None
+                    ),
+                },
+            )
+            return response
+
+    async def _generate_instrumented(
+        self,
+        *,
+        request: LLMRequestDTO,
+    ) -> LLMResponseDTO:
+        """generate()'s body inside its span: quota check, call, metrics, usage."""
 
         check_request_token_quota(message.content for message in request.messages)
 

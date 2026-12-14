@@ -326,3 +326,81 @@ async def test_a_missing_key_raises_before_any_request() -> None:
         await client.generate(request=build_llm_request())
 
     assert server.requests == []
+
+
+# -- reasoning and non-reasoning models -----------------------------------------
+
+
+def _model_client(server: _Server, model: str) -> XAIClient:
+    client = _client(server)
+    client._model = model
+    return client
+
+
+@pytest.mark.parametrize("model", ["grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning"])
+async def test_the_answer_is_the_content_and_the_reasoning_trace_is_dropped(model: str) -> None:
+    trace = "First, consider the user's contract clause 4..."
+    completion = _completion(content='{"answer": "yes"}')
+    completion["choices"][0]["message"]["reasoning_content"] = trace  # type: ignore[index]
+    completion["usage"]["completion_tokens_details"] = {"reasoning_tokens": 40}  # type: ignore[index]
+    server = _Server(httpx.Response(200, json=completion))
+    client = _model_client(server, model)
+
+    from pydantic import BaseModel
+
+    class Answer(BaseModel):
+        answer: str
+
+    result = await client.generate_structured(
+        request=build_llm_request(max_tokens=300), response_model=Answer
+    )
+
+    assert result.answer == "yes"
+    body = server.bodies[0]
+    assert body["model"] == model
+    assert body["response_format"]["type"] == "json_schema"
+    # max_tokens is deprecated for reasoning models; the cap is on visible output.
+    assert body["max_completion_tokens"] == 300
+    assert "max_tokens" not in body
+    # Rejected by reasoning models: never sent.
+    assert not {"stop", "presence_penalty", "frequency_penalty"} & body.keys()
+
+
+async def test_a_reasoning_model_s_stream_skips_reasoning_only_chunks() -> None:
+    reasoning = {
+        "choices": [
+            {"index": 0, "delta": {"reasoning_content": "thinking..."}, "finish_reason": None}
+        ]
+    }
+    role_only = {"choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]}
+    server = _Server(
+        _sse(role_only, reasoning, reasoning, _delta("Yes"), _delta(None, "stop"), "[DONE]")
+    )
+    client = _model_client(server, "grok-4.20-0309-reasoning")
+
+    chunks = [chunk async for chunk in client.stream(request=build_llm_request())]
+
+    assert [chunk.content for chunk in chunks] == ["Yes", ""]
+    assert "thinking" not in "".join(chunk.content for chunk in chunks)
+
+
+async def test_structured_output_a_model_rejects_is_a_clean_provider_error() -> None:
+    """
+    xAI's docs don't confirm json_schema on chat completions for every
+    model; a 400 for it is a ClientProviderError with no body, never a 500.
+    """
+
+    rejected = {"error": "response_format json_schema is not supported for this model"}
+    client = _model_client(_Server(httpx.Response(400, json=rejected)), "grok-4.3")
+
+    from pydantic import BaseModel
+
+    class Answer(BaseModel):
+        answer: str
+
+    with pytest.raises(ClientProviderError) as caught:
+        await client.generate_structured(request=build_llm_request(), response_model=Answer)
+
+    assert "json_schema" not in caught.value.message
+    assert caught.value.provider_detail is not None
+    assert caught.value.provider_detail.status_code == 400

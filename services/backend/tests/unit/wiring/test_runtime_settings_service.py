@@ -209,6 +209,63 @@ async def test_notify_callbacks_listen_on_their_own_channel(factory, monkeypatch
     assert heard == [None, "xai"]
 
 
+class _DroppingConnection(_FakeConnection):
+    """Subscribes, then reports itself closed: the listener must reconnect."""
+
+    def is_closed(self) -> bool:
+        return len(self.listeners) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_reconnect_resubscribes_every_channel_and_drops_both_caches(
+    factory, monkeypatch
+) -> None:
+    import asyncio
+
+    import asyncpg
+
+    from wiring import runtime_settings as runtime_settings_module
+
+    ready = asyncio.Event()
+    first, second = _DroppingConnection(asyncio.Event()), _FakeConnection(ready)
+    connections = [first, second]
+
+    async def connect(_dsn: str) -> _FakeConnection:
+        return connections.pop(0)
+
+    monkeypatch.setattr(asyncpg, "connect", connect)
+    monkeypatch.setattr(runtime_settings_module, "_LISTEN_RETRY_SECONDS", 0)
+    service = await _service(factory)
+    service._listen_dsn = "postgresql://unused"
+    settings_drops: list[None] = []
+    real_invalidate = service.invalidate
+
+    def invalidate() -> None:
+        settings_drops.append(None)
+        real_invalidate()
+
+    monkeypatch.setattr(service, "invalidate", invalidate)
+    credential_drops: list[str | None] = []
+    service.on_notify("llm_credentials_changed", credential_drops.append)
+
+    task = asyncio.create_task(service._listen())
+    await asyncio.wait_for(ready.wait(), timeout=2)
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    channels = {"system_settings_changed", "llm_credentials_changed"}
+    assert set(first.listeners) == channels
+    assert set(second.listeners) == channels
+    # Each connect drops both caches: NOTIFYs sent while it was down are lost.
+    assert len(settings_drops) == 2
+    assert credential_drops == [None, None]
+    # The new connection's listeners still reach the callbacks.
+    second.listeners["llm_credentials_changed"](None, 1, "llm_credentials_changed", "groq")
+    assert credential_drops == [None, None, "groq"]
+
+
 @pytest.mark.asyncio
 async def test_notify_callbacks_are_registered_before_start(factory) -> None:
     service = await _service(factory)

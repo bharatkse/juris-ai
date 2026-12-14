@@ -33,7 +33,9 @@ from config.model_budget import merge_budget_overrides
 from core.dto.clients.llm import LLMRequestDTO
 from core.dto.inference import InferencePolicy
 from core.enums import LLMProviderEnum
+from core.llm_roles import LLMRoleEnum
 from wiring.containers import ClientContainer, RegistryContainer
+from wiring.factories.llm_resolver import RoleBoundLLMClient, RoleLLMResolver
 
 if TYPE_CHECKING:
     from config.settings import Settings
@@ -96,9 +98,11 @@ def build_agent_llm_client(
     """
     The LLM client every agent reasons with.
 
-    Groq (the resolver's default provider). With LLM_LOCAL set to a local
-    backend, Groq wrapped in a FailoverLLMClient that repeats a call on
-    the local Ollama client when Groq is unavailable (review R2).
+    The llm.query role's model (core/llm_roles.py; Groq by default),
+    resolved per call from the turn's runtime config. With LLM_LOCAL set to
+    a local backend, wrapped in a FailoverLLMClient that repeats a call on
+    the local Ollama client when the query provider is unavailable (review
+    R2); never when the query role is itself local.
 
     A failed-over call reuses the prompt as built: the messages are plain
     role/content, which Ollama renders with the local model's own chat
@@ -111,7 +115,10 @@ def build_agent_llm_client(
     the deadline.
     """
 
-    primary = clients.llm_resolver.get(LLMProviderEnum.GROQ)
+    primary = RoleBoundLLMClient(
+        resolver=RoleLLMResolver(resolver=clients.llm_resolver),
+        role=LLMRoleEnum.QUERY,
+    )
 
     if not settings.llm.agent_local_failover:
         return primary

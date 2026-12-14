@@ -883,6 +883,12 @@ Errors: `404` `SETTINGS_KEY_NOT_FOUND` (unknown key), `422`
 `429` `SETTINGS_RATE_LIMITED` (more than 20 writes a minute). Every write
 is audited (`system_settings_audit`) with the request id.
 
+`llm.routing` and `llm.query` (the LLM roles) have `value_type`
+`llm_role`: the value is an object `{"provider": "local"|"groq"|"xai",
+"model", "temperature"?, "max_tokens"?}`, and the model must be in
+`LLM_MODEL_CATALOG` for that provider (422 otherwise;
+`services/backend/docs/configuration.md` "LLM roles").
+
 ---
 
 ## Request Models

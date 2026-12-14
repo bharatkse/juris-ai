@@ -49,6 +49,8 @@ The registry of keys, their types and validation is
 | `planner.timeout_s` | `PLANNER_TIMEOUT_S` | float | `8` | next request | 1 to 300 |
 | `turn.deadline_s` | `TURN_DEADLINE_S` | float | `60` | next turn | 10 to 300 |
 | `turn.answer_reserve_s` | `TURN_ANSWER_RESERVE_S` | float | `15` | next turn | 0 to 120, less than `turn.deadline_s` |
+| `llm.routing` | `LLM_ROUTING_PROVIDER`, `LLM_ROUTING_MODEL` | LLM role | `{"provider": "local", "model": "qwen3:8b"}` | next turn | see [LLM roles](#llm-roles); with `routing.provider=local`, provider must be `local` |
+| `llm.query` | `LLM_QUERY_PROVIDER`, `LLM_QUERY_MODEL` | LLM role | `{"provider": "groq", "model": "openai/gpt-oss-120b"}` | next turn | see [LLM roles](#llm-roles) |
 
 Every write is validated against the whole configuration it would produce;
 a write that breaks a cross-key rule is refused with 422
@@ -73,10 +75,90 @@ commit at the end, and nothing is saved for a turn that doesn't finish.
 Keep it off until the stuck-turn sweeper (MSG-4) exists: a process that
 dies mid-turn leaves its answer `streaming` with nothing to close it.
 
-**Answer provider**: agent answers always use the default provider (Groq,
-with the optional `LLM_LOCAL=ollama` failover). There is no per-role
-provider selection in the LLM layer, so `answer.provider` was not added;
-`GET /capabilities` reports `answer_provider: "default"`.
+## LLM roles
+
+Two runtime settings pick which provider and model does each kind of LLM
+work (`core/llm_roles.py`):
+
+- `llm.routing`: the planner's primary model.
+- `llm.query`: the model every agent reasons and answers with.
+
+Judges, guardrails, summarization and memory extraction are not roles: they
+stay on Groq (`JUDGE_MODEL`, `SUMMARIZATION_MODEL`, ...). `GET /capabilities`
+still reports `answer_provider: "default"`.
+
+A role's value is a JSON object:
+
+```json
+{"provider": "xai", "model": "grok-4.7", "temperature": 0.2, "max_tokens": 2048}
+```
+
+| Field | Meaning |
+|---|---|
+| `provider` | `local`, `groq` or `xai` |
+| `model` | must be listed for that provider in `LLM_MODEL_CATALOG` |
+| `temperature` | optional, 0 to 2. Set: replaces the caller's temperature. Unset: the caller's is kept. |
+| `max_tokens` | optional, 1 to 131072. A cap: the smaller of the caller's output limit and this one applies. |
+
+**Bootstrap values.** With no row in `system_settings`, a role comes from
+env: `LLM_ROUTING_PROVIDER` (default `local`) and `LLM_QUERY_PROVIDER`
+(default `groq`). The model is `LLM_ROUTING_MODEL` / `LLM_QUERY_MODEL`, or,
+when that is unset, the provider's default model: `LLM_LOCAL_MODEL`,
+`GROQ_MODEL` or `XAI_MODEL` (default `grok-4.7`). `XAI_MODEL` is only that
+default. It doesn't turn xAI on or off.
+
+**The catalog.** `LLM_MODEL_CATALOG` (env, JSON object
+`{"provider": ["model", ...]}`) lists the models a role may name. A write
+naming any other model is refused with 422 `SETTINGS_INVALID_VALUE`.
+Default:
+
+| Provider | Models |
+|---|---|
+| `groq` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `llama-3.3-70b-versatile` |
+| `xai` | `grok-4.7`, `grok-4.6`, `grok-4.5`, `grok-4.3`, `grok-4.20-0309-reasoning`, `grok-4.20-0309-non-reasoning` |
+| `local` | `qwen3:8b`, `qwen3:4b` |
+
+Excluded from xAI: `grok-imagine-*` (image and video models) and
+`grok-4.20-multi-agent-0309`, which xAI serves on its Responses API only,
+not on chat completions.
+
+**How a role is applied.** The planner and the agents get a
+`RoleBoundLLMClient` (`wiring/factories/llm_resolver.py`). On every call it
+reads the role from the turn's pinned runtime config. A role changed during
+a turn applies from the next turn; no restart is needed. Clients are built
+once per `(provider, model)`, the first time a role names it, and kept for
+the life of the process. A role on Groq's `GROQ_MODEL` uses the same client
+as the judges. Any local model uses the one Ollama client, which takes the
+model per call.
+
+**Provider keys.** A hosted provider counts as configured when it has a key,
+stored or in env (see [Provider API keys](#provider-api-keys)). A role on a
+provider without a key is not refused, but its calls fail with 503
+`LLM_CREDENTIAL_MISSING`, and startup logs a warning.
+
+**Failover.**
+
+- Planner: `PLANNER_FAILOVER_PROVIDER` is skipped when `llm.routing`
+  already names that provider's default model.
+- Agents: the `LLM_LOCAL=ollama` failover is skipped when `llm.query` is
+  itself local (metric outcome `skipped_same_provider`).
+
+**Local warm-up.** At startup, `llm.local.model` is loaded only if a role
+uses the local provider. A role on another local model loads cold on its
+first call.
+
+**Token budgets.** Prompts are fitted to the role model's budget
+(`LLM_MODEL_BUDGETS` over `config/model_budget.py`). A model with no entry,
+including every Grok model, gets the conservative default: an 8192-token
+window and 1024 reserved output tokens. Add an `LLM_MODEL_BUDGETS` entry
+before giving a Grok model long documents.
+
+**Tracing.** Every `generate()` is one span, `chat {model}`, with
+`gen_ai.system`, `gen_ai.request.model`, `gen_ai.response.model`, the
+request's temperature and max tokens, token usage, and `juris.llm.role`
+(`routing` or `query`; absent for judges and other non-role calls). The span
+never holds the prompt, the answer or a key. Streaming calls have no span;
+nothing in production streams from an LLM client.
 
 ## Behaviour by mode
 
@@ -95,7 +177,7 @@ provider selection in the LLM layer, so `answer.provider` was not added;
 
 | | `routing.provider=default` (default) | `routing.provider=local` |
 |---|---|---|
-| Planner model | local model first, then `PLANNER_FAILOVER_PROVIDER` | local model only |
+| Planner model | `llm.routing` first, then `PLANNER_FAILOVER_PROVIDER` | `llm.routing` (local) only |
 | Local model down or too slow | plan made by the failover provider | 503 `PLANNING_LOCAL_MODEL_UNAVAILABLE` with `Retry-After`, logged with the base URL and model; no Groq call unless `routing.local_fallback_to_remote` |
 | Planner prompt | as is | history fitted to the local model's token budget |
 
@@ -441,8 +523,9 @@ can read every stored key.
   doesn't silently fall back to env keys.
 - A row's `key_version` has no configured key: startup fails, naming the
   provider and version.
-- A provider in use (Groq, the planner's failover provider) has no key
-  anywhere: a warning, and its calls fail until one is set.
+- A provider in use (Groq, the planner's failover provider, each LLM
+  role's provider unless local) has no key anywhere: a warning, and its
+  calls fail until one is set.
 
 **Caching.** Each worker caches the sealed rows only, never a decrypted
 key: every call decrypts again. A write notifies Postgres channel
@@ -458,12 +541,32 @@ counted in `juris_ai_llm_credential_decrypt_failures_total{provider}`.
 Alert on any increase. The env key is never used instead.
 
 **Redaction.** Keys are never logged, put in an exception message, or
-held on a client. Groq's SDK is built with the placeholder
-`unused-per-request-auth`, and an httpx request hook sets the real header
-after the SDK's own debug logging (`GROQ_LOG=debug` logs request
-options, headers included). A 401/403 answer's body is never logged or
-chained, since a provider may echo part of the key. Tests:
-`tests/unit/adapters/credentials/test_credential_redaction.py`.
+held on a client.
+
+- Groq's SDK is built with the placeholder `unused-per-request-auth`.
+- The call's key is held in a ContextVar for that call only. An httpx
+  request hook sets the header from it, after the SDK's own debug log of
+  the request options, and only on requests to Groq's base URL.
+- The `groq` logger is pinned at WARNING, even with `LOG_LEVEL=DEBUG`:
+  its request log holds the prompt.
+
+Tests: `tests/unit/adapters/credentials/test_credential_redaction.py`,
+`tests/unit/adapters/clients/llm/test_groq_auth.py`.
+
+**Provider errors.** A hosted provider's error body can echo the request,
+including the user's documents, or part of a key. For any failed Groq or
+xAI call, whatever the status, the client keeps only five fields:
+provider, model, HTTP status, error type and the provider's request id
+(`x-request-id`).
+
+- These fields are the whole log line ("LLM provider call failed.").
+- They are the message of the raised `ClientError`.
+- They are on the error as `provider_detail`.
+
+The SDK or httpx exception is not chained (`raise ... from None`).
+Tests: `tests/unit/adapters/clients/llm/test_provider_errors.py`. Errors
+from local Ollama calls are not filtered this way: that traffic stays on
+the host.
 
 ### xAI (Grok)
 
@@ -472,9 +575,27 @@ OpenAI-compatible API over plain httpx. It has the same deadline-bounded
 retries as Groq (`adapters/clients/llm/retry.py`): 429, 5xx and connection
 failures are retried, and a streamed call only before its first chunk.
 
+**Reasoning models** (`grok-4.20-0309-reasoning`, and `grok-4.3` to
+`grok-4.7`, which reason by default):
+
+- The answer is `message.content`. The reasoning trace xAI sends beside it
+  (`reasoning_content`) is never read, logged or stored.
+- Stream chunks that carry only reasoning are skipped.
+- The output cap is sent as `max_completion_tokens`. It limits visible
+  output only; reasoning tokens are billed on top. `max_tokens` is
+  deprecated for these models.
+- `stop` and the penalties, which reasoning models reject, are never sent.
+- `reasoning_effort` is not sent, so xAI's default applies (high on
+  4.5–4.7): expect higher latency and cost than the non-reasoning model.
+
+**Structured output** is requested as a `json_schema` response format.
+xAI's docs don't confirm it for every model on chat completions. A model
+that rejects it fails with a `ClientProviderError` (no body), never a
+partial parse.
+
 | Env var | Meaning |
 |---|---|
-| `XAI_MODEL` | Required to enable xAI. No default: use an id that `GET https://api.x.ai/v1/models` lists for your key. |
+| `XAI_MODEL` | Default model for a role set to provider `xai` with no model (default `grok-4.7`). xAI is used only when a role names it. |
 | `XAI_API_KEY` | Bootstrap key; a stored key wins over it. |
 | `XAI_BASE_URL` | Default `https://api.x.ai/v1`. |
 | `XAI_TIMEOUT_S` | Read timeout per call (default 60). |

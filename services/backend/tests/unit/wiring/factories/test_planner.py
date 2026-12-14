@@ -11,8 +11,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from core.enums import LLMProviderEnum
+from core.llm_roles import LLMRoleEnum
 from wiring.factories import clients as clients_factory
 from wiring.factories import planner as planner_factory
+from wiring.factories.llm_resolver import RoleBoundLLMClient
 
 
 def _clients() -> MagicMock:
@@ -38,7 +40,9 @@ def test_the_planner_fails_over_to_the_configured_provider(
         planner = planner_factory.create_planner(clients=_clients(), registries=MagicMock())
 
     llm_planner = planner._llm_planner
-    assert llm_planner._llm == f"client:{LLMProviderEnum.LOCAL.value}"
+    # The primary is the llm.routing role, resolved per call.
+    assert isinstance(llm_planner._llm, RoleBoundLLMClient)
+    assert llm_planner._llm.role is LLMRoleEnum.ROUTING
     assert llm_planner._fallback_llm == expected_fallback
     assert llm_planner._unavailable_retry_after_seconds == 12
 
@@ -118,3 +122,20 @@ async def test_a_failed_token_counter_warm_up_is_logged_and_never_raised() -> No
         await clients_factory.warm_up_token_counter()
 
     log.warning.assert_called_once()
+
+
+async def test_the_warm_up_is_skipped_when_no_role_is_local() -> None:
+    from core.llm_roles import LLMRoleConfig
+    from core.runtime_config import RuntimeConfig, runtime_config_scope
+
+    clients = MagicMock()
+    hosted = RuntimeConfig(
+        llm_routing=LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b"),
+        llm_query=LLMRoleConfig(provider="xai", model="grok-4.7"),
+    )
+
+    with runtime_config_scope(hosted), patch.object(clients_factory, "log") as log:
+        await clients_factory.warm_up_local_llm(clients)
+
+    clients.llm_resolver.get.assert_not_called()
+    assert "skipped" in log.info.call_args.args[0]

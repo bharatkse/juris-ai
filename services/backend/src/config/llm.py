@@ -199,13 +199,49 @@ class LLMSettings(BaseAppSettings):
 
     # xAI (Grok), OpenAI-compatible (adapters/clients/llm/xai.py). The key
     # is a bootstrap fallback: a key stored from the admin UI
-    # (llm_provider_credentials) wins over it. XAI_MODEL has no default on
-    # purpose: set it to an id xAI's GET /v1/models lists for your key.
-    # Unset, no xAI client is built.
+    # (llm_provider_credentials) wins over it, and xAI counts as configured
+    # when either exists. XAI_MODEL is only the default model of a role
+    # bootstrapped to provider xai with no LLM_*_MODEL; clients are built
+    # per (provider, model) from the role settings.
     XAI_API_KEY: SecretStr | None = None
     XAI_BASE_URL: str = "https://api.x.ai/v1"
-    XAI_MODEL: str | None = None
+    XAI_MODEL: str = "grok-4.7"
     XAI_TIMEOUT_S: float = Field(default=60.0, gt=0)
+
+    # The models a role may name, per provider (runtime settings llm.routing
+    # and llm.query are validated against it). JSON in env, so a new model
+    # id needs no code change. xAI: the chat models GET /v1/models listed on
+    # 2026-12-14, without grok-imagine-* (image/video) and
+    # grok-4.20-multi-agent-0309 (Responses API only, not chat completions).
+    LLM_MODEL_CATALOG: dict[str, list[str]] = Field(
+        default_factory=lambda: {
+            # Not llama-3.1-8b-instant: 404 on this account (GroqModelEnum).
+            "groq": [
+                GroqModelEnum.GPT_OSS_120B.value,
+                GroqModelEnum.GPT_OSS_20B.value,
+                GroqModelEnum.LLAMA_3_3_70B.value,
+            ],
+            "xai": [
+                "grok-4.7",
+                "grok-4.6",
+                "grok-4.5",
+                "grok-4.3",
+                "grok-4.20-0309-reasoning",
+                "grok-4.20-0309-non-reasoning",
+            ],
+            "local": [LLMMODELEnum.QWEN3_8B.value, LLMMODELEnum.QWEN3_4B.value],
+        }
+    )
+
+    # Bootstrap values of the two LLM roles (core/llm_roles.py), used until
+    # an admin stores llm.routing / llm.query. A role's model defaults to
+    # its provider's default (GROQ_MODEL, XAI_MODEL, LLM_LOCAL_MODEL).
+    # Defaults: today's behaviour, planning on the local model and answers
+    # on Groq.
+    LLM_ROUTING_PROVIDER: Literal["local", "groq", "xai"] = "local"
+    LLM_ROUTING_MODEL: str | None = None
+    LLM_QUERY_PROVIDER: Literal["local", "groq", "xai"] = "groq"
+    LLM_QUERY_MODEL: str | None = None
 
     # LangSmith Observability
     LANGSMITH_TRACING: bool = False
@@ -218,6 +254,38 @@ class LLMSettings(BaseAppSettings):
     def agent_local_failover(self) -> bool:
         """Whether agents fall back to the local model when Groq is unavailable."""
         return self.LLM_LOCAL != "none"
+
+    def default_model_for(self, provider: str) -> str:
+        """A provider's default model: the one a role gets with no model set."""
+
+        defaults = {
+            "groq": str(self.GROQ_MODEL),
+            "xai": self.XAI_MODEL,
+            "local": str(self.LLM_LOCAL_MODEL),
+        }
+        return defaults[provider]
+
+    @property
+    def llm_routing_role(self) -> dict[str, object]:
+        """llm.routing's env/default value (LLM_ROUTING_*)."""
+
+        return {
+            "provider": self.LLM_ROUTING_PROVIDER,
+            "model": self.LLM_ROUTING_MODEL or self.default_model_for(self.LLM_ROUTING_PROVIDER),
+            "temperature": None,
+            "max_tokens": None,
+        }
+
+    @property
+    def llm_query_role(self) -> dict[str, object]:
+        """llm.query's env/default value (LLM_QUERY_*)."""
+
+        return {
+            "provider": self.LLM_QUERY_PROVIDER,
+            "model": self.LLM_QUERY_MODEL or self.default_model_for(self.LLM_QUERY_PROVIDER),
+            "temperature": None,
+            "max_tokens": None,
+        }
 
     @property
     def groq_api_key(self) -> str | None:

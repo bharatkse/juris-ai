@@ -19,22 +19,27 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from urllib.parse import urlparse
 
 from core.exceptions.settings import SettingNotFoundError, SettingValidationError
+from core.llm_roles import LLMRoleConfig
 from core.runtime_config import RuntimeConfig
 
 if TYPE_CHECKING:
     from config.settings import Settings
 
-ValueType = Literal["bool", "int", "float", "string", "url", "enum", "duration"]
+ValueType = Literal["bool", "int", "float", "string", "url", "enum", "duration", "llm_role"]
 Source = Literal["db", "env", "default"]
 
 # Ollama keep_alive: a duration ("30m", "1h", "90s") or a number of seconds.
 _DURATION = re.compile(r"^-?\d+(\.\d+)?(ms|s|m|h)?$")
 # Largest JSON value a write may carry (bytes of its repr).
 MAX_VALUE_CHARS = 2048
+# Providers an LLM role (core/llm_roles.py) may name.
+LLM_ROLE_PROVIDERS = ("local", "groq", "xai")
+_LLM_ROLE_FIELDS = frozenset({"provider", "model", "temperature", "max_tokens"})
+_MAX_ROLE_TOKENS = 131_072
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,13 +59,19 @@ class SettingSpec:
     nullable: bool = False
     is_secret: bool = False
     scope: Literal["global"] = "global"
+    # Env vars behind a computed ``field`` (a property): any of them set
+    # makes the bootstrap value's source "env".
+    env_fields: tuple[str, ...] = ()
 
     def bootstrap(self, settings: Settings) -> tuple[Any, Source]:
         """The env value if the env var is set, else the code default."""
 
         section = getattr(settings, self.section)
         value = getattr(section, self.field)
-        source: Source = "env" if self.field in section.model_fields_set else "default"
+        fields = self.env_fields or (self.field,)
+        source: Source = (
+            "env" if any(name in section.model_fields_set for name in fields) else "default"
+        )
         return value, source
 
     def validate(self, value: Any) -> Any:
@@ -72,6 +83,8 @@ class SettingSpec:
             return self._fail("must not be empty")
         if len(repr(value)) > MAX_VALUE_CHARS:
             return self._fail(f"is longer than {MAX_VALUE_CHARS} characters")
+        if self.value_type == "llm_role":
+            return self._validate_llm_role(value)
 
         if self.value_type == "bool":
             if not isinstance(value, bool):
@@ -101,7 +114,46 @@ class SettingSpec:
             return self._fail('must be a duration like "30m", "1h" or "90s"')
         return text
 
-    def _fail(self, reason: str) -> Any:
+    def _validate_llm_role(self, value: Any) -> dict[str, Any]:
+        """
+        Shape only: {provider, model, temperature?, max_tokens?}. Whether
+        the model is in the catalog is a cross-key rule
+        (validate_combination), since the catalog is configuration.
+        """
+
+        if not isinstance(value, dict):
+            return self._fail("must be an object with provider and model")
+        unknown = set(value) - _LLM_ROLE_FIELDS
+        if unknown:
+            return self._fail(f"has unknown field(s): {', '.join(sorted(unknown))}")
+        provider = value.get("provider")
+        if provider not in LLM_ROLE_PROVIDERS:
+            return self._fail(f"provider must be one of {', '.join(LLM_ROLE_PROVIDERS)}")
+        model = value.get("model")
+        if not isinstance(model, str) or not model.strip() or len(model) > 128:
+            return self._fail("model must be a non-empty model id")
+        temperature = value.get("temperature")
+        if temperature is not None and (
+            isinstance(temperature, bool)
+            or not isinstance(temperature, int | float)
+            or not 0 <= temperature <= 2
+        ):
+            return self._fail("temperature must be a number from 0 to 2")
+        max_tokens = value.get("max_tokens")
+        if max_tokens is not None and (
+            isinstance(max_tokens, bool)
+            or not isinstance(max_tokens, int)
+            or not 1 <= max_tokens <= _MAX_ROLE_TOKENS
+        ):
+            return self._fail(f"max_tokens must be a whole number from 1 to {_MAX_ROLE_TOKENS}")
+        return LLMRoleConfig(
+            provider=provider,
+            model=model.strip(),
+            temperature=None if temperature is None else float(temperature),
+            max_tokens=max_tokens,
+        ).to_value()
+
+    def _fail(self, reason: str) -> NoReturn:
         raise SettingValidationError(key=self.key, message=f"{self.key} {reason}.")
 
 
@@ -238,6 +290,29 @@ REGISTRY: dict[str, SettingSpec] = {
             config_attr="local_think",
         ),
         SettingSpec(
+            key="llm.routing",
+            value_type="llm_role",
+            description=(
+                "The planner's primary model: provider, model, and optional temperature and "
+                "max tokens. routing.provider then decides only failover."
+            ),
+            section="llm",
+            field="llm_routing_role",
+            config_attr="llm_routing",
+            env_fields=("LLM_ROUTING_PROVIDER", "LLM_ROUTING_MODEL"),
+        ),
+        SettingSpec(
+            key="llm.query",
+            value_type="llm_role",
+            description=(
+                "The agents' answer model: provider, model, and optional temperature and max tokens."
+            ),
+            section="llm",
+            field="llm_query_role",
+            config_attr="llm_query",
+            env_fields=("LLM_QUERY_PROVIDER", "LLM_QUERY_MODEL"),
+        ),
+        SettingSpec(
             key="planner.timeout_s",
             value_type="float",
             description="Most seconds the planner's local-model call may take.",
@@ -347,6 +422,26 @@ def validate_combination(values: Mapping[str, Any], *, settings: Settings) -> No
             key="routing.provider",
             message="routing.provider=local needs llm.local.model.",
         )
+    # A role on the local provider without llm.local.base_url is allowed,
+    # as the planner's local-first default always was: its calls fail and
+    # fail over. Requiring it would refuse every admin write on a
+    # deployment without Ollama.
+    for role_key in ("llm.routing", "llm.query"):
+        role = values[role_key]
+        catalog = settings.llm.LLM_MODEL_CATALOG.get(role["provider"], [])
+        if role["model"] not in catalog:
+            raise SettingValidationError(
+                key=role_key,
+                message=(
+                    f"{role_key}: {role['model']!r} is not in "
+                    f"LLM_MODEL_CATALOG[{role['provider']!r}]."
+                ),
+            )
+    if values["routing.provider"] == "local" and values["llm.routing"]["provider"] != "local":
+        raise SettingValidationError(
+            key="routing.provider",
+            message="routing.provider=local (local-only planning) needs llm.routing on provider local.",
+        )
     if values["turn.answer_reserve_s"] >= values["turn.deadline_s"]:
         raise SettingValidationError(
             key="turn.answer_reserve_s",
@@ -362,7 +457,13 @@ def validate_combination(values: Mapping[str, Any], *, settings: Settings) -> No
 def to_runtime_config(values: Mapping[str, Any]) -> RuntimeConfig:
     """The RuntimeConfig for a full set of effective values."""
 
-    kwargs = {spec.config_attr: values[key] for key, spec in REGISTRY.items() if spec.config_attr}
+    kwargs: dict[str, Any] = {
+        spec.config_attr: (
+            LLMRoleConfig.from_value(values[key]) if spec.value_type == "llm_role" else values[key]
+        )
+        for key, spec in REGISTRY.items()
+        if spec.config_attr
+    }
     return RuntimeConfig(**kwargs)
 
 

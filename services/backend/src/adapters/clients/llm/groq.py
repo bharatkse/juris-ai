@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextvars import ContextVar
 from typing import Any
 
@@ -24,7 +24,6 @@ from groq import (
 )
 from pydantic import SecretStr
 
-from adapters.clients.helper import map_exception
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.retry import retry_wait
 from adapters.observability.logger import get_logger
@@ -41,12 +40,14 @@ from core.exceptions.client import (
     ClientAuthenticationError,
     ClientAuthorizationError,
     ClientConnectionError,
+    ClientError,
     ClientInvalidResponseError,
     ClientProviderError,
     ClientRateLimitError,
     ClientRequestTooLargeError,
     ClientServiceUnavailableError,
     ClientTimeoutError,
+    ProviderErrorDetail,
 )
 
 log = get_logger(__name__)
@@ -78,22 +79,6 @@ def _too_large(exc: Exception) -> bool:
         return True
     requested, limit = _token_numbers(str(exc))
     return requested is not None and limit is not None and requested > limit
-
-
-def _status_error(exc: Exception) -> Exception:
-    """Map a Groq 4xx. A token-cap 413 is not a generic provider failure."""
-
-    text = str(exc)
-    if _too_large(exc):
-        requested, limit = _token_numbers(text)
-        return ClientRequestTooLargeError(message=text, requested=requested, limit=limit)
-    return ClientProviderError(message=text)
-
-
-def _rate_limit_error(exc: Exception) -> Exception:
-    if _too_large(exc):
-        return _status_error(exc)
-    return ClientRateLimitError()
 
 
 def _connect_timed_out(exc: BaseException) -> bool:
@@ -136,45 +121,87 @@ def _retryable(exc: BaseException) -> bool:
     return _json_generation_failed(exc)
 
 
-def _rejected_key(
-    exc: BaseException,
-) -> ClientAuthenticationError | ClientAuthorizationError | None:
+def _request_id(exc: BaseException) -> str | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    try:
+        value = headers.get("x-request-id") if headers is not None else None
+    except AttributeError:
+        return None
+    return value if isinstance(value, str) else None
+
+
+def _failure(exc: Exception, *, model: str) -> tuple[ClientError, ProviderErrorDetail]:
     """
-    The client error for a 401/403, or None for anything else. A provider
-    may echo (part of) the key in that answer's body, so it is never
-    logged, kept in a message, or chained as the cause.
+    The client error for a failed SDK call, carrying only a sanitized
+    ProviderErrorDetail. The provider's body never goes into it: a 4xx/5xx
+    body can echo the request (the user's documents) or, on 401/403, part
+    of the key. Token-cap numbers are parsed from it, nothing else kept.
     """
 
-    if isinstance(exc, AuthenticationError):
-        return ClientAuthenticationError()
-    if isinstance(exc, PermissionDeniedError):
-        return ClientAuthorizationError()
-    return None
+    status = getattr(exc, "status_code", None)
+    detail = ProviderErrorDetail(
+        provider=LLMProviderEnum.GROQ.value,
+        model=model,
+        error_type=type(exc).__name__,
+        status_code=status if isinstance(status, int) else None,
+        request_id=_request_id(exc),
+    )
+    error: ClientError
+    if isinstance(exc, APITimeoutError):
+        error = ClientTimeoutError()
+    elif isinstance(exc, APIConnectionError):
+        error = ClientConnectionError()
+    elif isinstance(exc, AuthenticationError):
+        error = ClientAuthenticationError()
+    elif isinstance(exc, PermissionDeniedError):
+        error = ClientAuthorizationError()
+    elif isinstance(exc, APIStatusError) and _too_large(exc):
+        requested, limit = _token_numbers(str(exc))
+        error = ClientRequestTooLargeError(
+            message=detail.summary(), requested=requested, limit=limit
+        )
+    elif isinstance(exc, RateLimitError):
+        error = ClientRateLimitError()
+    elif isinstance(exc, InternalServerError):
+        error = ClientServiceUnavailableError(message=detail.summary())
+    else:
+        error = ClientProviderError(message=detail.summary())
+    return error.with_detail(detail), detail
 
 
 # The SDK insists on an api_key at construction (and reads GROQ_API_KEY
 # when given None). It gets this constant instead, which is never sent:
-# _authorize() below replaces the header on every request.
+# the _authorizer() hook below replaces the header on every request.
 PLACEHOLDER_API_KEY = "unused-per-request-auth"
 
 # The key for the request in flight, set by _create() around one SDK call
-# and read by _authorize(). Context-local: concurrent calls each see their
+# and read by the _authorizer() hook. Context-local: concurrent calls each see their
 # own, and it is reset as soon as the call returns. Not passed as
 # extra_headers: the SDK logs request options, headers included, at debug
 # level (GROQ_LOG=debug); the httpx hook runs after that log line.
 _request_api_key: ContextVar[SecretStr | None] = ContextVar("groq_request_api_key", default=None)
 
 
-async def _authorize(request: httpx.Request) -> None:
-    """httpx request hook: the Authorization header from the call's key."""
+def _authorizer(base_url: httpx.URL) -> Callable[[httpx.Request], Awaitable[None]]:
+    """
+    The httpx request hook that sets the Authorization header from the
+    call's key (_request_api_key), on requests to Groq's base URL only.
+    The closure holds the base URL, never a key.
+    """
 
-    key = _request_api_key.get()
-    if key is None:
-        # Only reachable if the SDK sends a request outside _create();
-        # the placeholder is then rejected by Groq as a 401.
-        log.warning("Groq request sent without a per-request API key.")
-        return
-    request.headers["Authorization"] = f"Bearer {key.get_secret_value()}"
+    async def authorize(request: httpx.Request) -> None:
+        if request.url.host != base_url.host or not request.url.path.startswith(base_url.path):
+            return
+        key = _request_api_key.get()
+        if key is None:
+            # Only reachable if the SDK sends a request outside _create();
+            # the placeholder is then rejected by Groq as a 401.
+            log.warning("Groq request sent without a per-request API key.")
+            return
+        request.headers["Authorization"] = f"Bearer {key.get_secret_value()}"
+
+    return authorize
 
 
 class GroqClient(LLMClient):
@@ -192,11 +219,16 @@ class GroqClient(LLMClient):
         # No key is held here: each call reads it from ``credentials``
         # (database over env), so a changed key applies on the next call.
         self._credentials = credentials
+        http_client = DefaultAsyncHttpxClient()
         self._client = AsyncGroq(
             api_key=PLACEHOLDER_API_KEY,
             max_retries=0,
-            http_client=DefaultAsyncHttpxClient(event_hooks={"request": [_authorize]}),
+            http_client=http_client,
         )
+        http_client.event_hooks = {
+            "request": [_authorizer(self._client.base_url)],
+            "response": [],
+        }
         self._model = model
         # settings.llm.GROQ_SEND_RESPONSE_SCHEMA (review A20).
         self._sends_response_schema = send_response_schema
@@ -224,7 +256,7 @@ class GroqClient(LLMClient):
         unavailable".
 
         ``api_key`` is the call's key (_api_key()), applied to the request
-        by the _authorize() hook.
+        by the _authorizer() hook.
         """
 
         token = _request_api_key.set(api_key)
@@ -329,39 +361,13 @@ class GroqClient(LLMClient):
             )
 
         except Exception as exc:
-            rejected = _rejected_key(exc)
-            if rejected is not None:
-                log.error(
-                    "Provider '%s' rejected the API key (HTTP %s); response body not logged.",
-                    self.provider,
-                    getattr(exc, "status_code", None),
-                    extra={"model": self.model},
-                )
-                raise rejected from None
-
-            log.exception(
-                "Failed to generate completion using provider '%s', model '%s'.",
-                self.provider,
-                self.model,
+            error, detail = _failure(exc, model=model)
+            log.warning(
+                "LLM provider call failed.",
+                extra={"operation": "groq_generate", **detail.log_fields()},
             )
-
-            raise map_exception(
-                exc=exc,
-                mappings={
-                    AuthenticationError: lambda _: ClientAuthenticationError(),
-                    RateLimitError: _rate_limit_error,
-                    APITimeoutError: lambda _: ClientTimeoutError(),
-                    APIConnectionError: lambda _: ClientConnectionError(),
-                    # 5xx, before the APIStatusError catch-all (4xx).
-                    InternalServerError: lambda e: ClientServiceUnavailableError(
-                        message=str(e),
-                    ),
-                    APIStatusError: _status_error,
-                },
-                default=lambda e: ClientProviderError(
-                    message=str(e),
-                ),
-            ) from exc
+            # Not chained: the SDK exception carries the provider's body.
+            raise error from None
 
         if not response.choices:
             log.error(
@@ -484,39 +490,13 @@ class GroqClient(LLMClient):
                 )
 
         except Exception as exc:
-            rejected = _rejected_key(exc)
-            if rejected is not None:
-                log.error(
-                    "Provider '%s' rejected the API key (HTTP %s); response body not logged.",
-                    self.provider,
-                    getattr(exc, "status_code", None),
-                    extra={"model": self.model},
-                )
-                raise rejected from None
-
-            log.exception(
-                "Failed to stream completion using provider '%s', model '%s'.",
-                self.provider,
-                self.model,
+            error, detail = _failure(exc, model=model)
+            log.warning(
+                "LLM provider call failed.",
+                extra={"operation": "groq_stream", **detail.log_fields()},
             )
-
-            raise map_exception(
-                exc=exc,
-                mappings={
-                    AuthenticationError: lambda _: ClientAuthenticationError(),
-                    RateLimitError: _rate_limit_error,
-                    APITimeoutError: lambda _: ClientTimeoutError(),
-                    APIConnectionError: lambda _: ClientConnectionError(),
-                    # 5xx, before the APIStatusError catch-all (4xx).
-                    InternalServerError: lambda e: ClientServiceUnavailableError(
-                        message=str(e),
-                    ),
-                    APIStatusError: _status_error,
-                },
-                default=lambda e: ClientProviderError(
-                    message=str(e),
-                ),
-            ) from exc
+            # Not chained: the SDK exception carries the provider's body.
+            raise error from None
 
     @staticmethod
     def _to_messages(

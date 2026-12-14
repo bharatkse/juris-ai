@@ -217,6 +217,17 @@ class FailoverLLMClient(LLMClient):
         reason = type(error).__name__
         remaining = remaining_seconds()
 
+        if self._primary.provider == self._fallback.provider:
+            # The primary is itself the fallback's provider (an LLM role
+            # set to local): repeating the call there can't help.
+            metrics.record_llm_failover(
+                primary=self._primary.provider,
+                fallback=self._fallback.provider,
+                reason=reason,
+                outcome="skipped_same_provider",
+            )
+            return None
+
         if remaining is not None and remaining < self._min_fallback_seconds:
             metrics.record_llm_failover(
                 primary=self._primary.provider,

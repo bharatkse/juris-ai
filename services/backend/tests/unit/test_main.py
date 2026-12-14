@@ -20,6 +20,7 @@ from api.middleware.request_context import RequestContextMiddleware
 from application.services.memory_content_guard import MemoryContentGuard
 from config.rate_limit import DeprecatedSetting
 from core.enums import CacheBackendEnum
+from core.runtime_config import RuntimeConfig
 
 
 @patch("main.register_exception_handlers")
@@ -196,6 +197,7 @@ async def test_lifespan(
     runtime_settings.start = AsyncMock()
     runtime_settings.stop = AsyncMock()
     runtime_settings.snapshot = AsyncMock()
+    runtime_settings.current.return_value = RuntimeConfig()
 
     credential_store = MagicMock()
     credential_store.verify_startup = AsyncMock()
@@ -267,7 +269,9 @@ async def test_lifespan(
         "llm_credentials_changed", credential_store.invalidate
     )
     credential_store.verify_startup.assert_awaited_once_with(
-        expected_providers=main.hosted_providers_in_use(main.settings)
+        expected_providers=main.hosted_providers_in_use(
+            main.settings, runtime_settings.current.return_value
+        )
     )
     runtime_settings.on_change.assert_called_once_with(clients.rag_runtime.on_settings_change)
     assert app.state.runtime_settings is runtime_settings

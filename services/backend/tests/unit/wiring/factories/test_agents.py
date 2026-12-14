@@ -10,14 +10,14 @@ import pytest
 from pydantic import ValidationError
 
 from adapters.clients.llm.failover import FailoverLLMClient
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
 from config.llm import LLMSettings
 from config.settings import get_settings
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
 from core.enums import LLMProviderEnum, MessageRoleEnum
+from core.llm_roles import LLMRoleEnum
 from wiring.factories.agents import build_agent_llm_client
-from wiring.factories.llm_resolver import build_llm_resolver
+from wiring.factories.llm_resolver import RoleBoundLLMClient, build_llm_resolver
 
 
 def _build(*, failover: bool):
@@ -41,18 +41,21 @@ def _request(words: int) -> LLMRequestDTO:
     )
 
 
-def test_without_local_failover_agents_use_groq_only() -> None:
+def test_without_local_failover_agents_use_the_query_role() -> None:
     client, resolver = _build(failover=False)
 
-    assert isinstance(client, GroqClient)
-    assert client is resolver.get(LLMProviderEnum.GROQ)
+    assert isinstance(client, RoleBoundLLMClient)
+    assert client.role is LLMRoleEnum.QUERY
+    # The default query role is Groq's default model: the static client.
+    assert client._roles.get(LLMRoleEnum.QUERY) is resolver.get(LLMProviderEnum.GROQ)
 
 
-def test_with_local_failover_agents_use_groq_then_the_local_model() -> None:
+def test_with_local_failover_agents_use_the_query_role_then_the_local_model() -> None:
     client, resolver = _build(failover=True)
 
     assert isinstance(client, FailoverLLMClient)
-    assert client._primary is resolver.get(LLMProviderEnum.GROQ)
+    assert isinstance(client._primary, RoleBoundLLMClient)
+    assert client._primary.role is LLMRoleEnum.QUERY
     assert isinstance(client._fallback, LocalLLMClient)
     # Prompts are still budgeted for Groq.
     assert client.model == resolver.get(LLMProviderEnum.GROQ).model

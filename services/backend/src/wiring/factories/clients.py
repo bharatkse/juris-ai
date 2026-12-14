@@ -98,12 +98,22 @@ async def close_clients(clients: ClientContainer) -> None:
 
 async def warm_up_local_llm(clients: ClientContainer) -> None:
     """
-    Load the local model the planner uses, so the first requests after
-    startup don't wait for a cold load (~80 s on a CPU host, longer than
-    PLANNER_TIMEOUT_S; review R18). Run in the background by main.py's
+    Load the local model (llm.local.model), when an LLM role uses the local
+    provider, so the first requests after startup don't wait for a cold
+    load (~80 s on a CPU host, longer than PLANNER_TIMEOUT_S; review R18).
+    A role on another local model (llm.routing.model) still loads cold on
+    its first call. Run in the background by main.py's
     lifespan. Logs how long it took; a failure (Ollama down) is logged
     and never raised (the planner fails over, if configured to).
     """
+
+    config = current_runtime_config()
+    if LLMProviderEnum.LOCAL.value not in (config.llm_routing.provider, config.llm_query.provider):
+        log.info(
+            "Local LLM warm-up skipped: no LLM role uses the local provider.",
+            extra={"operation": "warm_up_local_llm"},
+        )
+        return
 
     started = time.monotonic()
 

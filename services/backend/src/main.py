@@ -277,7 +277,7 @@ async def lifespan(
             # Refuses to start with stored keys the configured master keys
             # can't open; warns for a provider in use with no key at all.
             await credential_store.verify_startup(
-                expected_providers=hosted_providers_in_use(settings),
+                expected_providers=hosted_providers_in_use(settings, runtime_settings.current()),
             )
 
             # Built once and shared: the orchestrator and user memory

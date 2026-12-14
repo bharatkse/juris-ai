@@ -10,6 +10,8 @@ LLM client.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from adapters.clients.llm.base import LLMClient
 from adapters.observability.logger import get_logger
 from core.enums import LLMProviderEnum
@@ -28,9 +30,15 @@ class LLMResolver:
         *,
         clients: dict[LLMProviderEnum, LLMClient],
         default_provider: LLMProviderEnum,
+        client_factory: Callable[[LLMProviderEnum, str], LLMClient] | None = None,
     ) -> None:
         self._clients = clients
         self._default_provider = default_provider
+        # Builds a hosted client for a (provider, model) no static client
+        # serves (the LLM roles, core/llm_roles.py). Built clients are kept
+        # for the process's lifetime and closed with the rest.
+        self._client_factory = client_factory
+        self._pool: dict[tuple[LLMProviderEnum, str], LLMClient] = {}
 
         log.info(
             "Initialized LLM resolver with %d provider(s). Default provider: '%s'.",
@@ -85,6 +93,35 @@ class LLMResolver:
                 message=(f"LLM provider '{provider.value}' " "is not configured."),
             ) from exc
 
+    def client_for(self, provider: LLMProviderEnum, model: str) -> LLMClient:
+        """
+        The process-lifetime client for ``(provider, model)``.
+
+        The static client when it already serves that model; the local
+        client for any local model (Ollama takes the model per call, so
+        the caller sends it as request.inference.model); otherwise one
+        built by ``client_factory`` on first use and kept. Raises
+        ClientConfigurationError when nothing can serve it.
+        """
+
+        static = self._clients.get(provider)
+        if static is not None and (provider is LLMProviderEnum.LOCAL or static.model == model):
+            return static
+        key = (provider, model)
+        pooled = self._pool.get(key)
+        if pooled is not None:
+            return pooled
+        if self._client_factory is None:
+            raise ClientConfigurationError(
+                message=f"No LLM client for provider '{provider.value}', model '{model}'."
+            )
+        client = self._pool[key] = self._client_factory(provider, model)
+        log.info(
+            "Built LLM client for a role.",
+            extra={"provider": provider.value, "model": model},
+        )
+        return client
+
     def supports(
         self,
         provider: LLMProviderEnum,
@@ -120,8 +157,13 @@ class LLMResolver:
         the rest are still closed.
         """
 
-        for provider, client in self._clients.items():
+        clients = [(provider.value, client) for provider, client in self._clients.items()]
+        clients += [
+            (f"{provider.value}:{model}", client)
+            for (provider, model), client in self._pool.items()
+        ]
+        for name, client in clients:
             try:
                 await client.aclose()
             except Exception:
-                log.exception("Failed to close LLM client '%s'.", provider.value)
+                log.exception("Failed to close LLM client '%s'.", name)

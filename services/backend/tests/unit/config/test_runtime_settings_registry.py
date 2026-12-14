@@ -223,3 +223,119 @@ def test_the_turn_defaults_are_a_60_s_turn_with_a_15_s_answer_reserve() -> None:
     assert resolved["turn.answer_reserve_s"].value == 15.0
     assert RuntimeConfig().turn_deadline_s == 60.0
     assert RuntimeConfig().turn_answer_reserve_s == 15.0
+
+
+# --- LLM roles (llm.routing, llm.query) -------------------------------------------
+
+
+def test_an_llm_role_is_coerced_to_its_full_shape() -> None:
+    assert spec_for("llm.query").validate(
+        {"provider": "xai", "model": " grok-4.7 ", "temperature": 1}
+    ) == {"provider": "xai", "model": "grok-4.7", "temperature": 1.0, "max_tokens": None}
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("groq", "must be an object"),
+        ({"provider": "openai", "model": "gpt"}, "provider must be one of local, groq, xai"),
+        ({"provider": "groq", "model": ""}, "model must be a non-empty model id"),
+        ({"provider": "groq", "model": "m", "temperature": 2.5}, "temperature must be"),
+        ({"provider": "groq", "model": "m", "temperature": True}, "temperature must be"),
+        ({"provider": "groq", "model": "m", "max_tokens": 0}, "max_tokens must be"),
+        ({"provider": "groq", "model": "m", "max_tokens": 1.5}, "max_tokens must be"),
+        ({"provider": "groq", "model": "m", "api_key": "x"}, "unknown field"),
+    ],
+)
+def test_an_invalid_llm_role_is_rejected(value: object, reason: str) -> None:
+    with pytest.raises(SettingValidationError, match=reason) as raised:
+        spec_for("llm.routing").validate(value)
+
+    assert raised.value.key == "llm.routing"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "key", "message"),
+    [
+        (
+            {"llm.query": {"provider": "xai", "model": "grok-imagine-image"}},
+            "llm.query",
+            r"not in LLM_MODEL_CATALOG\['xai'\]",
+        ),
+        (
+            # Excluded: Responses API only, not chat completions.
+            {"llm.routing": {"provider": "xai", "model": "grok-4.20-multi-agent-0309"}},
+            "llm.routing",
+            r"LLM_MODEL_CATALOG\['xai'\]",
+        ),
+        (
+            {"llm.query": {"provider": "groq", "model": "grok-4.7"}},
+            "llm.query",
+            r"LLM_MODEL_CATALOG\['groq'\]",
+        ),
+        (
+            {
+                "routing.provider": "local",
+                "llm.routing": {"provider": "groq", "model": "openai/gpt-oss-120b"},
+            },
+            "routing.provider",
+            "needs llm.routing on provider local",
+        ),
+    ],
+)
+def test_llm_role_cross_key_rules(overrides: dict, key: str, message: str) -> None:
+    values = _values()
+    values.update(overrides)
+
+    with pytest.raises(SettingValidationError, match=message) as raised:
+        validate_combination(values, settings=_settings())
+
+    assert raised.value.key == key
+
+
+def test_a_local_role_without_a_base_url_is_allowed_as_before() -> None:
+    """The local-first planner default, on a deployment without Ollama."""
+
+    values = _values()
+    values["llm.local.base_url"] = None
+
+    validate_combination(values, settings=_settings())
+
+
+def test_a_catalog_from_env_decides_which_models_a_role_may_use() -> None:
+    settings = _settings(llm={"LLM_MODEL_CATALOG": {"xai": ["grok-4.7"], "groq": ["m"]}})
+    values = _values()
+    values["llm.query"] = {"provider": "groq", "model": "m"}
+    values["llm.routing"] = {"provider": "xai", "model": "grok-4.7"}
+
+    validate_combination(values, settings=settings)
+
+
+def test_role_defaults_and_their_env_source() -> None:
+    defaults = resolve(settings=_settings(), db_values={}, locked=frozenset())
+    from_env = resolve(
+        settings=_settings(llm={"LLM_QUERY_PROVIDER": "xai"}), db_values={}, locked=frozenset()
+    )
+
+    assert defaults["llm.routing"].value["provider"] == "local"
+    assert defaults["llm.query"].value["model"] == "openai/gpt-oss-120b"
+    assert defaults["llm.query"].source == "default"
+    # XAI_MODEL is the xAI role's model when LLM_QUERY_MODEL isn't set.
+    assert from_env["llm.query"].value == {
+        "provider": "xai",
+        "model": "grok-4.7",
+        "temperature": None,
+        "max_tokens": None,
+    }
+    assert from_env["llm.query"].source == "env"
+
+
+def test_roles_reach_the_runtime_config() -> None:
+    values = _values()
+    values["llm.query"] = {"provider": "xai", "model": "grok-4.7", "temperature": 0.5}
+
+    config = to_runtime_config(values)
+
+    assert config.llm_query.provider == "xai"
+    assert config.llm_query.temperature == 0.5
+    assert config.llm_routing.provider == "local"
