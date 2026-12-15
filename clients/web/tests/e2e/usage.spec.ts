@@ -17,9 +17,9 @@ const user = {
 const LATER = new Date(Date.now() + 6 * 3_600_000).toISOString();
 const NEXT_WEEK = new Date(Date.now() + 5 * 86_400_000).toISOString();
 
-function myUsage(dailyUsed: number) {
+function myUsage(dailyUsed: number, dailyLimit: number) {
   return {
-    daily: { used: dailyUsed, limit: 10_000, resets_at: LATER },
+    daily: { used: dailyUsed, limit: dailyLimit, resets_at: LATER },
     weekly: { used: 12_000, resets_at: NEXT_WEEK },
     today_queries: [
       {
@@ -85,14 +85,17 @@ async function mockBackend(
     fulfillJson(route, {
       rag: "enabled",
       routing_provider: "default",
-      answer_provider: "default",
+      answer_provider: "groq",
       memory: true,
       can_manage_settings: admin,
     }),
   );
-  await page.route("**/api/backend/me/usage", (route) =>
-    fulfillJson(route, myUsage(dailyUsed)),
-  );
+  // What `/me/usage` answers; a test raises `dailyLimit` as an admin would.
+  const mine = { dailyUsed, dailyLimit: 10_000, fetches: 0 };
+  await page.route("**/api/backend/me/usage", (route) => {
+    mine.fetches += 1;
+    return fulfillJson(route, myUsage(mine.dailyUsed, mine.dailyLimit));
+  });
 
   const quota = {
     limits: [
@@ -156,7 +159,7 @@ async function mockBackend(
       pagination: { offset: 0, limit: 20, total: 1, has_more: false },
     });
   });
-  return { quota, puts };
+  return { quota, puts, mine };
 }
 
 test("a member sees their meters and today's questions, and no admin tools", async ({
@@ -254,4 +257,44 @@ test("the composer warns from 80% of an allowance and links to usage", async ({
   await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
   await notice.getByRole("link", { name: "View usage" }).click();
   await expect(page).toHaveURL(/\/settings\/usage$/u);
+});
+
+test("a locked composer unlocks on focus once an admin raises the limit", async ({
+  page,
+}) => {
+  const { mine } = await mockBackend(page, { dailyUsed: 10_000 });
+  await page.goto("/app");
+
+  const notice = page.getByTestId("usage-notice");
+  await expect(notice).toContainText("Daily usage limit reached");
+  await page.getByLabel("Legal question").fill("Explain Article 21");
+  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+
+  mine.dailyLimit = 20_000; // An admin raised the member limit.
+  const before = mine.fetches;
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  await expect.poll(() => mine.fetches).toBeGreaterThan(before);
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+});
+
+test("a locked composer rechecks every minute without focus", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { mine } = await mockBackend(page, { dailyUsed: 10_000 });
+  await page.goto("/app");
+
+  await expect(page.getByTestId("usage-notice")).toContainText(
+    "Daily usage limit reached",
+  );
+  mine.dailyLimit = 20_000;
+  const before = mine.fetches;
+  await page.clock.runFor(61_000);
+
+  await expect.poll(() => mine.fetches).toBeGreaterThan(before);
+  await expect(page.getByTestId("usage-notice")).toHaveCount(0);
 });

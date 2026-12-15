@@ -38,12 +38,34 @@ export const usageKeys = {
 const COUNTER_SETTLE_MS = 2_000;
 /** setTimeout's ceiling (~24.8 days); a reset is at most a week away. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
+/** While locked, how often to ask whether an admin raised the limit. */
+export const LOCKED_REFETCH_MS = 60_000;
+
+function isLocked(query: { state: { data?: MyTokenUsage } }): boolean {
+  return composerUsage(query.state.data).locked !== null;
+}
+
+const myUsageQuery = {
+  queryKey: usageKeys.mine(),
+  queryFn: ({ signal }: { signal: AbortSignal }) => getMyUsage(signal),
+  staleTime: 60_000,
+};
 
 export function useMyUsage() {
+  return useQuery(myUsageQuery);
+}
+
+/**
+ * The composer's view of `/me/usage`. While locked it refetches every
+ * minute and on window focus, so a raised limit or a new override unlocks
+ * without waiting for the reset: the server decides, the client clock only
+ * drives the countdown text.
+ */
+function useComposerMyUsage() {
   return useQuery({
-    queryKey: usageKeys.mine(),
-    queryFn: ({ signal }) => getMyUsage(signal),
-    staleTime: 60_000,
+    ...myUsageQuery,
+    refetchInterval: (query) => (isLocked(query) ? LOCKED_REFETCH_MS : false),
+    refetchOnWindowFocus: (query) => (isLocked(query) ? "always" : false),
   });
 }
 
@@ -82,11 +104,12 @@ export function recordUsageLimit(queryClient: QueryClient, error: unknown) {
 
 /**
  * What the composer shows: the lock and the warning, recomputed when a
- * window resets (the meters are refetched then).
+ * window resets (the meters are refetched then) and, while locked, every
+ * minute and on window focus.
  */
 export function useComposerUsage(): ComposerUsage {
   const queryClient = useQueryClient();
-  const { data } = useMyUsage();
+  const { data } = useComposerMyUsage();
   const usage = composerUsage(data);
   const nextReset = usage.locked?.resetsAt ?? usage.warning?.resetsAt;
 
