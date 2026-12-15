@@ -1,0 +1,29 @@
+# Groups the PR list GitHub generates for a release (`gh release create
+# --generate-notes` in ci-server.yml's release job; it follows the
+# CHANGELOG.md section). Labels come from each PR's Conventional Commit
+# title, set by .github/workflows/pr-labels.yaml.
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot[bot]
+  categories:
+    - title: Breaking changes
+      labels:
+        - breaking-change
+    - title: Features
+      labels:
+        - feature
+    - title: Fixes
+      labels:
+        - fix
+    - title: Documentation
+      labels:
+        - documentation
+    - title: Chores
+      labels:
+        - chore
+    - title: Other changes
+      labels:
+        - "*"
