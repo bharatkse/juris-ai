@@ -93,7 +93,7 @@ class SecuritySettings(BaseAppSettings):
     # (deploy/docker/docker-compose.yml) does the actual bounding.
     CACHE_TTL_SECONDS: int = 604_800
 
-    # Provider API keys stored from the admin UI (llm_provider_credentials)
+    # Provider API keys stored from the web app (llm_provider_settings)
     # are sealed with AES-256-GCM under this master key: base64 of 32
     # random bytes (`openssl rand -base64 32`). Unset: keys come from env
     # only, and startup fails if the table already holds rows. Each row

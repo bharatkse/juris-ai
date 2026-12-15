@@ -72,3 +72,9 @@ class CapabilitiesResponse(BaseModel):
     )
     memory: bool
     can_manage_settings: bool
+    llm_user_overrides: bool = Field(
+        description="Users may choose their own model per LLM role (GET /me/settings/llm)."
+    )
+    llm_user_api_keys: bool = Field(
+        description="Users may store their own provider API keys (/me/settings/llm/providers)."
+    )

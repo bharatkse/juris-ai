@@ -97,7 +97,7 @@ class Settings(BaseAppSettings):
                 "APP_DB_PASSWORD": self.database.APP_DB_PASSWORD,
             }
             # With a master key, the Groq key can be stored from the admin
-            # UI instead (llm_provider_credentials); without one, env is
+            # UI instead (llm_provider_settings); without one, env is
             # the only place it can come from.
             if self.security.LLM_CREDENTIALS_MASTER_KEY is None:
                 required["GROQ_API_KEY"] = self.llm.GROQ_API_KEY

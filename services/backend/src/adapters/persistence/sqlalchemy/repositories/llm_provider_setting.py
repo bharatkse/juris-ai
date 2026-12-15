@@ -130,6 +130,34 @@ class LLMProviderSettingRepository(BaseRepository[LLMProviderSetting]):
         )
         return result.scalar_one_or_none()
 
+    async def reseal(
+        self, *, setting_id: str, expected_version: int, sealed: SealedCredential
+    ) -> int | None:
+        """
+        Replace a row's ciphertext with the same key sealed under another
+        master key version (rotation), if the row is still at
+        ``expected_version``. The fingerprint and ``updated_at`` stay as
+        they are: the key itself didn't change. Returns the new version, or
+        None when the row changed or is gone.
+        """
+
+        result = await self._session.execute(
+            update(LLMProviderSetting)
+            .where(
+                LLMProviderSetting.id == setting_id,
+                LLMProviderSetting.version == expected_version,
+            )
+            .values(
+                encrypted_api_key=sealed.ciphertext,
+                api_key_nonce=sealed.nonce,
+                api_key_version=sealed.key_version,
+                version=LLMProviderSetting.version + 1,
+                updated_at=LLMProviderSetting.updated_at,
+            )
+            .returning(LLMProviderSetting.version)
+        )
+        return result.scalar_one_or_none()
+
     async def remove(
         self, *, owner_user_id: str | None, provider: str, expected_version: int | None
     ) -> str | None:

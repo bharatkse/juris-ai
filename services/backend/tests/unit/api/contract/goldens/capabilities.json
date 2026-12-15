@@ -1,5 +1,5 @@
 {
   "status": 200,
   "content_type": "application/json",
-  "body": "{\"success\":true,\"data\":{\"rag\":\"enabled\",\"routing_provider\":\"default\",\"answer_provider\":\"groq\",\"memory\":true,\"can_manage_settings\":false},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
+  "body": "{\"success\":true,\"data\":{\"rag\":\"enabled\",\"routing_provider\":\"default\",\"answer_provider\":\"groq\",\"memory\":true,\"can_manage_settings\":false,\"llm_user_overrides\":true,\"llm_user_api_keys\":false},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
 }

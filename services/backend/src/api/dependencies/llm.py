@@ -11,7 +11,7 @@ constructs lightweight client wrapper objects (base URL/model strings)
 and a credential store, not anything with real startup cost like the
 embedding model, so re-building it per request is cheap and avoids
 threading a second shared singleton through app.state for a rarely-hit
-path. The store reads llm_provider_credentials once, on the first call,
+path. The store reads llm_provider_settings once, on the first call,
 so a key set from the admin UI applies here too.
 """
 

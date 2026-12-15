@@ -117,7 +117,10 @@ INTENDED_CHANGES: dict[str, str] = {
     "conversations_archive": "204 must carry no body",
     # feature/JA-121: answer_provider reports the llm.query role's provider
     # (local | groq | xai) instead of the constant "default".
-    "capabilities": "answer_provider is the query role's provider",
+    # feature/JA-122: llm_user_overrides and llm_user_api_keys added
+    # (additive), so the web client shows a user's model and key settings
+    # only while an admin allows them.
+    "capabilities": "answer_provider is the query role's provider; llm_user_* flags added",
     # feature/JA-121: a user's own API key. Calls made with it are recorded
     # but not counted toward the quota: each query reports the tokens they
     # used, and each call which key it used (user | global | env).
@@ -783,6 +786,8 @@ def _capabilities_service() -> MagicMock:
             answer_provider="groq",
             memory=True,
             can_manage_settings=False,
+            llm_user_overrides=True,
+            llm_user_api_keys=False,
         ),
     )
     return service

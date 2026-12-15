@@ -619,6 +619,35 @@ DELETE CASCADE`).
 | `CREDENTIAL_TRANSPORT_KID` | Its id (default `t1`), sent with the public key and echoed back with each encrypted key. |
 | `CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY`, `CREDENTIAL_TRANSPORT_PREVIOUS_KID` | The old transport key during a rotation, so a browser holding its public key still works. Set together. |
 
+**Rotating the master key.**
+
+1. Move the current key and its version to
+   `LLM_CREDENTIALS_PREVIOUS_MASTER_KEY`/`_PREVIOUS_KEY_VERSION`. Set a new
+   `LLM_CREDENTIALS_MASTER_KEY` with a higher `LLM_CREDENTIALS_KEY_VERSION`.
+   Restart every API worker: new writes are sealed under the new version,
+   and old rows still open with the previous key.
+2. `make llm-credentials-rotate` (a dry run) counts the rows to reseal.
+   `make llm-credentials-rotate CONFIRM=1` reseals every row, global and
+   users' own, that isn't on the current version
+   (`scripts/python/rotate_llm_credentials.py`). Each row is opened with
+   its own version's key and sealed again under the current one, with the
+   same associated data. The key, its last 4 and `updated_at` don't change;
+   the row's `version` goes up, so an edit from a page loaded before the
+   rotation gets 409 and reloads. Each row commits on its own with an audit
+   row (action `rotate`, no actor) and a change notification, so workers
+   drop it from their cache.
+3. The run prints counts only (no key, no user id) and exits 1 when a row
+   won't open (no key configured for its version, or tampered; left as it
+   is) or changed while it ran (run again). Run it until it reports
+   nothing left to reseal.
+4. Then remove the `PREVIOUS_*` pair and restart. Startup refuses to run if
+   a row is still sealed under a version with no configured key.
+
+Rotating the transport key needs no rewrite: it only protects a key in
+flight. Move the old key and kid to the `CREDENTIAL_TRANSPORT_PREVIOUS_*`
+pair, set a new key and kid, restart, and remove the pair once open pages
+have reloaded (a payload is refused after 5 minutes anyway).
+
 **Sending a key.** The browser fetches the transport public key and
 encrypts `{"provider", "api_key", "iat"}` to it. The server refuses a
 payload for another provider, older than 5 minutes or more than a minute

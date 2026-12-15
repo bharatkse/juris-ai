@@ -13,7 +13,8 @@ LLM resolver composition.
   and never needs a restart. Clients stay process-lifetime singletons;
   only the role -> client mapping is resolved per call.
 - build_credential_store(): the CredentialStore the hosted clients read
-  their API key through on every call.
+  their API key through on every call; build_storage_cipher(): the master
+  keys it (and the rotation script) seal and open stored keys with.
 - build_transport_keyring(): the RSA key the admin UI encrypts a provider
   key to (CREDENTIAL_TRANSPORT_PRIVATE_KEY); ResolverProviderProber: the
   admin key test, through the pooled clients.
@@ -49,25 +50,33 @@ if TYPE_CHECKING:
     from config.settings import Settings
 
 
+def build_storage_cipher(*, settings: Settings) -> StorageCipher | None:
+    """
+    The master keys stored provider keys are sealed under: the current
+    LLM_CREDENTIALS_MASTER_KEY and, during a rotation, the previous one.
+    None when no master key is set. Shared by the credential store and the
+    rotation script (scripts/python/rotate_llm_credentials.py).
+    """
+
+    master_keys = settings.security.llm_credential_master_keys
+    if not master_keys:
+        return None
+    return StorageCipher(
+        keys=master_keys, current_version=settings.security.LLM_CREDENTIALS_KEY_VERSION
+    )
+
+
 def build_credential_store(*, settings: Settings) -> EncryptedCredentialStore:
     """
-    Provider API keys: stored ones (llm_provider_credentials, sealed under
+    Provider API keys: stored ones (llm_provider_settings, sealed under
     LLM_CREDENTIALS_MASTER_KEY) over the env vars. Without a master key the
     store serves env keys only, and main.py's startup check refuses to run
     if the table holds rows. Reads as the restricted app role.
     """
 
-    master_keys = settings.security.llm_credential_master_keys
-    cipher = (
-        StorageCipher(
-            keys=master_keys, current_version=settings.security.LLM_CREDENTIALS_KEY_VERSION
-        )
-        if master_keys
-        else None
-    )
     return EncryptedCredentialStore(
         session_factory=session_factory,
-        cipher=cipher,
+        cipher=build_storage_cipher(settings=settings),
         env_keys={
             LLMProviderEnum.GROQ: settings.llm.GROQ_API_KEY,
             LLMProviderEnum.XAI: settings.llm.XAI_API_KEY,

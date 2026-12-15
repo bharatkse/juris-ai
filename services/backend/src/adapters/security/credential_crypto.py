@@ -1,7 +1,7 @@
 """
 Provider API key cryptography.
 
-- StorageCipher: encryption at rest (llm_provider_credentials). AES-256-GCM
+- StorageCipher: encryption at rest (llm_provider_settings). AES-256-GCM
   under a versioned master key (LLM_CREDENTIALS_MASTER_KEY,
   config/security.py), a fresh random 96-bit nonce per write, and the
   row's scope "<owner or global>:<provider>" as associated data: a

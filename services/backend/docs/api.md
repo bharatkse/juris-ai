@@ -870,13 +870,17 @@ secrets.
 
 | Method | Endpoint        | Description |
 | :----: | --------------- | ----------- |
-| `GET`  | `/capabilities` | `{rag, routing_provider, answer_provider, memory, can_manage_settings}` |
+| `GET`  | `/capabilities` | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides, llm_user_api_keys}` |
 
 `rag` is `enabled`, `initializing` (switched on, models still loading),
 `unavailable` (switched on, models failed to load) or `disabled`.
 `answer_provider` is the provider of the global `llm.query` role
 (`local`, `groq` or `xai`); a user's own choice is in
 [`GET /me/settings/llm`](#llm-settings).
+`llm_user_overrides` and `llm_user_api_keys` say whether users may choose
+their own models (`llm.user_overrides_enabled`) and store their own keys
+(`llm.user_api_keys_enabled`); while one is off, its `/me/settings/llm`
+routes return `403` `LLM_USER_SETTINGS_DISABLED`.
 
 ### Admin settings
 

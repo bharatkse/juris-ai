@@ -1,7 +1,8 @@
 """
 What this deployment can do for the current user, for the web client to
 gate its UI (GET /capabilities). Read-only, no secrets: the effective
-runtime settings and the user's own manage_settings permission.
+runtime settings (incl. whether users may choose their own models and
+keys) and the user's own manage_settings permission.
 """
 
 from __future__ import annotations
@@ -32,6 +33,11 @@ class Capabilities:
     # Saved memory needs embeddings, so it follows rag.enabled.
     memory: bool
     can_manage_settings: bool
+    # Whether users may choose their own model per LLM role
+    # (llm.user_overrides_enabled) and bring their own provider API keys
+    # (llm.user_api_keys_enabled): the web client shows those settings only then.
+    llm_user_overrides: bool
+    llm_user_api_keys: bool
 
 
 class CapabilitiesService:
@@ -56,4 +62,6 @@ class CapabilitiesService:
             can_manage_settings=await self._authorization.has_permission(
                 user_id=user_id, permission=ActionTypeEnum.MANAGE_SETTINGS
             ),
+            llm_user_overrides=config.llm_user_overrides_enabled,
+            llm_user_api_keys=config.llm_user_api_keys_enabled,
         )

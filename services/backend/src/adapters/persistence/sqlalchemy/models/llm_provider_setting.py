@@ -84,7 +84,7 @@ class LLMProviderSetting(Base, PrimaryKeyMixin):
 
 
 class LLMProviderSettingsAuditLog(Base, PrimaryKeyMixin):
-    """One row per key set or deleted, global or a user's. No key material."""
+    """One row per key set, deleted or resealed, global or a user's. No key material."""
 
     __tablename__ = "llm_provider_settings_audit_log"
     _id_prefix = "lpsa"
@@ -98,7 +98,7 @@ class LLMProviderSettingsAuditLog(Base, PrimaryKeyMixin):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     provider: Mapped[str] = mapped_column(String(32), nullable=False)
-    # set | delete
+    # set | delete | rotate (resealed under a new master key; no actor)
     action: Mapped[str] = mapped_column(String(16), nullable=False)
     # The last 4 characters of the key set or deleted.
     api_key_fingerprint: Mapped[str | None] = mapped_column(String(4), nullable=True)
