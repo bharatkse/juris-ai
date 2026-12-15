@@ -16,7 +16,7 @@ steps, each naming one agent (`AgentTypeEnum`), an instruction and its
 |---|---|---|
 | `ExecutionPlanner` | `planner.py` | `create_plan(context)`: template first, else LLM; then validate |
 | `PlanTemplateRegistry` | `templates.py` | Deterministic plans for contract review, contract analysis, clause extraction, risk analysis, legal research |
-| `LLMPlanGenerator` | `llm_planner.py` | Fills `agent_capabilities`, then `generate_structured(response_model=ExecutionPlanResponseSchema)` at `LLMTask.STRUCTURED_DECISION` (temperature 0.0) on the local model, bounded by `PLANNER_TIMEOUT_S` or the request's deadline (`turn.deadline_s`) less `turn.answer_reserve_s` and the failover's 5 s, if sooner. On a timeout or client error it asks the failover client (`PLANNER_FAILOVER_PROVIDER`, Groq by default) once, within the rest of the deadline less the answer reserve (at least 5 s), if at least 5 s of it is left; otherwise, or if either call times out, `PlanningTimeoutError` (504). Both calls failing with a client error is `PlanningUnavailableError` (503, `Retry-After: PLANNER_UNAVAILABLE_RETRY_AFTER_S`). Failover off: a local timeout is 504 and a local error is 503 (`PlanningUnavailableError`) |
+| `LLMPlanGenerator` | `llm_planner.py` | Fills `agent_capabilities`, then `generate_structured(response_model=ExecutionPlanResponseSchema)` at `LLMTask.STRUCTURED_DECISION` (temperature 0.0) on the `llm.routing` role's model (default: the local model; a role temperature replaces 0.0), bounded by `PLANNER_TIMEOUT_S` or the request's deadline (`turn.deadline_s`) less `turn.answer_reserve_s` and the failover's 5 s, if sooner. On a timeout or client error it asks the failover client (`PLANNER_FAILOVER_PROVIDER`, Groq by default) once, within the rest of the deadline less the answer reserve (at least 5 s), if at least 5 s of it is left; otherwise, or if either call times out, `PlanningTimeoutError` (504). Both calls failing with a client error is `PlanningUnavailableError` (503, `Retry-After: PLANNER_UNAVAILABLE_RETRY_AFTER_S`). Failover off: a local timeout is 504 and a local error is 503 (`PlanningUnavailableError`) |
 | `AgentCapabilityCatalog` | `capabilities.py` | Each plannable agent (`AgentTypeEnum`, registered, with a policy): its metadata description and the tools its `agent_policies` row allows, via `ToolRegistry.describe()`, the same source as the agent's own tool catalog |
 | `PlanningPromptBuilder` | `prompts/planning.py` + `prompts/templates/planning.md` + `prompts/agent_capabilities.py` | Instructions, the generated "Available Agents" block (tool names and purposes, no parameter schemas), all SYSTEM; then the `<user_memory>` reference block as USER, then history (which may open with the USER `<conversation_summary>` block) |
 | `ExecutionPlanValidator` | `validator.py` | Structural checks; raises `PlanValidationError` |
@@ -63,9 +63,9 @@ the SYSTEM role carries only the planner's own instructions
 has already passed input screening (`guardrails/README.md`) before the
 planner sees it.
 
-The local model is loaded at startup in the background
-(`wiring/factories/clients.py` `warm_up_local_llm()`, from `main.py`'s
-lifespan; the duration is logged) and kept loaded for `LLM_LOCAL_KEEP_ALIVE`
+When `llm.routing` is local, its model is loaded at startup in the
+background (`wiring/factories/clients.py` `LocalModelWarmer`, from `main.py`'s
+lifespan; the duration is logged), again when the role changes, and kept loaded for `LLM_LOCAL_KEEP_ALIVE`
 after each call, so planning rarely meets a cold load. A failover is
 counted in `juris_ai_llm_failovers_total{primary="local", fallback="groq"}`.
 

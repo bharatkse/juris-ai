@@ -11,8 +11,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from core.enums import LLMProviderEnum
+from core.llm_roles import LLMRoleConfig, LLMRoleEnum
+from core.runtime_config import RuntimeConfig
 from wiring.factories import clients as clients_factory
 from wiring.factories import planner as planner_factory
+from wiring.factories.llm_resolver import RoleBoundLLMClient
 
 
 def _clients() -> MagicMock:
@@ -38,7 +41,9 @@ def test_the_planner_fails_over_to_the_configured_provider(
         planner = planner_factory.create_planner(clients=_clients(), registries=MagicMock())
 
     llm_planner = planner._llm_planner
-    assert llm_planner._llm == f"client:{LLMProviderEnum.LOCAL.value}"
+    # The primary is the llm.routing role, resolved per call.
+    assert isinstance(llm_planner._llm, RoleBoundLLMClient)
+    assert llm_planner._llm.role is LLMRoleEnum.ROUTING
     assert llm_planner._fallback_llm == expected_fallback
     assert llm_planner._unavailable_retry_after_seconds == 12
 
@@ -67,10 +72,10 @@ async def test_the_local_model_warm_up_logs_its_duration() -> None:
     clients.llm_resolver.get.return_value = local
 
     with patch.object(clients_factory, "log") as log:
-        await clients_factory.warm_up_local_llm(clients)
+        await clients_factory.warm_up_local_llm(clients, RuntimeConfig())
 
     clients.llm_resolver.get.assert_called_once_with(LLMProviderEnum.LOCAL)
-    local.warm_up.assert_awaited_once()
+    local.warm_up.assert_awaited_once_with(model="qwen3:8b")
     assert "duration_seconds" in log.info.call_args.kwargs["extra"]
 
 
@@ -81,9 +86,65 @@ async def test_a_failed_warm_up_is_logged_and_never_raised() -> None:
     clients.llm_resolver.get.return_value = local
 
     with patch.object(clients_factory, "log") as log:
-        await clients_factory.warm_up_local_llm(clients)
+        await clients_factory.warm_up_local_llm(clients, RuntimeConfig())
 
     log.warning.assert_called_once()
+
+
+async def test_the_models_warmed_are_the_ones_the_roles_name() -> None:
+    """Not llm.local.model: llm.routing's local model first, then llm.query's."""
+
+    local = MagicMock()
+    local.warm_up = AsyncMock()
+    clients = MagicMock()
+    clients.llm_resolver.get.return_value = local
+    config = RuntimeConfig(
+        local_model="qwen3:8b",
+        llm_routing=LLMRoleConfig(provider="local", model="qwen3:4b"),
+        llm_query=LLMRoleConfig(provider="local", model="qwen3:8b"),
+    )
+
+    await clients_factory.warm_up_local_llm(clients, config)
+
+    assert [c.kwargs["model"] for c in local.warm_up.await_args_list] == ["qwen3:4b", "qwen3:8b"]
+
+
+async def test_the_warm_up_is_skipped_when_no_role_is_local() -> None:
+    clients = MagicMock()
+    hosted = RuntimeConfig(
+        llm_routing=LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b"),
+        llm_query=LLMRoleConfig(provider="xai", model="grok-4.7"),
+    )
+
+    with patch.object(clients_factory, "log") as log:
+        await clients_factory.warm_up_local_llm(clients, hosted)
+
+    clients.llm_resolver.get.assert_not_called()
+    assert "skipped" in log.info.call_args.args[0]
+
+
+async def test_a_role_switched_to_another_local_model_is_warmed_again() -> None:
+    import asyncio
+
+    warmed: list[tuple[str, ...]] = []
+
+    async def warm(_clients, config):
+        warmed.append(clients_factory.local_role_models(config))
+
+    hosted = RuntimeConfig(
+        llm_routing=LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b"),
+    )
+    local_4b = RuntimeConfig(llm_routing=LLMRoleConfig(provider="local", model="qwen3:4b"))
+
+    with patch.object(clients_factory, "warm_up_local_llm", warm):
+        warmer = clients_factory.LocalModelWarmer(MagicMock())
+        warmer.on_settings_change(local_4b, local_4b)  # no change: nothing
+        warmer.on_settings_change(hosted, hosted)  # no local role: nothing
+        warmer.on_settings_change(hosted, local_4b)
+        await asyncio.sleep(0)
+        await warmer.stop()
+
+    assert warmed == [("qwen3:4b",)]
 
 
 async def test_the_token_counter_is_loaded_in_a_worker_thread() -> None:

@@ -29,6 +29,7 @@ from adapters.clients.resolver import LLMResolver
 from agentic.agents.legal import LegalAgent
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision
+from config.model_catalog import default_model_catalog
 from config.settings import get_settings
 from core.dto.agent import AgentContextDTO, AgentRequestDTO
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO
@@ -126,7 +127,11 @@ def _agent_client(groq: UnavailableGroq, local: RecordingLocal) -> LLMClient:
 
     client = build_agent_llm_client(
         settings=SimpleNamespace(
-            llm=SimpleNamespace(agent_local_failover=True, LLM_LOCAL_FAILOVER_MIN_SECONDS=60.0),
+            llm=SimpleNamespace(
+                agent_local_failover=True,
+                LLM_LOCAL_FAILOVER_MIN_SECONDS=60.0,
+                LLM_MODEL_CATALOG=default_model_catalog(),
+            ),
         ),
         clients=SimpleNamespace(
             llm_resolver=LLMResolver(

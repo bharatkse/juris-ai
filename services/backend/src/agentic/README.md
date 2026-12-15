@@ -52,7 +52,7 @@ guardrails) and sets the same numbers on the orchestration span.
 flowchart TD
     REQ[ChatService] --> ORCH["AIOrchestrator.handle()<br/>(orchestration/orchestrator.py)"]
     ORCH -->|1. authorize| AUTH[AuthorizationService]
-    ORCH -->|2. plan| PLAN["ExecutionPlanner -> LLMPlanGenerator<br/>(planning/llm_planner.py)<br/>temperature=0.0 (STRUCTURED_DECISION)<br/>local model, Groq failover"]
+    ORCH -->|2. plan| PLAN["ExecutionPlanner -> LLMPlanGenerator<br/>(planning/llm_planner.py)<br/>temperature=0.0 (STRUCTURED_DECISION)<br/>llm.routing role (default local),<br/>Groq failover"]
     PLAN --> EXECUTOR["Executor.execute()<br/>(execution/executor.py)"]
     EXECUTOR --> SESSION["ExecutionSession<br/>-> ExecutionGraphFactory.create()"]
     SESSION --> GRAPH["Compiled LangGraph<br/>(execution/graph/builder.py)<br/>topology derived from step.depends_on"]
@@ -127,7 +127,7 @@ normal `retriever` call's default `top_k=5`) is not part of the original
 design and does not appear in `docs/architecture/overview.md`'s
 diagrams.
 
-## Rate limiting and token quota
+## Rate limiting and token quotas
 
 Enforced per-user, via FastAPI dependency (not ASGI middleware —
 middleware runs before auth resolves a user). Both `/chat` and
@@ -138,45 +138,41 @@ sequenceDiagram
     participant Client
     participant Endpoint as POST /chat
     participant Dep as enforce_usage_limits
-    participant Usage as UsageService
-    participant DB as usage_records (atomic upsert)
+    participant Rate as RequestRateLimiter
+    participant Quota as TokenQuotaService
+    participant DB as Postgres
     participant Chat as ChatService
-    participant Orch as AIOrchestrator
+    participant LLM as LLMClient.generate()
+    participant Rec as TokenUsageRecorder
 
     Client->>Endpoint: request (+ JWT)
     Endpoint->>Dep: Depends(get_current_user) then Depends(enforce_usage_limits)
-    Dep->>Usage: check_and_enforce(user_id)
-    Usage->>DB: increment_request_count(minute window)
-    DB-->>Usage: count
-    alt count > REQUESTS_PER_MINUTE
-        Usage-->>Endpoint: raise RateLimitExceededError
-        Endpoint-->>Client: 429
+    Dep->>Rate: check(user_id)
+    Rate->>DB: user_request_rate_counters upsert (minute), commit
+    alt count > RATE_LIMIT_REQUESTS_PER_MINUTE
+        Rate-->>Endpoint: raise RateLimitExceededError (429)
     else
-        Usage->>DB: get_daily_token_usage(day window)
-        DB-->>Usage: daily_usage
-        alt daily_usage >= DAILY_TOKEN_QUOTA
-            Usage-->>Endpoint: raise TokenQuotaExceededError
-            Endpoint-->>Client: 429
-        else within limits
-            Usage-->>Dep: pass (request already counted)
-            Dep-->>Endpoint: continue
-            Endpoint->>Chat: chat(...)
-            Chat->>Orch: handle(...)
-            Orch-->>Chat: result, or raises (usage scopes close into the tally)
-            Chat->>Usage: finally: record(user_id, request_id, input, output)
-            Note over Usage: best-effort, own session, shielded from<br/>cancellation; once per request_id
-            Usage->>DB: usage_request_records row (ON CONFLICT DO NOTHING),<br/>then increment_tokens(day window) if new
-            Chat-->>Endpoint: response
+        Dep->>Quota: check(user_id, roles)
+        Quota->>DB: user_token_quota_usage (today, this week), own session
+        alt a window's limit used up
+            Quota-->>Endpoint: raise UsageLimitReachedError (429, Retry-After)
+        else within limits (or counters unreadable: fail-open)
+            Quota-->>Dep: QuotaStatus (the turn-start read)
+            Endpoint->>Chat: chat(..., quota)
+            loop every LLM call of the turn
+                Chat->>LLM: (via the orchestrator)
+                LLM->>Rec: record(call) — put on a queue, never blocks
+            end
+            Rec->>DB: batch (~1 s): llm_call_token_usage rows, then<br/>the counted tokens added to user_token_quota_usage
+            Chat-->>Endpoint: response + usage_warning (turn-start read<br/>+ this turn's counted tokens, >= 80%)
             Endpoint-->>Client: 200
         end
     end
 ```
 
-**`/chat/stream` note**: the rate-limit dependency runs identically for
-both endpoints, so a request that would be blocked is blocked before
-either path starts. The post-dispatch `record()` step above is drawn
-against `ChatService.chat()`; `stream_chat()` records the same way, from
-its own `finally` (`_record_usage()`, `application/services/chat.py`).
+**`/chat/stream` note**: the dependency runs identically for both
+endpoints, so a request that would be blocked is blocked before either
+path starts. The `usage_warning` goes in the `complete` event's metadata.
 
 **Where `result.usage` comes from**: every `LLMClient.generate()` call
 adds its provider-reported token counts to a per-request meter
@@ -187,25 +183,31 @@ and LangGraph nodes share the scope's meter). `AIOrchestrator.handle()`,
 under the fallback's provider), answer evaluation and the guardrail
 judge. It isn't summed from agent responses.
 
-**Recorded however the request ends** (review R19): `ChatService` opens a
-`usage_tally()` (`core/usage.py`) around each request; every usage scope
-adds its meter to it when it closes, whether the turn returned, raised or
-was cancelled. `ChatService` records the tally once, in a `finally`: after
-an answer, an error, a quota refusal, or a client disconnecting from
-`/chat/stream` (the orchestrator's stream is closed with `aclosing`, and the
-write runs shielded on its own session so the cancellation can't cut it
-off). `UsageService.record()` is idempotent per request id: a
-`usage_request_records` row (unique `request_id`) is inserted first and the
-day bucket grows only if that row is new. `HitlResumeService` records a
-resumed turn the same way, keyed by the resumed turn's own request id.
-Conversation summarization (`ChatService._build_chat_request()`, before
-the orchestrator runs) is counted too: its call opens its own usage scope,
-which the tally collects. Not counted: the background memory-extraction
-call.
+**Recorded per call, however the request ends** (review R19): each
+`LLMClient.generate()`/`stream()` call, ok or failed, reports one
+`LLMCallTokenUsageDTO` (`core/token_usage.py`) to the sink `main.py`
+installs, `TokenUsageRecorder`
+(`adapters/persistence/token_usage_recorder.py`), with the user,
+conversation and request id from the request context. So a turn that
+returns, raises, is refused by the per-request quota or is cancelled by a
+client disconnecting has already recorded the calls it made. The recorder
+writes in batches on its own sessions (rows first, then the quota
+counters, committed separately) and flushes what is queued on shutdown;
+a full queue or failed write is dropped with a metric, never an error. A
+resumed turn binds the original turn's request id (`RequestContext.turn_id`),
+so its calls add to that query. Conversation summarization is recorded
+too (it runs inside the request). Only remote calls (`core.quota.QUOTA_PROVIDERS`)
+made for a user count toward the daily and weekly quotas
+(`core/quota.py`); the meter keeps that share (`UsageMeter.quota_tokens`)
+for the turn-end warning, which `ChatService` computes from the
+turn-start read without a second read. The background memory-extraction
+call runs in a task that inherits the request context, so it is recorded
+on the same turn and counts like the others, but after that turn's
+warning was computed (the next turn's check sees it).
 
 **Per-request token quota** (`TOKEN_QUOTA_PER_REQUEST`): the same
 meter caps one request. `ChatService` sets the quota from
-`UsageService.request_token_quota()` (`core.usage.request_token_quota()`)
+`TokenQuotaService.request_token_quota()` (`core.usage.request_token_quota()`)
 around summarization and `handle()`/`stream()`; every scope opened inside
 draws on that one request budget (a later scope starts from what the
 earlier ones spent, and a refusal in one refuses the rest), with
@@ -215,8 +217,8 @@ made: tokens used so far plus the estimated prompt must fit, or the call
 raises `RequestTokenQuotaExceededError` and never reaches the provider.
 Wherever it is caught (the agent runtime turns it into a failed step),
 the orchestrator re-raises it at the end of the turn, before any answer
-is sent; `ChatService` records the tokens used (from its tally, like any
-failed request) and re-raises (413). A resumed turn has no quota (nothing sets one).
+is sent; the calls already made are recorded like any others, and
+`ChatService` re-raises (413). A resumed turn has no quota (nothing sets one).
 
 ## `agent_policies` and tool authorization
 
@@ -336,11 +338,11 @@ sequenceDiagram
     else requester
         ALSO->>ALSO: expired? (commit EXPIRED, 410) still WAITING? (else 409)<br/>then save the decision only if still WAITING (conditional UPDATE; lost: 409)<br/>+ compliance log and commit
         ALSO-->>API: ApprovalResponseDTO
-        API->>HR: resume_after_decision(approval_id, agent_action_id, decision_type, edited_payload)
+        API->>HR: resume_after_decision(approval_id, agent_action_id, decision_type, roles, edited_payload)
         HR->>X: approve/edit: run_approved_tool(approved draft, token=approval_id),<br/>result committed on the AgentAction; reject: nothing runs
         HR->>X: resume(thread_id, tool_result) -> the paused graph continues
-        HR-->>API: resume_status (completed / failed / in_progress)
-        API-->>C: 200 + decision + resume_status
+        HR-->>API: HitlResumeResult: status (completed / failed / in_progress),<br/>usage_warning (quota read before the run + the run's counted tokens; no quota check)
+        API-->>C: 200 + decision + resume_status + usage_warning
     end
 ```
 
@@ -379,7 +381,7 @@ sequenceDiagram
     HR->>HR: action FAILED / PENDING_APPROVAL / EXECUTING? (else 409)
     HR->>HR: stale send, no stored result, no force? (409 possibly_sent)
     HR->>HR: resume_after_decision: claim (lost: 409), stored tool result reused
-    HR-->>C: 200 + resume_status
+    HR-->>C: 200 + resume_status + usage_warning
 ```
 
 The decision is committed before `HitlResumeService` runs, so nothing

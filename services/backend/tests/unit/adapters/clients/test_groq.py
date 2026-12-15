@@ -38,6 +38,7 @@ from tests.unit.adapters.clients.exeption_builder import (
     build_authentication_error,
     build_rate_limit_error,
 )
+from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 
 TEST_MESSAGES = build_groq_messages()
 settings = get_settings()
@@ -522,7 +523,11 @@ async def test_with_the_switch_on_groq_gets_the_requests_narrower_schema(
     from adapters.clients.llm.groq import GroqClient
     from agentic.decisions.schemas import AgentDecision
 
-    client = GroqClient(api_key="k", model=settings.llm.GROQ_MODEL, send_response_schema=True)
+    client = GroqClient(
+        credentials=StaticCredentialStore({LLMProviderEnum.GROQ: "k"}),
+        model=settings.llm.GROQ_MODEL,
+        send_response_schema=True,
+    )
     client._client = mock_groq_client
     mock_chat_completion.return_value = build_groq_response(
         content='{"decision_type": "final", "final_response": "An answer."}'

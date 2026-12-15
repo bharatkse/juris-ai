@@ -1,16 +1,14 @@
 """
-E2E: a real chat turn's token usage reaches usage_records, so the daily
-token quota advances and is enforced from real traffic (review R3).
-
-Before the fix a turn's usage was summed from AgentResponseDTO.usage,
-which nothing set: every turn recorded 0 tokens and the quota only ever
-moved in tests that wrote usage_records directly.
+E2E: a real chat turn's LLM calls reach llm_call_token_usage, one row per
+call, and the remote calls' tokens reach the user's daily and weekly
+quota counters (user_token_quota_usage), so the quota is enforced from
+real traffic.
 
 The provider calls themselves are stubbed one level down, at each
-client's _generate(), so the real LLMClient.generate() -- where every
-call's usage is counted -- runs for the planner and the agent. The
-harmful-content judge stays stubbed above that level (hermetic_llm), so
-it isn't counted here.
+client's _generate(), so the real LLMClient.generate() -- which reports
+every call to the app's TokenUsageRecorder -- runs for the planner and
+the agent. The harmful-content judge stays stubbed above that level
+(hermetic_llm), so it isn't recorded here.
 
 Requires the real Postgres/Redis services with migrations applied. Run via
 `make test-e2e`.
@@ -19,7 +17,6 @@ Requires the real Postgres/Redis services with migrations applied. Run via
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
 
 import pytest
 from httpx import AsyncClient
@@ -27,11 +24,12 @@ from httpx import AsyncClient
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
-from adapters.persistence.sqlalchemy.repositories.usage_record import UsageRecordRepository
-from adapters.persistence.sqlalchemy.session import session_factory
+from application.services.token_quota import TokenQuotaService
 from config.settings import get_settings
-from core.constants import ERROR_TOKEN_QUOTA_EXCEEDED
+from core.constants import ERROR_USAGE_LIMIT_REACHED
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMTokenUsageDTO
+from core.quota import QUOTA_PROVIDERS, QuotaLimit
+from tests.e2e.token_usage_helpers import call_count, call_rows, eventually, quota_used
 
 # Captured at import, before the hermetic_llm fixture replaces it.
 REAL_GENERATE = LLMClient.generate
@@ -64,16 +62,16 @@ class _Provider:
     """Stands in for Groq and Ollama; records every call it answers."""
 
     def __init__(self) -> None:
-        self.calls: list[str] = []
+        # (response schema, provider, total tokens) per call.
+        self.calls: list[tuple[str | None, str, int]] = []
 
     async def generate(self, client: LLMClient, *, request: LLMRequestDTO) -> LLMResponseDTO:
         schema = (request.response_format or {}).get("json_schema", {}).get("name")
-        self.calls.append(schema)
-
         if schema == "ExecutionPlanResponseSchema":
             content, usage = PLAN, PLANNER_USAGE
         else:
             content, usage = DECISION, AGENT_USAGE
+        self.calls.append((schema, client.provider, usage.total_tokens or 0))
 
         return LLMResponseDTO(
             content=json.dumps(content),
@@ -83,15 +81,14 @@ class _Provider:
         )
 
     @property
-    def expected(self) -> tuple[int, int]:
-        """(input, output) tokens the calls answered so far add up to."""
+    def total(self) -> int:
+        return sum(tokens for _, _, tokens in self.calls)
 
-        planner = self.calls.count("ExecutionPlanResponseSchema")
-        agent = len(self.calls) - planner
-        return (
-            planner * PLANNER_USAGE.prompt_tokens + agent * AGENT_USAGE.prompt_tokens,
-            planner * PLANNER_USAGE.completion_tokens + agent * AGENT_USAGE.completion_tokens,
-        )
+    @property
+    def counted(self) -> int:
+        """What the quota counts: the remote providers' calls only."""
+
+        return sum(tokens for _, provider, tokens in self.calls if provider in QUOTA_PROVIDERS)
 
 
 @pytest.fixture
@@ -107,13 +104,14 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> _Provider:
     return provider
 
 
-async def _tokens_today(user_id: str) -> int:
-    day = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    async with session_factory() as session:
-        return await UsageRecordRepository(session=session).get_daily_token_usage(
-            user_id=user_id,
-            window_start=day,
-        )
+def _limit(monkeypatch: pytest.MonkeyPatch, *, daily: int | None, weekly: int | None) -> None:
+    """Every user's limits, as quota.limits / quota.user_overrides would set them."""
+
+    monkeypatch.setattr(
+        TokenQuotaService,
+        "limit_for",
+        lambda self, *, user_id, roles: QuotaLimit(daily_tokens=daily, weekly_tokens=weekly),
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -121,7 +119,19 @@ def _rate_limit_on() -> None:
     assert get_settings().rate_limit.RATE_LIMIT_ENABLED, "these tests need RATE_LIMIT_ENABLED"
 
 
-async def test_a_chat_turn_records_its_real_token_usage(
+async def _assert_recorded(user_id: str, request_id: str, provider: _Provider) -> None:
+    assert await eventually(lambda: call_count(user_id), len(provider.calls)) == len(provider.calls)
+    rows = await call_rows(user_id)
+    # One row per call, all on the turn's request id, summing to what the
+    # provider answered.
+    assert {row.request_id for row in rows} == {request_id}
+    assert sum(row.total_tokens or 0 for row in rows) == provider.total
+    assert sorted(row.provider for row in rows) == sorted(p for _, p, _ in provider.calls)
+    expected = {"daily": provider.counted, "weekly": provider.counted}
+    assert await eventually(lambda: quota_used(user_id), expected) == expected
+
+
+async def test_a_chat_turn_records_each_call_and_counts_the_remote_ones(
     e2e_client: AsyncClient,
     registered_user: dict,
     conversation_id: str,
@@ -136,10 +146,11 @@ async def test_a_chat_turn_records_its_real_token_usage(
     assert response.status_code == 200, response.text
     # The planner and at least one agent call went through the real
     # LLMClient.generate().
-    assert "ExecutionPlanResponseSchema" in provider.calls
+    assert "ExecutionPlanResponseSchema" in [schema for schema, _, _ in provider.calls]
     assert len(provider.calls) >= 2
+    assert "usage_warning" not in response.json()["data"]
 
-    assert await _tokens_today(registered_user["user_id"]) == sum(provider.expected)
+    await _assert_recorded(registered_user["user_id"], response.headers["X-Request-ID"], provider)
 
 
 async def test_a_streamed_turn_records_the_same_way(
@@ -158,10 +169,51 @@ async def test_a_streamed_turn_records_the_same_way(
         await response.aread()
 
     assert len(provider.calls) >= 2
-    assert await _tokens_today(registered_user["user_id"]) == sum(provider.expected)
+    await _assert_recorded(registered_user["user_id"], response.headers["X-Request-ID"], provider)
 
 
-async def test_real_usage_exhausts_the_daily_quota(
+async def test_a_turn_that_crosses_80_percent_carries_the_usage_warning(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    provider: _Provider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The warning counts the turn's own tokens: the turn starts at 50% and ends past 80%."""
+
+    first = await e2e_client.post(
+        "/api/v1/chat",
+        data={"conversation_id": conversation_id, "message": "What is an FIR?"},
+        headers=registered_user["headers"],
+    )
+    assert first.status_code == 200, first.text
+    one_turn = provider.counted
+    assert one_turn > 0
+    await eventually(
+        lambda: quota_used(registered_user["user_id"]), {"daily": one_turn, "weekly": one_turn}
+    )
+    # The day starts the second turn at 50% of this limit; the turn's own
+    # remote calls (at least one more agent call) take it past 80%.
+    _limit(monkeypatch, daily=2 * one_turn, weekly=None)
+
+    second = await e2e_client.post(
+        "/api/v1/chat",
+        data={"conversation_id": conversation_id, "message": "And again?"},
+        headers=registered_user["headers"],
+    )
+
+    assert second.status_code == 200, second.text
+    warning = second.json()["data"]["usage_warning"]
+    # The turn-start read (the first turn) plus this turn's counted calls.
+    assert (warning["quota_window"], warning["used"], warning["limit"]) == (
+        "daily",
+        provider.counted,
+        2 * one_turn,
+    ), provider.calls
+    assert warning["used"] >= 0.8 * warning["limit"]
+
+
+async def test_real_usage_exhausts_the_daily_quota_before_any_llm_call(
     e2e_client: AsyncClient,
     registered_user: dict,
     conversation_id: str,
@@ -169,8 +221,9 @@ async def test_real_usage_exhausts_the_daily_quota(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    With the quota set to one turn's usage, the turn itself is allowed
-    (the check runs before it), and the next request is refused.
+    With the limit set to one turn's usage, the turn itself is allowed
+    (the check runs before it), and the next request is refused before
+    any LLM call.
     """
 
     first = await e2e_client.post(
@@ -179,12 +232,13 @@ async def test_real_usage_exhausts_the_daily_quota(
         headers=registered_user["headers"],
     )
     assert first.status_code == 200, first.text
-
-    used = await _tokens_today(registered_user["user_id"])
+    used = provider.counted
     assert used > 0
-    # The daily quota can't be below the per-request one, so lower that first.
-    monkeypatch.setattr(get_settings().rate_limit, "TOKEN_QUOTA_PER_REQUEST", used)
-    monkeypatch.setattr(get_settings().rate_limit, "TOKEN_QUOTA_DAILY", used)
+    await eventually(
+        lambda: quota_used(registered_user["user_id"]), {"daily": used, "weekly": used}
+    )
+    _limit(monkeypatch, daily=used, weekly=None)
+    calls_before = len(provider.calls)
 
     second = await e2e_client.post(
         "/api/v1/chat",
@@ -193,4 +247,8 @@ async def test_real_usage_exhausts_the_daily_quota(
     )
 
     assert second.status_code == 429, second.text
-    assert second.json()["error"]["code"] == ERROR_TOKEN_QUOTA_EXCEEDED
+    error = second.json()["error"]
+    assert error["code"] == ERROR_USAGE_LIMIT_REACHED
+    assert (error["details"]["quota_window"], error["details"]["used"]) == ("daily", used)
+    assert int(second.headers["Retry-After"]) >= 1
+    assert len(provider.calls) == calls_before

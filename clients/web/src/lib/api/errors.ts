@@ -1,5 +1,14 @@
 export type ApiFieldErrors = Record<string, string[]>;
 
+/** The details of a 429 USAGE_LIMIT_REACHED: the window that is used up. */
+export interface UsageLimitDetails {
+  quotaWindow: "daily" | "weekly";
+  limit: number;
+  used: number;
+  /** ISO time the window starts over. */
+  resetsAt: string;
+}
+
 export interface NormalizedApiError {
   code: string;
   message: string;
@@ -7,6 +16,7 @@ export interface NormalizedApiError {
   requestId?: string;
   fields?: ApiFieldErrors;
   retryAfterSeconds?: number;
+  usageLimit?: UsageLimitDetails;
 }
 
 const STATUS_MESSAGES: Record<number, string> = {
@@ -79,6 +89,27 @@ function parseFieldMap(value: unknown): ApiFieldErrors | undefined {
   return Object.keys(fields).length ? fields : undefined;
 }
 
+function parseUsageLimit(
+  details: Record<string, unknown>,
+): UsageLimitDetails | undefined {
+  const {
+    quota_window: quotaWindow,
+    limit,
+    used,
+    resets_at: resetsAt,
+  } = details;
+  if (
+    (quotaWindow !== "daily" && quotaWindow !== "weekly") ||
+    typeof limit !== "number" ||
+    typeof used !== "number" ||
+    typeof resetsAt !== "string" ||
+    !Number.isFinite(Date.parse(resetsAt))
+  ) {
+    return undefined;
+  }
+  return { quotaWindow, limit, used, resetsAt };
+}
+
 function statusCode(httpStatus: number): string {
   const names: Record<number, string> = {
     400: "BAD_REQUEST",
@@ -125,9 +156,12 @@ export function normalizeApiError(
     parseFieldMap(details.fields) ??
     parseFieldMap(root.fields);
   const retryAfterSeconds = parseRetryAfter(retryAfter);
+  const code = text(error.code) ?? text(root.code) ?? statusCode(httpStatus);
+  const usageLimit =
+    code === "USAGE_LIMIT_REACHED" ? parseUsageLimit(details) : undefined;
 
   return {
-    code: text(error.code) ?? text(root.code) ?? statusCode(httpStatus),
+    code,
     message:
       text(error.message) ??
       detailMessage ??
@@ -142,6 +176,7 @@ export function normalizeApiError(
       undefined,
     ...(fields ? { fields } : {}),
     ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+    ...(usageLimit ? { usageLimit } : {}),
   };
 }
 
@@ -151,6 +186,7 @@ export class ApiError extends Error implements NormalizedApiError {
   readonly requestId?: string;
   readonly fields?: ApiFieldErrors;
   readonly retryAfterSeconds?: number;
+  readonly usageLimit?: UsageLimitDetails;
 
   constructor(error: NormalizedApiError) {
     super(error.message);
@@ -160,5 +196,6 @@ export class ApiError extends Error implements NormalizedApiError {
     this.requestId = error.requestId;
     this.fields = error.fields;
     this.retryAfterSeconds = error.retryAfterSeconds;
+    this.usageLimit = error.usageLimit;
   }
 }

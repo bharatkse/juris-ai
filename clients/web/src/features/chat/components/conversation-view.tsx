@@ -372,7 +372,10 @@ export function ConversationView({
             );
           }}
         />
-        {send.error instanceof ApiError && !send.isPending ? (
+        {/* A usage limit with its reset time shows as the composer's lock. */}
+        {send.error instanceof ApiError &&
+        !send.isPending &&
+        send.error.usageLimit === undefined ? (
           <div className="shrink-0 bg-background px-3 pt-2 sm:px-4">
             <div className="mx-auto max-w-chat">
               <ChatErrorBanner

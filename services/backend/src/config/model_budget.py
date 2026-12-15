@@ -12,6 +12,7 @@ cap until their own limit is observed; override with LLM_MODEL_BUDGETS.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -22,6 +23,24 @@ _QWEN3_NUM_CTX = 32_768
 
 # Measured on this Groq on-demand organization for openai/gpt-oss-120b.
 _GROQ_ON_DEMAND_REQUEST_CAP = 8_000
+
+# xAI context windows, from each model's page
+# (docs.grok.com/developers/models/<id>, read 2026-12-14).
+_XAI_CONTEXT_WINDOWS = {
+    "grok-4.7": 500_000,
+    "grok-4.6": 500_000,
+    "grok-4.5": 500_000,
+    "grok-4.3": 1_000_000,
+    "grok-4.20-0309-reasoning": 1_000_000,
+    "grok-4.20-0309-non-reasoning": 1_000_000,
+}
+# xAI bills a prompt of 200k tokens or more at twice the rate (same
+# pages), so one request's prompt stays under that.
+_XAI_REQUEST_CAP = 200_000
+# Not stated on any xAI model page: this is the output we reserve and send
+# as max_completion_tokens, not a verified model limit. It caps visible
+# output only; reasoning tokens are on top.
+_XAI_OUTPUT_RESERVE = 2_048
 
 
 class ModelTokenBudget(BaseModel):
@@ -55,7 +74,16 @@ def default_model_budgets() -> dict[str, ModelTokenBudget]:
         max_request_tokens=_QWEN3_NUM_CTX,
         max_output_tokens=1_024,
     )
+    xai = {
+        model: ModelTokenBudget(
+            context_window=window,
+            max_request_tokens=min(window, _XAI_REQUEST_CAP),
+            max_output_tokens=_XAI_OUTPUT_RESERVE,
+        )
+        for model, window in _XAI_CONTEXT_WINDOWS.items()
+    }
     return {
+        **xai,
         GroqModelEnum.GPT_OSS_120B.value: groq,
         GroqModelEnum.GPT_OSS_20B.value: groq,
         GroqModelEnum.LLAMA_3_1_8B.value: groq,
@@ -75,6 +103,19 @@ def budget_for(model: str) -> ModelTokenBudget:
         context_window=8_192,
         max_request_tokens=_GROQ_ON_DEMAND_REQUEST_CAP,
         max_output_tokens=1_024,
+    )
+
+
+def models_without_budget(
+    catalog: Mapping[str, Mapping[str, object]], budgets: Mapping[str, ModelTokenBudget]
+) -> list[str]:
+    """Catalog models with no budget entry: they get budget_for()'s small fallback."""
+
+    return sorted(
+        f"{provider}/{model}"
+        for provider, models in catalog.items()
+        for model in models
+        if model not in budgets
     )
 
 

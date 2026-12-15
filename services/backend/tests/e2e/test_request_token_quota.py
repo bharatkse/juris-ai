@@ -5,13 +5,14 @@ request's tokens were bounded by iterations, tools and time, not tokens.
 
 The quota is checked before each LLM call, in the real
 LLMClient.generate(). A call that would cross it is never made; the
-request fails with 413 REQUEST_TOKEN_QUOTA_EXCEEDED, and the tokens its
-earlier calls used still reach usage_records (so the daily quota can't be
-bypassed by requests that stop at the cap).
+request fails with 413 REQUEST_TOKEN_QUOTA_EXCEEDED, and the calls it
+did make are still recorded (llm_call_token_usage, and the quota counters
+for remote ones), so the daily quota can't be bypassed by requests that
+stop at the cap.
 
 What's real: HTTP, JWT auth, Postgres, the planner and agent code paths,
 the agent runtime (which turns a failed LLM call into a failed step), the
-orchestrator, ChatService and UsageService. What's stubbed: each
+orchestrator, ChatService and TokenUsageRecorder. What's stubbed: each
 provider's _generate() -- one level below the quota check -- and, as in
 every e2e test, the guardrail judges (hermetic_llm).
 
@@ -22,7 +23,6 @@ Requires the real Postgres/Redis services with migrations applied. Run via
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
 
 import pytest
 from httpx import AsyncClient
@@ -32,11 +32,11 @@ from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
 from adapters.persistence.sqlalchemy.models.message import Message
-from adapters.persistence.sqlalchemy.repositories.usage_record import UsageRecordRepository
 from adapters.persistence.sqlalchemy.session import session_factory
 from config.settings import get_settings
 from core.constants import ERROR_REQUEST_TOKEN_QUOTA_EXCEEDED
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMTokenUsageDTO
+from tests.e2e.token_usage_helpers import call_rows, eventually
 
 # Captured at import, before the hermetic_llm fixture replaces it.
 REAL_GENERATE = LLMClient.generate
@@ -113,13 +113,13 @@ def quota(monkeypatch: pytest.MonkeyPatch) -> int:
     return QUOTA
 
 
-async def _tokens_today(user_id: str) -> int:
-    day = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    async with session_factory() as session:
-        return await UsageRecordRepository(session=session).get_daily_token_usage(
-            user_id=user_id,
-            window_start=day,
-        )
+async def _tokens_recorded(user_id: str, expected: int) -> int:
+    """The user's recorded call tokens, once they reach ``expected``."""
+
+    async def total() -> int:
+        return sum(row.total_tokens or 0 for row in await call_rows(user_id))
+
+    return await eventually(total, expected)
 
 
 async def _events(conversation_id: str) -> list[Message]:
@@ -152,8 +152,11 @@ async def test_a_request_within_the_quota_is_answered(
     assert response.status_code == 200, response.text
     # Every call went through: the planner and the agent.
     assert PLANNER in provider.calls and len(provider.calls) >= 2
-    used = await _tokens_today(registered_user["user_id"])
-    assert 0 < used <= QUOTA
+    spent = sum(
+        (provider.planner_usage if schema == PLANNER else provider.agent_usage).total_tokens or 0
+        for schema in provider.calls
+    )
+    assert await _tokens_recorded(registered_user["user_id"], spent) == spent <= QUOTA
 
 
 async def test_a_request_whose_first_call_is_over_the_quota_makes_no_call(
@@ -176,7 +179,7 @@ async def test_a_request_whose_first_call_is_over_the_quota_makes_no_call(
     assert response.status_code == 413, response.text
     assert response.json()["error"]["code"] == ERROR_REQUEST_TOKEN_QUOTA_EXCEEDED
     assert provider.calls == []
-    assert await _tokens_today(registered_user["user_id"]) == 0
+    assert await call_rows(registered_user["user_id"]) == []
     # The request failed as a whole: its USER message was rolled back.
     assert await _events(conversation_id) == []
 
@@ -206,8 +209,8 @@ async def test_a_call_that_would_cross_the_quota_mid_request_is_never_made(
 
     _refused_by_quota(response)
     assert provider.calls == [PLANNER]
-    # The planner's tokens were spent, so they count toward the daily quota.
-    assert await _tokens_today(registered_user["user_id"]) == QUOTA - 10
+    # The planner's tokens were spent, so its call is recorded.
+    assert await _tokens_recorded(registered_user["user_id"], QUOTA - 10) == QUOTA - 10
 
 
 async def test_a_streamed_request_ends_with_an_error_event(
@@ -238,4 +241,4 @@ async def test_a_streamed_request_ends_with_an_error_event(
     assert ANSWER not in body
 
     assert provider.calls == [PLANNER]
-    assert await _tokens_today(registered_user["user_id"]) == QUOTA - 10
+    assert await _tokens_recorded(registered_user["user_id"], QUOTA - 10) == QUOTA - 10

@@ -114,10 +114,53 @@ export const adminSettings = [
   setting("llm.local.model", "qwen3:8b", { locked: true }),
 ];
 
+/** `/me/usage`: under 80% of the daily limit, so no composer notice. */
+export const myUsage = {
+  daily: { used: 42_000, limit: 200_000, resets_at: "2026-09-15T18:30:00Z" },
+  weekly: { used: 310_000, limit: 1_000_000, resets_at: "2026-09-20T18:30:00Z" },
+  today_queries: [
+    {
+      request_id: "req-layout-1",
+      conversation_id: "t1",
+      total_tokens: 5_200,
+      quota_tokens: 4_100,
+      by_model: { "groq/llama": 4_100, "local/qwen3:8b": 1_100 },
+      created_at: "2026-09-15T11:20:00Z",
+    },
+  ],
+  today_query_count: 1,
+};
+
+export const quotaSettings = {
+  limits: [
+    { role: "member", daily_tokens: 200_000, weekly_tokens: 1_000_000 },
+    { role: "admin" },
+  ],
+  limits_version: 1,
+  user_overrides: [{ user_id: "u2", quota_window: "weekly", limit: 2_000_000 }],
+  user_overrides_version: 1,
+  locked: false,
+};
+
+export const userUsage = {
+  items: [
+    {
+      user_id: "u1",
+      email: "researcher@example.com",
+      role: "member",
+      quota_window: "daily",
+      window_start: "2026-09-15",
+      tokens_used: 42_000,
+      limit: 200_000,
+    },
+  ],
+  pagination: { offset: 0, limit: 20, total: 1, has_more: false },
+};
+
 export const capabilities = {
   rag: "enabled",
   routing_provider: "default",
-  answer_provider: "default",
+  answer_provider: "groq",
   memory: true,
   can_manage_settings: true,
 };

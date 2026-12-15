@@ -1,16 +1,22 @@
 import { chatErrorMessage } from "@/features/chat/error-copy";
+import { formatResetTime, windowName } from "@/features/usage/format";
 import type { NormalizedApiError } from "@/lib/api/errors";
 
 export interface ChatErrorPresentation {
-  kind: "rate" | "token" | "general";
+  kind: "rate" | "usage" | "general";
   title: string;
   message: string;
   retryable: boolean;
   retryAfterSeconds?: number;
 }
 
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 export function getChatErrorPresentation(
   error: NormalizedApiError,
+  now: Date = new Date(),
 ): ChatErrorPresentation {
   if (error.code === "RATE_LIMIT_EXCEEDED") {
     return {
@@ -22,11 +28,22 @@ export function getChatErrorPresentation(
     };
   }
 
-  if (error.code === "TOKEN_QUOTA_EXCEEDED") {
+  if (error.code === "USAGE_LIMIT_REACHED") {
+    const limit = error.usageLimit;
+    const resets = limit ? formatResetTime(limit.resetsAt, now) : "";
+    if (limit === undefined || !resets) {
+      return {
+        kind: "usage",
+        title: "Usage limit reached",
+        message: chatErrorMessage(error.code),
+        retryable: false,
+      };
+    }
+    const name = windowName(limit.quotaWindow);
     return {
-      kind: "token",
-      title: "Daily usage limit reached",
-      message: "Daily token quota reached. Try again tomorrow.",
+      kind: "usage",
+      title: `${capitalize(name)} usage limit reached`,
+      message: `You've used your ${name} allowance. You can send again ${resets}.`,
       retryable: false,
     };
   }

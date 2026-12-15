@@ -54,7 +54,7 @@ export type MessageStatus = Schemas["MessageStatusEnum"];
 
 export type Citation = Schemas["Citation"];
 export type Source = Schemas["Source"];
-export type Usage = Schemas["Usage"];
+export type Usage = Schemas["ResponseTokenUsage"];
 export type ResponseMetadata = Schemas["ResponseMetadata"];
 export type AIResponse = Schemas["AIResponse"];
 
@@ -120,7 +120,10 @@ export type ChatResponseBody = Schemas["ChatResponse"];
  * Client-side: POST /chat after `sendChat`, its messages normalized and the
  * deprecated `user_event`/`assistant_event` dropped.
  */
-export type ChatResponse = Pick<ChatResponseBody, "conversation_id" | "response"> & {
+export type ChatResponse = Pick<
+  ChatResponseBody,
+  "conversation_id" | "response" | "usage_warning"
+> & {
   user_message: Message;
   assistant_message: Message;
 };

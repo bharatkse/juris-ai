@@ -738,6 +738,18 @@ e.g. `make test-e2e TEST_SERVICES_HOST=db.local`. Running `pytest` directly
 For ad-hoc `aws`, `terraform` or `sam` commands against Floci, load the
 dummy credentials and endpoint with `eval "$(make -s floci-env)"`.
 
+`make test-e2e` leaves out the tests marked `timing` (today
+`tests/e2e/test_planner_timeout.py`): they assert wall-clock bounds and fail
+when something else loads the machine (a Playwright run, a Docker build). Run
+them on their own, with nothing else running:
+
+```bash
+make test-timing
+```
+
+CI runs them in a separate step after the other e2e tests. Mark any new test
+with a wall-clock assertion `@pytest.mark.timing`.
+
 Run a specific E2E target:
 
 ```bash
@@ -1284,7 +1296,8 @@ make infra-logs MODE=dev
 | Tests         | `test`              | Run all tests                          |
 | Tests         | `test-unit`         | Run unit tests                         |
 | Tests         | `test-integration`  | Run integration tests                  |
-| Tests         | `test-e2e`          | Run E2E tests                          |
+| Tests         | `test-e2e`          | Run E2E tests (less `timing`)          |
+| Tests         | `test-timing`       | Run the timing E2E tests alone         |
 | Tests         | `test-cov`          | Run tests with coverage                |
 | Tests         | `test-failed`       | Re-run failed tests                    |
 | Tests         | `test-path`         | Run a specific test path               |

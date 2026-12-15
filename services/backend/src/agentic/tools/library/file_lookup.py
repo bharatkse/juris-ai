@@ -17,8 +17,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.repositories.library import LibraryRepository
 from agentic.tools.base import Tool, ToolParams
-from application.context.request import get_request_context
 from core.exceptions.domain import DomainError
+from core.request_context import get_request_context
 
 log = get_logger(__name__)
 

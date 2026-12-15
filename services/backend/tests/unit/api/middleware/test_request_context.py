@@ -11,7 +11,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from api.middleware.request_context import RequestContextMiddleware
-from application.context.request import get_request_context
+from core.request_context import get_request_context
 
 
 @pytest.mark.asyncio

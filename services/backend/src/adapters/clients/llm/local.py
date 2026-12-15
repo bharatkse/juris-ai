@@ -14,11 +14,11 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
-from ollama import AsyncClient, ResponseError
+from ollama import AsyncClient
 
-from adapters.clients.helper import map_exception
 from adapters.clients.llm.base import LLMClient
 from adapters.observability.logger import get_logger
+from core.credentials import KeySourceEnum, note_key_source
 from core.dto.clients.llm import (
     LLMMessageDTO,
     LLMRequestDTO,
@@ -28,9 +28,11 @@ from core.dto.clients.llm import (
 )
 from core.exceptions.client import (
     ClientConnectionError,
+    ClientError,
     ClientInvalidResponseError,
     ClientProviderError,
     ClientTimeoutError,
+    ProviderErrorDetail,
 )
 
 log = get_logger(__name__)
@@ -47,6 +49,18 @@ QWEN3_NUM_CTX = 32_768
 # Qwen3 can still emit a reasoning block with think=False (older Ollama
 # builds ignore the flag); it is never part of the answer or the JSON.
 _THINK_BLOCK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
+
+
+def _usage(response: Any) -> LLMTokenUsageDTO | None:
+    """Ollama's prompt_eval_count/eval_count as usage, when it sent either."""
+
+    if response.prompt_eval_count is None and response.eval_count is None:
+        return None
+    prompt = response.prompt_eval_count or 0
+    completion = response.eval_count or 0
+    return LLMTokenUsageDTO(
+        prompt_tokens=prompt, completion_tokens=completion, total_tokens=prompt + completion
+    )
 
 
 def _nanos_to_ms(value: int | None) -> int | None:
@@ -139,15 +153,16 @@ class LocalLLMClient(LLMClient):
     def _request_options(self, options: LocalLLMOptions) -> dict[str, Any]:
         return {"num_ctx": options.num_ctx}
 
-    async def warm_up(self) -> None:
+    async def warm_up(self, *, model: str | None = None) -> None:
         """
-        Load the model now: a generate call with an empty prompt only
-        loads it (Ollama's documented preload), and keep_alive holds it.
+        Load ``model`` (default: llm.local.model) now: a generate call with
+        an empty prompt only loads it (Ollama's documented preload), and
+        keep_alive holds it.
         """
 
         options = self.options()
         await self._client_for(options).generate(
-            model=options.model,
+            model=model or options.model,
             prompt="",
             keep_alive=options.keep_alive,
             # Same num_ctx as real calls: loading at Ollama's default
@@ -183,6 +198,8 @@ class LocalLLMClient(LLMClient):
         LLMClient.generate(), which wraps this with call-duration/
         token metrics -- see that method's docstring.
         """
+
+        note_key_source(KeySourceEnum.NONE)
 
         log.info(
             "Generating completion using provider '%s', model '%s'.",
@@ -241,25 +258,7 @@ class LocalLLMClient(LLMClient):
             )
 
         except Exception as exc:
-            log.exception(
-                "Failed to generate completion using provider '%s', model '%s'.",
-                self.provider,
-                self.model,
-            )
-
-            raise map_exception(
-                exc=exc,
-                mappings={
-                    ResponseError: lambda e: ClientProviderError(
-                        message=str(e),
-                    ),
-                    TimeoutError: lambda _: ClientTimeoutError(),
-                    ConnectionError: lambda _: ClientConnectionError(),
-                },
-                default=lambda e: ClientProviderError(
-                    message=str(e),
-                ),
-            ) from exc
+            raise self._failed(exc, model=model, operation="local_generate") from None
 
         content = strip_think(response.message.content or "")
 
@@ -299,28 +298,23 @@ class LocalLLMClient(LLMClient):
             provider=self.provider,
             model=model,
             finish_reason=None,
-            usage=(
-                LLMTokenUsageDTO(
-                    prompt_tokens=response.prompt_eval_count or 0,
-                    completion_tokens=response.eval_count or 0,
-                    total_tokens=((response.prompt_eval_count or 0) + (response.eval_count or 0)),
-                )
-                if (response.prompt_eval_count is not None or response.eval_count is not None)
-                else None
-            ),
+            usage=_usage(response),
             metadata={
                 "done_reason": response.done_reason,
             },
         )
 
-    async def stream(
+    async def _stream(
         self,
         *,
         request: LLMRequestDTO,
     ) -> AsyncIterator[LLMStreamChunkDTO]:
         """
-        Stream a completion using the local LLM.
+        Stream a completion using the local LLM. The done chunk carries
+        Ollama's prompt/eval counts as the stream's usage.
         """
+
+        note_key_source(KeySourceEnum.NONE)
 
         log.info(
             "Starting streamed completion using provider '%s', model '%s'.",
@@ -381,28 +375,40 @@ class LocalLLMClient(LLMClient):
                     content=content,
                     is_final=done,
                     finish_reason=chunk.done_reason if done else None,
+                    usage=_usage(chunk) if done else None,
                 )
 
         except Exception as exc:
-            log.exception(
-                "Failed to stream completion using provider '%s', model '%s'.",
-                self.provider,
-                self.model,
-            )
+            raise self._failed(exc, model=model, operation="local_stream") from None
 
-            raise map_exception(
-                exc=exc,
-                mappings={
-                    ResponseError: lambda e: ClientProviderError(
-                        message=str(e),
-                    ),
-                    TimeoutError: lambda _: ClientTimeoutError(),
-                    ConnectionError: lambda _: ClientConnectionError(),
-                },
-                default=lambda e: ClientProviderError(
-                    message=str(e),
-                ),
-            ) from exc
+    def _failed(self, exc: Exception, *, model: str, operation: str) -> ClientError:
+        """
+        The client error for a failed Ollama call, logged with the same
+        sanitized fields as the hosted providers (provider, model, status,
+        error type). Ollama's error text can quote the prompt, which holds
+        the user's documents, so it never goes into a log, the error's
+        message or its chain.
+        """
+
+        status = getattr(exc, "status_code", None)
+        detail = ProviderErrorDetail(
+            provider=self.provider,
+            model=model,
+            error_type=type(exc).__name__,
+            status_code=status if isinstance(status, int) and status > 0 else None,
+        )
+        error: ClientError
+        if isinstance(exc, TimeoutError):
+            error = ClientTimeoutError()
+        elif isinstance(exc, ConnectionError):
+            error = ClientConnectionError()
+        else:
+            # ResponseError and anything unexpected.
+            error = ClientProviderError(message=detail.summary())
+        log.warning(
+            "LLM provider call failed.", extra={"operation": operation, **detail.log_fields()}
+        )
+        return error.with_detail(detail)
 
     @staticmethod
     def _to_messages(

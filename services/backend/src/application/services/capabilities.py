@@ -26,8 +26,8 @@ class Capabilities:
     # enabled | initializing | unavailable | disabled
     rag: str
     routing_provider: str
-    # Agent answers always use the default provider; there is no per-role
-    # answer-provider setting (services/backend/docs/configuration.md).
+    # The provider of the llm.query role, which writes the answers
+    # (local | groq | xai; core/llm_roles.py).
     answer_provider: str
     # Saved memory needs embeddings, so it follows rag.enabled.
     memory: bool
@@ -51,7 +51,7 @@ class CapabilitiesService:
         return Capabilities(
             rag=self._rag.status(config),
             routing_provider=config.routing_provider,
-            answer_provider="default",
+            answer_provider=config.llm_query.provider,
             memory=config.rag_enabled,
             can_manage_settings=await self._authorization.has_permission(
                 user_id=user_id, permission=ActionTypeEnum.MANAGE_SETTINGS

@@ -16,6 +16,7 @@ from groq import APIStatusError, APITimeoutError, BadRequestError, RateLimitErro
 from adapters.clients.llm import groq as groq_module
 from adapters.clients.llm.groq import GroqClient
 from core.deadline import deadline_within
+from core.enums import LLMProviderEnum
 from core.exceptions.client import (
     ClientProviderError,
     ClientRateLimitError,
@@ -23,8 +24,11 @@ from core.exceptions.client import (
     ClientTimeoutError,
 )
 from tests.builders.adapters.clients.llm import build_llm_request
+from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 
 pytestmark = pytest.mark.asyncio
+
+_STORE = StaticCredentialStore({LLMProviderEnum.GROQ: "test"})
 
 TOO_LARGE_MESSAGE = (
     "Error code: 413 - {'error': {'message': 'Request too large for model "
@@ -43,7 +47,7 @@ def _response(status: int, headers: dict[str, str] | None = None) -> httpx.Respo
 
 
 def _client(create: AsyncMock) -> GroqClient:
-    client = GroqClient(api_key="test", model="openai/gpt-oss-120b")
+    client = GroqClient(credentials=_STORE, model="openai/gpt-oss-120b")
     sdk = MagicMock()
     sdk.chat.completions.create = create
     client._client = sdk
@@ -126,7 +130,7 @@ async def test_a_429_retry_after_within_the_deadline_is_honored_once(monkeypatch
 
 
 async def test_the_sdk_itself_does_not_retry() -> None:
-    client = GroqClient(api_key="test", model="openai/gpt-oss-120b")
+    client = GroqClient(credentials=_STORE, model="openai/gpt-oss-120b")
 
     assert client._client.max_retries == 0
 
@@ -230,3 +234,18 @@ async def test_a_connect_timeout_with_no_time_left_is_not_retried(monkeypatch) -
 
     sleep.assert_not_awaited()
     create.assert_awaited_once()
+
+
+@pytest.mark.parametrize("effort", ["high", None])
+async def test_reasoning_effort_is_passed_to_the_sdk_only_when_set(effort: str | None) -> None:
+    from dataclasses import replace
+
+    create = AsyncMock(return_value=_ok())
+    request = build_llm_request()
+    request = replace(request, inference=replace(request.inference, reasoning_effort=effort))
+
+    await _client(create).generate(request=request)
+
+    kwargs = create.await_args.kwargs
+    assert ("reasoning_effort" in kwargs) is (effort is not None)
+    assert kwargs.get("reasoning_effort") == effort

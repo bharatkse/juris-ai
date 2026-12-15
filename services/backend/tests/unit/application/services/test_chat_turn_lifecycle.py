@@ -251,17 +251,19 @@ async def test_chat_that_cannot_open_the_turn_marks_nothing(
 
 
 @pytest.mark.asyncio
-async def test_usage_is_recorded_for_a_failed_turn(
+async def test_a_failed_turn_has_no_usage_warning(
     turn: _Turn,
     mock_orchestrator: MagicMock,
-    mock_usage_service: MagicMock,
+    mock_token_quota: MagicMock,
 ) -> None:
+    """Its calls are recorded as they are made (llm_call_token_usage); no warning is built."""
+
     mock_orchestrator.handle = AsyncMock(side_effect=RuntimeError("boom"))
 
     with pytest.raises(RuntimeError):
         await _chat(turn)
 
-    mock_usage_service.record.assert_awaited_once()
+    mock_token_quota.turn_warning.assert_not_called()
 
 
 # ---------------------------------------------------------- stream_chat()

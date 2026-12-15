@@ -55,6 +55,10 @@ anyio = ">=4.0.0,<5"
 # Authentication and password hashing
 pwdlib = { extras = ["argon2"], version = "^0.3.0" }
 python-jose = "^3.5.0"
+# Provider API keys: AES-256-GCM at rest (adapters/security/credential_crypto.py).
+# Was already installed through python-jose/pyjwt/pyopenssl; declared now
+# that the backend imports it directly.
+cryptography = "^50.0.1"
 
 # Multipart form/file uploads
 python-multipart = "^0.0.32"

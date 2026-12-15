@@ -70,7 +70,7 @@ flowchart LR
 - **Screened questions.** Each message is screened for attempts to override the assistant's instructions. Clear attempts are refused.
 - **Safety and privacy review.** Every answer is reviewed for harmful content, and personal identifiers such as PAN and Aadhaar numbers are masked.
 - **An audit trail that can't be edited.** Every request and decision is recorded in a log that can't be changed or deleted afterwards.
-- **Where your data goes.** Conversations, matters, documents and memory are stored in your own deployment. To write an answer, your question and the relevant library passages are sent to the language model provider your deployment uses (Groq by default). If web search is used, the search terms go to public search engines. Full detail is in the developer guide.
+- **Where your data goes.** Conversations, matters, documents and memory are stored in your own deployment. To write an answer, your question and the relevant library passages are sent to the language model provider your deployment uses (Groq by default), or the one you chose if your administrator lets you pick your own model and API key. Your own API key is stored encrypted and is never shown again, to you or to an administrator. If web search is used, the search terms go to public search engines. Full detail is in the developer guide.
 - **Know the limits.** Juris AI can be wrong or out of date, and it knows only what you tell it about your matter. It is not legal advice and does not create a lawyer–client relationship. Verify every answer against the source before you rely on it.
 
 ## Quick start

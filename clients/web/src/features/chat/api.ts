@@ -30,6 +30,7 @@ export async function sendChat(input: SendChatInput): Promise<ChatResponse> {
   return {
     conversation_id: body.conversation_id,
     response: body.response,
+    usage_warning: body.usage_warning,
     user_message: normalizeMessage(body.user_message),
     assistant_message: normalizeMessage(body.assistant_message),
   };

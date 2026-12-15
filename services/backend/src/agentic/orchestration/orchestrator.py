@@ -40,8 +40,8 @@ from agentic.orchestration.schemas.response import (
     OrchestratorResponse,
     OrchestratorStreamChunk,
     ResponseMetadata,
+    ResponseTokenUsage,
     Source,
-    Usage,
 )
 from agentic.orchestration.timing import RuntimeMode, TurnTimer
 from core.deadline import deadline_within
@@ -137,7 +137,7 @@ def _plan_too_large_response(
         ),
         citations=[],
         sources=[],
-        usage=Usage(),
+        usage=ResponseTokenUsage(),
     )
 
 
@@ -174,7 +174,7 @@ def _with_usage(response: OrchestratorResponse, meter: UsageMeter) -> Orchestrat
 
     return response.model_copy(
         update={
-            "usage": Usage(
+            "usage": ResponseTokenUsage(
                 provider=meter.provider,
                 model=meter.model,
                 prompt_tokens=meter.prompt_tokens,
@@ -694,7 +694,7 @@ class AIOrchestrator:
                 content=fallback_content,
                 citations=[],
                 sources=[],
-                usage=Usage(),
+                usage=ResponseTokenUsage(),
                 action=_to_action_request(execution_result.action),
                 approval=_to_approval_response(execution_result.approval),
             )
@@ -741,7 +741,7 @@ class AIOrchestrator:
                 content=_GUARDRAIL_BLOCKED_MESSAGE,
                 citations=[],
                 sources=[],
-                usage=Usage(),
+                usage=ResponseTokenUsage(),
                 action=_to_action_request(execution_result.action),
                 approval=_to_approval_response(execution_result.approval),
                 guardrail=_build_guardrail_info(guardrail_result),
@@ -752,7 +752,7 @@ class AIOrchestrator:
             content=guardrail_result.content,
             citations=aggregation_result.response.citations,
             sources=aggregation_result.response.sources,
-            usage=Usage(),
+            usage=ResponseTokenUsage(),
             metadata=_to_response_metadata(aggregation_result.response.metadata),
             action=_to_action_request(execution_result.action),
             approval=_to_approval_response(execution_result.approval),
@@ -1066,7 +1066,7 @@ class AIOrchestrator:
                             ),
                             citations=[],
                             sources=[],
-                            usage=Usage(),
+                            usage=ResponseTokenUsage(),
                             action=_to_action_request(execution_result.action),
                             approval=_to_approval_response(execution_result.approval),
                             metadata=ResponseMetadata(
@@ -1221,7 +1221,7 @@ class AIOrchestrator:
                         content=_GUARDRAIL_BLOCKED_MESSAGE,
                         citations=[],
                         sources=[],
-                        usage=Usage(),
+                        usage=ResponseTokenUsage(),
                         action=action_request,
                         approval=_to_approval_response(execution_result.approval),
                         guardrail=_build_guardrail_info(guardrail_result),
@@ -1232,7 +1232,7 @@ class AIOrchestrator:
                     content=guardrail_result.content,
                     citations=aggregation_result.response.citations,
                     sources=aggregation_result.response.sources,
-                    usage=Usage(),
+                    usage=ResponseTokenUsage(),
                     metadata=_to_response_metadata(aggregation_result.response.metadata),
                     action=action_request,
                     approval=_to_approval_response(execution_result.approval),
@@ -1549,7 +1549,7 @@ class AIOrchestrator:
                             ),
                             citations=[],
                             sources=[],
-                            usage=Usage(),
+                            usage=ResponseTokenUsage(),
                             action=_to_action_request(execution_result.action),
                             approval=_to_approval_response(execution_result.approval),
                             metadata=ResponseMetadata(
@@ -1678,7 +1678,7 @@ class AIOrchestrator:
                         content=_GUARDRAIL_BLOCKED_MESSAGE,
                         citations=[],
                         sources=[],
-                        usage=Usage(),
+                        usage=ResponseTokenUsage(),
                         action=action_request,
                         approval=_to_approval_response(execution_result.approval),
                         guardrail=_build_guardrail_info(guardrail_result),
@@ -1705,7 +1705,7 @@ class AIOrchestrator:
                     content=guardrail_result.content,
                     citations=aggregation_result.response.citations,
                     sources=aggregation_result.response.sources,
-                    usage=Usage(),
+                    usage=ResponseTokenUsage(),
                     metadata=_to_response_metadata(aggregation_result.response.metadata),
                     action=action_request,
                     approval=_to_approval_response(execution_result.approval),

@@ -77,6 +77,10 @@ class LLMTokenUsageDTO:
 
     total_tokens: int
 
+    # completion_tokens_details.reasoning_tokens, when the provider sends
+    # it (xAI's and Groq's reasoning models); None when absent.
+    reasoning_tokens: int | None = None
+
 
 @dataclass(slots=True, frozen=True)
 class LLMResponseDTO:
@@ -110,6 +114,10 @@ class LLMStreamChunkDTO:
     is_final: bool = False
 
     finish_reason: str | None = None
+
+    # The whole stream's usage, on the final chunk when the provider sends
+    # it (LLMClient.stream() records it as the call's usage event).
+    usage: LLMTokenUsageDTO | None = None
 
     metadata: Mapping[str, Any] = field(
         default_factory=lambda: MappingProxyType({}),

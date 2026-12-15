@@ -10,6 +10,8 @@ import pytest
 
 from adapters.clients.llm.groq import GroqClient
 from config.settings import get_settings
+from core.enums import LLMProviderEnum
+from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 
 settings = get_settings()
 
@@ -38,7 +40,7 @@ def groq_client(
     """
 
     client = GroqClient(
-        api_key="test-api-key",
+        credentials=StaticCredentialStore({LLMProviderEnum.GROQ: "test-api-key"}),
         model=settings.llm.GROQ_MODEL,
     )
 

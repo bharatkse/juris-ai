@@ -1,5 +1,5 @@
 """
-Rate limit / usage quota dependencies.
+Rate limit / token quota dependencies.
 """
 
 from __future__ import annotations
@@ -8,69 +8,40 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adapters.persistence.sqlalchemy.models.user import User
-from adapters.persistence.sqlalchemy.repositories.usage_record import (
-    UsageRecordRepository,
-)
 from adapters.persistence.sqlalchemy.session import get_db_session, session_factory
 from api.dependencies.auth import get_current_user
-from application.services.usage import UsageService
+from application.services.request_rate_limit import RequestRateLimiter
+from application.services.token_quota import TokenQuotaService
+from core.quota import QuotaStatus
 
 
-def get_usage_record_repository(
-    session: AsyncSession = Depends(
-        get_db_session,
-    ),
-) -> UsageRecordRepository:
-    """
-    Create a UsageRecordRepository.
-    """
+def get_token_quota_service() -> TokenQuotaService:
+    """TokenQuotaService reading counters on sessions of its own."""
 
-    return UsageRecordRepository(
-        session=session,
-    )
+    return TokenQuotaService(session_factory=session_factory)
 
 
-def get_usage_service(
-    session: AsyncSession = Depends(
-        get_db_session,
-    ),
-    repository: UsageRecordRepository = Depends(
-        get_usage_record_repository,
-    ),
-) -> UsageService:
-    """
-    Create a UsageService.
-    """
-
-    return UsageService(
-        session=session,
-        repository=repository,
-        # Usage is recorded on a session of its own, so the write can
-        # finish after a disconnected stream's request session is gone.
-        record_session_factory=session_factory,
-    )
+def get_request_rate_limiter(
+    session: AsyncSession = Depends(get_db_session),
+) -> RequestRateLimiter:
+    return RequestRateLimiter(session=session)
 
 
 async def enforce_usage_limits(
-    current_user: User = Depends(
-        get_current_user,
-    ),
-    usage_service: UsageService = Depends(
-        get_usage_service,
-    ),
-) -> None:
+    current_user: User = Depends(get_current_user),
+    rate_limiter: RequestRateLimiter = Depends(get_request_rate_limiter),
+    token_quota: TokenQuotaService = Depends(get_token_quota_service),
+) -> QuotaStatus | None:
     """
-    Enforce the per-user request-rate limit and daily token quota
-    before dispatching to the orchestrator.
+    Before a chat turn starts: the per-minute request-rate limit (429
+    RATE_LIMIT_EXCEEDED), then the daily and weekly token quotas (429
+    USAGE_LIMIT_REACHED, before any LLM call). Returns the quota status
+    read, which the turn's usage_warning builds on; None when no quota
+    applies.
 
     Depends on get_current_user, so this must be listed after
-    current_user in an endpoint's dependency list -- there is no user
-    to rate-limit before authentication resolves one. Raises
-    RateLimitExceededError / TokenQuotaExceededError (both mapped to
-    HTTP 429 by the global exception handlers) when a limit is
-    exceeded.
+    current_user in an endpoint's dependency list.
     """
 
-    await usage_service.check_and_enforce(
-        user_id=current_user.id,
-    )
+    await rate_limiter.check(user_id=current_user.id)
+    return await token_quota.check(user_id=current_user.id, roles=(current_user.role,))

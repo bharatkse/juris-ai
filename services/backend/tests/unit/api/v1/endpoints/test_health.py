@@ -10,7 +10,7 @@ import pytest
 
 from api.utilities.api_response import ApiResponse
 from api.v1.endpoints.health import health
-from application.context.request import RequestContext
+from core.request_context import RequestContext
 
 
 @pytest.mark.asyncio

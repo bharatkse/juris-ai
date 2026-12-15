@@ -1,8 +1,11 @@
 """
-Dependencies for the runtime settings admin API and GET /capabilities.
+Dependencies for the runtime settings admin API, a user's own LLM settings
+(/me/settings/llm) and GET /capabilities.
 
-RuntimeSettingsService and RagRuntime are process-lifetime objects built
-in main.py's lifespan and read from app.state, never built per request.
+RuntimeSettingsService, RagRuntime and the provider key objects (the
+credential store, the transport keyring, the key prober) are
+process-lifetime objects built in main.py's lifespan and read from
+app.state, never built per request.
 """
 
 from __future__ import annotations
@@ -16,9 +19,12 @@ from api.dependencies.auth import get_current_user
 from api.dependencies.authorization import get_authorization_service
 from application.authorization.service import AuthorizationService
 from application.services.capabilities import CapabilitiesService
+from application.services.llm_credentials import LLMCredentialService
 from application.services.system_settings import RuntimeSettingsPort, SystemSettingsService
+from application.services.user_llm_settings import UserLLMSettingsService
 from core.enums import ActionTypeEnum
 from core.exceptions.httpx import ForbiddenError
+from wiring.factories.llm_resolver import hosted_providers_in_use
 
 
 def get_runtime_settings(request: Request) -> RuntimeSettingsPort:
@@ -40,10 +46,43 @@ async def require_settings_admin(
 
 
 def get_system_settings_service(
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
     runtime: RuntimeSettingsPort = Depends(get_runtime_settings),
 ) -> SystemSettingsService:
-    return SystemSettingsService(session, runtime=runtime)
+    # The credential store: an LLM role may only move to a provider with a key.
+    return SystemSettingsService(
+        session, runtime=runtime, credentials=request.app.state.credential_store
+    )
+
+
+def get_llm_credential_service(
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    runtime: RuntimeSettingsPort = Depends(get_runtime_settings),
+) -> LLMCredentialService:
+    settings = runtime.settings
+    return LLMCredentialService(
+        session,
+        store=request.app.state.credential_store,
+        transport=request.app.state.credential_transport,
+        prober=request.app.state.provider_prober,
+        providers_in_use=lambda: hosted_providers_in_use(settings, runtime.current()),
+    )
+
+
+def get_user_llm_settings_service(
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    runtime: RuntimeSettingsPort = Depends(get_runtime_settings),
+    credentials: LLMCredentialService = Depends(get_llm_credential_service),
+) -> UserLLMSettingsService:
+    return UserLLMSettingsService(
+        session,
+        runtime=runtime,
+        resolver=request.app.state.user_role_resolver,
+        credentials=credentials,
+    )
 
 
 def get_capabilities_service(

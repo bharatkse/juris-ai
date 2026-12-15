@@ -31,7 +31,7 @@ async def test_the_rolling_summary_is_a_user_reference_block_ahead_of_history(
     mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_action_workflow_service: MagicMock,
-    mock_usage_service: MagicMock,
+    mock_token_quota: MagicMock,
     mock_conversation_summarization_service: MagicMock,
     mock_compliance_log_service: MagicMock,
 ) -> None:
@@ -51,7 +51,7 @@ async def test_the_rolling_summary_is_a_user_reference_block_ahead_of_history(
         message_service=mock_message_service,
         orchestrator=mock_orchestrator,
         action_workflow_service=mock_action_workflow_service,
-        usage_service=mock_usage_service,
+        token_quota=mock_token_quota,
         conversation_summarization_service=mock_conversation_summarization_service,
         compliance_log_service=mock_compliance_log_service,
     )

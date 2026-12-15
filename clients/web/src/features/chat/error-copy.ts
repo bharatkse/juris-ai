@@ -23,7 +23,8 @@ export const CHAT_ERROR_COPY: Readonly<Record<string, string>> = {
   RAG_UNAVAILABLE: "The document library can't be searched right now. Please try again shortly.",
   // Limits
   REQUEST_TOKEN_QUOTA_EXCEEDED: "This request needed more tokens than allowed.",
-  TOKEN_QUOTA_EXCEEDED: "Your daily token quota is used up.",
+  USAGE_LIMIT_REACHED:
+    "You've reached your usage limit. You can send again when it resets.",
   RATE_LIMIT_EXCEEDED: "Too many requests this minute. Wait and try again.",
   // Model and service connections
   CLIENT_CONNECTION_ERROR: SERVICE_UNAVAILABLE,

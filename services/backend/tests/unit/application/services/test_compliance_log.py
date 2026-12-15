@@ -254,7 +254,7 @@ async def test_standalone_writer_opens_its_own_session_and_commits() -> None:
 async def test_standalone_writer_swallows_failures_without_raising() -> None:
     """
     A compliance write failure must never take down the request it is
-    observing (same "never blocks the caller" stance UsageService.record
+    observing (same "never blocks the caller" stance TokenUsageRecorder
     already takes) -- confirmed here with a session_factory that
     raises.
     """

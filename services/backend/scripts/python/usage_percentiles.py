@@ -2,11 +2,14 @@
 Report token usage percentiles, to size the token quotas (review R13
 follow-up): TOKEN_QUOTA_PER_REQUEST and TOKEN_QUOTA_DAILY.
 
-Reads usage_request_records (one row per chat request, written once
-whether the request succeeded or not) and prints p50/p95/p99/max of:
-- tokens per request (input + output), and
-- tokens per user per day (UTC days, the quota's day),
-over the last N days. Read-only: runs in a READ ONLY transaction as the
+Reads the counted tokens (remote providers; local Ollama doesn't count
+toward the quota) and prints p50/p95/p99/max of:
+- tokens per request: the SUM of a query's calls in llm_call_token_usage
+  (one row per LLM call, failed requests included), and
+- tokens per user per day: the daily counters in user_token_quota_usage
+  (days in USAGE_QUOTA_TIMEZONE, the quota's day),
+over the last N days. "Current quota" is the env value
+(TOKEN_QUOTA_DAILY): an admin may have changed quota.limits since. Read-only: runs in a READ ONLY transaction as the
 app's runtime role.
 
 With --suggest it also prints recommended quotas (suggest_quotas()) and,
@@ -44,16 +47,19 @@ _STATS = """
 """
 
 _REQUESTS = """
-    SELECT input_tokens + output_tokens AS tokens
-    FROM usage_request_records
+    SELECT sum(total_tokens) AS tokens
+    FROM llm_call_token_usage
     WHERE created_at >= :since
+      AND request_id IS NOT NULL
+      AND user_id IS NOT NULL
+      AND provider IN ('groq', 'xai')
+    GROUP BY request_id
 """
 
 _USER_DAYS = """
-    SELECT sum(input_tokens + output_tokens) AS tokens
-    FROM usage_request_records
-    WHERE created_at >= :since
-    GROUP BY user_id, date_trunc('day', created_at AT TIME ZONE 'UTC')
+    SELECT tokens_used AS tokens
+    FROM user_token_quota_usage
+    WHERE quota_window = 'daily' AND window_start >= CAST(:since AS date)
 """
 
 PER_REQUEST = text(f"SELECT {_STATS} FROM ({_REQUESTS}) AS requests")

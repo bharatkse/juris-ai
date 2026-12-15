@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from api.schemas.chat import UsageWarning
 from core.enums import ApprovalDecisionEnum, ApprovalStatusEnum, HitlResumeStatusEnum
 
 
@@ -64,6 +65,10 @@ class ApprovalResponse(BaseModel):
 
     expires_at: datetime
 
-    # Not on ApprovalResponseDTO: the endpoint sets it from
+    # Not on ApprovalResponseDTO: the endpoint sets these from
     # HitlResumeService's result after the decision is committed.
     resume_status: HitlResumeStatusEnum | None = None
+
+    # As on /chat: the resumed turn left a token quota window at 80% or
+    # more (absent otherwise).
+    usage_warning: UsageWarning | None = None

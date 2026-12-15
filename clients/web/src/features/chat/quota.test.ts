@@ -29,15 +29,39 @@ describe("quota presentation", () => {
     expect(remainingRetrySeconds(15, 6)).toBe(9);
   });
 
-  it("does not invent a reset time for daily quota", () => {
+  it("names the used-up window and when it resets, without a retry", () => {
+    const now = new Date(2026, 11, 15, 10, 0);
+    const resetsAt = new Date(2026, 11, 15, 23, 30).toISOString();
+    const result = getChatErrorPresentation(
+      {
+        code: "USAGE_LIMIT_REACHED",
+        message: "backend copy",
+        httpStatus: 429,
+        usageLimit: { quotaWindow: "daily", limit: 1000, used: 1000, resetsAt },
+      },
+      now,
+    );
+    expect(result).toMatchObject({
+      kind: "usage",
+      title: "Daily usage limit reached",
+      retryable: false,
+    });
+    expect(result.message).toMatch(/^You've used your daily allowance\. You can send again at /u);
+    expect(result.message).not.toContain("backend copy");
+  });
+
+  it("falls back to fixed copy for a usage limit without details", () => {
     const result = getChatErrorPresentation({
-      code: "TOKEN_QUOTA_EXCEEDED",
+      code: "USAGE_LIMIT_REACHED",
       message: "backend copy",
       httpStatus: 429,
     });
-    expect(result.retryable).toBe(false);
-    expect(result.message).toBe("Daily token quota reached. Try again tomorrow.");
-    expect(result.message).not.toContain("midnight");
+    expect(result).toMatchObject({
+      kind: "usage",
+      title: "Usage limit reached",
+      message: CHAT_ERROR_COPY.USAGE_LIMIT_REACHED,
+      retryable: false,
+    });
   });
 
   it("keeps general AI failures retryable, with fallback copy", () => {

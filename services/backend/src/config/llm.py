@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import Field, SecretStr
 
 from config.base import BaseAppSettings
+from config.model_catalog import ModelCapabilities, default_model_catalog
+from core.dto.inference import ReasoningEffort
 from core.enums import GroqModelEnum, LLMMODELEnum
 
 
@@ -197,6 +199,52 @@ class LLMSettings(BaseAppSettings):
     MEMORY_EXTRACTION_MODEL: GroqModelEnum = GroqModelEnum.GPT_OSS_20B
     BRAVE_API_KEY: SecretStr | None = None
 
+    # xAI (Grok), OpenAI-compatible (adapters/clients/llm/xai.py). The key
+    # is a bootstrap fallback: a key stored from the admin UI
+    # (llm_provider_credentials) wins over it, and xAI counts as configured
+    # when either exists. XAI_MODEL is only the default model of a role
+    # bootstrapped to provider xai with no LLM_*_MODEL; clients are built
+    # per (provider, model) from the role settings.
+    XAI_API_KEY: SecretStr | None = None
+    XAI_BASE_URL: str = "https://api.x.ai/v1"
+    XAI_MODEL: str = "grok-4.7"
+    XAI_TIMEOUT_S: float = Field(default=60.0, gt=0)
+
+    # The models a role may name, per provider, with their capabilities
+    # (config/model_catalog.py has the defaults and their sources). JSON in
+    # env, {"provider": {"model": {"supports_structured_output": true,
+    # "reasoning": false, "supports_reasoning_effort": false}}}, so a new
+    # model id needs no code change. Replaces the default catalog whole.
+    LLM_MODEL_CATALOG: dict[str, dict[str, ModelCapabilities]] = Field(
+        default_factory=default_model_catalog
+    )
+
+    # Bootstrap values of the two LLM roles (core/llm_roles.py), used until
+    # an admin stores llm.routing / llm.query. A role's model defaults to
+    # its provider's default (GROQ_MODEL, XAI_MODEL, LLM_LOCAL_MODEL).
+    # Defaults: today's behaviour, planning on the local model and answers
+    # on Groq.
+    LLM_ROUTING_PROVIDER: Literal["local", "groq", "xai"] = "local"
+    LLM_ROUTING_MODEL: str | None = None
+    # Sent only to a model that takes it (catalog supports_reasoning_effort).
+    # Planning is a short structured decision: low by default.
+    LLM_ROUTING_REASONING_EFFORT: ReasoningEffort | None = "low"
+    LLM_QUERY_PROVIDER: Literal["local", "groq", "xai"] = "groq"
+    LLM_QUERY_MODEL: str | None = None
+    # None: the provider's default for the model.
+    LLM_QUERY_REASONING_EFFORT: ReasoningEffort | None = None
+
+    # Per-user LLM settings (user_llm_role_settings, llm_provider_settings
+    # rows with an owner). Off: user rows are ignored, not deleted, and
+    # every turn uses the global roles and keys. Runtime settings
+    # llm.user_overrides_enabled / llm.user_api_keys_enabled /
+    # llm.user_allowed_models; these are their bootstrap values.
+    LLM_USER_OVERRIDES_ENABLED: bool = False
+    LLM_USER_API_KEYS_ENABLED: bool = False
+    # {"provider": ["model", ...]}: the catalog models users may pick. None:
+    # every catalog model (routing still needs structured output).
+    LLM_USER_ALLOWED_MODELS: dict[str, list[str]] | None = None
+
     # LangSmith Observability
     LANGSMITH_TRACING: bool = False
     LANGSMITH_TRACING_V2: bool = False
@@ -208,6 +256,40 @@ class LLMSettings(BaseAppSettings):
     def agent_local_failover(self) -> bool:
         """Whether agents fall back to the local model when Groq is unavailable."""
         return self.LLM_LOCAL != "none"
+
+    def default_model_for(self, provider: str) -> str:
+        """A provider's default model: the one a role gets with no model set."""
+
+        defaults = {
+            "groq": str(self.GROQ_MODEL),
+            "xai": self.XAI_MODEL,
+            "local": str(self.LLM_LOCAL_MODEL),
+        }
+        return defaults[provider]
+
+    @property
+    def llm_routing_role(self) -> dict[str, object]:
+        """llm.routing's env/default value (LLM_ROUTING_*)."""
+
+        return {
+            "provider": self.LLM_ROUTING_PROVIDER,
+            "model": self.LLM_ROUTING_MODEL or self.default_model_for(self.LLM_ROUTING_PROVIDER),
+            "temperature": None,
+            "max_tokens": None,
+            "reasoning_effort": self.LLM_ROUTING_REASONING_EFFORT,
+        }
+
+    @property
+    def llm_query_role(self) -> dict[str, object]:
+        """llm.query's env/default value (LLM_QUERY_*)."""
+
+        return {
+            "provider": self.LLM_QUERY_PROVIDER,
+            "model": self.LLM_QUERY_MODEL or self.default_model_for(self.LLM_QUERY_PROVIDER),
+            "temperature": None,
+            "max_tokens": None,
+            "reasoning_effort": self.LLM_QUERY_REASONING_EFFORT,
+        }
 
     @property
     def groq_api_key(self) -> str | None:
