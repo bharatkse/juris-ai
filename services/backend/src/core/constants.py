@@ -160,7 +160,6 @@ DEFAULT_PAGE = 1
 # Application defaults
 # ------------------------------------------------------------------
 DEFAULT_APP_NAME = "Legal AI Assistant"
-DEFAULT_APP_VERSION = "1.0.0"
 
 # ── API ───────────────────────────────────────────────────────────────────────
 API_VERSION: str = "v1"

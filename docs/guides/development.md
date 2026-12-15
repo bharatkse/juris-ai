@@ -155,7 +155,7 @@ failover). Details, precedence, the behaviour matrix and the runbook:
 | Streaming          | `POST /chat/stream` is covered by end-to-end tests |
 | Test suite         | 2,257 backend + 118 `juris_rag` unit tests and 108 smoke tests passing (2026-12-08) · coverage via Codecov in CI |
 
-CI workflows: [`.github/workflows/`](../../.github/workflows/); the release process: [`docs/runbooks/release-process.md`](../runbooks/release-process.md). Test commands are in section 12 below.
+CI workflows: [`.github/workflows/`](../../.github/workflows/); the release process: [`docs/runbooks/release-process.md`](../runbooks/release-process.md), and the checklist for cutting one: [`docs/RELEASING.md`](../RELEASING.md). Test commands are in section 12 below.
 
 ### README screenshots
 

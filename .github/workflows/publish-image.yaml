@@ -114,6 +114,8 @@ jobs:
           push: false
           pull: true
           no-cache-filters: runtime
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.label_version }}
           tags: ${{ steps.meta.outputs.scan_ref }}
           cache-from: type=gha,scope=server-image
           cache-to: type=gha,scope=server-image,mode=max
@@ -176,6 +178,9 @@ jobs:
           file: docker/server/Dockerfile
           platforms: linux/amd64
           push: true
+          # Same as the scan build, or the layers wouldn't be reused.
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.label_version }}
           tags: ${{ steps.meta.outputs.tags }}
           sbom: true
           provenance: mode=max

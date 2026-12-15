@@ -2,8 +2,10 @@
 Build the GraphQL createCommitOnBranch request for the release sync PR.
 
 Prints JSON for `gh api graphql --input -`. The commit:
-  - sets [project].version in develop's own services/backend/pyproject.toml (only that
-    line; develop may have changed the rest since the release was cut)
+  - sets the version in develop's own copies of every version file
+    (bump_version.py: services/backend/pyproject.toml, clients/web/package.json
+    and package-lock.json), changing only those lines; develop may have
+    changed the rest since the release was cut
   - replaces CHANGELOG.md with the one semantic-release regenerated
 
 Commits made through this API with the workflow token are signed by GitHub,
@@ -16,10 +18,19 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import re
 import sys
-import tomllib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bump_version import (  # noqa: E402  (sibling script, not a package)
+    PACKAGE_JSON,
+    PACKAGE_LOCK,
+    PYPROJECT,
+    set_package_json_version,
+    set_package_lock_version,
+    set_pyproject_version,
+)
 
 MUTATION = """
 mutation ($input: CreateCommitOnBranchInput!) {
@@ -28,23 +39,6 @@ mutation ($input: CreateCommitOnBranchInput!) {
   }
 }
 """
-
-# [project].version is the first top-level `version = "..."` line; the
-# inline-table dependency versions are never at the start of a line.
-VERSION_LINE = re.compile(r'^version = "[^"]*"$', re.MULTILINE)
-
-
-def set_project_version(pyproject: str, version: str) -> str:
-    updated, count = VERSION_LINE.subn(f'version = "{version}"', pyproject, count=1)
-
-    if count != 1:
-        raise SystemExit("no top-level `version = ...` line in pyproject.toml")
-
-    actual = tomllib.loads(updated)["project"]["version"]
-    if actual != version:
-        raise SystemExit(f"set project.version to {actual!r}, expected {version!r}")
-
-    return updated
 
 
 def encode(text: str) -> str:
@@ -60,12 +54,27 @@ def main() -> None:
     parser.add_argument(
         "--pyproject", required=True, type=Path, help="develop's pyproject.toml"
     )
+    parser.add_argument(
+        "--package-json", required=True, type=Path, help="develop's package.json"
+    )
+    parser.add_argument(
+        "--package-lock", required=True, type=Path, help="develop's package-lock.json"
+    )
     parser.add_argument("--changelog", required=True, type=Path)
     args = parser.parse_args()
 
-    pyproject = set_project_version(
-        args.pyproject.read_text(encoding="utf-8"), args.version
-    )
+    files = {
+        PYPROJECT: set_pyproject_version(
+            args.pyproject.read_text(encoding="utf-8"), args.version
+        ),
+        PACKAGE_JSON: set_package_json_version(
+            args.package_json.read_text(encoding="utf-8"), args.version
+        ),
+        PACKAGE_LOCK: set_package_lock_version(
+            args.package_lock.read_text(encoding="utf-8"), args.version
+        ),
+        "CHANGELOG.md": args.changelog.read_text(encoding="utf-8"),
+    }
 
     payload = {
         "query": MUTATION,
@@ -81,16 +90,8 @@ def main() -> None:
                 "expectedHeadOid": args.head,
                 "fileChanges": {
                     "additions": [
-                        {
-                            "path": "services/backend/pyproject.toml",
-                            "contents": encode(pyproject),
-                        },
-                        {
-                            "path": "CHANGELOG.md",
-                            "contents": encode(
-                                args.changelog.read_text(encoding="utf-8")
-                            ),
-                        },
+                        {"path": path, "contents": encode(text)}
+                        for path, text in files.items()
                     ]
                 },
             }

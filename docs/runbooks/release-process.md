@@ -12,6 +12,8 @@ Everything runs in GitHub Actions; nobody pushes images or tags by hand.
 - The only image build: [`.github/workflows/publish-image.yaml`](../../.github/workflows/publish-image.yaml)
 - Scripts it runs (all runnable locally): [`.github/scripts/`](../../.github/scripts/)
 - Image: `ghcr.io/bharatkse/juris-ai`
+- Short checklist for cutting a release, and recovering a bad tag:
+  [`docs/RELEASING.md`](../RELEASING.md)
 
 > **Temporarily disabled (JA-100).** Every job below that builds, tags or
 > releases runs only while the repo variable `ENABLE_RELEASE_PIPELINE` is
@@ -25,7 +27,7 @@ Everything runs in GitHub Actions; nobody pushes images or tags by hand.
 |---|---|---|
 | Merge to `develop` | CI gates + smoke/e2e tests → build → scan → push → sign → SBOM attestation → rc git tag + **pre-release** GitHub Release | `X.Y.Z-rc.N` (if a release is pending), `develop`, `sha-<7>` |
 | Validate | You pull `:develop` or `:X.Y.Z-rc.N` and test it. No pipeline step. | |
-| **Cut Release** (manual) | Opens the release PR: `release/cut-vX.Y.Z` (at `develop`'s HEAD) → `main`. Merges nothing. | none |
+| **Cut Release** (manual) | Checks the version files and, for a patch, the patch gate; opens the release PR: `release/cut-vX.Y.Z` (at `develop`'s HEAD) → `main`. `force_minor` releases a pending patch as the next minor. Merges nothing. | none |
 | Merge the release PR into `main` | CI gates → verify and **re-scan** the candidate → **retag** it → git tag + GitHub Release → sync PR to `develop`. **No build.** | `X.Y.Z`, `X.Y`, `X` (from 1.0), `latest` added to the candidate's digest |
 | PR into `develop` | CI gates on every push. Build + scan dry run only with the `run-image-scan` label | none |
 | PR from `develop` into `main` | CI gates on every push. With the `run-image-scan` label, the promotion checks as a dry run: which rc and digest would ship, that its signature verifies, and that it still passes the image scan | none |
@@ -118,6 +120,63 @@ can't read is caught before merge. Moving to 1.0 is a deliberate decision, not
 something a commit triggers. The first release is `v0.1.0`, the version
 already in `pyproject.toml`.
 
+### Patch releases: the patch gate and `force_minor`
+
+A **patch** release (`X.Y.Z`, `Z > 0`) ships fixes only. The patch gate
+([`patch-gate.sh`](../../.github/scripts/patch-gate.sh)) diffs the release
+against the previous release of the same `X.Y` line and refuses it if any of
+these changed; they must ship in a new **minor**:
+
+- dependencies: any `poetry.lock`, `uv.lock`, `requirements*.txt`, or
+  `package-lock.json` (beyond its own root `version` fields, which every
+  release bumps)
+- database migrations: `.../migrations/versions/`
+- Docker base images: a `FROM` line, or an `ARG *_IMAGE` default, in any
+  `Dockerfile`
+
+It runs in **Cut Release** and again in the **promotion** on `main`. A minor
+or major release, an rc, or any non-`X.Y.Z` version skips it.
+
+semantic-release picks patch vs. minor from the commit types, so a
+`fix(deps): ...` produces a patch the gate refuses. Then re-run **Cut
+Release** with **`force_minor: true`**: it releases the pending patch as the
+next minor (last release `0.2.0` → `0.3.0`, never higher), and names the
+release branch after it (`release/cut-v0.3.0`). The image is still the rc
+built for that commit (e.g. `0.2.1-rc.3`); only the version differs.
+Promotion accepts a branch version only if it is the rc's own version or
+that forced minor, and the release job runs `semantic-release version
+--minor`, checked to produce the same version. `force_minor` has no effect
+when the release is already a minor or major.
+
+```bash
+.github/scripts/patch-gate.sh 0.2.1 origin/develop        # base: highest v0.2.N below 0.2.1
+.github/scripts/patch-gate.sh 0.2.1 origin/develop v0.2.0 # or name the base
+```
+
+### The version files
+
+`[project].version` in `services/backend/pyproject.toml` is the source of
+truth; `clients/web/package.json` and the two root `version` fields of
+`clients/web/package-lock.json` carry copies.
+[`bump_version.py`](../../.github/scripts/bump_version.py) sets them all
+(`bump_version.py X.Y.Z [--dry-run]`) and checks they agree
+(`--check [--expect X.Y.Z]`). CI's **Version Consistency** job runs the
+check on every run, and it gates image publishing and promotion.
+`packages/rag` keeps its own version: `services/backend/poetry.lock` records
+it, so changing it needs `poetry lock`, which neither semantic-release nor the
+sync PR can run.
+
+These files move to a new version only **after** the release, through the
+sync PR (section 4). So Cut Release and the promotion both require the
+commit being released to hold the **last** release's version in every file;
+a sync PR left unmerged stops the next release until it is merged.
+
+The backend reports its version from the `APP_VERSION` environment variable,
+else from `pyproject.toml` (`src/config/version.py`); `OTEL_APP_VERSION`
+follows it. The image sets `APP_VERSION` to the exact build
+(`X.Y.Z-rc.N`, or `develop-<sha7>` with no release pending), so a promoted
+release reports the rc it was built as, e.g. `0.2.0-rc.13` for `v0.2.0`.
+
 Each candidate also gets a **pre-release GitHub Release** (`vX.Y.Z-rc.N`),
 so candidates are visible on the Releases page. Compared with a real
 release:
@@ -125,13 +184,20 @@ release:
 | | rc pre-release (merge to `develop`) | release (merge to `main`) |
 |---|---|---|
 | Marked | **Pre-release**, never "Latest" | **Latest** |
-| Notes | short: source commit, image tag and digest, link to this doc | full changelog section + GitHub's PR list since the previous release |
+| Notes | short: source commit, image tag and digest, link to this doc | header from `.github/release-body.md`, the changelog section, the image, then GitHub's PR list since the previous release, grouped by label |
 | Attachments | none (the image's SBOM is attached to the image itself) | the signed SBOM, `juris-ai-X.Y.Z.spdx.json` |
 | Git tag | annotated `vX.Y.Z-rc.N`, records the digest | `vX.Y.Z` on the same develop commit |
 | Sync PR to `develop` | no | yes |
 
 GitHub's generated notes on a real release always start from the previous
 **full** release, not the last rc, so the PR list covers the whole release.
+They're grouped by label (Breaking changes, Features, Fixes, Documentation,
+Chores; [`.github/release.yml`](../../.github/release.yml)), and leave out
+Dependabot PRs and PRs labelled `ignore-for-release`. The **PR Labels**
+workflow ([`pr-labels.yaml`](../../.github/workflows/pr-labels.yaml)) sets
+the category label on every PR into `develop` from its Conventional Commit
+title, and moves it when the title is edited. PRs from forks aren't
+labelled (read-only token); label them by hand.
 Like the release job, the rc step is safe to re-run: an existing tag on the
 same commit is kept (a tag on a different commit stops the job) and an
 existing pre-release is left as it is. One consequence of a pre-release per
@@ -172,7 +238,9 @@ The optional **version** input is a check, not an override: leave it empty
 to release whatever is pending, or enter the version you expect (e.g.
 `0.2.0`) and the run fails if `develop`'s HEAD would release something else.
 The version is decided by the rc being promoted and can't be chosen
-separately.
+separately, with one exception: **`force_minor`** turns a pending patch into
+the next minor (see "Patch releases" above). The version input is checked
+against the forced version then.
 
 It refuses, with a message saying why, when:
 
@@ -183,6 +251,8 @@ It refuses, with a message saying why, when:
 | Only `docs:`/`chore:`/... since the last release | nothing releasable |
 | A release is pending but `develop`'s HEAD has no rc yet | its develop build hasn't finished (or failed); wait and re-run |
 | The version input doesn't match | shows the version that would be released |
+| `develop`'s version files don't hold the last release, or disagree | merge the last release's sync PR first (or fix them with `bump_version.py`) |
+| A patch changes dependencies, migrations or base images | lists the files; re-run with `force_minor: true` |
 
 A leftover `release/cut-vX.Y.Z` branch from a closed PR is reset to
 `develop`'s HEAD and reused.
@@ -215,11 +285,13 @@ merge release PR -> main
   promote:  find the develop commit (the PR's head)
             check main's tree == that commit's tree
             resolve-release.sh: its rc tag -> version + recorded digest
+                                (or the forced minor its branch names)
+            version files hold the last release; patch gate
             promote-image.sh:   verify -> re-scan by digest
                                 -> crane tag X.Y.Z, X.Y, X, latest
      |
   release:  git tag vX.Y.Z (on the develop commit) + GitHub Release
-            sync PR -> develop (CHANGELOG.md + pyproject version)
+            sync PR -> develop (CHANGELOG.md + every version file)
 ```
 
 What the promotion checks before tagging anything (any failure stops it):
@@ -237,7 +309,11 @@ What the promotion checks before tagging anything (any failure stops it):
    finished and published). The release version is the rc without the
    suffix, cross-checked against semantic-release. No rc and nothing
    releasable means nothing is released; no rc but a release pending means
-   the build hasn't finished (wait, then re-run the job).
+   the build hasn't finished (wait, then re-run the job). A
+   `release/cut-vX.Y.Z` branch must name that version or, from Cut Release
+   with `force_minor`, its forced minor; any other version is refused.
+   Then the version files must hold the last release, and a patch must pass
+   the patch gate (section 1).
 3. **The digest.** The digest recorded in the rc git tag is what
    `:X.Y.Z-rc.N` resolves to in GHCR now. Two independent records must
    agree, so a moved image tag can't slip a different image in.
@@ -272,18 +348,20 @@ changes it.
 `main` and `develop` both require signed commits, so the workflow can't
 push a "bump version" commit. Instead:
 
-1. semantic-release updates `pyproject.toml` and regenerates `CHANGELOG.md`
-   in the runner's workspace only (`--no-commit --no-tag --no-push`). rc
-   tags are deleted **in that workspace only** first, so the changelog lists
-   releases rather than every candidate.
+1. semantic-release updates `pyproject.toml` (and `clients/web/package.json`,
+   its `version_variables`) and regenerates `CHANGELOG.md` in the runner's
+   workspace only (`--no-commit --no-tag --no-push`; `--minor` for a forced
+   minor). rc tags are deleted **in that workspace only** first, so the
+   changelog lists releases rather than every candidate.
 2. The tag `vX.Y.Z` is created on the develop commit that was promoted: it
    is the image's exact source, the merge makes it reachable from `main`,
    and semantic-release on `develop` needs to see it to start the next
    version.
 3. A branch `release/sync-vX.Y.Z` is created from `develop` with one commit,
    made through GitHub's `createCommitOnBranch` API (signed by GitHub),
-   changing only `develop`'s own `version` line and replacing
-   `CHANGELOG.md`.
+   changing only the version lines in `develop`'s own version files
+   (`bump_version.py`: `pyproject.toml`, `clients/web/package.json` and
+   `package-lock.json`) and replacing `CHANGELOG.md`.
 4. A PR `chore(release): sync vX.Y.Z to develop` is opened. Merge it like
    any other PR; it contains no code. (This needs "Allow GitHub Actions to
    create and approve pull requests" enabled in the repo's Actions
@@ -437,6 +515,11 @@ Create the label once under Issues → Labels.
   `develop` checked out.
 
 ## Known limitations
+
+- **A manual dry run on `main` can't see a forced minor.** Actions → CI →
+  Run workflow on `main` checks the latest release merge without knowing its
+  branch, so a forced-minor release is checked as the patch its rc was built
+  as. A real merge (push to `main`) reads the branch from the merged PR.
 
 - **CI does not run on the version-sync PR.** GitHub doesn't trigger
   workflows for events created by `GITHUB_TOKEN`. If `develop` requires

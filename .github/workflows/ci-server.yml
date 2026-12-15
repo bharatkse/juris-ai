@@ -105,6 +105,25 @@ jobs:
     uses: ./.github/workflows/actionlint.yaml
 
   # ============================================================================
+  # Version consistency: every file carrying the app version agrees with
+  # services/backend/pyproject.toml (.github/scripts/bump_version.py)
+  # ============================================================================
+
+  version-check:
+    needs: ci-setup
+    name: Version Consistency
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check version files agree
+        run: python3 .github/scripts/bump_version.py --check
+
+  # ============================================================================
   # Code Quality
   # ============================================================================
 
@@ -321,6 +340,7 @@ jobs:
       - publish-plan
       - rc-version
       - actionlint
+      - version-check
       - code-quality
       - type-check
       - juris-rag
@@ -337,6 +357,7 @@ jobs:
       needs.publish-plan.outputs.mode == 'build' &&
       needs.rc-version.result == 'success' &&
       needs.actionlint.result == 'success' &&
+      needs.version-check.result == 'success' &&
       needs.code-quality.result == 'success' &&
       needs.type-check.result == 'success' &&
       needs.juris-rag.result == 'success' &&
@@ -437,6 +458,7 @@ jobs:
     needs:
       - publish-plan
       - actionlint
+      - version-check
       - code-quality
       - type-check
       - juris-rag
@@ -447,6 +469,7 @@ jobs:
       (vars.ENABLE_RELEASE_PIPELINE == 'true' || inputs.force) &&
       needs.publish-plan.outputs.mode == 'promote' &&
       needs.actionlint.result == 'success' &&
+      needs.version-check.result == 'success' &&
       needs.code-quality.result == 'success' &&
       needs.type-check.result == 'success' &&
       needs.juris-rag.result == 'success' &&
@@ -463,6 +486,7 @@ jobs:
     outputs:
       released: ${{ steps.resolve.outputs.released }}
       version: ${{ steps.resolve.outputs.version }}
+      forced_minor: ${{ steps.resolve.outputs.forced_minor }}
       digest: ${{ steps.resolve.outputs.digest }}
       source_sha: ${{ steps.source.outputs.sha }}
       image: ${{ steps.source.outputs.image }}
@@ -501,18 +525,22 @@ jobs:
                   ;;
               esac
               source_sha=$PR_HEAD_SHA
+              source_ref=$PR_HEAD_REF
               ;;
             push)
-              source_sha=$(gh api "repos/${REPO}/commits/${GITHUB_SHA}/pulls" \
-                --jq '[.[] | select(.base.ref == "main" and .merged_at != null and (.head.ref == "develop" or (.head.ref | startswith("release/cut-v"))))][0].head.sha // empty')
-              if [ -z "$source_sha" ]; then
+              read -r source_sha source_ref < <(gh api "repos/${REPO}/commits/${GITHUB_SHA}/pulls" \
+                --jq '[.[] | select(.base.ref == "main" and .merged_at != null and (.head.ref == "develop" or (.head.ref | startswith("release/cut-v"))))][0] | select(. != null) | "\(.head.sha) \(.head.ref)"') || true
+              if [ -z "${source_sha:-}" ]; then
                 echo "::error::${GITHUB_SHA} on main didn't come from a merged release PR (develop or release/cut-v*); nothing to promote. main should only change through release PRs."
                 exit 1
               fi
               ;;
             *)
               # Dispatch (dry run): main's latest release merge.
+              # The branch isn't known here, so a forced-minor release is
+              # checked as the patch its rc was built as.
               source_sha=$(git rev-parse -q --verify "${GITHUB_SHA}^2" || true)
+              source_ref=""
               if [ -z "$source_sha" ]; then
                 echo "::error::main's HEAD isn't a merge commit; nothing to check."
                 exit 1
@@ -537,6 +565,7 @@ jobs:
           fi
 
           echo "sha=${source_sha}" >> "$GITHUB_OUTPUT"
+          echo "ref=${source_ref}" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/${OWNER,,}/juris-ai" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python
@@ -547,9 +576,46 @@ jobs:
       - name: Install python-semantic-release
         run: pip install "python-semantic-release==${{ env.SEMANTIC_RELEASE_VERSION }}"
 
+      # A release/cut-vX.Y.Z branch names the version to release: the rc's
+      # own version, or (Cut Release with force_minor) that patch's next
+      # minor. resolve-release.sh accepts only those two.
       - name: Resolve the release candidate
         id: resolve
-        run: .github/scripts/resolve-release.sh "${{ steps.source.outputs.sha }}" | tee -a "$GITHUB_OUTPUT"
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          SOURCE_REF: ${{ steps.source.outputs.ref }}
+        run: |
+          args=()
+          case "$SOURCE_REF" in
+            release/cut-v*) args=(--release-version "${SOURCE_REF#release/cut-v}") ;;
+          esac
+          .github/scripts/resolve-release.sh "$SOURCE_SHA" "${args[@]}" | tee -a "$GITHUB_OUTPUT"
+
+      # The commit being released must carry the last release's version in
+      # every version file (its sync PR merged) -- the release job's sync PR
+      # moves them to this one. resolve-release.sh left the work tree there.
+      - name: Check version files
+        if: steps.resolve.outputs.released == 'true'
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-rc.*' "$SOURCE_SHA" 2> /dev/null || true)
+          if [ -n "$last" ]; then
+            python3 .github/scripts/bump_version.py --check --expect "${last#v}"
+          fi
+
+      # A PATCH ships fixes only; a refused patch is cut again with
+      # force_minor (the script's error says so).
+      - name: Patch gate
+        if: steps.resolve.outputs.released == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          if ! .github/scripts/patch-gate.sh "$VERSION" "$SOURCE_SHA"; then
+            echo "::error::Close this release PR and re-run Cut Release with force_minor: true."
+            exit 1
+          fi
 
       # crane, cosign and the re-scan's docker pull all need registry
       # access (the package may be private).
@@ -637,12 +703,16 @@ jobs:
           DIGEST: ${{ steps.resolve.outputs.digest }}
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
           PUSH: ${{ needs.publish-plan.outputs.push }}
+          FORCED_MINOR: ${{ steps.resolve.outputs.forced_minor }}
         run: |
           {
             echo "## Promotion"
             if [ "$RELEASED" = true ]; then
               if [ "$PUSH" = true ]; then verb="Released"; else verb="Merging this releases"; fi
               echo "${verb} **v${VERSION}** = \`${RC_TAG}\` built from \`${SOURCE_SHA}\`, digest \`${DIGEST}\`."
+              if [ "$FORCED_MINOR" = true ]; then
+                echo "Forced minor: the candidate was built as a patch (Cut Release with force_minor)."
+              fi
             elif [ "$RELEASED" = false ]; then
               echo "Nothing to release: no releasable commits since the last release."
             fi
@@ -672,6 +742,7 @@ jobs:
       SOURCE_SHA: ${{ needs.promote.outputs.source_sha }}
       IMAGE: ${{ needs.promote.outputs.image }}
       DIGEST: ${{ needs.promote.outputs.digest }}
+      FORCED_MINOR: ${{ needs.promote.outputs.forced_minor }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
@@ -712,6 +783,8 @@ jobs:
       # First run: `version` computes and writes the new release. Re-run
       # (vX.Y.Z already tagged): `version` would find nothing to release and
       # write nothing, so `changelog` regenerates the file from the tags.
+      # A forced minor passes --minor: with the rc tags gone it computes the
+      # same X.Y+1.0 promotion did, and the check below proves they agree.
       - name: Generate changelog (workspace only)
         working-directory: services/backend
         env:
@@ -723,7 +796,11 @@ jobs:
           if [ "$TAG_EXISTS" = true ]; then
             semantic-release changelog
           else
-            semantic-release version --no-commit --no-tag --no-push --no-vcs-release --skip-build
+            bump=()
+            if [ "$FORCED_MINOR" = true ]; then
+              bump=(--minor)
+            fi
+            semantic-release version "${bump[@]}" --no-commit --no-tag --no-push --no-vcs-release --skip-build
 
             applied=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
             if [ "$applied" != "$VERSION" ]; then
@@ -740,7 +817,16 @@ jobs:
       - name: Extract release notes
         if: steps.existing.outputs.release != 'true'
         run: |
-          awk -v v="## v${VERSION} " 'index($0, v) == 1 {on = 1; next} /^## v/ && on {exit} on' CHANGELOG.md > release-notes.md
+          # Header from .github/release-body.md (version-agnostic; @VERSION@
+          # and @IMAGE@ filled in), then this release's CHANGELOG.md section,
+          # then the image. --generate-notes appends GitHub's PR list,
+          # grouped by .github/release.yml.
+          sed -e "s|@VERSION@|${VERSION}|g" -e "s|@IMAGE@|${IMAGE}|g" .github/release-body.md > release-notes.md
+          {
+            echo
+            echo "## Changes"
+          } >> release-notes.md
+          awk -v v="## v${VERSION} " 'index($0, v) == 1 {on = 1; next} /^## v/ && on {exit} on' CHANGELOG.md >> release-notes.md
           {
             echo
             echo "### Container image"

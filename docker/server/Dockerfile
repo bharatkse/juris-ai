@@ -128,6 +128,15 @@ COPY --chown=appuser:appuser services/backend/src ./src
 COPY --chown=appuser:appuser packages/rag/pyproject.toml packages/rag/README.md /packages/rag/
 COPY --chown=appuser:appuser packages/rag/src /packages/rag/src
 
+# The exact build: publish-image.yaml passes X.Y.Z-rc.N (or
+# develop-<sha7>), which /health, OpenAPI and OTel report. A promoted
+# release keeps it: the image isn't rebuilt, and its pyproject.toml still
+# holds the previous release. Empty for local builds, which then report the
+# pyproject version (config/version.py). Last, so changing it rebuilds no
+# layer above.
+ARG APP_VERSION=""
+ENV APP_VERSION=${APP_VERSION}
+
 USER appuser
 
 EXPOSE 8000
