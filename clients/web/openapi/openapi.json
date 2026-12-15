@@ -4407,6 +4407,16 @@
           "can_manage_settings": {
             "type": "boolean",
             "title": "Can Manage Settings"
+          },
+          "llm_user_overrides": {
+            "type": "boolean",
+            "title": "Llm User Overrides",
+            "description": "Users may choose their own model per LLM role (GET /me/settings/llm)."
+          },
+          "llm_user_api_keys": {
+            "type": "boolean",
+            "title": "Llm User Api Keys",
+            "description": "Users may store their own provider API keys (/me/settings/llm/providers)."
           }
         },
         "type": "object",
@@ -4415,7 +4425,9 @@
           "routing_provider",
           "answer_provider",
           "memory",
-          "can_manage_settings"
+          "can_manage_settings",
+          "llm_user_overrides",
+          "llm_user_api_keys"
         ],
         "title": "CapabilitiesResponse"
       },

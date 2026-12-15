@@ -112,6 +112,14 @@ export const adminSettings = [
   setting("rag.enabled", true),
   setting("routing.provider", "default", { value_type: "enum", choices: ["default", "local"] }),
   setting("llm.local.model", "qwen3:8b", { locked: true }),
+  // Settings → Models ("What users can choose"); the System page doesn't list them.
+  setting("llm.user_overrides_enabled", true, { source: "db", version: 1 }),
+  setting("llm.user_api_keys_enabled", false),
+  setting(
+    "llm.user_allowed_models",
+    { groq: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"] },
+    { value_type: "model_allowlist", source: "db", version: 2 },
+  ),
 ];
 
 /** `/me/usage`: under 80% of the daily limit, so no composer notice. */
@@ -157,12 +165,92 @@ export const userUsage = {
   pagination: { offset: 0, limit: 20, total: 1, has_more: false },
 };
 
+/** Settings → Models: the defaults, shared keys and users' keys (admin). */
+export const llmSettings = {
+  routing: {
+    provider: "local",
+    model: "qwen3:8b",
+    temperature: null,
+    max_tokens: null,
+    reasoning_effort: null,
+    source: "env",
+    locked: false,
+    version: 0,
+    updated_at: null,
+  },
+  query: {
+    provider: "groq",
+    model: "openai/gpt-oss-120b",
+    temperature: 0.2,
+    max_tokens: null,
+    reasoning_effort: "medium",
+    source: "db",
+    locked: false,
+    version: 3,
+    updated_at: "2026-09-15T09:00:00Z",
+  },
+  providers: [
+    {
+      provider: "local",
+      configured: true,
+      models: [{ id: "qwen3:8b", reasoning: true, supports_reasoning_effort: false }],
+    },
+    {
+      provider: "groq",
+      configured: true,
+      models: [
+        { id: "llama-3.3-70b-versatile", reasoning: false, supports_reasoning_effort: false },
+        { id: "openai/gpt-oss-120b", reasoning: true, supports_reasoning_effort: true },
+      ],
+    },
+    {
+      provider: "xai",
+      configured: false,
+      models: [{ id: "grok-4.7", reasoning: true, supports_reasoning_effort: false }],
+    },
+  ],
+};
+
+export const providerCredentials = [
+  {
+    provider: "groq",
+    configured: true,
+    source: "db",
+    fingerprint: "a1b2",
+    updated_at: "2026-09-15T09:00:00Z",
+    version: 2,
+  },
+  {
+    provider: "xai",
+    configured: false,
+    source: "none",
+    fingerprint: null,
+    updated_at: null,
+    version: 0,
+  },
+];
+
+export const userProviderKeys = {
+  items: [
+    {
+      user_id: "user_with_a_deliberately_long_identifier_0123456789",
+      email: "a.very.long.email.address.for.wrapping@example-law-chambers.in",
+      provider: "xai",
+      api_key_fingerprint: "9f3c",
+      updated_at: "2026-09-14T09:00:00Z",
+    },
+  ],
+  pagination: { offset: 0, limit: 20, total: 1, has_more: false },
+};
+
 export const capabilities = {
   rag: "enabled",
   routing_provider: "default",
   answer_provider: "groq",
   memory: true,
   can_manage_settings: true,
+  llm_user_overrides: false,
+  llm_user_api_keys: false,
 };
 
 const seededAt = "2026-09-15T09:00:00Z";

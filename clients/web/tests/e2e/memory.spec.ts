@@ -143,6 +143,8 @@ async function mockMemoryApi(page: Page, initial: MemoryItem[] = []) {
         answer_provider: "groq",
         memory: true,
         can_manage_settings: false,
+        llm_user_overrides: false,
+        llm_user_api_keys: false,
       });
     }
     if (path === "/conversations") {

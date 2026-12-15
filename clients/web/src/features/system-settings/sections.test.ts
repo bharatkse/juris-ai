@@ -37,6 +37,8 @@ describe("feature gating", () => {
       answer_provider: "groq" as const,
       memory: true,
       can_manage_settings: false,
+      llm_user_overrides: false,
+      llm_user_api_keys: false,
     };
     expect(ragAvailable(undefined)).toBe(true);
     expect(ragAvailable({ ...base, rag: "enabled" })).toBe(true);

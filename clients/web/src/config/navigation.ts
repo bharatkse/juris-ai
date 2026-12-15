@@ -4,6 +4,7 @@ import {
   Bell,
   BookOpen,
   Brain,
+  Cpu,
   CircleHelp,
   FileText,
   FolderInput,
@@ -77,6 +78,7 @@ export const ICONS = {
   permissions: ShieldCheck,
   privacy: Lock,
   usage: BarChart3,
+  models: Cpu,
   apiKeys: KeyRound,
   notifications: Bell,
   help: CircleHelp,
@@ -168,6 +170,7 @@ export interface SettingsNavItem {
     | "permissions"
     | "privacy"
     | "usage"
+    | "models"
     | "api-keys"
     | "system"
     | "help"
@@ -222,6 +225,7 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
     icon: "privacy",
   },
   { id: "usage", href: "/settings/usage", label: "Usage", icon: "usage" },
+  { id: "models", href: "/settings/models", label: "Models", icon: "models" },
   {
     id: "api-keys",
     href: "/settings/api-keys",
@@ -258,6 +262,15 @@ export function visibleSettingsNav(
     // Runtime settings: only for users whose role grants manage_settings
     // (from GET /capabilities).
     if (item.id === "system") return capabilities.manageSettings === true;
+    // Models: the defaults for admins; a user's own models and keys only
+    // while an admin allows them.
+    if (item.id === "models") {
+      return (
+        capabilities.manageSettings === true ||
+        capabilities.llmUserOverrides === true ||
+        capabilities.llmUserApiKeys === true
+      );
+    }
     return true;
   });
 }

@@ -5,13 +5,16 @@ import {
   adminSettings,
   capabilities,
   conversations,
+  llmSettings,
   localStores,
   memoryItem,
   messages,
   myUsage,
   NOW,
+  providerCredentials,
   quotaSettings,
   user,
+  userProviderKeys,
   userUsage,
 } from "./data";
 
@@ -131,6 +134,13 @@ async function mockBackend(page: Page, signedIn: () => boolean, data: Dataset) {
       if (backend === "/me/usage") return route.fulfill(envelope(myUsage));
       if (backend === "/admin/settings/quota") return route.fulfill(envelope(quotaSettings));
       if (backend === "/admin/usage/users") return route.fulfill(envelope(userUsage));
+      if (backend === "/admin/settings/llm") return route.fulfill(envelope(llmSettings));
+      if (backend === "/admin/settings/llm/providers") {
+        return route.fulfill(envelope(providerCredentials));
+      }
+      if (backend === "/admin/settings/llm/user-keys") {
+        return route.fulfill(envelope(userProviderKeys));
+      }
       if (backend === "/health") {
         return route.fulfill(envelope({ status: "ok", service: "juris-ai" }));
       }

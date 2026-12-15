@@ -28,6 +28,8 @@ export function SettingsNav() {
   const items = visibleSettingsNav({
     ...defaultCapabilities(),
     manageSettings: server.data?.can_manage_settings ?? false,
+    llmUserOverrides: server.data?.llm_user_overrides ?? false,
+    llmUserApiKeys: server.data?.llm_user_api_keys ?? false,
   });
   const active = items.find((item) => isSettingsPathActive(pathname, item.href));
   // Read after mount: sessionStorage does not exist during server rendering.

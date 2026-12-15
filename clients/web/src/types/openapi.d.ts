@@ -1292,6 +1292,16 @@ export interface components {
             memory: boolean;
             /** Can Manage Settings */
             can_manage_settings: boolean;
+            /**
+             * Llm User Overrides
+             * @description Users may choose their own model per LLM role (GET /me/settings/llm).
+             */
+            llm_user_overrides: boolean;
+            /**
+             * Llm User Api Keys
+             * @description Users may store their own provider API keys (/me/settings/llm/providers).
+             */
+            llm_user_api_keys: boolean;
         };
         /**
          * ChatResponse

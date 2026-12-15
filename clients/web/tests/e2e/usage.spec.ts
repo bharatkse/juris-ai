@@ -88,6 +88,8 @@ async function mockBackend(
       answer_provider: "groq",
       memory: true,
       can_manage_settings: admin,
+      llm_user_overrides: false,
+      llm_user_api_keys: false,
     }),
   );
   // What `/me/usage` answers; a test raises `dailyLimit` as an admin would.
