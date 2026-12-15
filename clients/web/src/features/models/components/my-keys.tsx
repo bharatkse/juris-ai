@@ -29,7 +29,7 @@ function status(key: UserProviderKey): KeyStatus {
 }
 
 /** The user's own provider keys. */
-export function MyKeys() {
+export function MyKeys({ canStore }: { canStore: boolean }) {
   const keys = useMyProviderKeys();
   const remove = useDeleteMyProviderKey();
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +54,7 @@ export function MyKeys() {
             scope="me"
             provider={key.provider}
             status={status(key)}
+            canStore={canStore}
             removing={
               remove.isPending && remove.variables?.provider === key.provider
             }

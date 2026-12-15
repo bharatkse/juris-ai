@@ -1,7 +1,8 @@
 """
 Token usage: a user's own meters and today's queries (GET /me/usage), and
-the admin views (manage_settings): per-user totals in a quota window and
-one query's LLM calls. Counts only, never prompt or answer text.
+the admin views (manage_settings): per-user totals in a quota window, one
+query's LLM calls, and a manual reset of a user's current windows. Counts
+only, never prompt or answer text.
 """
 
 from __future__ import annotations
@@ -13,22 +14,30 @@ from fastapi import APIRouter, Depends, Query
 from adapters.persistence.sqlalchemy.models.user import User
 from api.dependencies.auth import get_current_user
 from api.dependencies.system_settings import require_settings_admin
-from api.dependencies.token_usage import get_token_usage_report_service
+from api.dependencies.token_usage import (
+    get_token_quota_reset_service,
+    get_token_usage_report_service,
+)
 from api.schemas.token_usage import (
     LLMCallTokenUsageListResponse,
     LLMCallTokenUsageResponse,
     MyTokenUsageResponse,
     QueryTokenUsageResponse,
     QuotaMeterResponse,
+    QuotaResetResponse,
+    QuotaResetWindow,
     QuotaWindowName,
+    QuotaWindowResetResponse,
     UserTokenTotalListResponse,
     UserTokenTotalResponse,
 )
 from api.utilities.api_response import ApiResponse
+from application.services.token_quota_reset import TokenQuotaResetService
 from application.services.token_usage_report import TokenUsageReportService
 from core.constants import MAX_PAGE_SIZE
 from core.models.response import ApiResponseModel
-from core.quota import QuotaWindowStatus
+from core.quota import QUOTA_WINDOWS, QuotaWindowStatus
+from core.request_context import get_request_context
 
 router = APIRouter(tags=["Token usage"])
 
@@ -128,5 +137,37 @@ async def query_token_usage(
         data=LLMCallTokenUsageListResponse(
             items=[LLMCallTokenUsageResponse.model_validate(call) for call in calls],
             pagination=_pagination(offset=offset, limit=limit, total=total),
+        )
+    )
+
+
+@router.post(
+    "/admin/usage/users/{user_id}/reset",
+    response_model=ApiResponseModel[QuotaResetResponse],
+    summary="Reset a user's current daily and/or weekly token usage to 0",
+)
+async def reset_user_token_usage(
+    user_id: str,
+    quota_window: QuotaResetWindow = Query(),
+    admin: User = Depends(require_settings_admin),
+    service: TokenQuotaResetService = Depends(get_token_quota_reset_service),
+) -> ApiResponse:
+    resets = await service.reset(
+        user_id=user_id,
+        windows=QUOTA_WINDOWS if quota_window == "both" else (quota_window,),
+        actor_id=admin.id,
+        request_id=get_request_context().request_id,
+    )
+    return ApiResponse(
+        data=QuotaResetResponse(
+            user_id=user_id,
+            windows=[
+                QuotaWindowResetResponse(
+                    quota_window=reset.window,
+                    window_start=reset.window_start,
+                    tokens_cleared=reset.tokens_cleared,
+                )
+                for reset in resets
+            ],
         )
     )

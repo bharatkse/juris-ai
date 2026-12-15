@@ -49,6 +49,7 @@ export function ProviderKeyRow({
   onRemove,
   removeTitle,
   removeDescription,
+  canStore,
 }: {
   scope: Scope;
   provider: KeyedProvider;
@@ -57,6 +58,8 @@ export function ProviderKeyRow({
   onRemove: () => void;
   removeTitle: string;
   removeDescription: string;
+  /** Keys can be saved on this deployment; without, only test and remove. */
+  canStore: boolean;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -145,6 +148,7 @@ export function ProviderKeyRow({
             <Button
               size="sm"
               variant="outline"
+              disabled={!canStore}
               onClick={() => setEditing(true)}
             >
               {status.stored ? "Replace key" : "Add key"}

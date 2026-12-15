@@ -32,7 +32,7 @@ function status(credential: ProviderCredential): KeyStatus {
 }
 
 /** The shared provider keys (an admin's), with the deployment's as fallback. */
-export function GlobalKeys() {
+export function GlobalKeys({ canStore }: { canStore: boolean }) {
   const credentials = useProviderCredentials();
   const remove = useDeleteProviderCredential();
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +57,7 @@ export function GlobalKeys() {
             scope="admin"
             provider={credential.provider}
             status={status(credential)}
+            canStore={canStore}
             removing={
               remove.isPending &&
               remove.variables?.provider === credential.provider

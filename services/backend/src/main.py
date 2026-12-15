@@ -190,6 +190,22 @@ def log_deprecated_settings() -> None:
         )
 
 
+def warn_if_settings_open_to_all_users() -> None:
+    """
+    Warn once at startup while SETTINGS_OPEN_TO_ALL_USERS is on (temporary,
+    until role-based settings UI exists): every signed-in user may manage
+    settings, keys and quotas. Refused in production (config/settings.py).
+    """
+
+    if settings.security.SETTINGS_OPEN_TO_ALL_USERS:
+        logger.warning(
+            "Settings are open to all users: every signed-in user may manage settings, "
+            "provider keys and usage quotas (SETTINGS_OPEN_TO_ALL_USERS=true). Set it to "
+            "false once role-based settings access exists.",
+            extra={"operation": "startup", "setting": "SETTINGS_OPEN_TO_ALL_USERS"},
+        )
+
+
 def log_feature_configuration(config: RuntimeConfig) -> None:
     """
     Log the runtime configuration in effect at startup (system_settings
@@ -231,6 +247,7 @@ async def startup() -> None:
     )
 
     log_deprecated_settings()
+    warn_if_settings_open_to_all_users()
 
     initialize_storage()
     initialize_observability()

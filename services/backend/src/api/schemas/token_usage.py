@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from core.models.response import Page
 
 QuotaWindowName = Literal["daily", "weekly"]
+# Which windows POST /admin/usage/users/{user_id}/reset zeroes.
+QuotaResetWindow = Literal["daily", "weekly", "both"]
 
 
 class QuotaMeterResponse(BaseModel):
@@ -183,3 +185,16 @@ class UserTokenTotalListResponse(Page[UserTokenTotalResponse]):
 
 class LLMCallTokenUsageListResponse(Page[LLMCallTokenUsageResponse]):
     """One query's LLM calls, in the order they were made."""
+
+
+class QuotaWindowResetResponse(BaseModel):
+    quota_window: QuotaWindowName
+    window_start: date
+    tokens_cleared: int = Field(description="Counted tokens the window held before the reset.")
+
+
+class QuotaResetResponse(BaseModel):
+    """The windows reset to 0; the per-call history is kept."""
+
+    user_id: str
+    windows: list[QuotaWindowResetResponse]

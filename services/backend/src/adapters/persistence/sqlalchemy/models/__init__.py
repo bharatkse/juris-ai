@@ -21,6 +21,7 @@ from .user import User
 from .user_llm_role_setting import UserLLMRoleSetting
 from .user_memory import UserMemory
 from .user_request_rate_counter import UserRequestRateCounter
+from .user_token_quota_reset import UserTokenQuotaReset
 from .user_token_quota_usage import UserTokenQuotaUsage
 
 __all__ = [
@@ -35,6 +36,7 @@ __all__ = [
     "Approval",
     "LLMCallTokenUsage",
     "UserTokenQuotaUsage",
+    "UserTokenQuotaReset",
     "UserRequestRateCounter",
     "AgentPolicyModel",
     "RoleModel",

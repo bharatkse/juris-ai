@@ -58,8 +58,9 @@ Auth: JWT bearer (except register, login, health, root). Roles are DB-backed on 
 | GET | `/admin/settings/quota` | Usage limits per role and user | admin | — | QuotaSettingsResponse | no | yes | Usage page (admin) |
 | PUT | `/admin/settings/quota` | Replace the usage limits | admin | UpdateQuotaSettingsRequest (with both versions) | QuotaSettingsResponse | no | yes | Usage page (admin) |
 | GET | `/admin/usage/users` | Tokens per user in a window | admin | `quota_window`, `date?`, offset/limit | Page of UserTokenTotalResponse | no | yes | Usage page (admin) |
+| POST | `/admin/usage/users/{user_id}/reset` | Zero a user's current window(s), audited | admin | `quota_window` = `daily`\|`weekly`\|`both` | QuotaResetResponse | no | yes | Usage page (admin): Reset usage |
 | GET | `/admin/usage/queries/{request_id}` | One question's LLM calls | admin | offset/limit | Page of LLMCallTokenUsageResponse | no | no | — |
-| GET | `/capabilities` | What this deployment allows the user | user | — | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides, llm_user_api_keys}` | no | yes | Navigation, feature gating |
+| GET | `/capabilities` | What this deployment allows the user | user | — | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides, llm_user_api_keys, llm_key_storage_configured}` | no | yes | Navigation, feature gating |
 | GET | `/me/settings/llm` | My models per role, why a choice isn't used | user (403 while off) | — | UserLLMSettingsResponse | no | yes | Models |
 | PUT | `/me/settings/llm/{role}` | Choose my model for a role | user | UpdateLLMRoleRequest | UserLLMSettingsResponse | no | yes | Models |
 | DELETE | `/me/settings/llm/{role}` | Back to the default | user | `?version=` | UserLLMSettingsResponse | no | yes | Models |

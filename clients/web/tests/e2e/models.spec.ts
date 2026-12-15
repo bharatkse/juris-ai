@@ -126,7 +126,7 @@ function recordBodies(page: Page): string[] {
 
 async function mockBackend(
   page: Page,
-  { admin = false, overrides = true, apiKeys = true } = {},
+  { admin = false, overrides = true, apiKeys = true, storage = true } = {},
 ) {
   await page.context().addCookies([
     {
@@ -154,6 +154,7 @@ async function mockBackend(
       can_manage_settings: admin,
       llm_user_overrides: overrides,
       llm_user_api_keys: apiKeys,
+      llm_key_storage_configured: storage,
     }),
   );
 
@@ -574,10 +575,13 @@ test("an admin sets the defaults, a shared key, what users may choose, and revok
   await expect(
     page.getByRole("heading", { name: "Models", level: 1 }),
   ).toBeVisible();
-  // A user's own sections stay hidden while their flags are off.
-  await expect(page.getByRole("heading", { name: "Your models" })).toHaveCount(
-    0,
-  );
+  // A user's own sections show, disabled with the reason, while their
+  // switches are off; nothing in them is loaded.
+  await expect(
+    page.getByRole("heading", { name: "Your models" }),
+  ).toBeVisible();
+  await expect(page.getByText("Custom models are turned off.")).toBeVisible();
+  await expect(page.getByText("Own API keys are turned off.")).toBeVisible();
 
   // Default answers model.
   const answers = page.locator('[data-role="query"]');
@@ -653,4 +657,32 @@ test("an admin sets the defaults, a shared key, what users may choose, and revok
     method: "DELETE",
     path: "/user-keys/user_bob/xai",
   });
+});
+
+test("without key storage, every key section shows why keys can't be added", async ({
+  page,
+}) => {
+  await mockBackend(page, { admin: true, storage: false });
+
+  await page.goto("/settings/models");
+  const reason =
+    "Key storage isn't configured: set LLM_CREDENTIALS_MASTER_KEY.";
+  await expect(
+    page.getByRole("region", { name: "Shared API keys" }).getByText(reason),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Your API keys" }).getByText(reason),
+  ).toBeVisible();
+  for (const row of await page.locator("[data-provider-key]").all()) {
+    await expect(
+      row.getByRole("button", { name: /^(Add|Replace) key$/ }),
+    ).toBeDisabled();
+  }
+  // Test still works: it uses the key the deployment was started with.
+  await expect(
+    page
+      .locator('[data-provider-key="groq"]')
+      .first()
+      .getByRole("button", { name: "Test" }),
+  ).toBeEnabled();
 });

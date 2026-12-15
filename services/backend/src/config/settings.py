@@ -75,6 +75,18 @@ class Settings(BaseAppSettings):
         return self
 
     @model_validator(mode="after")
+    def refuse_open_settings_in_production(self) -> Settings:
+        if (
+            self.security.SETTINGS_OPEN_TO_ALL_USERS
+            and self.app.ENVIRONMENT is EnvironmentEnum.PRODUCTION
+        ):
+            raise ValueError(
+                "SETTINGS_OPEN_TO_ALL_USERS=true is refused with ENVIRONMENT=production: "
+                "it lets every signed-in user manage settings, keys and quotas."
+            )
+        return self
+
+    @model_validator(mode="after")
     def validate_environment_consistency(self) -> Settings:
         if self.app.is_testing:
             return self

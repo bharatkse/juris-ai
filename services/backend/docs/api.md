@@ -870,7 +870,7 @@ secrets.
 
 | Method | Endpoint        | Description |
 | :----: | --------------- | ----------- |
-| `GET`  | `/capabilities` | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides, llm_user_api_keys}` |
+| `GET`  | `/capabilities` | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides, llm_user_api_keys, llm_key_storage_configured}` |
 
 `rag` is `enabled`, `initializing` (switched on, models still loading),
 `unavailable` (switched on, models failed to load) or `disabled`.
@@ -881,12 +881,21 @@ secrets.
 their own models (`llm.user_overrides_enabled`) and store their own keys
 (`llm.user_api_keys_enabled`); while one is off, its `/me/settings/llm`
 routes return `403` `LLM_USER_SETTINGS_DISABLED`.
+`can_manage_settings` is whether the caller passes the `manage_settings`
+check (below); clients gate every admin feature on it, never on a role
+name. `llm_key_storage_configured` is whether API keys can be saved on this
+deployment (the storage master key and the transport key are both set);
+while it is `false`, saving a key returns `503`
+`LLM_CREDENTIAL_STORAGE_UNCONFIGURED`.
 
 ### Admin settings
 
 Runtime settings (`system_settings`), changed without a restart. Admin
-only: the caller's role must grant `manage_settings` (`403` otherwise,
-`401` without a token). Keys, types, precedence and behaviour:
+only: the caller must pass the `manage_settings` check (`403` otherwise,
+`401` without a token): their role grants it, or, temporarily,
+`SETTINGS_OPEN_TO_ALL_USERS` is on (the default until role-based settings
+access exists), which lets every signed-in user pass. Every route marked
+`manage_settings` in this document uses the same check. Keys, types, precedence and behaviour:
 [`services/backend/docs/configuration.md`](configuration.md).
 
 |  Method  | Endpoint                               | Description |
@@ -995,6 +1004,7 @@ Counts only: no prompt or answer text is stored or returned.
 | `GET` | `/me/usage` | The caller's `daily` and `weekly` meters (`{used, limit?, resets_at}`; no `limit`: unlimited), `today_queries` (today's queries in the quota time zone, newest first, at most 50: `{request_id, conversation_id?, total_tokens, quota_tokens, own_key_tokens, by_model, created_at}`) and `today_query_count` |
 | `GET` | `/admin/usage/users?quota_window=daily\|weekly&date=YYYY-MM-DD&offset&limit` | `manage_settings`. Per-user counted tokens in the window containing `date` (default today), most used first: `{user_id, email?, role?, quota_window, window_start, tokens_used, limit?}`, paginated |
 | `GET` | `/admin/usage/queries/{request_id}?offset&limit` | `manage_settings`. One query's LLM calls in order: `{id, user_id?, conversation_id?, request_id, role, provider, model, key_source?, input_tokens?, output_tokens?, reasoning_tokens?, total_tokens?, status, latency_ms, created_at}`, paginated; `404` `TOKEN_USAGE_QUERY_NOT_FOUND` when it has none |
+| `POST` | `/admin/usage/users/{user_id}/reset?quota_window=daily\|weekly\|both` | `manage_settings`. Sets the user's current window(s) to 0 tokens and audits each (who, when, tokens cleared); per-call history is kept. `{user_id, windows: [{quota_window, window_start, tokens_cleared}]}`; `404` `USER_NOT_FOUND` |
 
 A query is one chat turn, identified by its request id (`X-Request-ID`);
 a turn resumed after an approval keeps the original turn's id, so its

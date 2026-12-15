@@ -71,10 +71,22 @@ class CapabilitiesResponse(BaseModel):
         description="The provider of the llm.query role, which writes the answers."
     )
     memory: bool
-    can_manage_settings: bool
+    can_manage_settings: bool = Field(
+        description=(
+            "The user may manage settings, keys and usage: the one field the web client "
+            "gates every admin section on. Temporarily true for every signed-in user "
+            "(SETTINGS_OPEN_TO_ALL_USERS)."
+        )
+    )
     llm_user_overrides: bool = Field(
         description="Users may choose their own model per LLM role (GET /me/settings/llm)."
     )
     llm_user_api_keys: bool = Field(
         description="Users may store their own provider API keys (/me/settings/llm/providers)."
+    )
+    llm_key_storage_configured: bool = Field(
+        description=(
+            "API keys can be saved on this deployment (the storage master key and the "
+            "transport key are configured)."
+        )
     )

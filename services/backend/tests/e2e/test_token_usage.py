@@ -20,10 +20,13 @@ import json
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import delete, select
 
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
+from adapters.persistence.sqlalchemy.models.user_token_quota_reset import UserTokenQuotaReset
+from adapters.persistence.sqlalchemy.session import session_factory
 from application.services.token_quota import TokenQuotaService
 from config.settings import get_settings
 from core.constants import ERROR_USAGE_LIMIT_REACHED
@@ -252,3 +255,86 @@ async def test_real_usage_exhausts_the_daily_quota_before_any_llm_call(
     assert (error["details"]["quota_window"], error["details"]["used"]) == ("daily", used)
     assert int(second.headers["Retry-After"]) >= 1
     assert len(provider.calls) == calls_before
+
+
+async def _reset_audit(user_id: str) -> list[UserTokenQuotaReset]:
+    async with session_factory() as session:
+        result = await session.scalars(
+            select(UserTokenQuotaReset).where(UserTokenQuotaReset.user_id == user_id)
+        )
+        return list(result.all())
+
+
+async def test_a_manual_reset_unlocks_the_user_and_keeps_the_history(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    provider: _Provider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    POST /admin/usage/users/{id}/reset?quota_window=daily zeroes only the
+    daily counter: the locked user chats again, the weekly counter and
+    every llm_call_token_usage row stay, and the reset is audited with
+    its actor.
+    """
+
+    # SETTINGS_OPEN_TO_ALL_USERS: the user may reset (their own) usage.
+    monkeypatch.setattr(get_settings().security, "SETTINGS_OPEN_TO_ALL_USERS", True)
+    user_id = registered_user["user_id"]
+    chat = {"conversation_id": conversation_id, "message": "What is an FIR?"}
+    first = await e2e_client.post("/api/v1/chat", data=chat, headers=registered_user["headers"])
+    assert first.status_code == 200, first.text
+    used = provider.counted
+    await eventually(lambda: quota_used(user_id), {"daily": used, "weekly": used})
+    calls = await eventually(lambda: call_count(user_id), len(provider.calls))
+    _limit(monkeypatch, daily=used, weekly=None)
+    locked = await e2e_client.post("/api/v1/chat", data=chat, headers=registered_user["headers"])
+    assert locked.status_code == 429, locked.text
+
+    try:
+        reset = await e2e_client.post(
+            f"/api/v1/admin/usage/users/{user_id}/reset",
+            params={"quota_window": "daily"},
+            headers=registered_user["headers"],
+        )
+
+        assert reset.status_code == 200, reset.text
+        windows = reset.json()["data"]["windows"]
+        assert [(w["quota_window"], w["tokens_cleared"]) for w in windows] == [("daily", used)]
+        assert await quota_used(user_id) == {"daily": 0, "weekly": used}
+        assert await call_count(user_id) == calls
+        (audit,) = await _reset_audit(user_id)
+        assert (audit.quota_window, audit.tokens_cleared, audit.reset_by) == (
+            "daily",
+            used,
+            user_id,
+        )
+
+        unlocked = await e2e_client.post(
+            "/api/v1/chat", data=chat, headers=registered_user["headers"]
+        )
+        assert unlocked.status_code == 200, unlocked.text
+    finally:
+        # Only this test's rows: its fresh user's resets, by id.
+        ids = [row.id for row in await _reset_audit(user_id)]
+        async with session_factory() as session:
+            await session.execute(
+                delete(UserTokenQuotaReset).where(UserTokenQuotaReset.id.in_(ids))
+            )
+            await session.commit()
+
+
+async def test_resetting_an_unknown_user_is_404(
+    e2e_client: AsyncClient, registered_user: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings().security, "SETTINGS_OPEN_TO_ALL_USERS", True)
+
+    response = await e2e_client.post(
+        "/api/v1/admin/usage/users/user_does-not-exist/reset",
+        params={"quota_window": "both"},
+        headers=registered_user["headers"],
+    )
+
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "USER_NOT_FOUND"

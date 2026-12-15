@@ -47,6 +47,13 @@ class SecuritySettings(BaseAppSettings):
     )
     JWT_SECRET_KEY: SecretStr
 
+    # TEMPORARY, until role-based settings UI exists: every signed-in user
+    # passes the manage_settings check (application/authorization/
+    # settings_access.py), so anyone can change shared settings and keys and
+    # see every user's usage. Set false once roles gate the settings UI.
+    # Refused with ENVIRONMENT=production (config/settings.py).
+    SETTINGS_OPEN_TO_ALL_USERS: bool = True
+
     # Cache
     CACHE_BACKEND: CacheBackendEnum = CacheBackendEnum.REDIS
     CACHE_TTL: int = 3600

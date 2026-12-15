@@ -691,6 +691,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/usage/users/{user_id}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset a user's current daily and/or weekly token usage to 0 */
+        post: operations["reset_user_token_usage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/settings/llm": {
         parameters: {
             query?: never;
@@ -1030,6 +1047,16 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[QuotaResetResponse] */
+        ApiResponseModel_QuotaResetResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["QuotaResetResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[QuotaSettingsResponse] */
         ApiResponseModel_QuotaSettingsResponse_: {
             /** Success */
@@ -1290,7 +1317,10 @@ export interface components {
             answer_provider: "local" | "groq" | "xai";
             /** Memory */
             memory: boolean;
-            /** Can Manage Settings */
+            /**
+             * Can Manage Settings
+             * @description The user may manage settings, keys and usage: the one field the web client gates every admin section on. Temporarily true for every signed-in user (SETTINGS_OPEN_TO_ALL_USERS).
+             */
             can_manage_settings: boolean;
             /**
              * Llm User Overrides
@@ -1302,6 +1332,11 @@ export interface components {
              * @description Users may store their own provider API keys (/me/settings/llm/providers).
              */
             llm_user_api_keys: boolean;
+            /**
+             * Llm Key Storage Configured
+             * @description API keys can be saved on this deployment (the storage master key and the transport key are configured).
+             */
+            llm_key_storage_configured: boolean;
         };
         /**
          * ChatResponse
@@ -2144,6 +2179,16 @@ export interface components {
             resets_at: string;
         };
         /**
+         * QuotaResetResponse
+         * @description The windows reset to 0; the per-call history is kept.
+         */
+        QuotaResetResponse: {
+            /** User Id */
+            user_id: string;
+            /** Windows */
+            windows: components["schemas"]["QuotaWindowResetResponse"][];
+        };
+        /**
          * QuotaSettingsResponse
          * @description quota.limits and quota.user_overrides, each with its own version.
          */
@@ -2167,6 +2212,24 @@ export interface components {
              * @description Pinned by RUNTIME_SETTINGS_LOCKED; can't be changed here.
              */
             locked: boolean;
+        };
+        /** QuotaWindowResetResponse */
+        QuotaWindowResetResponse: {
+            /**
+             * Quota Window
+             * @enum {string}
+             */
+            quota_window: "daily" | "weekly";
+            /**
+             * Window Start
+             * Format: date
+             */
+            window_start: string;
+            /**
+             * Tokens Cleared
+             * @description Counted tokens the window held before the reset.
+             */
+            tokens_cleared: number;
         };
         /** RefreshTokenRequest */
         RefreshTokenRequest: {
@@ -4108,6 +4171,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseModel_LLMCallTokenUsageListResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reset_user_token_usage: {
+        parameters: {
+            query: {
+                quota_window: "daily" | "weekly" | "both";
+            };
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_QuotaResetResponse_"];
                 };
             };
             /** @description Validation error */

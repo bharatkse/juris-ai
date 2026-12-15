@@ -28,7 +28,7 @@ import json
 import os
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -63,7 +63,10 @@ from api.dependencies.system_settings import (
     get_user_llm_settings_service,
     require_settings_admin,
 )
-from api.dependencies.token_usage import get_token_usage_report_service
+from api.dependencies.token_usage import (
+    get_token_quota_reset_service,
+    get_token_usage_report_service,
+)
 from api.dependencies.user import get_user_service
 from api.dependencies.user_memory import get_user_memory_service
 from application.services.auth import TokenPair
@@ -76,6 +79,7 @@ from application.services.system_settings import (
     LLMSettingsView,
     SettingView,
 )
+from application.services.token_quota_reset import QuotaWindowReset
 from application.services.token_usage_report import MyTokenUsage, UserTokenTotal
 from application.services.user_llm_settings import UserLLMSettingsView, UserRoleView
 from config.settings import get_settings
@@ -120,7 +124,12 @@ INTENDED_CHANGES: dict[str, str] = {
     # feature/JA-122: llm_user_overrides and llm_user_api_keys added
     # (additive), so the web client shows a user's model and key settings
     # only while an admin allows them.
-    "capabilities": "answer_provider is the query role's provider; llm_user_* flags added",
+    # feature/JA-122: llm_key_storage_configured added (additive), so the
+    # web client shows key settings disabled with a reason, not hidden.
+    "capabilities": (
+        "answer_provider is the query role's provider; llm_user_* flags and "
+        "llm_key_storage_configured added"
+    ),
     # feature/JA-121: a user's own API key. Calls made with it are recorded
     # but not counted toward the quota: each query reports the tokens they
     # used, and each call which key it used (user | global | env).
@@ -770,10 +779,20 @@ def _token_usage_service() -> MagicMock:
 
 def _token_usage() -> dict[Callable[..., Any], Any]:
     service = _token_usage_service()
+    reset = MagicMock()
+    reset.reset = AsyncMock(
+        return_value=[
+            QuotaWindowReset(window="daily", window_start=FROZEN.date(), tokens_cleared=1_200),
+            QuotaWindowReset(
+                window="weekly", window_start=date(2025, 12, 29), tokens_cleared=8_400
+            ),
+        ]
+    )
     return {
         get_current_user: lambda: _user(role="member"),
         require_settings_admin: lambda: _user(),
         get_token_usage_report_service: lambda: service,
+        get_token_quota_reset_service: lambda: reset,
     }
 
 
@@ -788,6 +807,7 @@ def _capabilities_service() -> MagicMock:
             can_manage_settings=False,
             llm_user_overrides=True,
             llm_user_api_keys=False,
+            llm_key_storage_configured=True,
         ),
     )
     return service
@@ -1219,6 +1239,13 @@ CASES: list[Case] = [
         _token_usage,
     ),
     Case(
+        "admin_usage_reset",
+        "POST",
+        f"/api/v1/admin/usage/users/{USER_ID}/reset?quota_window=both",
+        "/api/v1/admin/usage/users/{user_id}/reset",
+        _token_usage,
+    ),
+    Case(
         "admin_usage_query",
         "GET",
         f"/api/v1/admin/usage/queries/{REQUEST_ID}",
@@ -1301,7 +1328,7 @@ def _api_routes() -> dict[tuple[str, str], APIRoute]:
 def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
-    assert len(CASES) == 53
+    assert len(CASES) == 54
     assert covered == set(_api_routes())
 
 

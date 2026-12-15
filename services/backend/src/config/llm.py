@@ -238,9 +238,10 @@ class LLMSettings(BaseAppSettings):
     # rows with an owner). Off: user rows are ignored, not deleted, and
     # every turn uses the global roles and keys. Runtime settings
     # llm.user_overrides_enabled / llm.user_api_keys_enabled /
-    # llm.user_allowed_models; these are their bootstrap values.
-    LLM_USER_OVERRIDES_ENABLED: bool = False
-    LLM_USER_API_KEYS_ENABLED: bool = False
+    # llm.user_allowed_models; these are their bootstrap values (on by
+    # default; a value saved in system_settings still wins).
+    LLM_USER_OVERRIDES_ENABLED: bool = True
+    LLM_USER_API_KEYS_ENABLED: bool = True
     # {"provider": ["model", ...]}: the catalog models users may pick. None:
     # every catalog model (routing still needs structured output).
     LLM_USER_ALLOWED_MODELS: dict[str, list[str]] | None = None

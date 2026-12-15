@@ -39,6 +39,7 @@ describe("feature gating", () => {
       can_manage_settings: false,
       llm_user_overrides: false,
       llm_user_api_keys: false,
+      llm_key_storage_configured: true,
     };
     expect(ragAvailable(undefined)).toBe(true);
     expect(ragAvailable({ ...base, rag: "enabled" })).toBe(true);

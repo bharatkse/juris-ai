@@ -9,6 +9,9 @@ export type MyTokenUsage = Schemas["MyTokenUsageResponse"];
 export type QueryTokenUsage = Schemas["QueryTokenUsageResponse"];
 export type UserTokenTotal = Schemas["UserTokenTotalResponse"];
 export type UserTokenTotalList = Schemas["UserTokenTotalListResponse"];
+export type QuotaReset = Schemas["QuotaResetResponse"];
+/** Which windows a reset zeroes. */
+export type QuotaResetWindow = QuotaWindow | "both";
 export type QuotaSettings = Schemas["QuotaSettingsResponse"];
 export type UpdateQuotaSettings = Schemas["UpdateQuotaSettingsRequest"];
 export type RoleQuotaLimit = Schemas["RoleQuotaLimitBody"];

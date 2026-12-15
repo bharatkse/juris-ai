@@ -296,3 +296,6 @@ docker/dependencies/.volumes/
 
 # Local status summaries of the gitignored reports
 /docs/status/
+
+# Local SSL certs for transport encryption
+transport.pem

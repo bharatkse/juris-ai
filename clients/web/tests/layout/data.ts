@@ -251,6 +251,7 @@ export const capabilities = {
   can_manage_settings: true,
   llm_user_overrides: false,
   llm_user_api_keys: false,
+  llm_key_storage_configured: true,
 };
 
 const seededAt = "2026-09-15T09:00:00Z";

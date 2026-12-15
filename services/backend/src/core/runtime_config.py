@@ -62,8 +62,8 @@ class RuntimeConfig:
     # Per-user LLM settings (core/llm_roles.py resolve_user_role): whether
     # users may pick their own role models and bring their own keys, and
     # which models they may pick ({provider: (model, ...)}; None: all).
-    llm_user_overrides_enabled: bool = False
-    llm_user_api_keys_enabled: bool = False
+    llm_user_overrides_enabled: bool = True
+    llm_user_api_keys_enabled: bool = True
     llm_user_allowed_models: dict[str, tuple[str, ...]] | None = None
     # Token quotas (core/quota.py): per role, and per user over the role's.
     quota_limits: dict[str, QuotaLimit] = field(default_factory=lambda: dict(_DEFAULT_QUOTA_LIMITS))

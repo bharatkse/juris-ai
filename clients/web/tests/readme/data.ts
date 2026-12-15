@@ -133,6 +133,7 @@ const capabilities = {
   can_manage_settings: false,
   llm_user_overrides: false,
   llm_user_api_keys: false,
+  llm_key_storage_configured: true,
 };
 
 const memoryItems = [

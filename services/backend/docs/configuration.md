@@ -262,11 +262,12 @@ the previous values stay in effect.
 
 ## Changing settings
 
-**UI**: Settings → System (admins only). Each row shows its source
+**UI**: Settings → System (whoever may manage settings, see below). Each row shows its source
 (Database / Environment / Default), Locked and Restart-required notes, and
 a Reset to default action; turning RAG off or changing routing asks first.
 
-**API** (admin only; the caller's role must grant `manage_settings`):
+**API** (the caller must pass the `manage_settings` check: their role
+grants it, or `SETTINGS_OPEN_TO_ALL_USERS` is on):
 
 ```bash
 GET    /api/v1/admin/settings                         # every key, effective value, source, version
@@ -291,6 +292,18 @@ if missing; nobody has it by default. Grant it with:
 ```sql
 update users set role = 'admin' where email = 'you@example.com';
 ```
+
+**`SETTINGS_OPEN_TO_ALL_USERS` (temporary, default `true`).** Until the web
+app has role-based settings access, every signed-in user passes the
+`manage_settings` check, so everyone can use every settings feature: system
+settings, default models, shared and users' API keys, what users may
+choose, usage limits, every user's usage and its reset. One check decides it
+(`application/authorization/settings_access.py`, behind
+`require_settings_admin` and `/capabilities` `can_manage_settings`); no other
+permission changes. The API logs a warning at startup while it is on, and
+**refuses to start** with it on and `ENVIRONMENT=production`. Set it to
+`false` once role-based settings UI exists: then only roles granting
+`manage_settings` pass.
 
 **SQL** (when the API is unavailable): delete the row to fall back to
 env/default, then let the workers' TTL or a restart pick it up:
@@ -338,6 +351,14 @@ refused.
 - **Reports:** `GET /api/v1/me/usage` (the caller's meters and today's
   queries), `GET /api/v1/admin/usage/users` and
   `GET /api/v1/admin/usage/queries/{request_id}` (`manage_settings`).
+- **Manual reset:**
+  `POST /api/v1/admin/usage/users/{user_id}/reset?quota_window=daily|weekly|both`
+  (`manage_settings`; Settings → Usage, "Reset usage" per user). It sets
+  the user's current window(s) in `user_token_quota_usage` to 0 and adds one
+  `user_token_quota_resets` row per window (user, window, start, tokens
+  cleared, who reset it, when, request id). `llm_call_token_usage` is never
+  touched, so history and per-query views stay. The user can chat again
+  from their next turn; a locked web composer unlocks on its next refetch.
 - **Fail-open:** a counter that can't be read lets the turn go on
   without the quota; a write that fails is dropped. Neither fails a chat.
   Metrics: `juris_ai_token_quota_errors_total{operation=read|write}`,
@@ -748,13 +769,14 @@ partial parse.
 
 ## Per-user LLM settings
 
-Off by default. Three runtime settings, admin only (Settings → Models in
-the web app, or `/api/v1/admin/settings/{key}`):
+On by default. Three runtime settings, `manage_settings` only (Settings →
+Models in the web app, or `/api/v1/admin/settings/{key}`). A value already
+stored in `system_settings` keeps winning over the default:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `llm.user_overrides_enabled` | `false` | Users may choose their own model per LLM role |
-| `llm.user_api_keys_enabled` | `false` | Users may store and use their own provider API keys |
+| `llm.user_overrides_enabled` | `true` | Users may choose their own model per LLM role |
+| `llm.user_api_keys_enabled` | `true` | Users may store and use their own provider API keys |
 | `llm.user_allowed_models` | `null` | `{provider: [model, ...]}` users may choose; `null`: every catalog model |
 
 Env: `LLM_USER_OVERRIDES_ENABLED`, `LLM_USER_API_KEYS_ENABLED`,

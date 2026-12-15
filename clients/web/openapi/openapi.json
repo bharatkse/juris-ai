@@ -2143,6 +2143,67 @@
         }
       }
     },
+    "/admin/usage/users/{user_id}/reset": {
+      "post": {
+        "tags": [
+          "Token usage"
+        ],
+        "summary": "Reset a user's current daily and/or weekly token usage to 0",
+        "operationId": "reset_user_token_usage",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "quota_window",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "daily",
+                "weekly",
+                "both"
+              ],
+              "type": "string",
+              "title": "Quota Window"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_QuotaResetResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/me/settings/llm": {
       "get": {
         "tags": [
@@ -3537,6 +3598,55 @@
         ],
         "title": "ApiResponseModel[ProviderTestResponse]"
       },
+      "ApiResponseModel_QuotaResetResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuotaResetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[QuotaResetResponse]"
+      },
       "ApiResponseModel_QuotaSettingsResponse_": {
         "properties": {
           "success": {
@@ -4406,7 +4516,8 @@
           },
           "can_manage_settings": {
             "type": "boolean",
-            "title": "Can Manage Settings"
+            "title": "Can Manage Settings",
+            "description": "The user may manage settings, keys and usage: the one field the web client gates every admin section on. Temporarily true for every signed-in user (SETTINGS_OPEN_TO_ALL_USERS)."
           },
           "llm_user_overrides": {
             "type": "boolean",
@@ -4417,6 +4528,11 @@
             "type": "boolean",
             "title": "Llm User Api Keys",
             "description": "Users may store their own provider API keys (/me/settings/llm/providers)."
+          },
+          "llm_key_storage_configured": {
+            "type": "boolean",
+            "title": "Llm Key Storage Configured",
+            "description": "API keys can be saved on this deployment (the storage master key and the transport key are configured)."
           }
         },
         "type": "object",
@@ -4427,7 +4543,8 @@
           "memory",
           "can_manage_settings",
           "llm_user_overrides",
-          "llm_user_api_keys"
+          "llm_user_api_keys",
+          "llm_key_storage_configured"
         ],
         "title": "CapabilitiesResponse"
       },
@@ -6207,6 +6324,28 @@
         "title": "QuotaMeterResponse",
         "description": "One quota window: counted tokens used, the limit (null: unlimited), when it resets."
       },
+      "QuotaResetResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/QuotaWindowResetResponse"
+            },
+            "type": "array",
+            "title": "Windows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "windows"
+        ],
+        "title": "QuotaResetResponse",
+        "description": "The windows reset to 0; the per-call history is kept."
+      },
       "QuotaSettingsResponse": {
         "properties": {
           "limits": {
@@ -6249,6 +6388,35 @@
         ],
         "title": "QuotaSettingsResponse",
         "description": "quota.limits and quota.user_overrides, each with its own version."
+      },
+      "QuotaWindowResetResponse": {
+        "properties": {
+          "quota_window": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly"
+            ],
+            "title": "Quota Window"
+          },
+          "window_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Window Start"
+          },
+          "tokens_cleared": {
+            "type": "integer",
+            "title": "Tokens Cleared",
+            "description": "Counted tokens the window held before the reset."
+          }
+        },
+        "type": "object",
+        "required": [
+          "quota_window",
+          "window_start",
+          "tokens_cleared"
+        ],
+        "title": "QuotaWindowResetResponse"
       },
       "RefreshTokenRequest": {
         "properties": {
