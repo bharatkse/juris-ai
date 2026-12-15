@@ -7,7 +7,8 @@
 # Needs GH_TOKEN and GH_REPO (owner/name); run from the repo root.
 #
 #   1. A sync PR for this version is already open or merged -> done.
-#   2. develop already has this version and this CHANGELOG.md -> done.
+#   2. develop already has this version (in every version file) and this
+#      CHANGELOG.md -> done.
 #   3. Point release/sync-vX.Y.Z at CURRENT develop (creating it, or
 #      resetting a branch a failed attempt left behind -- it's bot-owned
 #      and has no PR, and a stale base would conflict with later develop
@@ -38,6 +39,13 @@ fi
 develop_sha=$(gh api "repos/${repo}/git/ref/heads/develop" --jq .object.sha)
 gh api "repos/${repo}/contents/services/backend/pyproject.toml?ref=${develop_sha}" --jq .content |
   base64 -d > "${work}/develop-pyproject.toml"
+# The web client's version files (bump_version.py sets them with the
+# pyproject version). package-lock.json is ~400 KB, under the contents
+# API's 1 MB limit for inline content.
+for web_file in package.json package-lock.json; do
+  gh api "repos/${repo}/contents/clients/web/${web_file}?ref=${develop_sha}" --jq .content |
+    base64 -d > "${work}/develop-${web_file}"
+done
 # develop may not have a CHANGELOG.md yet: a 404 compares as an empty file.
 # Any other API failure (auth, rate limit, 5xx) fails the step instead of
 # passing for "no changelog". Only gh's stderr, "gh: Not Found (HTTP 404)",
@@ -54,9 +62,18 @@ else
   exit 1
 fi
 
-develop_version=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' \
-  "${work}/develop-pyproject.toml")
-if [[ "$develop_version" == "$version" ]] && cmp -s "${work}/develop-changelog.md" "$changelog"; then
+# Every version location on develop (bump_version.py's set), one per line.
+develop_versions=$(python3 - "$work" << 'PY'
+import json, sys, tomllib
+work = sys.argv[1]
+print(tomllib.load(open(f"{work}/develop-pyproject.toml", "rb"))["project"]["version"])
+print(json.load(open(f"{work}/develop-package.json"))["version"])
+lock = json.load(open(f"{work}/develop-package-lock.json"))
+print(lock["version"])
+print(lock["packages"][""]["version"])
+PY
+)
+if ! grep -qvx -- "$version" <<< "$develop_versions" && cmp -s "${work}/develop-changelog.md" "$changelog"; then
   echo "develop already has v${version} and this CHANGELOG.md; no sync PR needed."
   exit 0
 fi
@@ -71,7 +88,9 @@ fi
 
 python3 "${script_dir}/sync_release_payload.py" \
   --repo "$repo" --branch "$branch" --head "$develop_sha" --version "$version" \
-  --pyproject "${work}/develop-pyproject.toml" --changelog "$changelog" > "${work}/payload.json"
+  --pyproject "${work}/develop-pyproject.toml" \
+  --package-json "${work}/develop-package.json" --package-lock "${work}/develop-package-lock.json" \
+  --changelog "$changelog" > "${work}/payload.json"
 gh api graphql --input "${work}/payload.json" --jq .data.createCommitOnBranch.commit.url
 
 gh pr create --base develop --head "$branch" --title "$title" --body-file - << EOF
@@ -79,7 +98,7 @@ gh pr create --base develop --head "$branch" --title "$title" --body-file - << E
 github-actions (release workflow)
 
 ## Summary of Proposed Changes
-Syncs release v${version} back to develop: \`services/backend/pyproject.toml\` version and the regenerated \`CHANGELOG.md\`. Release: ${GITHUB_SERVER_URL:-https://github.com}/${repo}/releases/tag/v${version}
+Syncs release v${version} back to develop: the version in \`services/backend/pyproject.toml\`, \`clients/web/package.json\` and \`package-lock.json\`, and the regenerated \`CHANGELOG.md\`. Release: ${GITHUB_SERVER_URL:-https://github.com}/${repo}/releases/tag/v${version}
 
 ## Type of Change
 - [x] Release housekeeping (no code changes)

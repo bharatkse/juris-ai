@@ -357,6 +357,11 @@ exclude_lines = [
 # -------------------------------------------------
 [tool.semantic_release]
 version_toml = ["pyproject.toml:project.version"]
+# The web client's top-level version. package-lock.json's two root version
+# fields can't be named here (the pattern would also match every dependency);
+# .github/scripts/bump_version.py sets all of them, and the release sync PR
+# uses it. packages/rag keeps its own version: poetry.lock records it.
+version_variables = ["../../clients/web/package.json:version"]
 tag_format = "v{version}"
 commit_parser = "conventional"
 # Stay on 0.x until a deliberate 1.0: breaking changes bump the minor.

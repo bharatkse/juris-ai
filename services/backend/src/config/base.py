@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-from pydantic import field_validator, model_validator
+from typing import Any
+
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from core.constants import DEFAULT_APP_NAME, DEFAULT_APP_VERSION
+from config.version import app_version
+from core.constants import DEFAULT_APP_NAME
 from core.enums import EnvironmentEnum
 
 
@@ -23,7 +26,8 @@ class AppSettings(BaseAppSettings):
     """Core server and application metadata."""
 
     APP_NAME: str = DEFAULT_APP_NAME
-    APP_VERSION: str = DEFAULT_APP_VERSION
+    # Env override, else the package version (config/version.py).
+    APP_VERSION: str = Field(default_factory=app_version)
     ENVIRONMENT: EnvironmentEnum = EnvironmentEnum.DEVELOPMENT
     DEBUG: bool = False
 
@@ -46,7 +50,8 @@ class AppSettings(BaseAppSettings):
     # OpenTelemetry
     OTEL_TRACING: bool = False
     OTEL_EXPORTER_OTLP_ENDPOINT: str = "http://localhost:4318/v1/traces"
-    OTEL_APP_VERSION: str = "0.1.0"
+    # Defaults to APP_VERSION; set it only to report something else.
+    OTEL_APP_VERSION: str = ""
     OTEL_EXPORTER_OTLP_PROTOCOL: str | None = None
 
     @property
@@ -57,6 +62,13 @@ class AppSettings(BaseAppSettings):
     def is_development(self) -> bool:
         return self.ENVIRONMENT is EnvironmentEnum.DEVELOPMENT
 
+    @model_validator(mode="before")
+    @classmethod
+    def default_otel_version_to_app_version(cls, data: Any) -> Any:
+        if isinstance(data, dict) and not data.get("OTEL_APP_VERSION"):
+            data = {**data, "OTEL_APP_VERSION": data.get("APP_VERSION") or app_version()}
+        return data
+
     @model_validator(mode="after")
     def reject_wildcard_origin_with_credentials(self) -> AppSettings:
         if self.CORS_ALLOW_CREDENTIALS and "*" in self.CORS_ORIGINS:
@@ -65,6 +77,12 @@ class AppSettings(BaseAppSettings):
                 "combined with CORS_ALLOW_CREDENTIALS=true."
             )
         return self
+
+    @field_validator("APP_VERSION")
+    @classmethod
+    def empty_version_means_unset(cls, value: str) -> str:
+        # The image always sets APP_VERSION, empty for a local build.
+        return value or app_version()
 
     @field_validator("PORT")
     @classmethod
