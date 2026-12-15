@@ -10,7 +10,7 @@
 # Default patterns: debugmode-%@example.com and rtsettings-%@example.com
 # (the real-stack checks' users). Deletes, in foreign-key order: approvals,
 # agent actions, messages, conversations (library rows cascade),
-# their settings-audit rows, then the users (usage records and memories
+# their settings-audit rows, then the users (token usage, quota and rate counters, and memories
 # cascade). compliance_log rows are append-only by design and are kept.
 # Runs as the schema owner inside the juris_ai_postgres container.
 
@@ -68,7 +68,9 @@ union all select 'approvals', count(*) from approvals
      or requested_by in (select id from doomed_users) or approved_by in (select id from doomed_users)
 union all select 'system_settings_audit', count(*) from system_settings_audit
   where changed_by in (select id from doomed_users)
-union all select 'usage_records (cascade)', count(*) from usage_records where user_id in (select id from doomed_users)
+union all select 'llm_call_token_usage (cascade)', count(*) from llm_call_token_usage where user_id in (select id from doomed_users)
+union all select 'user_token_quota_usage (cascade)', count(*) from user_token_quota_usage where user_id in (select id from doomed_users)
+union all select 'user_request_rate_counters (cascade)', count(*) from user_request_rate_counters where user_id in (select id from doomed_users)
 union all select 'user_memories (cascade)', count(*) from user_memories where user_id in (select id from doomed_users);
 
 delete from approvals

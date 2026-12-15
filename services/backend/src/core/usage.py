@@ -35,6 +35,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from core.exceptions.rate_limit import RequestTokenQuotaExceededError
+from core.quota import QUOTA_PROVIDERS
 
 TokenEstimator = Callable[[str], int]
 
@@ -63,6 +64,9 @@ class UsageMeter:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    # The part of total_tokens that counts toward the user's daily and
+    # weekly quota: calls to a remote provider (core.quota).
+    quota_tokens: int = 0
     calls: int = 0
     providers: set[str] = field(default_factory=set)
     models: set[str] = field(default_factory=set)
@@ -88,6 +92,8 @@ class UsageMeter:
         self.prompt_tokens += prompt_tokens
         self.completion_tokens += completion_tokens
         self.total_tokens += total_tokens
+        if provider in QUOTA_PROVIDERS:
+            self.quota_tokens += total_tokens
         self.calls += 1
         self.providers.add(provider)
         self.models.add(model)
@@ -116,6 +122,7 @@ class UsageMeter:
         self.prompt_tokens += other.prompt_tokens
         self.completion_tokens += other.completion_tokens
         self.total_tokens += other.total_tokens
+        self.quota_tokens += other.quota_tokens
         self.calls += other.calls
         self.providers |= other.providers
         self.models |= other.models

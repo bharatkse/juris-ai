@@ -17,14 +17,12 @@ from api.dependencies.agent_action import get_agent_action_repository
 from api.dependencies.authorization import get_authorization_service
 from api.dependencies.chat import get_message_service
 from api.dependencies.compliance_log import get_compliance_log_service
-from api.dependencies.rate_limit import get_usage_service
 from api.dependencies.user_memory import get_memory_extraction_scheduler
 from application.authorization.service import AuthorizationService
 from application.services.action_workflow import ActionWorkflowService
 from application.services.compliance_log import ComplianceLogService
 from application.services.hitl_resume import HitlResumeService
 from application.services.message import MessageService
-from application.services.usage import UsageService
 from application.services.user_memory_extraction import MemoryExtractionScheduler
 
 
@@ -63,9 +61,6 @@ def get_hitl_resume_service(
     authorization_service: AuthorizationService = Depends(
         get_authorization_service,
     ),
-    usage_service: UsageService = Depends(
-        get_usage_service,
-    ),
     memory_extraction_scheduler: MemoryExtractionScheduler = Depends(
         get_memory_extraction_scheduler,
     ),
@@ -84,7 +79,6 @@ def get_hitl_resume_service(
         orchestrator=orchestrator,
         action_workflow_service=action_workflow_service,
         authorization_service=authorization_service,
-        usage_service=usage_service,
         memory_extraction_scheduler=memory_extraction_scheduler,
         compliance_log_service=compliance_log_service,
     )

@@ -26,7 +26,6 @@ from tests.unit.application.services.test_hitl_resume import (  # noqa: F401 -- 
     repository,
     session,
     state,
-    usage_service,
 )
 
 EXECUTION_ID = "e" * 32
@@ -71,7 +70,7 @@ def compliance() -> MagicMock:
 def messages() -> MagicMock:
     messages = MagicMock()
     messages.get_by_id = AsyncMock(
-        return_value=SimpleNamespace(id="evt-1", conversation_id="conv-1")
+        return_value=SimpleNamespace(id="evt-1", conversation_id="conv-1", request_id="turn-1")
     )
     messages.create = AsyncMock(return_value=SimpleNamespace(id="msg_resumed"))
     return messages
@@ -83,7 +82,6 @@ def lifecycle_service(
     repository,  # noqa: F811
     orchestrator,  # noqa: F811
     authorization,  # noqa: F811
-    usage_service,  # noqa: F811
     messages: MagicMock,
     compliance: MagicMock,
     loaded_action,  # noqa: F811
@@ -97,7 +95,6 @@ def lifecycle_service(
         orchestrator=orchestrator,
         action_workflow_service=MagicMock(),
         authorization_service=authorization,
-        usage_service=usage_service,
         memory_extraction_scheduler=MagicMock(),
         compliance_log_service=compliance,
     )
@@ -137,7 +134,6 @@ async def test_resumed_answer_stores_citations_and_sources(
 async def test_resumed_answer_writes_response_returned_in_the_resume_commit(
     lifecycle_service: HitlResumeService,
     compliance: MagicMock,
-    usage_service,  # noqa: F811
     session,  # noqa: F811
 ) -> None:
     with runtime_config_scope(RuntimeConfig(chat_turn_lifecycle=True)):
@@ -149,9 +145,9 @@ async def test_resumed_answer_writes_response_returned_in_the_resume_commit(
     assert returned["conversation_id"] == "conv-1"
     assert returned["citation_count"] == 1
     assert returned["action_required"] is False
-    # Keyed by the resumed turn's own request id, like its usage.
-    usage_request_id = usage_service.record.await_args.kwargs["request_id"]
-    assert str(returned["request_id"]) == usage_request_id
+    # Keyed by the resumed answer message's own request id.
+    message_request_id = lifecycle_service._message_service.create.await_args.kwargs["request_id"]
+    assert returned["request_id"] == message_request_id
     session.commit.assert_awaited()
 
 

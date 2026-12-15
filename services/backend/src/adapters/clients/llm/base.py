@@ -27,8 +27,14 @@ from core.dto.clients.llm import (
     LLMTokenUsageDTO,
 )
 from core.exceptions.client import ClientInvalidResponseError, ClientTimeoutError
-from core.llm_usage import LLMUsageEvent, LLMUsageStatus, emit_llm_usage
 from core.request_context import current_request_context
+from core.token_usage import (
+    LLM_CALL_ROLES,
+    LLMCallStatus,
+    LLMCallTokenUsageDTO,
+    emit_call_token_usage,
+    token_usage_recording,
+)
 from core.usage import check_request_token_quota, record_llm_usage
 
 log = get_logger(__name__)
@@ -44,36 +50,42 @@ T = TypeVar(
 )
 
 
-def _usage_event(
+def _record_call(
     *,
     request: LLMRequestDTO,
     provider: str,
     model: str,
     usage: LLMTokenUsageDTO | None,
-    status: LLMUsageStatus,
+    status: LLMCallStatus,
     started: float,
-) -> LLMUsageEvent:
+) -> None:
     """
-    One call's usage event. User, conversation and turn come from the
-    request context of the task making the call; counts only, no text.
+    Report one call's token usage (llm_call_token_usage). User,
+    conversation and turn come from the request context of the task
+    making the call; counts only, no text. Nothing is built without a
+    recorder.
     """
 
+    if not token_usage_recording():
+        return
     context = current_request_context()
     role = request.metadata.get(LLM_ROLE_METADATA_KEY)
-    return LLMUsageEvent(
-        user_id=context.user_id if context is not None else None,
-        conversation_id=context.conversation_id if context is not None else None,
-        request_id=context.request_id if context is not None else None,
-        role=role if isinstance(role, str) else None,
-        provider=provider,
-        model=model,
-        status=status,
-        latency_ms=round((time.perf_counter() - started) * 1000),
-        created_at=datetime.now(UTC),
-        input_tokens=usage.prompt_tokens if usage is not None else None,
-        output_tokens=usage.completion_tokens if usage is not None else None,
-        reasoning_tokens=usage.reasoning_tokens if usage is not None else None,
-        total_tokens=usage.total_tokens if usage is not None else None,
+    emit_call_token_usage(
+        LLMCallTokenUsageDTO(
+            user_id=context.user_id if context is not None else None,
+            conversation_id=context.conversation_id if context is not None else None,
+            request_id=(context.turn_id or context.request_id) if context is not None else None,
+            role=role if role in LLM_CALL_ROLES else "internal",
+            provider=provider,
+            model=model,
+            status=status,
+            latency_ms=round((time.perf_counter() - started) * 1000),
+            created_at=datetime.now(UTC),
+            input_tokens=usage.prompt_tokens if usage is not None else None,
+            output_tokens=usage.completion_tokens if usage is not None else None,
+            reasoning_tokens=usage.reasoning_tokens if usage is not None else None,
+            total_tokens=usage.total_tokens if usage is not None else None,
+        )
     )
 
 
@@ -226,22 +238,20 @@ class LLMClient(ABC):
                 duration=time.perf_counter() - start,
                 usage=response.usage if response is not None else None,
             )
-            # One row per call, ok or failed (llm_usage_events). Retries
-            # inside the client are one call: only the attempt that
-            # answered returns usage.
-            emit_llm_usage(
-                _usage_event(
-                    request=request,
-                    provider=response.provider if response is not None else self.provider,
-                    model=(
-                        response.model
-                        if response is not None
-                        else request.inference.model or self.model
-                    ),
-                    usage=response.usage if response is not None else None,
-                    status="ok" if response is not None else "error",
-                    started=start,
-                )
+            # One row per call, ok or failed (llm_call_token_usage).
+            # Retries inside the client are one call: only the attempt
+            # that answered returns usage.
+            _record_call(
+                request=request,
+                provider=response.provider if response is not None else self.provider,
+                model=(
+                    response.model
+                    if response is not None
+                    else request.inference.model or self.model
+                ),
+                usage=response.usage if response is not None else None,
+                status="ok" if response is not None else "error",
+                started=start,
             )
 
             # The request's total, for the user's token quota
@@ -387,7 +397,7 @@ class LLMClient(ABC):
     ) -> AsyncIterator[LLMStreamChunkDTO]:
         """
         Stream a completion: the provider's _stream(), recorded as one
-        usage event when it ends (the usage from the final chunk; status
+        call's usage when it ends (the usage from the final chunk; status
         ok only when the stream ran to its end). Clients that delegate to
         another client's stream() (failover, the role-bound client)
         override this instead, so nothing is recorded twice.
@@ -395,7 +405,7 @@ class LLMClient(ABC):
 
         started = time.perf_counter()
         usage: LLMTokenUsageDTO | None = None
-        status: LLMUsageStatus = "error"
+        status: LLMCallStatus = "error"
         try:
             async for chunk in self._stream(request=request):
                 if chunk.usage is not None:
@@ -403,15 +413,13 @@ class LLMClient(ABC):
                 yield chunk
             status = "ok"
         finally:
-            emit_llm_usage(
-                _usage_event(
-                    request=request,
-                    provider=self.provider,
-                    model=request.inference.model or self.model,
-                    usage=usage,
-                    status=status,
-                    started=started,
-                )
+            _record_call(
+                request=request,
+                provider=self.provider,
+                model=request.inference.model or self.model,
+                usage=usage,
+                status=status,
+                started=started,
             )
 
     def _stream(

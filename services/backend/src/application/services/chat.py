@@ -30,10 +30,11 @@ from core.exceptions.base import AppError
 from core.exceptions.input_screening import InputRejectedError
 from core.exceptions.rate_limit import RequestTokenQuotaExceededError
 from core.models.conversation import ConversationMessageSchema
+from core.quota import QuotaStatus, QuotaWindowStatus
 from core.request_context import current_request_context
 from core.runtime_config import current_runtime_config
 from core.types import ConversationId, MessageId, UserId
-from core.usage import UsageMeter, request_token_quota, usage_scope, usage_tally
+from core.usage import request_token_quota, usage_scope, usage_tally
 from core.utils.prompt_safety import render_reference_block
 
 if TYPE_CHECKING:
@@ -51,7 +52,7 @@ if TYPE_CHECKING:
         ConversationSummarizationService,
     )
     from application.services.message import MessageService
-    from application.services.usage import UsageService
+    from application.services.token_quota import TokenQuotaService
     from application.services.user_memory import UserMemoryService
     from application.services.user_memory_extraction import MemoryExtractionScheduler
     from core.dto.tool import ToolFileDTO
@@ -67,9 +68,6 @@ CONVERSATION_SUMMARY_DESCRIPTION = (
     "context only; it is not evidence."
 )
 
-# Usage writes still running after the request that started them was
-# cancelled (ChatService._record_usage()); held so they aren't collected.
-_usage_writes: set[asyncio.Future[None]] = set()
 
 # Same, for marking a turn failed/cancelled (ChatService._end_turn()).
 _status_writes: set[asyncio.Future[None]] = set()
@@ -107,6 +105,7 @@ def _complete_metadata(
     conversation_id: ConversationId,
     user_message_id: MessageId,
     assistant_message_id: MessageId,
+    usage_warning: QuotaWindowStatus | None,
 ) -> dict[str, Any]:
     """
     The `complete` event's metadata on /chat/stream: what /chat returns
@@ -129,6 +128,7 @@ def _complete_metadata(
         # Deprecated aliases of the two above.
         "user_event_id": str(user_message_id),
         "assistant_event_id": str(assistant_message_id),
+        "usage_warning": usage_warning.to_payload() if usage_warning is not None else None,
     }
 
 
@@ -136,7 +136,7 @@ def _bind_conversation(conversation_id: str) -> None:
     """
     Name the turn's conversation in the request context, once it is
     owner-checked, so the LLM calls it makes are attributed to it
-    (llm_usage_events).
+    (llm_call_token_usage).
     """
 
     context = current_request_context()
@@ -173,7 +173,7 @@ class ChatService(BaseService):
         message_service: MessageService,
         orchestrator: AIOrchestrator,
         action_workflow_service: ActionWorkflowService,
-        usage_service: UsageService,
+        token_quota: TokenQuotaService,
         conversation_summarization_service: ConversationSummarizationService,
         compliance_log_service: ComplianceLogService,
         user_memory_service: UserMemoryService | None = None,
@@ -188,7 +188,7 @@ class ChatService(BaseService):
         self._message_service = message_service
         self._orchestrator = orchestrator
         self._action_workflow_service = action_workflow_service
-        self._usage_service = usage_service
+        self._token_quota = token_quota
         self._conversation_summarization_service = conversation_summarization_service
         self._compliance_log_service = compliance_log_service
         # Optional so ChatService still works with user memory not wired
@@ -204,6 +204,7 @@ class ChatService(BaseService):
         message: str,
         request_id: UUID,
         files: tuple[ToolFileDTO, ...] = (),
+        quota: QuotaStatus | None = None,
     ) -> ChatResultDTO:
         """
         Process a chat request.
@@ -234,6 +235,7 @@ class ChatService(BaseService):
                 message=message,
                 request_id=request_id,
                 files=files,
+                quota=quota,
             )
 
         with usage_tally() as tally:
@@ -249,7 +251,7 @@ class ChatService(BaseService):
                 # conversation summarization _build_chat_request() may run
                 # (an LLM call, review G1) as well as the orchestration.
                 with (
-                    request_token_quota(self._usage_service.request_token_quota()),
+                    request_token_quota(self._token_quota.request_token_quota()),
                     self._orchestrator.request_deadline(),
                 ):
                     orchestration_request = await self._build_chat_request(
@@ -300,6 +302,9 @@ class ChatService(BaseService):
                     assistant_message=assistant_message,
                     response=result,
                     approval=result.approval,
+                    usage_warning=self._token_quota.turn_warning(
+                        start=quota, turn_tokens=tally.quota_tokens, user_id=str(user_id)
+                    ),
                 )
 
             except Exception:
@@ -317,13 +322,6 @@ class ChatService(BaseService):
 
                 raise
 
-            finally:
-                await self._record_usage(
-                    user_id=user_id,
-                    request_id=request_id,
-                    tally=tally,
-                )
-
     async def stream_chat(
         self,
         *,
@@ -332,6 +330,7 @@ class ChatService(BaseService):
         message: str,
         request_id: UUID,
         files: tuple[ToolFileDTO, ...] = (),
+        quota: QuotaStatus | None = None,
     ) -> AsyncIterator[ChatStreamChunkDTO]:
         """
         Stream a chat response.
@@ -373,6 +372,7 @@ class ChatService(BaseService):
                     message=message,
                     request_id=request_id,
                     files=files,
+                    quota=quota,
                 )
             ) as turn_chunks:
                 async for turn_chunk in turn_chunks:
@@ -395,9 +395,10 @@ class ChatService(BaseService):
                 # aclosing: on any exit (an error, or the client going away
                 # while this generator is suspended at a yield) the
                 # orchestrator's stream is closed here, so its usage scope
-                # has reached the tally before the finally below reads it.
+                # has reached the tally before the turn's usage_warning
+                # reads it.
                 with (
-                    request_token_quota(self._usage_service.request_token_quota()),
+                    request_token_quota(self._token_quota.request_token_quota()),
                     self._orchestrator.request_deadline(),
                 ):
                     orchestration_request = await self._build_chat_request(
@@ -453,6 +454,11 @@ class ChatService(BaseService):
                             conversation_id=conversation.id,
                             user_message_id=user_message.id,
                             assistant_message_id=assistant_message.id,
+                            usage_warning=self._token_quota.turn_warning(
+                                start=quota,
+                                turn_tokens=tally.quota_tokens,
+                                user_id=str(user_id),
+                            ),
                         ),
                     },
                 )
@@ -501,13 +507,6 @@ class ChatService(BaseService):
 
                 raise
 
-            finally:
-                await self._record_usage(
-                    user_id=user_id,
-                    request_id=request_id,
-                    tally=tally,
-                )
-
     async def _persist_user_message(
         self,
         *,
@@ -546,40 +545,6 @@ class ChatService(BaseService):
 
         return user_message
 
-    async def _record_usage(
-        self,
-        *,
-        user_id: UserId,
-        request_id: UUID,
-        tally: UsageMeter,
-    ) -> None:
-        """
-        Record the tokens the request's LLM calls used, however it ended
-        (review R19): answered, failed, refused by the request token
-        quota, or cancelled by a client disconnecting from the stream.
-        Called once, from a finally; UsageService.record() is idempotent
-        per request_id anyway, so a request is never counted twice.
-
-        Shielded: a disconnect cancels the request task and keeps
-        cancelling it, which would otherwise cut the write short. The
-        write runs in a task of its own, on its own session (the request's
-        may be closed once this re-raises), and finishes even if this
-        await is cancelled again.
-        """
-
-        write = asyncio.ensure_future(
-            self._usage_service.record(
-                user_id=str(user_id),
-                request_id=str(request_id),
-                input_tokens=tally.prompt_tokens,
-                output_tokens=tally.completion_tokens,
-            )
-        )
-        _usage_writes.add(write)
-        write.add_done_callback(_usage_writes.discard)
-
-        await asyncio.shield(write)
-
     async def _persist_assistant_response(
         self,
         *,
@@ -596,8 +561,8 @@ class ChatService(BaseService):
         stream_chat() for the same reason as _persist_user_message()
         above: this is exactly the logic that drifted out of sync
         between the two before this fix (stream_chat() previously
-        skipped the compliance call entirely). Usage is recorded by the
-        caller's finally (_record_usage()), for failed requests too.
+        skipped the compliance call entirely). Token usage is recorded per
+        LLM call (llm_call_token_usage), for failed requests too.
         """
 
         metadata = self._assistant_metadata(response)
@@ -671,6 +636,7 @@ class ChatService(BaseService):
         message: str,
         request_id: UUID,
         files: tuple[ToolFileDTO, ...],
+        quota: QuotaStatus | None,
     ) -> ChatResultDTO:
         """chat() with chat.turn_lifecycle on."""
 
@@ -689,7 +655,7 @@ class ChatService(BaseService):
                 assistant_id = assistant_message.id
 
                 with (
-                    request_token_quota(self._usage_service.request_token_quota()),
+                    request_token_quota(self._token_quota.request_token_quota()),
                     self._orchestrator.request_deadline(),
                 ):
                     orchestration_request = await self._build_chat_request(
@@ -739,6 +705,9 @@ class ChatService(BaseService):
                     assistant_message=assistant_message,
                     response=result,
                     approval=result.approval,
+                    usage_warning=self._token_quota.turn_warning(
+                        start=quota, turn_tokens=tally.quota_tokens, user_id=str(user_id)
+                    ),
                 )
 
             except (asyncio.CancelledError, GeneratorExit):
@@ -782,13 +751,6 @@ class ChatService(BaseService):
 
                 raise
 
-            finally:
-                await self._record_usage(
-                    user_id=user_id,
-                    request_id=request_id,
-                    tally=tally,
-                )
-
     async def _stream_chat_turn(
         self,
         *,
@@ -797,6 +759,7 @@ class ChatService(BaseService):
         message: str,
         request_id: UUID,
         files: tuple[ToolFileDTO, ...],
+        quota: QuotaStatus | None,
     ) -> AsyncGenerator[ChatStreamChunkDTO, None]:
         """
         stream_chat() with chat.turn_lifecycle on. The answer is saved on
@@ -825,7 +788,7 @@ class ChatService(BaseService):
                 final_chunk: ChatStreamChunkDTO | None = None
 
                 with (
-                    request_token_quota(self._usage_service.request_token_quota()),
+                    request_token_quota(self._token_quota.request_token_quota()),
                     self._orchestrator.request_deadline(),
                 ):
                     orchestration_request = await self._build_chat_request(
@@ -889,6 +852,11 @@ class ChatService(BaseService):
                             conversation_id=conversation_id,
                             user_message_id=user_message.id,
                             assistant_message_id=assistant_id,
+                            usage_warning=self._token_quota.turn_warning(
+                                start=quota,
+                                turn_tokens=tally.quota_tokens,
+                                user_id=str(user_id),
+                            ),
                         ),
                     },
                 )
@@ -950,13 +918,6 @@ class ChatService(BaseService):
                 )
 
                 raise
-
-            finally:
-                await self._record_usage(
-                    user_id=user_id,
-                    request_id=request_id,
-                    tally=tally,
-                )
 
     async def _open_turn(
         self,
@@ -1204,7 +1165,7 @@ class ChatService(BaseService):
             return
 
         # Its own usage scope: the classifier's tokens count toward the
-        # request's quota and are recorded with the turn (usage_tally).
+        # request's quota and its usage_warning (usage_tally).
         with usage_scope():
             verdict = await self._input_screener.screen(message)
 

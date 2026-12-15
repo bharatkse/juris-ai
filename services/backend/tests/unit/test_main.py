@@ -204,12 +204,15 @@ async def test_lifespan(
 
     with (
         patch.object(main, "LocalModelWarmer") as warmer_cls,
+        patch.object(main, "TokenUsageRecorder") as recorder_cls,
+        patch.object(main, "install_token_usage_sink") as install_sink,
         patch.object(main, "warm_up_token_counter", AsyncMock()) as token_warm_up,
         patch.object(main, "RuntimeSettingsService", return_value=runtime_settings) as settings_cls,
         patch.object(main, "log_feature_configuration") as log_features,
         patch.object(main, "build_credential_store", return_value=credential_store),
     ):
         warmer_cls.return_value.stop = AsyncMock()
+        recorder_cls.return_value.stop = AsyncMock()
         async with main.lifespan(app):
             # The scheduler is already on app.state DURING the yielded
             # lifetime, not only after -- built once here, not per request.
@@ -223,6 +226,15 @@ async def test_lifespan(
     warmer.start.assert_called_once_with(runtime_settings.current.return_value)
     runtime_settings.on_change.assert_any_call(warmer.on_settings_change)
     warmer.stop.assert_awaited_once()
+    # Each call's token usage goes to the recorder from startup to
+    # shutdown, which writes what is still queued.
+    recorder = recorder_cls.return_value
+    recorder_cls.assert_called_once_with(
+        session_factory=main.session_factory, timezone=main.settings.rate_limit.quota_timezone
+    )
+    recorder.start.assert_called_once_with()
+    recorder.stop.assert_awaited_once()
+    assert [c.args for c in install_sink.call_args_list] == [(recorder.record,), (None,)]
     # So are the RAG models' weights (built, not loaded, by create_clients).
     clients.rag_runtime.warm_up.assert_called_once_with()
     # And the token counter's encoding (tiktoken), off the event loop.

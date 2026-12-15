@@ -188,7 +188,7 @@ class RoleBoundLLMClient(LLMClient):
     its model, its temperature when set, its max_tokens as a cap (the
     smaller of the caller's and the role's), its reasoning_effort when the
     model takes it (otherwise none is sent), and the role name in metadata
-    for the span and the usage event. ``provider`` and ``model`` report the current
+    for the span and the token usage record. ``provider`` and ``model`` report the current
     role, so token budgets (limits_for(model)) and the planner's circuit
     breaker follow a change.
     """

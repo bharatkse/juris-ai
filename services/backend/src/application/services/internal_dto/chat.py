@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from adapters.persistence.sqlalchemy.models.conversation import Conversation
 from adapters.persistence.sqlalchemy.models.message import Message
 from agentic.orchestration.schemas.response import ApprovalResponse, OrchestratorResponse
+from core.quota import QuotaWindowStatus
 
 
 @dataclass(
@@ -29,3 +30,7 @@ class ChatResultDTO:
     assistant_message: Message | None = None
 
     approval: ApprovalResponse | None = None
+
+    # Set when the turn left the user at 80% or more of a token quota
+    # window (TokenQuotaService.turn_warning()).
+    usage_warning: QuotaWindowStatus | None = None

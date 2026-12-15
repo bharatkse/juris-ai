@@ -22,13 +22,14 @@ from agentic.orchestration.schemas.response import (
     Citation,
     OrchestratorResponse,
     ResponseMetadata,
+    ResponseTokenUsage,
     Source,
-    Usage,
 )
 from api.schemas.chat import ChatStreamResponse
 from api.utilities.streaming import encode_sse_event
 from application.services.chat import _complete_metadata
 from core.enums import ApprovalStatusEnum
+from core.quota import QuotaWindowStatus
 from main import app
 
 CONV_ID = "conv_" + "2" * 32
@@ -43,7 +44,10 @@ def _stream_validator() -> Draft202012Validator:
     return Draft202012Validator({**schema, "components": spec["components"]})
 
 
-def _complete_event(response: OrchestratorResponse) -> dict[str, Any]:
+def _complete_event(
+    response: OrchestratorResponse,
+    usage_warning: QuotaWindowStatus | None,
+) -> dict[str, Any]:
     frame = encode_sse_event(
         ChatStreamResponse(
             content="",
@@ -53,6 +57,7 @@ def _complete_event(response: OrchestratorResponse) -> dict[str, Any]:
                 conversation_id=CONV_ID,
                 user_message_id=USER_MSG_ID,
                 assistant_message_id=ASSISTANT_MSG_ID,
+                usage_warning=usage_warning,
             ),
         ),
         event_name="complete",
@@ -62,34 +67,50 @@ def _complete_event(response: OrchestratorResponse) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    "response",
+    ("response", "usage_warning"),
     [
-        OrchestratorResponse(content="Answer.", conversation_id=CONV_ID),
-        OrchestratorResponse(
-            content="Article 21 protects life and personal liberty.",
-            conversation_id=CONV_ID,
-            citations=[
-                Citation(
-                    title="Constitution of India",
-                    source="constitution.pdf",
-                    reference="Article 21",
-                    page=12,
+        (OrchestratorResponse(content="Answer.", conversation_id=CONV_ID), None),
+        (
+            OrchestratorResponse(
+                content="Article 21 protects life and personal liberty.",
+                conversation_id=CONV_ID,
+                citations=[
+                    Citation(
+                        title="Constitution of India",
+                        source="constitution.pdf",
+                        reference="Article 21",
+                        page=12,
+                    ),
+                ],
+                sources=[Source(title="Constitution of India", type="pdf")],
+                usage=ResponseTokenUsage(
+                    provider="groq", model="m", prompt_tokens=10, total_tokens=10
                 ),
-            ],
-            sources=[Source(title="Constitution of India", type="pdf")],
-            usage=Usage(provider="groq", model="m", prompt_tokens=10, total_tokens=10),
-            metadata=ResponseMetadata(agents=["legal"], workflow="legal_research"),
-            approval=ApprovalResponse(
-                approval_id="appr_" + "6" * 32,
-                status=ApprovalStatusEnum.WAITING,
-                expires_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+                metadata=ResponseMetadata(agents=["legal"], workflow="legal_research"),
+                approval=ApprovalResponse(
+                    approval_id="appr_" + "6" * 32,
+                    status=ApprovalStatusEnum.WAITING,
+                    expires_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+                ),
+            ),
+            QuotaWindowStatus(
+                window="weekly",
+                used=8_500_000,
+                limit=10_000_000,
+                resets_at=datetime(2026, 1, 4, 18, 30, tzinfo=UTC),
             ),
         ),
     ],
     ids=["defaults", "full"],
 )
-def test_complete_event_matches_the_published_schema(response: OrchestratorResponse) -> None:
-    _stream_validator().validate(_complete_event(response))
+def test_complete_event_matches_the_published_schema(
+    response: OrchestratorResponse,
+    usage_warning: QuotaWindowStatus | None,
+) -> None:
+    event = _complete_event(response, usage_warning)
+
+    _stream_validator().validate(event)
+    assert (event["metadata"]["usage_warning"] is None) is (usage_warning is None)
 
 
 @pytest.mark.parametrize(

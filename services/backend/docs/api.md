@@ -333,7 +333,8 @@ the setting off, only finished turns are saved and every `status` is
 ```
 
 Messages don't carry token usage or `resume_status`: usage is recorded
-per user per day, and `resume_status` belongs to the approval.
+per LLM call (see [Token usage](#token-usage)), and `resume_status`
+belongs to the approval.
 
 ---
 
@@ -366,6 +367,7 @@ Requires a bearer token. Both endpoints take `multipart/form-data`.
 | `assistant_message` | The saved answer, in the same shape |
 | `user_event`        | **Deprecated:** use `user_message`. The pre-rename shape: `id`, `conversation_id`, `parent_event_id`, `role`, `content`, `event_metadata`, `created_at` (no `status`) |
 | `assistant_event`   | **Deprecated:** use `assistant_message`. Same pre-rename shape |
+| `usage_warning`     | Present when the user has used 80% or more of a quota window, this turn included: `{quota_window: "daily"\|"weekly", used, limit, resets_at}` (the window most used against its limit) |
 
 The deprecated fields are marked `deprecated` in OpenAPI and will be
 removed in a later release.
@@ -399,28 +401,32 @@ removed in a later release.
   either refusal is a final `error` event with no answer text (see
   below). Settings: [`configuration.md`](configuration.md), "Input screening".
 - **Requests and tokens:** `429` `RATE_LIMIT_EXCEEDED` past
-  `RATE_LIMIT_REQUESTS_PER_MINUTE`, and `429` `TOKEN_QUOTA_EXCEEDED` once
-  the day's tokens reach `TOKEN_QUOTA_DAILY` (default 2,000,000; resets
-  at midnight UTC). The quota variables were renamed from
-  `RATE_LIMIT_DAILY_TOKEN_QUOTA` and `RATE_LIMIT_REQUEST_TOKEN_QUOTA`,
-  which are still read with a startup warning. Every LLM call a turn makes counts: planner, agents,
-  answer checks and guardrail judge, including a turn resumed after an
-  approval. The quota is checked before a turn, so the turn that crosses
-  it still completes.
+  `RATE_LIMIT_REQUESTS_PER_MINUTE`, and `429` `USAGE_LIMIT_REACHED`, before
+  any LLM call, once the user's daily or weekly token limit is used up
+  (defaults 2,000,000 a day and 10,000,000 a week; the day resets at 00:00
+  and the week at Monday 00:00 in `USAGE_QUOTA_TIMEZONE`, default
+  Asia/Kolkata). Its `details` are `{quota_window, limit, used,
+  resets_at}` and `Retry-After` is the seconds until `resets_at`; with
+  both windows spent, the window that resets later. Only remote LLM calls
+  (Groq, xAI) count: planner, agents, answer checks and guardrail judge,
+  including a turn resumed after an approval; local model calls don't. The
+  limit is checked before a turn, so the turn that crosses it still
+  completes, and its response carries `usage_warning`. Limits per role and
+  per user: [`configuration.md`](configuration.md), "Token quotas".
 - **Tokens per request:** one request may use at most
   `TOKEN_QUOTA_PER_REQUEST` tokens (default 100,000). Each LLM call
   is checked before it is made, against the tokens the request has used
   so far plus the call's estimated prompt; a call that would cross the
   limit isn't made and the request fails with `413`
   `REQUEST_TOKEN_QUOTA_EXCEEDED` (on `/chat/stream`, a final `error`
-  event; see below). Nothing from the request is saved, but the tokens
-  its earlier calls used count toward the daily quota. The last call's
+  event; see below). Nothing from the request is saved, but the calls it
+  made are recorded and count toward the quota. The last call's
   output can take the total slightly past the limit. Not applied to a
   turn resumed after an approval.
-- **Tokens of a failed request** count too: a request that fails, is
-  refused, or is abandoned (a client disconnecting from `/chat/stream`)
-  still adds the tokens its LLM calls used to the daily quota, once per
-  request.
+- **Tokens of a failed request** count too: each LLM call is recorded
+  when it is made, so a request that fails, is refused, or is abandoned (a
+  client disconnecting from `/chat/stream`) has already recorded the calls
+  it made.
 - **Planning time:** planning runs on the local model first. If it
   doesn't finish within `PLANNER_TIMEOUT_S` (default 8 s; an env value
   overrides it) or fails, the
@@ -505,7 +511,7 @@ in OpenAPI (`ChatStreamMessageEvent`, `ChatStreamCorrectionEvent`,
 `ChatStreamCompleteEvent`).
 
 Errors found before the stream starts (authentication, rate limits, the
-daily quota, upload limits) are normal error responses. Any error raised
+token quota, upload limits) are normal error responses. Any error raised
 after it has started, such as `INPUT_REJECTED`,
 `REQUEST_TOKEN_QUOTA_EXCEEDED` or an unexpected server error, ends the stream with a single `error` event
 instead of `complete`; its `data` is built exactly like an error
@@ -548,8 +554,9 @@ any correction), else the whole text (a refusal or fallback). `metadata`:
 `status: "complete"`, `citations`, `sources`, `usage`, `response_metadata`
 (its `answer_basis`: `library`, `general_knowledge` or `tool_evidence`),
 `approval`, `conversation_id`, `user_message_id`, `assistant_message_id`,
-and the deprecated `user_event_id`, `assistant_event_id` (the same IDs, kept
-for older clients). What is saved is always the reviewed answer. With
+the deprecated `user_event_id`, `assistant_event_id` (the same IDs, kept
+for older clients), and `usage_warning` (as in `/chat`'s response, or
+`null`). What is saved is always the reviewed answer. With
 `chat.turn_lifecycle` on, the answer is saved before its first slice is
 sent; a client that disconnects before then leaves a `cancelled` answer,
 and a turn that ends with an `error` event leaves a `failed` one (see
@@ -565,7 +572,7 @@ event: message
 data: {"content":"\u201cNo person shall be deprived of his life or ","is_final":false,"metadata":{"status":"streaming","mode":"delta"}}
 
 event: complete
-data: {"content":"","is_final":true,"metadata":{"status":"complete","citations":[],"sources":[],"usage":{...},"response_metadata":{...},"approval":null,"conversation_id":"conv_...","user_message_id":"msg_...","assistant_message_id":"msg_...","user_event_id":"msg_...","assistant_event_id":"msg_..."}}
+data: {"content":"","is_final":true,"metadata":{"status":"complete","citations":[],"sources":[],"usage":{...},"response_metadata":{...},"approval":null,"conversation_id":"conv_...","user_message_id":"msg_...","assistant_message_id":"msg_...","user_event_id":"msg_...","assistant_event_id":"msg_...","usage_warning":null}}
 ```
 
 With `chat.provisional_stream` on, the gate replacing the draft:
@@ -875,6 +882,8 @@ only: the caller's role must grant `manage_settings` (`403` otherwise,
 | `PATCH`  | `/admin/settings/{key}`                | Body `{"value": ..., "version": <last read, 0 if unset>}` |
 | `DELETE` | `/admin/settings/{key}?version=<n>`    | Reset to the env/default value |
 |  `POST`  | `/admin/settings/test-local-llm`       | Body `{"base_url"?, "model"?}`: is Ollama reachable and the model pulled; returns `latency_ms`; saves nothing |
+|  `GET`   | `/admin/settings/quota`                | Token limits as rows: `limits` (`{role, daily_tokens?, weekly_tokens?}`), `limits_version`, `user_overrides` (`{user_id, quota_window, limit?}`), `user_overrides_version`, `locked` |
+|  `PUT`   | `/admin/settings/quota`                | Body `{limits, limits_version, user_overrides, user_overrides_version}`: replaces both lists, all or nothing |
 
 Errors: `404` `SETTINGS_KEY_NOT_FOUND` (unknown key), `422`
 `SETTINGS_INVALID_VALUE` (bad value or cross-key rule; nothing changes,
@@ -888,6 +897,34 @@ is audited (`system_settings_audit`) with the request id.
 "model", "temperature"?, "max_tokens"?}`, and the model must be in
 `LLM_MODEL_CATALOG` for that provider (422 otherwise;
 `services/backend/docs/configuration.md` "LLM roles").
+
+**Token quota** (`/admin/settings/quota`): the `quota.limits` and
+`quota.user_overrides` keys as rows. Responses leave out null fields, so a
+limit that is absent is unlimited. A user's override row exists only for a
+window that is overridden: no row means the role's limit applies, a row
+with no `limit` means unlimited for that user. In a `PUT`, every limit is
+given explicitly (`null` for unlimited), `limits` must list `member`, a
+role or a user's window may appear once, and every `user_id` must exist
+(422 `SETTINGS_INVALID_VALUE`). Either stale version is `409` and nothing
+changes. Both keys are audited.
+
+### Token usage
+
+Counts only: no prompt or answer text is stored or returned.
+
+| Method | Endpoint | Description |
+| :----: | -------- | ----------- |
+| `GET` | `/me/usage` | The caller's `daily` and `weekly` meters (`{used, limit?, resets_at}`; no `limit`: unlimited), `today_queries` (today's queries in the quota time zone, newest first, at most 50: `{request_id, conversation_id?, total_tokens, quota_tokens, by_model, created_at}`) and `today_query_count` |
+| `GET` | `/admin/usage/users?quota_window=daily\|weekly&date=YYYY-MM-DD&offset&limit` | `manage_settings`. Per-user counted tokens in the window containing `date` (default today), most used first: `{user_id, email?, role?, quota_window, window_start, tokens_used, limit?}`, paginated |
+| `GET` | `/admin/usage/queries/{request_id}?offset&limit` | `manage_settings`. One query's LLM calls in order: `{id, user_id?, conversation_id?, request_id, role, provider, model, input_tokens?, output_tokens?, reasoning_tokens?, total_tokens?, status, latency_ms, created_at}`, paginated; `404` `TOKEN_USAGE_QUERY_NOT_FOUND` when it has none |
+
+A query is one chat turn, identified by its request id (`X-Request-ID`);
+a turn resumed after an approval keeps the original turn's id, so its
+calls add to that query. `total_tokens` counts every call;
+`quota_tokens` only the ones that count toward the quota (remote
+providers). `role` is `routing` (planner), `query` (agents) or
+`internal` (judges, guardrails, summarization). A failed call has
+`status` `error` and no token counts.
 
 ---
 
@@ -1026,7 +1063,7 @@ validation, uses the standard envelope (`ErrorResponse` in OpenAPI):
 | `410`  | Resource no longer available (e.g. an expired approval) |
 | `413`  | An uploaded file is over the size limit (`UPLOAD_TOO_LARGE`), or the request would use more tokens than one request may (`REQUEST_TOKEN_QUOTA_EXCEEDED`) |
 | `422`  | Request validation failed, too many files uploaded (`TOO_MANY_UPLOADS`), a file of an unsupported type (`UPLOAD_UNSUPPORTED_TYPE`), or a message refused by input screening (`INPUT_REJECTED`) |
-| `429`  | Request rate limit or daily token quota exceeded |
+| `429`  | Request rate limit (`RATE_LIMIT_EXCEEDED`) or daily/weekly token limit (`USAGE_LIMIT_REACHED`) reached; see `Retry-After` |
 | `500`  | Internal server error (generic message; quote `error.request_id`) |
 | `502`  | LLM provider error             |
 | `503`  | Planning unavailable: every planner provider failed (`PLANNING_UNAVAILABLE`), or, with `routing.provider=local`, the local planning model did (`PLANNING_LOCAL_MODEL_UNAVAILABLE`); retry after the `Retry-After` header. `RAG_UNAVAILABLE`: RAG is on but its models failed to load. `INPUT_SCREENING_UNAVAILABLE`: the input check failed and `INPUT_GUARD_FAIL_MODE=closed` (`Retry-After: 30`) |

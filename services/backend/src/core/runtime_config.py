@@ -19,9 +19,18 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from core.constants import ADMIN_USER_ROLE, DEFAULT_USER_ROLE, READER_USER_ROLE
 from core.llm_roles import LLMRoleConfig
+from core.quota import QuotaLimit
+
+_DEFAULT_QUOTA = QuotaLimit(daily_tokens=2_000_000, weekly_tokens=10_000_000)
+_DEFAULT_QUOTA_LIMITS = {
+    DEFAULT_USER_ROLE: _DEFAULT_QUOTA,
+    READER_USER_ROLE: _DEFAULT_QUOTA,
+    ADMIN_USER_ROLE: QuotaLimit(),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +59,9 @@ class RuntimeConfig:
         provider="local", model="qwen3:8b", reasoning_effort="low"
     )
     llm_query: LLMRoleConfig = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
+    # Token quotas (core/quota.py): per role, and per user over the role's.
+    quota_limits: dict[str, QuotaLimit] = field(default_factory=lambda: dict(_DEFAULT_QUOTA_LIMITS))
+    quota_user_overrides: dict[str, dict[str, int | None]] = field(default_factory=dict)
 
     @property
     def local_routing(self) -> bool:

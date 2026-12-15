@@ -1,7 +1,7 @@
 """
 E2E: conversation summarization is part of the user's request (review
 G1). Before the fix its LLM call ran before the request's usage scope,
-token quota and deadline: its tokens never reached usage_records, the
+token quota and deadline: its tokens were never recorded, the
 per-request quota didn't see them, and a hung call held the request.
 
 A conversation with more than UNSUMMARIZED_MESSAGE_LIMIT unsummarized
@@ -19,7 +19,6 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -31,7 +30,6 @@ from adapters.clients.llm.local import LocalLLMClient
 from adapters.persistence.sqlalchemy.repositories.message import (
     MessageRepository,
 )
-from adapters.persistence.sqlalchemy.repositories.usage_record import UsageRecordRepository
 from adapters.persistence.sqlalchemy.session import session_factory
 from application.services.conversation_summarization import UNSUMMARIZED_MESSAGE_LIMIT
 from application.services.message import MessageService
@@ -39,6 +37,7 @@ from config.settings import get_settings
 from core.constants import ERROR_REQUEST_TOKEN_QUOTA_EXCEEDED
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMTokenUsageDTO
 from core.enums import MessageRoleEnum
+from tests.e2e.token_usage_helpers import call_rows, eventually
 
 # Captured at import, before the hermetic_llm fixture replaces it.
 REAL_GENERATE = LLMClient.generate
@@ -158,13 +157,13 @@ async def _seed_long_history(conversation_id: str) -> None:
         await session.commit()
 
 
-async def _tokens_today(user_id: str) -> int:
-    day = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    async with session_factory() as session:
-        return await UsageRecordRepository(session=session).get_daily_token_usage(
-            user_id=user_id,
-            window_start=day,
-        )
+async def _tokens_recorded(user_id: str, expected: int) -> int:
+    """The user's recorded call tokens, once they reach ``expected``."""
+
+    async def total() -> int:
+        return sum(row.total_tokens or 0 for row in await call_rows(user_id))
+
+    return await eventually(total, expected)
 
 
 async def _chat(e2e_client: AsyncClient, user: dict, conversation_id: str):
@@ -187,7 +186,8 @@ async def test_a_long_conversation_records_the_summarization_tokens(
 
     assert response.status_code == 200, response.text
     assert provider.calls[:2] == ["summarization", "planner"]
-    assert await _tokens_today(registered_user["user_id"]) == provider.expected()
+    expected = provider.expected()
+    assert await _tokens_recorded(registered_user["user_id"], expected) == expected
 
 
 async def test_summarization_tokens_count_toward_the_per_request_quota(
@@ -212,9 +212,8 @@ async def test_summarization_tokens_count_toward_the_per_request_quota(
     assert response.status_code == 413, response.text
     assert response.json()["error"]["code"] == ERROR_REQUEST_TOKEN_QUOTA_EXCEEDED
     assert provider.calls == ["summarization", "planner"]
-    assert await _tokens_today(registered_user["user_id"]) == (
-        SUMMARY_USAGE.total_tokens + PLANNER_USAGE.total_tokens
-    )
+    expected = (SUMMARY_USAGE.total_tokens or 0) + (PLANNER_USAGE.total_tokens or 0)
+    assert await _tokens_recorded(registered_user["user_id"], expected) == expected
 
 
 async def test_a_hung_summarization_is_cut_off_and_the_turn_still_answers(
@@ -234,7 +233,8 @@ async def test_a_hung_summarization_is_cut_off_and_the_turn_still_answers(
     assert response.status_code == 200, response.text
     assert time.monotonic() - started < 30
     assert provider.calls[:2] == ["summarization", "planner"]
-    # The cut-off call reported no usage; the rest of the turn did.
-    assert await _tokens_today(registered_user["user_id"]) == (
-        PLANNER_USAGE.total_tokens + provider.calls.count("agent") * AGENT_USAGE.total_tokens
+    # The cut-off call is recorded with no usage; the rest of the turn's calls with theirs.
+    expected = (PLANNER_USAGE.total_tokens or 0) + provider.calls.count("agent") * (
+        AGENT_USAGE.total_tokens or 0
     )
+    assert await _tokens_recorded(registered_user["user_id"], expected) == expected

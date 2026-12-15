@@ -13,8 +13,8 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from agentic.orchestration.schemas.response import (
     Citation,
     ResponseMetadata,
+    ResponseTokenUsage,
     Source,
-    Usage,
 )
 from api.schemas.message import MessageResponse
 from core.enums import ApprovalStatusEnum, MessageRoleEnum
@@ -112,13 +112,25 @@ class AIResponse(BaseModel):
         default_factory=list,
     )
 
-    usage: Usage = Field(
-        default_factory=Usage,
+    usage: ResponseTokenUsage = Field(
+        default_factory=ResponseTokenUsage,
     )
 
     metadata: ResponseMetadata = Field(
         default_factory=ResponseMetadata,
     )
+
+
+class UsageWarning(BaseModel):
+    """
+    The turn left the user at 80% or more of a token quota window: the
+    window most used relative to its limit, counting this turn's tokens.
+    """
+
+    quota_window: Literal["daily", "weekly"]
+    used: int
+    limit: int
+    resets_at: datetime
 
 
 class ChatResponse(BaseModel):
@@ -147,6 +159,8 @@ class ChatResponse(BaseModel):
         description="Deprecated: use `assistant_message`.",
         json_schema_extra={"deprecated": True},
     )
+
+    usage_warning: UsageWarning | None = None
 
 
 class ChatStreamResponse(BaseModel):
@@ -247,7 +261,7 @@ class ChatStreamCompleteMetadata(BaseModel):
     status: Literal["complete"] = "complete"
     citations: list[Citation] = Field(default_factory=list)
     sources: list[Source] = Field(default_factory=list)
-    usage: Usage
+    usage: ResponseTokenUsage
     response_metadata: ResponseMetadata
     approval: ChatStreamApproval | None = None
     conversation_id: ConversationId
@@ -261,6 +275,7 @@ class ChatStreamCompleteMetadata(BaseModel):
         description="Deprecated: use `assistant_message_id`.",
         json_schema_extra={"deprecated": True},
     )
+    usage_warning: UsageWarning | None = None
 
 
 class ChatStreamCompleteEvent(BaseModel):

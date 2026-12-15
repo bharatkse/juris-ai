@@ -40,8 +40,8 @@ from core.exceptions.approval import (
     ApprovalResumeNeedsConfirmationError,
     ApprovalResumeNotAllowedError,
 )
+from core.request_context import current_request_context
 from core.runtime_config import current_runtime_config
-from core.usage import usage_tally
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,7 +52,6 @@ if TYPE_CHECKING:
     from application.services.action_workflow import ActionWorkflowService
     from application.services.compliance_log import ComplianceLogService
     from application.services.message import MessageService
-    from application.services.usage import UsageService
     from application.services.user_memory_extraction import MemoryExtractionScheduler
     from core.dto.approval import ApprovalResponseDTO
 
@@ -86,6 +85,15 @@ def _stale_before() -> datetime:
 
     seconds = get_settings().agent_policy.HITL_RESUME_STALE_SECONDS
     return datetime.now(UTC) - timedelta(seconds=seconds)
+
+
+def _bind_turn(*, turn_id: str, conversation_id: str) -> None:
+    """Attribute this request's LLM calls to the resumed turn and its conversation."""
+
+    context = current_request_context()
+    if context is not None:
+        context.turn_id = turn_id
+        context.conversation_id = conversation_id
 
 
 class HitlResumeService(BaseService):
@@ -122,7 +130,6 @@ class HitlResumeService(BaseService):
         orchestrator: AIOrchestrator,
         action_workflow_service: ActionWorkflowService,
         authorization_service: AuthorizationService,
-        usage_service: UsageService,
         memory_extraction_scheduler: MemoryExtractionScheduler | None = None,
         compliance_log_service: ComplianceLogService | None = None,
     ) -> None:
@@ -132,7 +139,6 @@ class HitlResumeService(BaseService):
         # still builds without it (api.dependencies.hitl_resume provides it).
         self._compliance_log_service = compliance_log_service
         self._authorization_service = authorization_service
-        self._usage_service = usage_service
         self._agent_action_repository = agent_action_repository
         self._message_service = message_service
         self._orchestrator = orchestrator
@@ -276,8 +282,9 @@ class HitlResumeService(BaseService):
             agent_action.status = AgentActionStatusEnum.EXECUTING
             await self.flush()
 
-            # The resumed turn is its own request: its answer event and
-            # its usage are keyed by this id (see the event below).
+            # The resumed turn's answer message is keyed by a fresh id (see
+            # the message below); its LLM calls stay on the original turn
+            # (bound below), so the query's token usage sums both runs.
             resume_request_id = uuid4()
             user_id = agent_action.user_id
 
@@ -294,30 +301,24 @@ class HitlResumeService(BaseService):
                 else {}
             )
 
-            with usage_tally() as tally:
-                try:
-                    response = await self._orchestrator.resume(
-                        thread_id=agent_action.thread_id,
-                        user_id=user_id,
-                        conversation_id=originating_message.conversation_id,
-                        plan=plan,
-                        approved=approved,
-                        tool_result=tool_result,
-                        action_workflow_service=self._action_workflow_service,
-                        **run_ids,
-                    )
-                finally:
-                    # The resumed turn's LLM calls count toward the user's
-                    # daily token quota, like any chat turn's, whether or
-                    # not the resume then succeeds (review R19). Once per
-                    # request id; record() uses its own session and never
-                    # raises.
-                    await self._usage_service.record(
-                        user_id=user_id,
-                        request_id=str(resume_request_id),
-                        input_tokens=tally.prompt_tokens,
-                        output_tokens=tally.completion_tokens,
-                    )
+            # Its LLM calls are recorded (llm_call_token_usage) and count
+            # toward the user's quota as they are made, under the original
+            # turn and conversation. The quota is not checked again: the
+            # turn started before the approval and is allowed to finish.
+            _bind_turn(
+                turn_id=str(originating_message.request_id),
+                conversation_id=str(originating_message.conversation_id),
+            )
+            response = await self._orchestrator.resume(
+                thread_id=agent_action.thread_id,
+                user_id=user_id,
+                conversation_id=originating_message.conversation_id,
+                plan=plan,
+                approved=approved,
+                tool_result=tool_result,
+                action_workflow_service=self._action_workflow_service,
+                **run_ids,
+            )
 
             metadata: dict[str, Any] = {"resumed_agent_action_id": agent_action.id}
 

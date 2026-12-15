@@ -24,6 +24,7 @@ from api.schemas.chat import (
     ChatStreamEvent,
     ChatStreamResponse,
     ConversationEventResponse,
+    UsageWarning,
 )
 from api.schemas.message import MessageResponse
 from api.utilities.api_response import ApiResponse
@@ -31,6 +32,7 @@ from api.utilities.streaming import encode_sse_event
 from application.services.chat import ChatService
 from core.exceptions.base import AppError
 from core.models.response import ApiResponseModel
+from core.quota import QuotaStatus
 
 logger = get_logger(__name__)
 
@@ -50,7 +52,7 @@ async def chat(
     http_request: Request,
     chat_request: ChatRequest = Depends(ChatRequest.as_form),
     current_user=Depends(get_current_user),
-    _rate_limit: None = Depends(enforce_usage_limits),
+    quota: QuotaStatus | None = Depends(enforce_usage_limits),
     _: None = Depends(bind_library_acl),
     service: ChatService = Depends(get_chat_service),
 ) -> ApiResponse:
@@ -77,6 +79,7 @@ async def chat(
         message=chat_request.message,
         request_id=http_request.state.context.request_id,
         files=files,
+        quota=quota,
     )
 
     response = AIResponse(
@@ -105,6 +108,11 @@ async def chat(
             assistant_event=ConversationEventResponse.model_validate(
                 result.assistant_message,
                 from_attributes=True,
+            ),
+            usage_warning=(
+                UsageWarning.model_validate(result.usage_warning.to_payload())
+                if result.usage_warning is not None
+                else None
             ),
         ),
     )
@@ -142,14 +150,14 @@ async def stream_chat(
     http_request: Request,
     chat_request: ChatRequest = Depends(ChatRequest.as_form),
     current_user=Depends(get_current_user),
-    _rate_limit: None = Depends(enforce_usage_limits),
+    quota: QuotaStatus | None = Depends(enforce_usage_limits),
     _: None = Depends(bind_library_acl),
     service: ChatService = Depends(get_chat_service),
 ) -> StreamingResponse:
     """
     Stream a chat response.
 
-    Rate limits, the daily quota and the upload limits are checked
+    Rate limits, the daily and weekly token quotas and the upload limits are checked
     before the stream starts, so they fail with a normal error
     response. Any error raised once the stream has started ends it with
     one `error` event, built like an error response's `error` object
@@ -185,6 +193,7 @@ async def stream_chat(
                 message=chat_request.message,
                 request_id=http_request.state.context.request_id,
                 files=files,
+                quota=quota,
             ):
                 yield encode_sse_event(
                     ChatStreamResponse(

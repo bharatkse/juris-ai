@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import UUID
 
 import pytest
 from sqlalchemy.exc import MissingGreenlet
@@ -25,10 +26,13 @@ from core.exceptions.approval import (
     ApprovalResumeNeedsConfirmationError,
     ApprovalResumeNotAllowedError,
 )
+from core.request_context import bind_request_context, current_request_context
 from core.usage import record_llm_usage, usage_scope
 
 APPROVAL_ID = "appr_" + "a" * 32
 ACTION_ID = "actn_" + "b" * 32
+# The request id of the chat turn that paused for the approval.
+ORIGINAL_TURN = UUID("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0")
 DRAFT = {"to": "client@example.org", "subject": "Notice", "body": "Please sign."}
 SENT = ToolResult(
     tool_name="email_send",
@@ -156,13 +160,6 @@ def _spending(*, result=None, error: Exception | None = None):
 
 
 @pytest.fixture
-def usage_service() -> MagicMock:
-    usage_service = MagicMock()
-    usage_service.record = AsyncMock()
-    return usage_service
-
-
-@pytest.fixture
 def authorization() -> MagicMock:
     authorization = MagicMock()
     authorization.authorize_action = AsyncMock(
@@ -177,10 +174,11 @@ def service(
     repository: MagicMock,
     orchestrator: MagicMock,
     authorization: MagicMock,
-    usage_service: MagicMock,
 ) -> HitlResumeService:
     events = MagicMock()
-    events.get_by_id = AsyncMock(return_value=SimpleNamespace(id="evt-1", conversation_id="conv-1"))
+    events.get_by_id = AsyncMock(
+        return_value=SimpleNamespace(id="evt-1", conversation_id="conv-1", request_id=ORIGINAL_TURN)
+    )
     events.create = AsyncMock()
     return HitlResumeService(
         session=session,
@@ -189,7 +187,6 @@ def service(
         orchestrator=orchestrator,
         action_workflow_service=MagicMock(),
         authorization_service=authorization,
-        usage_service=usage_service,
         memory_extraction_scheduler=MagicMock(),
     )
 
@@ -229,46 +226,35 @@ async def test_successful_resume_commits_and_reports_completed(
 
 
 @pytest.mark.asyncio
-async def test_resumed_turn_usage_counts_toward_the_users_quota(
-    service: HitlResumeService, session: MagicMock, usage_service: MagicMock
+async def test_the_resumed_turn_s_calls_stay_on_the_original_turn(
+    service: HitlResumeService, orchestrator: MagicMock
 ) -> None:
     """
-    The resumed turn's LLM calls are recorded for the requesting user,
-    like a chat turn's (ChatService). Before, they were never recorded.
+    The resumed run's LLM calls are recorded (llm_call_token_usage) under
+    the original turn's request id and conversation, so the query's usage
+    sums both runs; the approval request's own id stays its own.
     """
 
-    order: list[str] = []
-    session.commit.side_effect = lambda: order.append("commit")
-    usage_service.record.side_effect = lambda **_: order.append("record")
+    seen: list[tuple[str | None, str | None, str]] = []
+    spend = _spending(
+        result=SimpleNamespace(content="done", approval=None, usage=SimpleNamespace())
+    )
 
-    await _resume(service)
+    async def resume(**kwargs):
+        context = current_request_context()
+        assert context is not None
+        seen.append((context.turn_id, context.conversation_id, context.request_id))
+        return await spend(**kwargs)
 
-    usage_service.record.assert_awaited_once()
-    kwargs = usage_service.record.await_args.kwargs
-    assert kwargs["user_id"] == "user-1"
-    assert (kwargs["input_tokens"], kwargs["output_tokens"]) == (1200, 300)
-    # Keyed by the resumed turn's own request id, the one its answer
-    # event gets (record() is idempotent per request id).
-    event_request_id = service._message_service.create.await_args.kwargs["request_id"]
-    assert kwargs["request_id"] == str(event_request_id)
-    # Recorded as soon as the resumed graph returns: record() writes on a
-    # session of its own, so the turn's own commit is unaffected.
-    assert order == ["commit", "commit", "record", "commit"]
+    orchestrator.resume.side_effect = resume
 
+    with bind_request_context(request_id="approval-request"):
+        await _resume(service)
 
-@pytest.mark.asyncio
-async def test_a_failed_resume_still_records_its_usage(
-    service: HitlResumeService, orchestrator: MagicMock, usage_service: MagicMock
-) -> None:
-    """R19: tokens spent before the resume failed count too."""
-
-    orchestrator.resume.side_effect = _spending(error=RuntimeError("resume failed"))
-
-    assert await _resume(service) is HitlResumeStatusEnum.FAILED
-
-    usage_service.record.assert_awaited_once()
-    kwargs = usage_service.record.await_args.kwargs
-    assert (kwargs["input_tokens"], kwargs["output_tokens"]) == (1200, 300)
+    assert seen == [(str(ORIGINAL_TURN), "conv-1", "approval-request")]
+    # The resumed answer message still gets an id of its own.
+    message_request_id = service._message_service.create.await_args.kwargs["request_id"]
+    assert str(message_request_id) not in (str(ORIGINAL_TURN), "approval-request")
 
 
 @pytest.mark.asyncio

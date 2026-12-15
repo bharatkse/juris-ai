@@ -1,7 +1,8 @@
 """
-Every LLM call records one usage event (core/llm_usage.py): generate and
-stream, ok or failed, with the user, conversation and turn taken from the
-request context of the task that made the call. Counts only.
+Every LLM call reports its token usage once (core/token_usage.py):
+generate and stream, ok or failed, with the user, conversation and turn
+taken from the request context of the task that made the call. Counts
+only. Without a recorder nothing is built.
 """
 
 from __future__ import annotations
@@ -15,12 +16,13 @@ import httpx
 import pytest
 
 from adapters.clients.llm import xai as xai_module
+from adapters.clients.llm.base import LLM_ROLE_METADATA_KEY
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.xai import XAIClient
 from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientError
-from core.llm_usage import LLMUsageEvent, install_llm_usage_sink
 from core.request_context import bind_request_context
+from core.token_usage import LLMCallTokenUsageDTO, install_token_usage_sink, token_usage_recording
 from tests.builders.adapters.clients.llm import build_llm_message, build_llm_request
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 
@@ -29,13 +31,13 @@ PROMPT = "Summarise the lease between Meera Nair and the landlord at 9 Park St"
 
 
 @pytest.fixture
-def events() -> Iterator[list[LLMUsageEvent]]:
-    recorded: list[LLMUsageEvent] = []
-    install_llm_usage_sink(recorded.append)
+def events() -> Iterator[list[LLMCallTokenUsageDTO]]:
+    recorded: list[LLMCallTokenUsageDTO] = []
+    install_token_usage_sink(recorded.append)
     try:
         yield recorded
     finally:
-        install_llm_usage_sink(None)
+        install_token_usage_sink(None)
 
 
 @pytest.fixture(autouse=True)
@@ -77,7 +79,7 @@ def _request():
 
 
 async def test_a_generate_call_records_one_event_from_the_request_context(
-    events: list[LLMUsageEvent],
+    events: list[LLMCallTokenUsageDTO],
 ) -> None:
     client = _xai(lambda r: httpx.Response(200, json=_completion("grok-4.7", reasoning=40)))
 
@@ -91,12 +93,11 @@ async def test_a_generate_call_records_one_event_from_the_request_context(
     assert (event.input_tokens, event.output_tokens, event.total_tokens) == (120, 30, 190)
     # A reasoning model's tokens, from completion_tokens_details.
     assert event.reasoning_tokens == 40
-    assert event.cost_usd is None
     assert event.latency_ms >= 0
 
 
 async def test_reasoning_tokens_are_none_when_the_provider_sends_none(
-    events: list[LLMUsageEvent],
+    events: list[LLMCallTokenUsageDTO],
 ) -> None:
     client = _xai(
         lambda r: httpx.Response(200, json=_completion("grok-4.20-0309-non-reasoning")),
@@ -109,7 +110,7 @@ async def test_reasoning_tokens_are_none_when_the_provider_sends_none(
 
 
 async def test_a_failed_call_records_an_error_event_without_tokens(
-    events: list[LLMUsageEvent],
+    events: list[LLMCallTokenUsageDTO],
 ) -> None:
     client = _xai(lambda r: httpx.Response(400, json={"error": "bad"}))
 
@@ -123,7 +124,7 @@ async def test_a_failed_call_records_an_error_event_without_tokens(
 
 
 async def test_retried_attempts_are_one_call_with_the_answering_attempt_s_usage(
-    events: list[LLMUsageEvent],
+    events: list[LLMCallTokenUsageDTO],
 ) -> None:
     responses = iter(
         [
@@ -155,7 +156,7 @@ def _delta(content: str | None, finish: str | None = None) -> dict[str, object]:
 
 
 async def test_a_stream_asks_for_usage_and_records_it_from_the_last_chunk(
-    events: list[LLMUsageEvent],
+    events: list[LLMCallTokenUsageDTO],
 ) -> None:
     bodies: list[dict[str, object]] = []
 
@@ -183,7 +184,9 @@ async def test_a_stream_asks_for_usage_and_records_it_from_the_last_chunk(
     assert (event.total_tokens, event.reasoning_tokens) == (190, 12)
 
 
-async def test_a_stream_that_fails_records_an_error_event(events: list[LLMUsageEvent]) -> None:
+async def test_a_stream_that_fails_records_an_error_event(
+    events: list[LLMCallTokenUsageDTO],
+) -> None:
     client = _xai(lambda r: httpx.Response(400, json={}))
 
     with pytest.raises(ClientError):
@@ -195,7 +198,7 @@ async def test_a_stream_that_fails_records_an_error_event(events: list[LLMUsageE
 
 
 async def test_a_groq_stream_records_the_usage_groq_sends_on_its_last_chunk(
-    events: list[LLMUsageEvent],
+    events: list[LLMCallTokenUsageDTO],
 ) -> None:
     def chunk(content: str | None, finish: str | None = None, usage=None) -> dict[str, object]:
         body: dict[str, object] = {
@@ -224,7 +227,9 @@ async def test_a_groq_stream_records_the_usage_groq_sends_on_its_last_chunk(
     assert (event.provider, event.total_tokens, event.reasoning_tokens) == ("groq", 190, 7)
 
 
-async def test_concurrent_requests_record_their_own_user(events: list[LLMUsageEvent]) -> None:
+async def test_concurrent_requests_record_their_own_user(
+    events: list[LLMCallTokenUsageDTO],
+) -> None:
     """Two users' turns in flight at once: each call is attributed to its own."""
 
     both = asyncio.Event()
@@ -253,9 +258,50 @@ async def test_concurrent_requests_record_their_own_user(events: list[LLMUsageEv
     ]
 
 
-async def test_an_event_holds_no_text(events: list[LLMUsageEvent]) -> None:
+async def test_an_event_holds_no_text(events: list[LLMCallTokenUsageDTO]) -> None:
     client = _xai(lambda r: httpx.Response(200, json=_completion("grok-4.7")))
 
     await client.generate(request=_request())
 
     assert PROMPT not in repr(events[0])
+
+
+async def test_a_call_outside_any_role_is_internal_and_a_role_s_call_is_named(
+    events: list[LLMCallTokenUsageDTO],
+) -> None:
+    client = _xai(lambda r: httpx.Response(200, json=_completion("grok-4.7")))
+
+    await client.generate(request=_request())
+    await client.generate(
+        request=build_llm_request(
+            messages=(build_llm_message(content="x"),),
+            metadata={LLM_ROLE_METADATA_KEY: "routing"},
+        )
+    )
+
+    assert [event.role for event in events] == ["internal", "routing"]
+
+
+async def test_a_resumed_turn_s_calls_are_recorded_under_the_original_turn(
+    events: list[LLMCallTokenUsageDTO],
+) -> None:
+    client = _xai(lambda r: httpx.Response(200, json=_completion("grok-4.7")))
+
+    with bind_request_context(request_id="approval-req") as context:
+        context.turn_id = "original-turn"
+        await client.generate(request=_request())
+
+    assert events[0].request_id == "original-turn"
+
+
+async def test_without_a_recorder_a_call_builds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from adapters.clients.llm import base as base_module
+
+    built = AsyncMock()
+    monkeypatch.setattr(base_module, "LLMCallTokenUsageDTO", built)
+    client = _xai(lambda r: httpx.Response(200, json=_completion("grok-4.7")))
+
+    assert not token_usage_recording()
+    await client.generate(request=_request())
+
+    built.assert_not_called()

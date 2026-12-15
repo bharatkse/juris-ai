@@ -2,8 +2,8 @@
 Request context.
 
 Carries request-scoped values that may be needed across the application,
-agentic execution and adapters (the LLM clients' usage events read the
-user, conversation and request from it).
+agentic execution and adapters (the LLM clients' token usage reads the
+user, conversation and turn from it).
 
 The context is stored in a ContextVar because application components and
 tools are created once and reused across requests. Request-specific values
@@ -102,6 +102,12 @@ class RequestContext:
     # The authenticated user, set by get_current_user() once the token is
     # resolved; None before that and on public routes.
     user_id: str | None = None
+
+    # The chat turn this request's LLM calls belong to, when it isn't this
+    # request's own: a resumed approval turn continues the original turn
+    # (HitlResumeService), so its calls sum with that turn's
+    # (llm_call_token_usage.request_id). None: request_id.
+    turn_id: str | None = None
 
     # Mutable during a request so LLM/tool usage can be accumulated.
     ai: AIUsageModel | None = None

@@ -218,6 +218,7 @@ test("creates a thread, sends chat, and opens real citations", async ({
           assistant_message_id: assistantMessage.id,
           user_event_id: userMessage.id,
           assistant_event_id: assistantMessage.id,
+          usage_warning: null,
         },
       } satisfies ChatStreamComplete;
       await route.fulfill({
@@ -456,6 +457,7 @@ test("general-information answers show a badge, not the old sentence", async ({
           assistant_message_id: "a_new",
           user_event_id: "u_new",
           assistant_event_id: "a_new",
+          usage_warning: null,
         },
       } satisfies ChatStreamComplete;
       await route.fulfill({

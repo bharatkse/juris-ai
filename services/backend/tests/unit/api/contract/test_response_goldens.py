@@ -1,5 +1,5 @@
 """
-Byte-for-byte response goldens: one case per /api/v1 route (28).
+Byte-for-byte response goldens: one case per /api/v1 route (36).
 
 Each case calls the real app (router, dependencies, middleware, exception
 handlers) with its services replaced by fixed fixtures and every volatile
@@ -40,11 +40,12 @@ from httpx import ASGITransport, AsyncClient
 from jsonschema import Draft202012Validator
 
 from adapters.clients.llm.local import OllamaProbeResult
+from adapters.persistence.sqlalchemy.repositories.llm_call_token_usage import QueryTokenUsage
 from agentic.orchestration.schemas.response import (
     Citation,
     OrchestratorStreamChunk,
+    ResponseTokenUsage,
     Source,
-    Usage,
 )
 from api.dependencies.approval import get_approval_lifecycle_service
 from api.dependencies.auth import get_authentication_service, get_current_user
@@ -59,11 +60,13 @@ from api.dependencies.system_settings import (
     get_system_settings_service,
     require_settings_admin,
 )
+from api.dependencies.token_usage import get_token_usage_report_service
 from api.dependencies.user import get_user_service
 from api.dependencies.user_memory import get_user_memory_service
 from application.services.auth import TokenPair
 from application.services.capabilities import Capabilities
 from application.services.system_settings import SettingView
+from application.services.token_usage_report import MyTokenUsage, UserTokenTotal
 from config.settings import get_settings
 from core.enums import (
     ApprovalStatusEnum,
@@ -72,6 +75,7 @@ from core.enums import (
     UserMemoryKindEnum,
     UserMemoryStatusEnum,
 )
+from core.quota import QuotaStatus, QuotaWindowStatus
 from core.request_context import RequestContext
 from main import app
 
@@ -337,7 +341,7 @@ def _chat_service() -> MagicMock:
                     ),
                 ],
                 sources=[Source(title="Constitution of India", type="pdf")],
-                usage=Usage(
+                usage=ResponseTokenUsage(
                     provider="groq",
                     model="golden-model",
                     prompt_tokens=10,
@@ -346,6 +350,7 @@ def _chat_service() -> MagicMock:
                     latency_ms=120.5,
                 ),
             ),
+            usage_warning=None,
         ),
     )
     service.stream_chat = _stream_chunks
@@ -410,6 +415,123 @@ def _settings_service() -> MagicMock:
         ),
     )
     return service
+
+
+def _quota_setting(key: str, value_type: str, value: Any, version: int) -> SettingView:
+    return _setting(
+        key=key,
+        value=value,
+        default_value=value,
+        value_type=value_type,
+        description=f"{key} golden.",
+        version=version,
+    )
+
+
+def _quota_settings(version: int) -> tuple[SettingView, SettingView]:
+    return (
+        _quota_setting(
+            "quota.limits",
+            "quota_limits",
+            {
+                "member": {"daily_tokens": 2_000_000, "weekly_tokens": 10_000_000},
+                "admin": {"daily_tokens": None, "weekly_tokens": None},
+            },
+            version,
+        ),
+        _quota_setting(
+            "quota.user_overrides",
+            "quota_overrides",
+            # weekly overridden to unlimited: on the wire, a row with no limit.
+            {USER_ID: {"daily_tokens": 5_000_000, "weekly_tokens": None}},
+            version,
+        ),
+    )
+
+
+def _quota_admin() -> dict[Callable[..., Any], Any]:
+    service = _settings_service()
+    service.quota = MagicMock(return_value=_quota_settings(2))
+    service.update_quota = AsyncMock(return_value=_quota_settings(3))
+    return {
+        require_settings_admin: lambda: _user(),
+        get_system_settings_service: lambda: service,
+    }
+
+
+def _token_usage_service() -> MagicMock:
+    service = MagicMock()
+    service.my_usage = AsyncMock(
+        return_value=MyTokenUsage(
+            quota=QuotaStatus(
+                daily=QuotaWindowStatus(
+                    window="daily", used=1_200, limit=2_000_000, resets_at=LATER
+                ),
+                weekly=QuotaWindowStatus(
+                    window="weekly", used=8_400, limit=10_000_000, resets_at=LATER
+                ),
+            ),
+            today_queries=[
+                QueryTokenUsage(
+                    request_id=REQUEST_ID,
+                    conversation_id=CONV_ID,
+                    total_tokens=1_500,
+                    quota_tokens=1_200,
+                    created_at=FROZEN,
+                    by_model={"groq/golden-model": 1_200, "local/qwen3:8b": 300},
+                ),
+            ],
+            today_query_count=1,
+        ),
+    )
+    service.users = AsyncMock(
+        return_value=(
+            FROZEN.date(),
+            [
+                UserTokenTotal(
+                    user_id=USER_ID,
+                    email="golden@example.com",
+                    role="member",
+                    tokens_used=1_200,
+                    limit=2_000_000,
+                ),
+            ],
+            41,
+        ),
+    )
+    service.query_calls = AsyncMock(
+        return_value=(
+            [
+                SimpleNamespace(
+                    id="lctu_" + "8" * 32,
+                    user_id=USER_ID,
+                    conversation_id=CONV_ID,
+                    request_id=REQUEST_ID,
+                    role="query",
+                    provider="xai",
+                    model="grok-golden",
+                    input_tokens=900,
+                    output_tokens=200,
+                    reasoning_tokens=100,
+                    total_tokens=1_200,
+                    status="ok",
+                    latency_ms=840,
+                    created_at=FROZEN,
+                ),
+            ],
+            1,
+        ),
+    )
+    return service
+
+
+def _token_usage() -> dict[Callable[..., Any], Any]:
+    service = _token_usage_service()
+    return {
+        get_current_user: lambda: _user(role="member"),
+        require_settings_admin: lambda: _user(),
+        get_token_usage_report_service: lambda: service,
+    }
 
 
 def _capabilities_service() -> MagicMock:
@@ -680,6 +802,49 @@ CASES: list[Case] = [
         {"json": {"base_url": "http://ollama:11434", "model": "qwen3:8b"}},
     ),
     Case(
+        "admin_settings_quota_get",
+        "GET",
+        "/api/v1/admin/settings/quota",
+        "/api/v1/admin/settings/quota",
+        _quota_admin,
+    ),
+    Case(
+        "admin_settings_quota_put",
+        "PUT",
+        "/api/v1/admin/settings/quota",
+        "/api/v1/admin/settings/quota",
+        _quota_admin,
+        {
+            "json": {
+                "limits": [
+                    {"role": "member", "daily_tokens": 2_000_000, "weekly_tokens": 10_000_000},
+                    {"role": "admin", "daily_tokens": None, "weekly_tokens": None},
+                ],
+                "limits_version": 2,
+                "user_overrides": [
+                    {"user_id": USER_ID, "quota_window": "daily", "limit": 5_000_000},
+                    {"user_id": USER_ID, "quota_window": "weekly", "limit": None},
+                ],
+                "user_overrides_version": 2,
+            },
+        },
+    ),
+    Case("me_usage", "GET", "/api/v1/me/usage", "/api/v1/me/usage", _token_usage),
+    Case(
+        "admin_usage_users",
+        "GET",
+        "/api/v1/admin/usage/users?quota_window=weekly&date=2026-01-02&offset=20&limit=20",
+        "/api/v1/admin/usage/users",
+        _token_usage,
+    ),
+    Case(
+        "admin_usage_query",
+        "GET",
+        f"/api/v1/admin/usage/queries/{REQUEST_ID}",
+        "/api/v1/admin/usage/queries/{request_id}",
+        _token_usage,
+    ),
+    Case(
         "admin_settings_get",
         "GET",
         "/api/v1/admin/settings/rag.enabled",
@@ -755,7 +920,7 @@ def _api_routes() -> dict[tuple[str, str], APIRoute]:
 def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
-    assert len(CASES) == 31
+    assert len(CASES) == 36
     assert covered == set(_api_routes())
 
 

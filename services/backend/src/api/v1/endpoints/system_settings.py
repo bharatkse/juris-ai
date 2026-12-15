@@ -18,9 +18,16 @@ from api.schemas.system_settings import (
     TestLocalLLMResponse,
     UpdateSystemSettingRequest,
 )
+from api.schemas.token_usage import (
+    QuotaSettingsResponse,
+    RoleQuotaLimitResponse,
+    UpdateQuotaSettingsRequest,
+    UserQuotaOverrideResponse,
+)
 from api.utilities.api_response import ApiResponse
 from application.services.system_settings import SettingView, SystemSettingsService
 from core.models.response import ApiResponseModel
+from core.quota import QUOTA_WINDOWS
 from core.request_context import get_request_context
 
 router = APIRouter(
@@ -57,6 +64,61 @@ async def test_local_llm(
 ) -> ApiResponse:
     result = await service.test_local_llm(base_url=request.base_url, model=request.model)
     return ApiResponse(data=TestLocalLLMResponse.model_validate(asdict(result)))
+
+
+def _quota_response(limits: SettingView, overrides: SettingView) -> QuotaSettingsResponse:
+    return QuotaSettingsResponse(
+        limits=[
+            RoleQuotaLimitResponse(role=role, **limit)
+            for role, limit in sorted(limits.value.items())
+        ],
+        limits_version=limits.version,
+        user_overrides=[
+            UserQuotaOverrideResponse(
+                user_id=user_id,
+                quota_window=window,
+                limit=override[f"{window}_tokens"],
+            )
+            for user_id, override in sorted(overrides.value.items())
+            for window in QUOTA_WINDOWS
+            if f"{window}_tokens" in override
+        ],
+        user_overrides_version=overrides.version,
+        locked=limits.locked or overrides.locked,
+    )
+
+
+@router.get(
+    "/quota",
+    response_model=ApiResponseModel[QuotaSettingsResponse],
+    summary="Get the token quota limits per role and per user",
+)
+async def get_quota_settings(
+    _admin: User = Depends(require_settings_admin),
+    service: SystemSettingsService = Depends(get_system_settings_service),
+) -> ApiResponse:
+    return ApiResponse(data=_quota_response(*service.quota()))
+
+
+@router.put(
+    "/quota",
+    response_model=ApiResponseModel[QuotaSettingsResponse],
+    summary="Change the token quota limits per role and per user",
+)
+async def update_quota_settings(
+    request: UpdateQuotaSettingsRequest,
+    admin: User = Depends(require_settings_admin),
+    service: SystemSettingsService = Depends(get_system_settings_service),
+) -> ApiResponse:
+    limits, overrides = await service.update_quota(
+        limits=request.limit_values(),
+        limits_version=request.limits_version,
+        user_overrides=request.override_values(),
+        user_overrides_version=request.user_overrides_version,
+        user_id=admin.id,
+        request_id=get_request_context().request_id,
+    )
+    return ApiResponse(data=_quota_response(limits, overrides))
 
 
 @router.get(

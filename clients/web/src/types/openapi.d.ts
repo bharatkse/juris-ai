@@ -263,7 +263,7 @@ export interface paths {
          * Stream chat response
          * @description Stream a chat response.
          *
-         *     Rate limits, the daily quota and the upload limits are checked
+         *     Rate limits, the daily and weekly token quotas and the upload limits are checked
          *     before the stream starts, so they fail with a normal error
          *     response. Any error raised once the stream has started ends it with
          *     one `error` event, built like an error response's `error` object
@@ -482,6 +482,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/settings/quota": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the token quota limits per role and per user */
+        get: operations["get_quota_settings"];
+        /** Change the token quota limits per role and per user */
+        put: operations["update_quota_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/settings/{key}": {
         parameters: {
             query?: never;
@@ -501,6 +519,57 @@ export interface paths {
         patch: operations["update_setting"];
         trace?: never;
     };
+    "/me/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My token usage: today, this week, and today's queries */
+        get: operations["my_token_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/usage/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Per-user token totals in a quota window, most used first */
+        get: operations["users_token_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/usage/queries/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One query's LLM calls and their tokens */
+        get: operations["query_token_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -516,7 +585,7 @@ export interface components {
             citations: components["schemas"]["Citation"][];
             /** Sources */
             sources: components["schemas"]["Source"][];
-            usage: components["schemas"]["Usage"];
+            usage: components["schemas"]["ResponseTokenUsage"];
             metadata: components["schemas"]["ResponseMetadata"];
         };
         /**
@@ -626,6 +695,16 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[LLMCallTokenUsageListResponse] */
+        ApiResponseModel_LLMCallTokenUsageListResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["LLMCallTokenUsageListResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[LoginResponse] */
         ApiResponseModel_LoginResponse_: {
             /** Success */
@@ -676,6 +755,26 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[MyTokenUsageResponse] */
+        ApiResponseModel_MyTokenUsageResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["MyTokenUsageResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[QuotaSettingsResponse] */
+        ApiResponseModel_QuotaSettingsResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["QuotaSettingsResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[SystemSettingResponse] */
         ApiResponseModel_SystemSettingResponse_: {
             /** Success */
@@ -701,6 +800,16 @@ export interface components {
             /** Success */
             success: boolean;
             data?: components["schemas"]["UserResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[UserTokenTotalListResponse] */
+        ApiResponseModel_UserTokenTotalListResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["UserTokenTotalListResponse"] | null;
             error?: components["schemas"]["ErrorDetailModel"] | null;
             metadata: components["schemas"]["MetadataModel"];
             /** Message */
@@ -878,6 +987,7 @@ export interface components {
              * @description Deprecated: use `assistant_message`.
              */
             assistant_event: components["schemas"]["ConversationEventResponse"];
+            usage_warning?: components["schemas"]["UsageWarning"] | null;
         };
         /**
          * ChatStreamApproval
@@ -923,7 +1033,7 @@ export interface components {
             citations: components["schemas"]["Citation"][];
             /** Sources */
             sources: components["schemas"]["Source"][];
-            usage: components["schemas"]["Usage"];
+            usage: components["schemas"]["ResponseTokenUsage"];
             response_metadata: components["schemas"]["ResponseMetadata"];
             approval: components["schemas"]["ChatStreamApproval"] | null;
             /**
@@ -953,6 +1063,7 @@ export interface components {
              * @description Deprecated: use `assistant_message_id`.
              */
             assistant_event_id: string;
+            usage_warning: components["schemas"]["UsageWarning"] | null;
         } & {
             [key: string]: unknown;
         };
@@ -1217,6 +1328,52 @@ export interface components {
          * @enum {string}
          */
         HitlResumeStatusEnum: "completed" | "failed" | "not_resumed" | "in_progress";
+        /**
+         * LLMCallTokenUsageListResponse
+         * @description One query's LLM calls, in the order they were made.
+         */
+        LLMCallTokenUsageListResponse: {
+            /** Items */
+            items: components["schemas"]["LLMCallTokenUsageResponse"][];
+            pagination: components["schemas"]["PaginationModel"];
+        };
+        /**
+         * LLMCallTokenUsageResponse
+         * @description One LLM call of a query. Counts only: no prompt or answer text.
+         */
+        LLMCallTokenUsageResponse: {
+            /** Id */
+            id: string;
+            /** User Id */
+            user_id?: string | null;
+            /** Conversation Id */
+            conversation_id?: string | null;
+            /** Request Id */
+            request_id?: string | null;
+            /** Role */
+            role: string;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Input Tokens */
+            input_tokens?: number | null;
+            /** Output Tokens */
+            output_tokens?: number | null;
+            /** Reasoning Tokens */
+            reasoning_tokens?: number | null;
+            /** Total Tokens */
+            total_tokens?: number | null;
+            /** Status */
+            status: string;
+            /** Latency Ms */
+            latency_ms: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** LoginResponse */
         LoginResponse: {
             /** Access Token */
@@ -1401,6 +1558,18 @@ export interface components {
             timestamp: string;
             ai?: components["schemas"]["AIUsageModel"] | null;
         };
+        /** MyTokenUsageResponse */
+        MyTokenUsageResponse: {
+            daily: components["schemas"]["QuotaMeterResponse"];
+            weekly: components["schemas"]["QuotaMeterResponse"];
+            /**
+             * Today Queries
+             * @description Today's queries (quota time zone), newest first, at most 50.
+             */
+            today_queries: components["schemas"]["QueryTokenUsageResponse"][];
+            /** Today Query Count */
+            today_query_count: number;
+        };
         /**
          * PaginationModel
          * @description Pagination metadata.
@@ -1414,6 +1583,69 @@ export interface components {
             limit: number;
             /** Has More */
             has_more: boolean;
+        };
+        /**
+         * QueryTokenUsageResponse
+         * @description One query (chat turn): its tokens, summed over its LLM calls.
+         */
+        QueryTokenUsageResponse: {
+            /** Request Id */
+            request_id: string;
+            /** Conversation Id */
+            conversation_id?: string | null;
+            /** Total Tokens */
+            total_tokens: number;
+            /** Quota Tokens */
+            quota_tokens: number;
+            /** By Model */
+            by_model: {
+                [key: string]: number;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * QuotaMeterResponse
+         * @description One quota window: counted tokens used, the limit (null: unlimited), when it resets.
+         */
+        QuotaMeterResponse: {
+            /** Used */
+            used: number;
+            /** Limit */
+            limit?: number | null;
+            /**
+             * Resets At
+             * Format: date-time
+             */
+            resets_at: string;
+        };
+        /**
+         * QuotaSettingsResponse
+         * @description quota.limits and quota.user_overrides, each with its own version.
+         */
+        QuotaSettingsResponse: {
+            /** Limits */
+            limits: components["schemas"]["RoleQuotaLimitResponse"][];
+            /**
+             * Limits Version
+             * @description Send back on PUT; 0: no stored value.
+             */
+            limits_version: number;
+            /** User Overrides */
+            user_overrides: components["schemas"]["UserQuotaOverrideResponse"][];
+            /**
+             * User Overrides Version
+             * @description Send back on PUT; 0: no stored value.
+             */
+            user_overrides_version: number;
+            /**
+             * Locked
+             * @description Pinned by RUNTIME_SETTINGS_LOCKED; can't be changed here.
+             */
+            locked: boolean;
         };
         /** RefreshTokenRequest */
         RefreshTokenRequest: {
@@ -1466,6 +1698,63 @@ export interface components {
              * @default true
              */
             answered: boolean;
+        };
+        /**
+         * ResponseTokenUsage
+         * @description LLM usage information.
+         */
+        ResponseTokenUsage: {
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            /**
+             * Prompt Tokens
+             * @default 0
+             */
+            prompt_tokens: number;
+            /**
+             * Completion Tokens
+             * @default 0
+             */
+            completion_tokens: number;
+            /**
+             * Total Tokens
+             * @default 0
+             */
+            total_tokens: number;
+            /** Latency Ms */
+            latency_ms?: number | null;
+        };
+        /** RoleQuotaLimitBody */
+        RoleQuotaLimitBody: {
+            /** Role */
+            role: string;
+            /**
+             * Daily Tokens
+             * @description null: unlimited.
+             */
+            daily_tokens: number | null;
+            /**
+             * Weekly Tokens
+             * @description null: unlimited.
+             */
+            weekly_tokens: number | null;
+        };
+        /** RoleQuotaLimitResponse */
+        RoleQuotaLimitResponse: {
+            /** Role */
+            role: string;
+            /**
+             * Daily Tokens
+             * @description Tokens; absent or null: unlimited.
+             */
+            daily_tokens?: number | null;
+            /**
+             * Weekly Tokens
+             * @description Tokens; absent or null: unlimited.
+             */
+            weekly_tokens?: number | null;
         };
         /**
          * Source
@@ -1587,6 +1876,32 @@ export interface components {
              */
             enabled: boolean;
         };
+        /**
+         * UpdateQuotaSettingsRequest
+         * @description Replaces both lists whole.
+         */
+        UpdateQuotaSettingsRequest: {
+            /**
+             * Limits
+             * @description One row per role. Must list the member role.
+             */
+            limits: components["schemas"]["RoleQuotaLimitBody"][];
+            /**
+             * Limits Version
+             * @description limits_version last read.
+             */
+            limits_version: number;
+            /**
+             * User Overrides
+             * @description One row per overridden (user, window); [] removes every override.
+             */
+            user_overrides: components["schemas"]["UserQuotaOverrideBody"][];
+            /**
+             * User Overrides Version
+             * @description user_overrides_version last read.
+             */
+            user_overrides_version: number;
+        };
         /** UpdateSystemSettingRequest */
         UpdateSystemSettingRequest: {
             /** Value */
@@ -1613,31 +1928,25 @@ export interface components {
             date_of_birth?: string | null;
         };
         /**
-         * Usage
-         * @description LLM usage information.
+         * UsageWarning
+         * @description The turn left the user at 80% or more of a token quota window: the
+         *     window most used relative to its limit, counting this turn's tokens.
          */
-        Usage: {
-            /** Provider */
-            provider?: string | null;
-            /** Model */
-            model?: string | null;
+        UsageWarning: {
             /**
-             * Prompt Tokens
-             * @default 0
+             * Quota Window
+             * @enum {string}
              */
-            prompt_tokens: number;
+            quota_window: "daily" | "weekly";
+            /** Used */
+            used: number;
+            /** Limit */
+            limit: number;
             /**
-             * Completion Tokens
-             * @default 0
+             * Resets At
+             * Format: date-time
              */
-            completion_tokens: number;
-            /**
-             * Total Tokens
-             * @default 0
-             */
-            total_tokens: number;
-            /** Latency Ms */
-            latency_ms?: number | null;
+            resets_at: string;
         };
         /**
          * UserMemoryKindEnum
@@ -1658,6 +1967,39 @@ export interface components {
          * @enum {string}
          */
         UserMemoryStatusEnum: "active" | "superseded" | "pending";
+        /** UserQuotaOverrideBody */
+        UserQuotaOverrideBody: {
+            /** User Id */
+            user_id: string;
+            /**
+             * Quota Window
+             * @enum {string}
+             */
+            quota_window: "daily" | "weekly";
+            /**
+             * Limit
+             * @description null: unlimited.
+             */
+            limit: number | null;
+        };
+        /**
+         * UserQuotaOverrideResponse
+         * @description One user's limit for one window, in place of their role's.
+         */
+        UserQuotaOverrideResponse: {
+            /** User Id */
+            user_id: string;
+            /**
+             * Quota Window
+             * @enum {string}
+             */
+            quota_window: "daily" | "weekly";
+            /**
+             * Limit
+             * @description Tokens; absent or null: unlimited.
+             */
+            limit?: number | null;
+        };
         /**
          * UserResponse
          * @description User details.
@@ -1692,6 +2034,41 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * UserTokenTotalListResponse
+         * @description Per-user counted tokens in one quota window, most used first.
+         */
+        UserTokenTotalListResponse: {
+            /** Items */
+            items: components["schemas"]["UserTokenTotalResponse"][];
+            pagination: components["schemas"]["PaginationModel"];
+        };
+        /**
+         * UserTokenTotalResponse
+         * @description One user's counted tokens in a quota window.
+         */
+        UserTokenTotalResponse: {
+            /** User Id */
+            user_id: string;
+            /** Email */
+            email?: string | null;
+            /** Role */
+            role?: string | null;
+            /**
+             * Quota Window
+             * @enum {string}
+             */
+            quota_window: "daily" | "weekly";
+            /**
+             * Window Start
+             * Format: date
+             */
+            window_start: string;
+            /** Tokens Used */
+            tokens_used: number;
+            /** Limit */
+            limit?: number | null;
         };
         /**
          * ErrorResponse
@@ -2575,6 +2952,59 @@ export interface operations {
             };
         };
     };
+    get_quota_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_QuotaSettingsResponse_"];
+                };
+            };
+        };
+    };
+    update_quota_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateQuotaSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_QuotaSettingsResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_setting: {
         parameters: {
             query?: never;
@@ -2662,6 +3092,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseModel_SystemSettingResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    my_token_usage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_MyTokenUsageResponse_"];
+                };
+            };
+        };
+    };
+    users_token_usage: {
+        parameters: {
+            query?: {
+                quota_window?: "daily" | "weekly";
+                /** @description A day in the window (quota time zone); default today. */
+                date?: string | null;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_UserTokenTotalListResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    query_token_usage: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_LLMCallTokenUsageListResponse_"];
                 };
             };
             /** @description Validation error */

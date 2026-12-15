@@ -20,6 +20,7 @@ from adapters.observability.logger import get_logger, setup_logging
 from adapters.observability.telemetry import configure_telemetry, shutdown_telemetry
 from adapters.persistence.sqlalchemy.repositories.llm_credential import LLM_CREDENTIALS_CHANNEL
 from adapters.persistence.sqlalchemy.session import session_factory
+from adapters.persistence.token_usage_recorder import TokenUsageRecorder
 from api.exception_handlers import register_exception_handlers
 from api.middleware.request_context import RequestContextMiddleware
 from api.openapi import build_openapi
@@ -29,6 +30,7 @@ from config.settings import get_settings
 from core.constants import API_DESCRIPTION, API_TITLE
 from core.enums import CacheBackendEnum
 from core.runtime_config import RuntimeConfig
+from core.token_usage import install_token_usage_sink
 from core.utils.file_system import ensure_dir
 from wiring.composition import create_ai_orchestrator
 from wiring.factories.agent_policies import seed_default_agent_policies
@@ -291,6 +293,16 @@ async def lifespan(
             runtime_settings.on_change(clients.rag_runtime.on_settings_change)
             app.state.rag_runtime = clients.rag_runtime
 
+            # Each LLM call's token usage (llm_call_token_usage) and the
+            # quota counters, written in the background; installed before
+            # any LLM call is made (the warm-ups below).
+            token_usage_recorder = TokenUsageRecorder(
+                session_factory=session_factory,
+                timezone=settings.rate_limit.quota_timezone,
+            )
+            install_token_usage_sink(token_usage_recorder.record)
+            token_usage_recorder.start()
+
             # In the background: startup doesn't wait for a model load
             # (~80 s cold on a CPU host), and a failure only logs. The
             # local models the LLM roles name; again when a role changes.
@@ -351,6 +363,9 @@ async def lifespan(
                         await warm_up
                 # After the extraction runs that may still use them.
                 await close_clients(clients)
+                # Every LLM call has ended: write what is still queued.
+                install_token_usage_sink(None)
+                await token_usage_recorder.stop()
                 await runtime_settings.stop()
 
     finally:

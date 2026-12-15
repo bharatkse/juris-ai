@@ -23,15 +23,28 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from urllib.parse import urlparse
 
 from config.model_catalog import capabilities_for
+from core.constants import DEFAULT_USER_ROLE
 from core.dto.inference import REASONING_EFFORTS
 from core.exceptions.settings import SettingNotFoundError, SettingValidationError
 from core.llm_roles import LLMRoleConfig
+from core.quota import QuotaLimit
 from core.runtime_config import RuntimeConfig
 
 if TYPE_CHECKING:
     from config.settings import Settings
 
-ValueType = Literal["bool", "int", "float", "string", "url", "enum", "duration", "llm_role"]
+ValueType = Literal[
+    "bool",
+    "int",
+    "float",
+    "string",
+    "url",
+    "enum",
+    "duration",
+    "llm_role",
+    "quota_limits",
+    "quota_overrides",
+]
 Source = Literal["db", "env", "default"]
 
 # Ollama keep_alive: a duration ("30m", "1h", "90s") or a number of seconds.
@@ -42,6 +55,15 @@ MAX_VALUE_CHARS = 2048
 LLM_ROLE_PROVIDERS = ("local", "groq", "xai")
 _LLM_ROLE_FIELDS = frozenset({"provider", "model", "temperature", "max_tokens", "reasoning_effort"})
 _MAX_ROLE_TOKENS = 131_072
+# quota.limits / quota.user_overrides: a window's limit is a whole number of
+# tokens, or null for unlimited.
+_QUOTA_FIELDS = ("daily_tokens", "weekly_tokens")
+_MAX_QUOTA_TOKENS = 10**12
+_MAX_QUOTA_KEY_CHARS = 64
+QUOTA_LIMITS_KEY = "quota.limits"
+QUOTA_OVERRIDES_KEY = "quota.user_overrides"
+# quota.user_overrides grows with the users it names.
+MAX_OVERRIDES_CHARS = 65_536
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +86,8 @@ class SettingSpec:
     # Env vars behind a computed ``field`` (a property): any of them set
     # makes the bootstrap value's source "env".
     env_fields: tuple[str, ...] = ()
+    # Largest value a write may carry (characters of its repr).
+    max_chars: int = MAX_VALUE_CHARS
 
     def bootstrap(self, settings: Settings) -> tuple[Any, Source]:
         """The env value if the env var is set, else the code default."""
@@ -83,10 +107,14 @@ class SettingSpec:
             if self.nullable:
                 return None
             return self._fail("must not be empty")
-        if len(repr(value)) > MAX_VALUE_CHARS:
-            return self._fail(f"is longer than {MAX_VALUE_CHARS} characters")
+        if len(repr(value)) > self.max_chars:
+            return self._fail(f"is longer than {self.max_chars} characters")
         if self.value_type == "llm_role":
             return self._validate_llm_role(value)
+        if self.value_type == "quota_limits":
+            return self._validate_quota_limits(value)
+        if self.value_type == "quota_overrides":
+            return self._validate_quota_overrides(value)
 
         if self.value_type == "bool":
             if not isinstance(value, bool):
@@ -159,6 +187,65 @@ class SettingSpec:
             max_tokens=max_tokens,
             reasoning_effort=reasoning_effort,
         ).to_value()
+
+    def _validate_quota_limits(self, value: Any) -> dict[str, dict[str, int | None]]:
+        """{role: {daily_tokens, weekly_tokens}}; the default user role must be listed."""
+
+        if not isinstance(value, dict):
+            return self._fail("must be an object of role names to limits")
+        limits = {
+            self._quota_key(role, "role"): self._quota_limit(role, limit, partial=False)
+            for role, limit in value.items()
+        }
+        if DEFAULT_USER_ROLE not in limits:
+            return self._fail(
+                f"must list the {DEFAULT_USER_ROLE!r} role, whose limits apply to "
+                "any role not listed"
+            )
+        return limits
+
+    def _validate_quota_overrides(self, value: Any) -> dict[str, dict[str, int | None]]:
+        """{user_id: {daily_tokens?, weekly_tokens?}}: each window named replaces the role's."""
+
+        if not isinstance(value, dict):
+            return self._fail("must be an object of user ids to limits")
+        return {
+            self._quota_key(user_id, "user id"): self._quota_limit(user_id, limit, partial=True)
+            for user_id, limit in value.items()
+        }
+
+    def _quota_key(self, key: Any, what: str) -> str:
+        if not isinstance(key, str) or not key.strip() or len(key) > _MAX_QUOTA_KEY_CHARS:
+            return self._fail(f"has an invalid {what}")
+        return key.strip()
+
+    def _quota_limit(self, name: str, limit: Any, *, partial: bool) -> dict[str, int | None]:
+        if not isinstance(limit, dict):
+            return self._fail(f"[{name}] must be an object with daily_tokens and weekly_tokens")
+        unknown = set(limit) - set(_QUOTA_FIELDS)
+        if unknown:
+            return self._fail(f"[{name}] has unknown field(s): {', '.join(sorted(unknown))}")
+        missing = [field for field in _QUOTA_FIELDS if field not in limit]
+        if partial and len(missing) == len(_QUOTA_FIELDS):
+            return self._fail(f"[{name}] must set daily_tokens or weekly_tokens")
+        if not partial and missing:
+            return self._fail(f"[{name}] must set {' and '.join(missing)} (null for unlimited)")
+        result: dict[str, int | None] = {}
+        for field_name in _QUOTA_FIELDS:
+            if field_name not in limit:
+                continue
+            tokens = limit[field_name]
+            if tokens is not None and (
+                isinstance(tokens, bool)
+                or not isinstance(tokens, int)
+                or not 1 <= tokens <= _MAX_QUOTA_TOKENS
+            ):
+                return self._fail(f"[{name}] {field_name} must be a whole number of tokens or null")
+            result[field_name] = tokens
+        daily, weekly = result.get("daily_tokens"), result.get("weekly_tokens")
+        if daily is not None and weekly is not None and weekly < daily:
+            return self._fail(f"[{name}] weekly_tokens must be at least daily_tokens")
+        return result
 
     def _fail(self, reason: str) -> NoReturn:
         raise SettingValidationError(key=self.key, message=f"{self.key} {reason}.")
@@ -320,6 +407,30 @@ REGISTRY: dict[str, SettingSpec] = {
             env_fields=("LLM_QUERY_PROVIDER", "LLM_QUERY_MODEL"),
         ),
         SettingSpec(
+            key=QUOTA_LIMITS_KEY,
+            value_type="quota_limits",
+            description=(
+                "Token limits per user role: {role: {daily_tokens, weekly_tokens}}, null for "
+                "unlimited. A role not listed gets the member role's."
+            ),
+            section="rate_limit",
+            field="quota_role_limits",
+            config_attr="quota_limits",
+            env_fields=("TOKEN_QUOTA_DAILY", "TOKEN_QUOTA_WEEKLY"),
+        ),
+        SettingSpec(
+            key=QUOTA_OVERRIDES_KEY,
+            value_type="quota_overrides",
+            description=(
+                "Token limits for single users: {user_id: {daily_tokens?, weekly_tokens?}}; "
+                "each window named replaces the role's limit."
+            ),
+            section="rate_limit",
+            field="quota_user_overrides",
+            config_attr="quota_user_overrides",
+            max_chars=MAX_OVERRIDES_CHARS,
+        ),
+        SettingSpec(
             key="planner.timeout_s",
             value_type="float",
             description="Most seconds the planner's local-model call may take.",
@@ -477,13 +588,19 @@ def to_runtime_config(values: Mapping[str, Any]) -> RuntimeConfig:
     """The RuntimeConfig for a full set of effective values."""
 
     kwargs: dict[str, Any] = {
-        spec.config_attr: (
-            LLMRoleConfig.from_value(values[key]) if spec.value_type == "llm_role" else values[key]
-        )
+        spec.config_attr: _config_value(spec, values[key])
         for key, spec in REGISTRY.items()
         if spec.config_attr
     }
     return RuntimeConfig(**kwargs)
+
+
+def _config_value(spec: SettingSpec, value: Any) -> Any:
+    if spec.value_type == "llm_role":
+        return LLMRoleConfig.from_value(value)
+    if spec.value_type == "quota_limits":
+        return {role: QuotaLimit.from_value(limit) for role, limit in value.items()}
+    return value
 
 
 def mask(spec: SettingSpec, value: Any) -> Any:

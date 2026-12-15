@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict, deque
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
@@ -22,8 +23,11 @@ from typing import TYPE_CHECKING, Any, Protocol
 from adapters.clients.llm.local import OllamaProbeResult, probe_ollama
 from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.repositories.system_setting import SystemSettingRepository
+from adapters.persistence.sqlalchemy.repositories.user import UserRepository
 from application.services.base import BaseService
 from config.runtime_settings import (
+    QUOTA_LIMITS_KEY,
+    QUOTA_OVERRIDES_KEY,
     REGISTRY,
     EffectiveSetting,
     mask,
@@ -32,6 +36,7 @@ from config.runtime_settings import (
 )
 from core.exceptions.settings import (
     SettingLockedError,
+    SettingValidationError,
     SettingVersionConflictError,
     SettingWriteRateLimitedError,
 )
@@ -107,6 +112,21 @@ class WriteRateLimiter:
 write_limiter = WriteRateLimiter(limit=WRITE_LIMIT, window_seconds=WRITE_WINDOW_SECONDS)
 
 
+@dataclass(frozen=True, slots=True)
+class SettingChange:
+    value: Any
+    # The version last read; a write against any other is a 409.
+    expected_version: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Recorded:
+    key: str
+    old: Any
+    new: Any
+    action: str
+
+
 class SystemSettingsService(BaseService):
     def __init__(
         self,
@@ -141,43 +161,84 @@ class SystemSettingsService(BaseService):
         user_id: str,
         request_id: str | None,
     ) -> SettingView:
-        spec = spec_for(key)
-        if key in self._runtime.locked_keys:
-            raise SettingLockedError(key=key)
-        self._limiter.check(user_id)
-
-        new_value = spec.validate(value)
-        await self._runtime.refresh()
-        effective = self._runtime.effective()
-        current = effective[key]
-        values = {name: setting.value for name, setting in effective.items()}
-        values[key] = new_value
-        validate_combination(values, settings=self._runtime.settings)
-
-        version = await self._repository.write(
-            key=key,
-            value=new_value,
-            value_type=spec.value_type,
-            description=spec.description,
-            is_secret=spec.is_secret,
-            expected_version=expected_version,
-            updated_by=user_id,
-        )
-        if version is None:
-            await self.session.rollback()
-            raise SettingVersionConflictError(
-                key=key, expected=expected_version, current=current.version
-            )
-
-        await self._record(
-            key=key,
-            old=current.value if current.source == "db" else None,
-            new=new_value,
+        (view,) = await self.update_many(
+            changes={key: SettingChange(value=value, expected_version=expected_version)},
             user_id=user_id,
             request_id=request_id,
-            action="set",
         )
-        return _view(self._runtime.effective()[key])
+        return view
+
+    async def update_many(
+        self,
+        *,
+        changes: Mapping[str, SettingChange],
+        user_id: str,
+        request_id: str | None,
+    ) -> tuple[SettingView, ...]:
+        """
+        Write several keys in one transaction: each validated and
+        version-checked, the combination validated together, each audited;
+        all or nothing.
+        """
+
+        specs = {key: spec_for(key) for key in changes}
+        for key in changes:
+            if key in self._runtime.locked_keys:
+                raise SettingLockedError(key=key)
+        self._limiter.check(user_id)
+
+        new_values = {key: specs[key].validate(change.value) for key, change in changes.items()}
+        if QUOTA_OVERRIDES_KEY in new_values:
+            await self._check_override_users(new_values[QUOTA_OVERRIDES_KEY])
+        await self._runtime.refresh()
+        effective = self._runtime.effective()
+        values = {name: setting.value for name, setting in effective.items()}
+        values.update(new_values)
+        validate_combination(values, settings=self._runtime.settings)
+
+        for key, change in changes.items():
+            spec = specs[key]
+            version = await self._repository.write(
+                key=key,
+                value=new_values[key],
+                value_type=spec.value_type,
+                description=spec.description,
+                is_secret=spec.is_secret,
+                expected_version=change.expected_version,
+                updated_by=user_id,
+            )
+            if version is None:
+                await self.session.rollback()
+                raise SettingVersionConflictError(
+                    key=key, expected=change.expected_version, current=effective[key].version
+                )
+
+        await self._record(
+            changes=tuple(
+                _Recorded(
+                    key=key,
+                    old=effective[key].value if effective[key].source == "db" else None,
+                    new=new_values[key],
+                    action="set",
+                )
+                for key in changes
+            ),
+            user_id=user_id,
+            request_id=request_id,
+        )
+        effective = self._runtime.effective()
+        return tuple(_view(effective[key]) for key in changes)
+
+    async def _check_override_users(self, overrides: Mapping[str, Any]) -> None:
+        """Every user a quota override names must exist (PATCH or PUT /quota)."""
+
+        known = await UserRepository(session=self.session).get_many(list(overrides))
+        unknown = sorted(set(overrides) - set(known))
+        if unknown:
+            raise SettingValidationError(
+                key=QUOTA_OVERRIDES_KEY,
+                message=f"{QUOTA_OVERRIDES_KEY} names unknown user(s): {', '.join(unknown)}.",
+            )
 
     async def reset(
         self,
@@ -211,50 +272,80 @@ class SystemSettingsService(BaseService):
             )
 
         await self._record(
-            key=key,
-            old=current.value,
-            new=None,
+            changes=(_Recorded(key=key, old=current.value, new=None, action="reset"),),
             user_id=user_id,
             request_id=request_id,
-            action="reset",
         )
         return _view(self._runtime.effective()[key])
 
     async def _record(
         self,
         *,
-        key: str,
-        old: Any,
-        new: Any,
+        changes: tuple[_Recorded, ...],
         user_id: str,
         request_id: str | None,
-        action: str,
     ) -> None:
-        spec = spec_for(key)
-        await self._repository.add_audit(
-            key=key,
-            old_value=mask(spec, old),
-            new_value=mask(spec, new),
-            changed_by=user_id,
-            request_id=request_id,
-        )
-        await self._repository.notify_changed(key=key)
+        """Audit and announce the written keys, then commit them together."""
+
+        for change in changes:
+            spec = spec_for(change.key)
+            await self._repository.add_audit(
+                key=change.key,
+                old_value=mask(spec, change.old),
+                new_value=mask(spec, change.new),
+                changed_by=user_id,
+                request_id=request_id,
+            )
+            await self._repository.notify_changed(key=change.key)
         await self.session.commit()
         await self._runtime.refresh()
 
-        logger.info(
-            "Runtime setting changed.",
-            extra={
-                "operation": "system_setting_write",
-                "action": action,
-                "key": key,
-                "old_value": mask(spec, old),
-                "new_value": mask(spec, new),
-                "changed_by": user_id,
-                "request_id": request_id,
-                "requires_restart": spec.requires_restart,
+        for change in changes:
+            spec = spec_for(change.key)
+            logger.info(
+                "Runtime setting changed.",
+                extra={
+                    "operation": "system_setting_write",
+                    "action": change.action,
+                    "key": change.key,
+                    "old_value": mask(spec, change.old),
+                    "new_value": mask(spec, change.new),
+                    "changed_by": user_id,
+                    "request_id": request_id,
+                    "requires_restart": spec.requires_restart,
+                },
+            )
+
+    # -- token quotas ----------------------------------------------------------
+
+    def quota(self) -> tuple[SettingView, SettingView]:
+        """quota.limits and quota.user_overrides, as GET /admin/settings/quota shows them."""
+
+        return self.get(QUOTA_LIMITS_KEY), self.get(QUOTA_OVERRIDES_KEY)
+
+    async def update_quota(
+        self,
+        *,
+        limits: Any,
+        limits_version: int,
+        user_overrides: Any,
+        user_overrides_version: int,
+        user_id: str,
+        request_id: str | None,
+    ) -> tuple[SettingView, SettingView]:
+        """Write the role limits and the per-user overrides together."""
+
+        limits_view, overrides_view = await self.update_many(
+            changes={
+                QUOTA_LIMITS_KEY: SettingChange(value=limits, expected_version=limits_version),
+                QUOTA_OVERRIDES_KEY: SettingChange(
+                    value=user_overrides, expected_version=user_overrides_version
+                ),
             },
+            user_id=user_id,
+            request_id=request_id,
         )
+        return limits_view, overrides_view
 
     # -- local LLM check -----------------------------------------------------
 

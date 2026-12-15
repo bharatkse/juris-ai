@@ -20,6 +20,7 @@ from api.v1.endpoints import (
     health,
     memory,
     system_settings,
+    token_usage,
     users,
 )
 
@@ -36,3 +37,4 @@ api_router.include_router(memory.router)
 api_router.include_router(approval.router)
 api_router.include_router(capabilities.router)
 api_router.include_router(system_settings.router)
+api_router.include_router(token_usage.router)

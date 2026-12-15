@@ -51,10 +51,12 @@ The registry of keys, their types and validation is
 | `turn.answer_reserve_s` | `TURN_ANSWER_RESERVE_S` | float | `15` | next turn | 0 to 120, less than `turn.deadline_s` |
 | `llm.routing` | `LLM_ROUTING_PROVIDER`, `LLM_ROUTING_MODEL` | LLM role | `{"provider": "local", "model": "qwen3:8b"}` | next turn | see [LLM roles](#llm-roles); with `routing.provider=local`, provider must be `local` |
 | `llm.query` | `LLM_QUERY_PROVIDER`, `LLM_QUERY_MODEL` | LLM role | `{"provider": "groq", "model": "openai/gpt-oss-120b"}` | next turn | see [LLM roles](#llm-roles) |
+| `quota.limits` | `TOKEN_QUOTA_DAILY`, `TOKEN_QUOTA_WEEKLY` | per role: `{daily_tokens, weekly_tokens}` | member and reader: the env values (2,000,000 / 10,000,000); admin: unlimited | next turn | must list `member`; each limit 1 to 10^12 or `null` (unlimited); weekly >= daily. See [Token quotas](#token-quotas) |
+| `quota.user_overrides` | -- | per user id: `daily_tokens` and/or `weekly_tokens` | `{}` | next turn | the users must exist; each named limit 1 to 10^12 or `null`; at most 64 KB |
 
 Every write is validated against the whole configuration it would produce;
 a write that breaks a cross-key rule is refused with 422
-`SETTINGS_INVALID_VALUE` and nothing changes. Values are at most 2 KB.
+`SETTINGS_INVALID_VALUE` and nothing changes. Values are at most 2 KB (`quota.user_overrides`: 64 KB).
 Secret keys (none of the initial keys is secret; the mechanism is there for
 later ones) are masked in API responses, logs and audit rows.
 
@@ -269,6 +271,8 @@ GET    /api/v1/admin/settings/{key}
 PATCH  /api/v1/admin/settings/{key}   {"value": false, "version": 0}
 DELETE /api/v1/admin/settings/{key}?version=1         # back to env/default
 POST   /api/v1/admin/settings/test-local-llm  {"base_url": null, "model": null}
+GET    /api/v1/admin/settings/quota                   # quota.limits + quota.user_overrides as rows
+PUT    /api/v1/admin/settings/quota                   # both, all or nothing, each with its version
 GET    /api/v1/capabilities                           # any signed-in user
 ```
 
@@ -291,6 +295,52 @@ env/default, then let the workers' TTL or a restart pick it up:
 ```sql
 delete from system_settings where key = 'routing.provider';
 ```
+
+## Token quotas
+
+Each user has a daily and a weekly token limit. The day resets at 00:00 and
+the week at Monday 00:00 in `USAGE_QUOTA_TIMEZONE` (default
+`Asia/Kolkata`). A turn is refused with 429 `USAGE_LIMIT_REACHED` before
+any LLM call when a window's limit is used up; `details` names the window,
+the limit, the tokens used and `resets_at`, and `Retry-After` is the
+seconds until then (with both windows spent, the later reset). The check is
+a soft cap: a turn that has started always finishes, so the turn that
+crosses a limit can overshoot it. A `/chat` or `/chat/stream` answer that
+leaves a window at 80% or more carries `usage_warning`.
+
+- **What counts:** calls to a remote provider (Groq, xAI) made for a
+  signed-in user, including the planner, agents, judges and a turn resumed
+  after an approval. Local Ollama calls and calls with no user are recorded
+  but never counted.
+- **Limits:** `quota.limits` per role, `quota.user_overrides` per user. A
+  user gets the most permissive limit of their roles (unlimited wins), a
+  role not listed gets `member`'s, and an override replaces the role limit
+  for each window it names (`null` there: unlimited for that user).
+  Change both with `GET`/`PUT /api/v1/admin/settings/quota` (Settings →
+  Usage in the web app); every write is versioned and audited like any
+  other key.
+- **Where it is kept:** every LLM call is one `llm_call_token_usage` row
+  (user, conversation, request id, role, provider, model, input, output,
+  reasoning and total tokens, status, latency; never prompt or answer
+  text). A query's usage is the sum of its calls. The counted tokens are
+  added to `user_token_quota_usage` (one row per user, window and window
+  start, atomic upsert). Both are written in batches by the API's
+  `TokenUsageRecorder`, about a second behind the calls; shutdown writes
+  whatever is still queued.
+- **Reports:** `GET /api/v1/me/usage` (the caller's meters and today's
+  queries), `GET /api/v1/admin/usage/users` and
+  `GET /api/v1/admin/usage/queries/{request_id}` (`manage_settings`).
+- **Fail-open:** a counter that can't be read lets the turn go on
+  without the quota; a write that fails is dropped. Neither fails a chat.
+  Metrics: `juris_ai_token_quota_errors_total{operation=read|write}`,
+  `juris_ai_llm_call_token_usage_dropped_total{reason=queue_full|write_failed}`,
+  `juris_ai_token_quota_rejections_total{quota}`,
+  `juris_ai_token_quota_threshold_crossings_total{quota_window}`.
+- **Retention:** nothing prunes on a schedule. `make token-usage-prune`
+  shows what would go, `make token-usage-prune CONFIRM=1` deletes it (run
+  it from cron): calls older than `TOKEN_USAGE_RETENTION_DAYS` (default
+  90), quota counters of windows that started more than 8 weeks ago, and
+  per-minute request counters older than a day.
 
 ## Feature profiles
 
