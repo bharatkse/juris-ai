@@ -8,7 +8,10 @@ name: Cut Release
 #
 # The version is whatever promotion would release for develop's HEAD (its
 # release candidate, via .github/scripts/resolve-release.sh), so the PR
-# always matches what merging does. Process doc: docs/runbooks/release-process.md.
+# always matches what merging does, or with force_minor that patch's next
+# minor. A patch release must pass the patch gate (patch-gate.sh): no
+# dependency, migration or base-image changes. Process doc:
+# docs/runbooks/release-process.md, checklist docs/RELEASING.md.
 
 on:
   workflow_dispatch:
@@ -21,6 +24,14 @@ on:
         required: false
         type: string
         default: ""
+      force_minor:
+        description: >-
+          Release a pending PATCH as the next MINOR (X.Y+1.0). Use it when
+          the patch gate refuses the patch (dependency, migration or base
+          image changes). No effect when the release is already a minor.
+        required: false
+        type: boolean
+        default: false
       force:
         description: "Open the release PR even while ENABLE_RELEASE_PIPELINE is off"
         required: false
@@ -77,7 +88,8 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           EXPECTED_VERSION: ${{ inputs.version }}
-        run: .github/scripts/cut-release.sh "$EXPECTED_VERSION"
+          FORCE_MINOR: ${{ inputs.force_minor }}
+        run: .github/scripts/cut-release.sh "$EXPECTED_VERSION" "$FORCE_MINOR"
 
       - name: Summary
         env:
