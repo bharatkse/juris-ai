@@ -725,7 +725,7 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 # Testing
 # ============================================================================
 
-.PHONY: test test-root test-unit test-integration test-smoke test-e2e \
+.PHONY: test test-root test-unit test-integration test-smoke test-e2e test-timing \
         test-cov test-failed test-path test-watch test-rag-off rag-test rag-eval
 
 # Tests run on the host, but services/backend/.env names Postgres and Redis by their
@@ -809,14 +809,19 @@ test-integration: test-db ## Run integration tests [TARGET=<path>]
 		$(PYTEST) "tests/integration/$(TARGET)" -v; \
 	fi
 
-test-e2e: test-db ## Run e2e tests [TARGET=<path>]
+# Without TARGET, the timing tests (wall-clock bounds, marker `timing`) are
+# left out: they flake under load. Run them alone with `make test-timing`.
+test-e2e: test-db ## Run e2e tests, less the timing tests [TARGET=<path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/e2e -v; \
+		$(PYTEST) tests/e2e -m "not timing" -v; \
 	elif [ -e "$(TARGET)" ]; then \
 		$(PYTEST) "$(TARGET)" -v; \
 	else \
 		$(PYTEST) "tests/e2e/$(TARGET)" -v; \
 	fi
+
+test-timing: test-db ## Run the timing e2e tests alone (wall-clock bounds; keep the machine idle)
+	@$(IN_SERVER) $(PYTEST) tests/e2e -m timing -v
 
 test-live-messaging: test-db ## Live email/Slack send tests (sandbox up first; services/backend/docs/testing/messaging-live-test.md) [TARGET=<path>]
 	@$(IN_SERVER) RUN_LIVE_MESSAGING=1 $(PYTEST) $(if $(TARGET),"$(TARGET)",tests/e2e/live_messaging) -m live_messaging -v
