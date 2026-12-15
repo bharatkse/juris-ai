@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import ModelWrapValidatorHandler, PrivateAttr, field_validator, model_validator
 from pydantic.fields import FieldInfo
@@ -15,6 +16,7 @@ from pydantic_settings import (
 )
 
 from config.base import BaseAppSettings
+from core.constants import ADMIN_USER_ROLE, DEFAULT_USER_ROLE, READER_USER_ROLE
 
 # The token quotas' old variable names (renamed in #84), still read but
 # deprecated: each maps to its new name.
@@ -112,11 +114,23 @@ class RateLimitSettings(BaseAppSettings):
     # (a) burst/rate limit: max requests per rolling-minute window.
     RATE_LIMIT_REQUESTS_PER_MINUTE: int = 20
 
-    # (b) cost control: max total (input + output) tokens per user per
-    # calendar day. 20x the per-request quota, so a user can make at
-    # least 20 worst-case requests a day. The old RATE_LIMIT_* names are
-    # still read, but deprecated (LEGACY_TOKEN_QUOTA_NAMES).
+    # (b) cost control: max total tokens of remote-provider calls per user
+    # per day and per week (core/quota.py). These are the bootstrap value
+    # of the runtime setting quota.limits for every role but admin
+    # (unlimited); once an admin edits quota.limits, the stored value
+    # applies. 20x the per-request quota a day, so a user can make at
+    # least 20 worst-case requests. The old RATE_LIMIT_* names are still
+    # read, but deprecated (LEGACY_TOKEN_QUOTA_NAMES).
     TOKEN_QUOTA_DAILY: int = 2_000_000
+    TOKEN_QUOTA_WEEKLY: int = 10_000_000
+
+    # The quota's calendar: a day starts at 00:00, a week at Monday 00:00,
+    # in this IANA time zone.
+    USAGE_QUOTA_TIMEZONE: str = "Asia/Kolkata"
+
+    # Days llm_call_token_usage rows are kept (make token-usage-prune);
+    # quota counters are kept 8 weeks.
+    TOKEN_USAGE_RETENTION_DAYS: int = 90
 
     # (b2) cost control per request: max total tokens one chat request's
     # LLM calls may use. Checked before each call (core/usage.py), so a
@@ -174,12 +188,19 @@ class RateLimitSettings(BaseAppSettings):
     def deprecated_names(self) -> tuple[DeprecatedSetting, ...]:
         """The deprecated quota variables that were set (logged at startup)."""
 
+        if self.TOKEN_QUOTA_WEEKLY < self.TOKEN_QUOTA_DAILY:
+            raise ValueError(
+                f"TOKEN_QUOTA_WEEKLY ({self.TOKEN_QUOTA_WEEKLY}) must be at least "
+                f"TOKEN_QUOTA_DAILY ({self.TOKEN_QUOTA_DAILY})."
+            )
         return self._deprecated_names
 
     @field_validator(
         "RATE_LIMIT_REQUESTS_PER_MINUTE",
         "TOKEN_QUOTA_DAILY",
+        "TOKEN_QUOTA_WEEKLY",
         "TOKEN_QUOTA_PER_REQUEST",
+        "TOKEN_USAGE_RETENTION_DAYS",
         "UPLOAD_MAX_FILES",
         "UPLOAD_MAX_FILE_BYTES",
     )
@@ -188,6 +209,36 @@ class RateLimitSettings(BaseAppSettings):
         if value <= 0:
             raise ValueError("Rate-limit values must be greater than zero.")
         return value
+
+    @field_validator("USAGE_QUOTA_TIMEZONE")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError(f"USAGE_QUOTA_TIMEZONE {value!r} is not an IANA time zone.") from exc
+        return value
+
+    @property
+    def quota_timezone(self) -> ZoneInfo:
+        return ZoneInfo(self.USAGE_QUOTA_TIMEZONE)
+
+    @property
+    def quota_role_limits(self) -> dict[str, dict[str, int | None]]:
+        """The bootstrap value of quota.limits: env limits for every role, admin unlimited."""
+
+        limits = {"daily_tokens": self.TOKEN_QUOTA_DAILY, "weekly_tokens": self.TOKEN_QUOTA_WEEKLY}
+        return {
+            DEFAULT_USER_ROLE: dict(limits),
+            READER_USER_ROLE: dict(limits),
+            ADMIN_USER_ROLE: {"daily_tokens": None, "weekly_tokens": None},
+        }
+
+    @property
+    def quota_user_overrides(self) -> dict[str, dict[str, int | None]]:
+        """The bootstrap value of quota.user_overrides: none (set only by an admin)."""
+
+        return {}
 
     @model_validator(mode="after")
     def validate_daily_quota_covers_one_request(self) -> RateLimitSettings:

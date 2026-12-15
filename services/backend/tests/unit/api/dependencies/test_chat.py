@@ -70,7 +70,7 @@ def test_get_chat_service(
     message_service = MagicMock()
     orchestrator = MagicMock()
     action_workflow_service = MagicMock()
-    usage_service = MagicMock()
+    token_quota = MagicMock()
     conversation_summarization_service = MagicMock()
     compliance_log_service = MagicMock()
     user_memory_service = MagicMock()
@@ -87,7 +87,7 @@ def test_get_chat_service(
         message_service=message_service,
         orchestrator=orchestrator,
         agent_action_workflow_service=action_workflow_service,
-        usage_service=usage_service,
+        token_quota=token_quota,
         conversation_summarization_service=conversation_summarization_service,
         compliance_log_service=compliance_log_service,
         user_memory_service=user_memory_service,
@@ -103,7 +103,7 @@ def test_get_chat_service(
         message_service=message_service,
         orchestrator=orchestrator,
         action_workflow_service=action_workflow_service,
-        usage_service=usage_service,
+        token_quota=token_quota,
         conversation_summarization_service=conversation_summarization_service,
         compliance_log_service=compliance_log_service,
         user_memory_service=user_memory_service,

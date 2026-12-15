@@ -47,6 +47,11 @@ def pytest_configure(config: pytest.Config) -> None:
         "requires_remote_routing: needs the remote planner failover; skipped while "
         "ROUTING_LLM_PROVIDER=local (tests/quarantine.py)",
     )
+    config.addinivalue_line(
+        "markers",
+        "timing: asserts wall-clock bounds; run alone on an idle machine "
+        "(make test-timing), deselected from make test-e2e",
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

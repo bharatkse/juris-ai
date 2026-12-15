@@ -151,9 +151,22 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
         run: |
           poetry run pytest tests/e2e \
+            -m "not timing" \
             -p no:cacheprovider \
             --junitxml=e2e-results.xml \
             --durations=15 \
+            -q
+
+      # Wall-clock bounds (marker `timing`), in their own session so no
+      # other test's load shares the runner with them.
+      - name: Run timing tests
+        if: ${{ !cancelled() }}
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          poetry run pytest tests/e2e \
+            -m timing \
+            -p no:cacheprovider \
+            --junitxml=timing-results.xml \
             -q
 
       - name: Test summary
@@ -164,7 +177,11 @@ jobs:
           import xml.etree.ElementTree as ET
           from pathlib import Path
 
-          for title, name in (("Smoke", "smoke-results.xml"), ("E2E", "e2e-results.xml")):
+          for title, name in (
+              ("Smoke", "smoke-results.xml"),
+              ("E2E", "e2e-results.xml"),
+              ("Timing", "timing-results.xml"),
+          ):
               path = Path(name)
               print(f"## {title}")
               if not path.exists():
@@ -193,4 +210,5 @@ jobs:
           path: |
             ${{ inputs.working-directory }}/smoke-results.xml
             ${{ inputs.working-directory }}/e2e-results.xml
+            ${{ inputs.working-directory }}/timing-results.xml
           if-no-files-found: ignore

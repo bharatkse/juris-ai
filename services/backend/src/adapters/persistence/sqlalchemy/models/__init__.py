@@ -11,14 +11,17 @@ from .knowledge_chunk import KnowledgeChunk
 from .knowledge_embedding import KnowledgeEmbedding
 from .knowledge_sources import KnowledgeSource
 from .library import Library
+from .llm_call_token_usage import LLMCallTokenUsage
+from .llm_provider_setting import LLMProviderSetting, LLMProviderSettingsAuditLog
 from .message import Message
 from .refresh_token import RefreshToken
 from .role import PermissionModel, RoleModel
 from .system_setting import SystemSetting, SystemSettingAudit
-from .usage_record import UsageRecord
-from .usage_request_record import UsageRequestRecord
 from .user import User
+from .user_llm_role_setting import UserLLMRoleSetting
 from .user_memory import UserMemory
+from .user_request_rate_counter import UserRequestRateCounter
+from .user_token_quota_usage import UserTokenQuotaUsage
 
 __all__ = [
     "Conversation",
@@ -30,14 +33,18 @@ __all__ = [
     "KnowledgeEmbedding",
     "AgentAction",
     "Approval",
-    "UsageRecord",
-    "UsageRequestRecord",
+    "LLMCallTokenUsage",
+    "UserTokenQuotaUsage",
+    "UserRequestRateCounter",
     "AgentPolicyModel",
     "RoleModel",
     "PermissionModel",
     "ComplianceLog",
     "UserMemory",
     "SystemSetting",
+    "LLMProviderSetting",
+    "LLMProviderSettingsAuditLog",
+    "UserLLMRoleSetting",
     "SystemSettingAudit",
     "RefreshToken",
 ]

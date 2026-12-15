@@ -5,9 +5,20 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Composer } from "@/features/chat/components/composer";
+import type { ComposerUsage } from "@/features/usage/meters";
 
-afterEach(cleanup);
+const QUIET: ComposerUsage = { locked: null, warning: null };
+let composerUsage: ComposerUsage = QUIET;
+vi.mock("@/features/usage/queries", () => ({
+  useComposerUsage: () => composerUsage,
+}));
+
+const { Composer } = await import("@/features/chat/components/composer");
+
+afterEach(() => {
+  cleanup();
+  composerUsage = QUIET;
+});
 
 describe("Composer cancellation behavior", () => {
   it("preserves text and files when a stopped send returns false", async () => {
@@ -70,5 +81,47 @@ describe("Composer cancellation behavior", () => {
     finish(true);
     rerender(<Composer sending={false} onSend={onSend} resetVersion={1} />);
     expect(await screen.findByDisplayValue("Second draft")).toBeInTheDocument();
+  });
+});
+
+describe("Composer usage limits", () => {
+  const status = {
+    used: 1000,
+    limit: 1000,
+    resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
+  };
+
+  it("locks sending while a usage window is used up", async () => {
+    composerUsage = { locked: { window: "daily", ...status }, warning: null };
+    const onSend = vi.fn();
+    const user = userEvent.setup();
+    render(<Composer sending={false} onSend={onSend} />);
+
+    expect(screen.getByText("Daily usage limit reached")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View usage" })).toHaveAttribute(
+      "href",
+      "/settings/usage",
+    );
+    const question = screen.getByLabelText("Legal question");
+    await user.type(question, "Still typing{Enter}");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(question).toHaveValue("Still typing");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("warns from 80% without locking", async () => {
+    composerUsage = {
+      locked: null,
+      warning: { window: "weekly", ...status, used: 850 },
+    };
+    const onSend = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<Composer sending={false} onSend={onSend} />);
+
+    expect(
+      screen.getByText(/You've used 85% of your weekly allowance\. It resets/u),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Legal question"), "Ask{Enter}");
+    expect(onSend).toHaveBeenCalledOnce();
   });
 });

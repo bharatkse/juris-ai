@@ -583,7 +583,7 @@ endif
 # Local dev DB role separation
 # ============================================================================
 
-.PHONY: db-setup-role db-query
+.PHONY: db-setup-role db-query token-usage-prune
 
 db-setup-role: ## Create/sync the restricted local-dev runtime role (APP_DB_USER) -- safe to re-run, needed once per Postgres volume
 	@chmod +x $(SERVER_DIR)/scripts/bash/setup_app_role.sh
@@ -596,6 +596,14 @@ db-setup-role: ## Create/sync the restricted local-dev runtime role (APP_DB_USER
 db-query: export DB_QUERY_SQL = $(value SQL)
 db-query: ## Run one read-only SQL query as the app role [SQL="select ..."]
 	@$(IN_SERVER) ./scripts/bash/db_query.sh "$$DB_QUERY_SQL"
+
+# Token usage retention: llm_call_token_usage older than
+# TOKEN_USAGE_RETENTION_DAYS, quota counters older than 8 weeks, rate
+# counters older than a day, in the database .env names (DB_HOST from
+# TEST_SERVICES_HOST, as for rag-eval). Nothing schedules it; run it from
+# cron. Dry run by default.
+token-usage-prune: ## Prune old token usage rows (dry run; CONFIRM=1 deletes)
+	@$(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) PYTHONPATH=src $(POETRY) run python scripts/python/prune_token_usage.py $(if $(filter 1,$(CONFIRM)),--yes,)
 
 # ============================================================================
 # Floci Resource Inspection
@@ -717,7 +725,7 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 # Testing
 # ============================================================================
 
-.PHONY: test test-root test-unit test-integration test-smoke test-e2e \
+.PHONY: test test-root test-unit test-integration test-smoke test-e2e test-timing \
         test-cov test-failed test-path test-watch test-rag-off rag-test rag-eval
 
 # Tests run on the host, but services/backend/.env names Postgres and Redis by their
@@ -801,14 +809,19 @@ test-integration: test-db ## Run integration tests [TARGET=<path>]
 		$(PYTEST) "tests/integration/$(TARGET)" -v; \
 	fi
 
-test-e2e: test-db ## Run e2e tests [TARGET=<path>]
+# Without TARGET, the timing tests (wall-clock bounds, marker `timing`) are
+# left out: they flake under load. Run them alone with `make test-timing`.
+test-e2e: test-db ## Run e2e tests, less the timing tests [TARGET=<path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/e2e -v; \
+		$(PYTEST) tests/e2e -m "not timing" -v; \
 	elif [ -e "$(TARGET)" ]; then \
 		$(PYTEST) "$(TARGET)" -v; \
 	else \
 		$(PYTEST) "tests/e2e/$(TARGET)" -v; \
 	fi
+
+test-timing: test-db ## Run the timing e2e tests alone (wall-clock bounds; keep the machine idle)
+	@$(IN_SERVER) $(PYTEST) tests/e2e -m timing -v
 
 test-live-messaging: test-db ## Live email/Slack send tests (sandbox up first; services/backend/docs/testing/messaging-live-test.md) [TARGET=<path>]
 	@$(IN_SERVER) RUN_LIVE_MESSAGING=1 $(PYTEST) $(if $(TARGET),"$(TARGET)",tests/e2e/live_messaging) -m live_messaging -v

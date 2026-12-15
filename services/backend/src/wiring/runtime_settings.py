@@ -45,6 +45,9 @@ if TYPE_CHECKING:
 log = get_logger(__name__)
 
 ChangeListener = Callable[[RuntimeConfig, RuntimeConfig], Awaitable[None] | None]
+# Called with a NOTIFY payload, or None after a reconnect (anything may
+# have changed while the connection was down).
+NotifyCallback = Callable[[str | None], None]
 
 # Seconds between attempts to re-open the LISTEN connection.
 _LISTEN_RETRY_SECONDS = 5.0
@@ -73,6 +76,7 @@ class RuntimeSettingsService:
         self._stale = True
         self._refresh_lock = asyncio.Lock()
         self._listeners: list[ChangeListener] = []
+        self._notify_callbacks: dict[str, NotifyCallback] = {}
         self._listen_task: asyncio.Task[None] | None = None
 
     @property
@@ -99,6 +103,18 @@ class RuntimeSettingsService:
             self._listen_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._listen_task
+
+    def on_notify(self, channel: str, callback: NotifyCallback) -> None:
+        """
+        Also LISTEN on ``channel`` over the same connection, calling
+        ``callback(payload)`` for each notification (and ``callback(None)``
+        after a reconnect). Register before ``start()``. Used by the
+        provider credential store (channel llm_credentials_changed).
+        """
+
+        if self._listen_task is not None:
+            raise RuntimeError("Register NOTIFY callbacks before start().")
+        self._notify_callbacks[channel] = callback
 
     def on_change(self, listener: ChangeListener) -> None:
         """Call ``listener(old, new)`` after a refresh that changed the config."""
@@ -206,11 +222,16 @@ class RuntimeSettingsService:
             try:
                 connection = await asyncpg.connect(self._listen_dsn)
                 await connection.add_listener(SETTINGS_CHANNEL, self._on_notify)
+                for channel, callback in self._notify_callbacks.items():
+                    await connection.add_listener(channel, _forward_to(callback))
                 log.info(
-                    "Listening for runtime settings changes.", extra={"channel": SETTINGS_CHANNEL}
+                    "Listening for runtime settings changes.",
+                    extra={"channels": [SETTINGS_CHANNEL, *self._notify_callbacks]},
                 )
                 # A change made while the connection was down is caught by the TTL.
                 self.invalidate()
+                for callback in self._notify_callbacks.values():
+                    callback(None)
                 while not connection.is_closed():
                     await asyncio.sleep(_LISTEN_RETRY_SECONDS)
             except asyncio.CancelledError:
@@ -236,6 +257,13 @@ class RuntimeSettingsService:
     @staticmethod
     def _values(effective: dict[str, EffectiveSetting]) -> dict[str, Any]:
         return {key: setting.value for key, setting in effective.items()}
+
+
+def _forward_to(callback: NotifyCallback) -> Callable[[Any, int, str, str], None]:
+    def listener(_connection: Any, _pid: int, _channel: str, payload: str) -> None:
+        callback(payload)
+
+    return listener
 
 
 def _with_row(setting: EffectiveSetting, row: Any) -> EffectiveSetting:

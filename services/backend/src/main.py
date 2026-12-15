@@ -18,31 +18,44 @@ from redis.exceptions import RedisError
 
 from adapters.observability.logger import get_logger, setup_logging
 from adapters.observability.telemetry import configure_telemetry, shutdown_telemetry
+from adapters.persistence.sqlalchemy.repositories.llm_provider_setting import (
+    LLM_CREDENTIALS_CHANNEL,
+)
 from adapters.persistence.sqlalchemy.session import session_factory
+from adapters.persistence.token_usage_recorder import TokenUsageRecorder
 from api.exception_handlers import register_exception_handlers
 from api.middleware.request_context import RequestContextMiddleware
 from api.openapi import build_openapi
 from api.utilities.api_response import ApiResponse
 from api.v1.routers import api_router
+from application.services.user_llm_settings import UserRoleResolver
 from config.settings import get_settings
 from core.constants import API_DESCRIPTION, API_TITLE
 from core.enums import CacheBackendEnum
 from core.runtime_config import RuntimeConfig
+from core.token_usage import install_token_usage_sink
 from core.utils.file_system import ensure_dir
 from wiring.composition import create_ai_orchestrator
 from wiring.factories.agent_policies import seed_default_agent_policies
 from wiring.factories.clients import (
+    LocalModelWarmer,
     close_clients,
     create_clients,
-    warm_up_local_llm,
     warm_up_token_counter,
 )
 from wiring.factories.guardrails import create_input_guardrail_service
+from wiring.factories.llm_resolver import (
+    ResolverProviderProber,
+    build_credential_store,
+    build_transport_keyring,
+    hosted_providers_in_use,
+)
 from wiring.factories.roles import seed_default_roles
 from wiring.factories.user_memory import (
     create_memory_content_guard,
     create_memory_extraction_scheduler,
 )
+from wiring.llm_turn_config import UserTurnConfig
 from wiring.runtime_settings import RuntimeSettingsService, listen_dsn_for
 
 logger = get_logger(__name__)
@@ -265,20 +278,59 @@ async def lifespan(
                 ttl_seconds=settings.features.RUNTIME_SETTINGS_TTL_S,
                 listen_dsn=listen_dsn_for(settings),
             )
+            # Provider API keys (llm_provider_settings: a user's own, the
+            # global one, then env). Its cached sealed rows are dropped when a write is notified.
+            credential_store = build_credential_store(settings=settings)
+            runtime_settings.on_notify(LLM_CREDENTIALS_CHANNEL, credential_store.invalidate)
             await runtime_settings.start()
             app.state.runtime_settings = runtime_settings
             log_feature_configuration(runtime_settings.current())
+            # Refuses to start with stored keys the configured master keys
+            # can't open; warns for a provider in use with no key at all.
+            await credential_store.verify_startup(
+                expected_providers=hosted_providers_in_use(settings, runtime_settings.current()),
+            )
 
             # Built once and shared: the orchestrator and user memory
             # must use the same process-lifetime embedding model, not
             # two loaded copies (see wiring/factories/rag.py).
-            clients = create_clients(settings=settings, runtime_config=runtime_settings.current())
+            clients = create_clients(
+                settings=settings,
+                runtime_config=runtime_settings.current(),
+                credentials=credential_store,
+            )
+            # The admin API's provider keys: the store it writes through,
+            # the RSA key the browser encrypts a key to (None: keys can't
+            # be set from the UI; a bad key stops startup), and the key test.
+            app.state.credential_store = credential_store
+            app.state.credential_transport = build_transport_keyring(settings=settings)
+            app.state.provider_prober = ResolverProviderProber(
+                resolver=clients.llm_resolver, settings=settings
+            )
+            # What a user's turn runs with (their own LLM roles, else the
+            # global ones): the turn config below and /me/settings/llm.
+            app.state.user_role_resolver = UserRoleResolver(
+                catalog=settings.llm.LLM_MODEL_CATALOG, keys=credential_store
+            )
             runtime_settings.on_change(clients.rag_runtime.on_settings_change)
             app.state.rag_runtime = clients.rag_runtime
 
+            # Each LLM call's token usage (llm_call_token_usage) and the
+            # quota counters, written in the background; installed before
+            # any LLM call is made (the warm-ups below).
+            token_usage_recorder = TokenUsageRecorder(
+                session_factory=session_factory,
+                timezone=settings.rate_limit.quota_timezone,
+            )
+            install_token_usage_sink(token_usage_recorder.record)
+            token_usage_recorder.start()
+
             # In the background: startup doesn't wait for a model load
-            # (~80 s cold on a CPU host), and a failure only logs.
-            local_llm_warm_up = asyncio.create_task(warm_up_local_llm(clients))
+            # (~80 s cold on a CPU host), and a failure only logs. The
+            # local models the LLM roles name; again when a role changes.
+            local_model_warmer = LocalModelWarmer(clients)
+            local_model_warmer.start(runtime_settings.current())
+            runtime_settings.on_change(local_model_warmer.on_settings_change)
             # Same for the RAG models' weights (built, not loaded, by
             # create_clients()): a no-op when RAG is off at startup.
             rag_warm_up = asyncio.create_task(clients.rag_runtime.warm_up())
@@ -296,7 +348,12 @@ async def lifespan(
             app.state.ai_orchestrator = create_ai_orchestrator(
                 checkpointer=checkpointer,
                 clients=clients,
-                runtime_config=runtime_settings.snapshot,
+                # The global snapshot with the user's own LLM roles merged in.
+                runtime_config=UserTurnConfig(
+                    runtime=runtime_settings,
+                    resolver=app.state.user_role_resolver,
+                    session_factory=session_factory,
+                ),
             )
 
             logger.info(
@@ -326,12 +383,16 @@ async def lifespan(
                 await memory_extraction_scheduler.shutdown(
                     timeout_seconds=MEMORY_EXTRACTION_SHUTDOWN_TIMEOUT_SECONDS,
                 )
-                for warm_up in (local_llm_warm_up, rag_warm_up, token_counter_warm_up):
+                await local_model_warmer.stop()
+                for warm_up in (rag_warm_up, token_counter_warm_up):
                     warm_up.cancel()
                     with suppress(asyncio.CancelledError):
                         await warm_up
                 # After the extraction runs that may still use them.
                 await close_clients(clients)
+                # Every LLM call has ended: write what is still queued.
+                install_token_usage_sink(None)
+                await token_usage_recorder.stop()
                 await runtime_settings.stop()
 
     finally:

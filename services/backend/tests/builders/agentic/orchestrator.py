@@ -14,8 +14,8 @@ from agentic.orchestration.schemas.response import (
     Citation,
     OrchestratorResponse,
     ResponseMetadata,
+    ResponseTokenUsage,
     Source,
-    Usage,
 )
 from core.dto.tool import ToolFileDTO
 from core.enums import AttachmentTypeEnum, MessageRoleEnum, RequestSourceEnum
@@ -69,7 +69,7 @@ def build_source(
 
 def build_usage(
     **kwargs,
-) -> Usage:
+) -> ResponseTokenUsage:
     """
     Build usage information.
     """
@@ -85,7 +85,7 @@ def build_usage(
 
     data.update(kwargs)
 
-    return Usage(**data)
+    return ResponseTokenUsage(**data)
 
 
 def build_response_metadata(

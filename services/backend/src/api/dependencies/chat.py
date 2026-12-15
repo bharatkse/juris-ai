@@ -19,7 +19,7 @@ from agentic.orchestration.orchestrator import AIOrchestrator
 from api.dependencies.action_workflow import get_action_workflow_service
 from api.dependencies.compliance_log import get_compliance_log_service
 from api.dependencies.llm import get_llm_client
-from api.dependencies.rate_limit import get_usage_service
+from api.dependencies.rate_limit import get_token_quota_service
 from api.dependencies.user_memory import (
     get_memory_extraction_scheduler,
     get_user_memory_service,
@@ -32,7 +32,7 @@ from application.services.conversation_summarization import (
     ConversationSummarizationService,
 )
 from application.services.message import MessageService
-from application.services.usage import UsageService
+from application.services.token_quota import TokenQuotaService
 from application.services.user_memory import UserMemoryService
 from application.services.user_memory_extraction import MemoryExtractionScheduler
 from core.input_screening import InputScreenerProtocol
@@ -184,8 +184,8 @@ def get_chat_service(
     agent_action_workflow_service: ActionWorkflowService = Depends(
         get_action_workflow_service,
     ),
-    usage_service: UsageService = Depends(
-        get_usage_service,
+    token_quota: TokenQuotaService = Depends(
+        get_token_quota_service,
     ),
     conversation_summarization_service: ConversationSummarizationService = Depends(
         get_conversation_summarization_service,
@@ -213,7 +213,7 @@ def get_chat_service(
         message_service=message_service,
         orchestrator=orchestrator,
         action_workflow_service=agent_action_workflow_service,
-        usage_service=usage_service,
+        token_quota=token_quota,
         conversation_summarization_service=conversation_summarization_service,
         compliance_log_service=compliance_log_service,
         user_memory_service=user_memory_service,

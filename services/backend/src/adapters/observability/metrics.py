@@ -117,7 +117,7 @@ class ApplicationMetrics:
             description=(
                 "Calls a primary LLM provider couldn't serve, labeled by "
                 "primary/fallback provider, reason (error type) and outcome "
-                "(attempted|skipped_context|skipped_deadline|failed)."
+                "(attempted|skipped_context|skipped_deadline|skipped_same_provider|failed)."
             ),
             unit="1",
         )
@@ -145,7 +145,8 @@ class ApplicationMetrics:
         self.token_quota_rejections: Counter = meter.create_counter(
             name="juris_ai_token_quota_rejections_total",
             description=(
-                "Chat requests refused by a token quota, labeled by quota " "(per_request|daily)."
+                "Chat requests refused by a token quota, labeled by quota "
+                "(per_request|daily|weekly)."
             ),
             unit="1",
         )
@@ -217,8 +218,38 @@ class ApplicationMetrics:
         self.token_quota_threshold_crossings: Counter = meter.create_counter(
             name="juris_ai_token_quota_threshold_crossings_total",
             description=(
-                "Users whose day's tokens crossed a fraction of the daily "
-                "quota, labeled by threshold (0.8)."
+                "Turns that took a user's tokens across a fraction of a "
+                "quota window's limit, labeled by threshold (0.8) and "
+                "quota_window (daily|weekly)."
+            ),
+            unit="1",
+        )
+
+        self.token_quota_errors: Counter = meter.create_counter(
+            name="juris_ai_token_quota_errors_total",
+            description=(
+                "Quota counter reads or writes that failed (the turn went on "
+                "without the quota: fail-open), labeled by operation (read|write)."
+            ),
+            unit="1",
+        )
+
+        self.llm_call_token_usage_dropped: Counter = meter.create_counter(
+            name="juris_ai_llm_call_token_usage_dropped_total",
+            description=(
+                "LLM calls whose token usage was not stored, labeled by reason: "
+                "queue_full (the recorder fell behind) or write_failed (the "
+                "database refused the batch)."
+            ),
+            unit="1",
+        )
+
+        self.llm_credential_decrypt_failures: Counter = meter.create_counter(
+            name="juris_ai_llm_credential_decrypt_failures_total",
+            description=(
+                "Stored provider API keys that couldn't be decrypted at call "
+                "time (tampered, or sealed under a master key version that "
+                "isn't configured), labeled by provider."
             ),
             unit="1",
         )
@@ -353,7 +384,9 @@ class ApplicationMetrics:
         primary: str,
         fallback: str,
         reason: str,
-        outcome: Literal["attempted", "skipped_context", "skipped_deadline", "failed"],
+        outcome: Literal[
+            "attempted", "skipped_context", "skipped_deadline", "skipped_same_provider", "failed"
+        ],
     ) -> None:
         """
         Record one call the primary LLM provider couldn't serve.
@@ -408,14 +441,31 @@ class ApplicationMetrics:
 
         self.answer_retries_skipped.add(1, attributes={"reason": reason})
 
+    def record_llm_credential_decrypt_failure(self, *, provider: str) -> None:
+        """Record a stored provider key that couldn't be decrypted."""
+
+        self.llm_credential_decrypt_failures.add(1, attributes={"provider": provider})
+
     def record_token_quota_rejection(
         self,
         *,
-        quota: Literal["per_request", "daily"],
+        quota: Literal["per_request", "daily", "weekly"],
     ) -> None:
         """Record a chat request refused by a token quota."""
 
         self.token_quota_rejections.add(1, attributes={"quota": quota})
+
+    def record_token_quota_error(self, *, operation: Literal["read", "write"]) -> None:
+        """Record a quota counter read or write that failed (fail-open)."""
+
+        self.token_quota_errors.add(1, attributes={"operation": operation})
+
+    def record_llm_call_token_usage_dropped(
+        self, *, reason: Literal["queue_full", "write_failed"], count: int
+    ) -> None:
+        """Record LLM calls whose token usage was dropped instead of stored."""
+
+        self.llm_call_token_usage_dropped.add(count, attributes={"reason": reason})
 
     def record_input_screen(
         self,
@@ -463,10 +513,13 @@ class ApplicationMetrics:
         self,
         *,
         threshold: Literal["0.8"],
+        quota_window: Literal["daily", "weekly"],
     ) -> None:
-        """Record a user's day's tokens crossing a fraction of the daily quota."""
+        """Record a turn taking a user's tokens across a fraction of a window's limit."""
 
-        self.token_quota_threshold_crossings.add(1, attributes={"threshold": threshold})
+        self.token_quota_threshold_crossings.add(
+            1, attributes={"threshold": threshold, "quota_window": quota_window}
+        )
 
 
 metrics = ApplicationMetrics()

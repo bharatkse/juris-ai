@@ -840,7 +840,7 @@ async def test_stream_terminal_chunk_matches_handle_for_the_same_inputs() -> Non
     (d) Parity: usage/citations/sources/content on stream()'s terminal
     chunk must exactly match what handle() produces for equivalent
     agent responses -- both call the exact same aggregate() with the
-    same inputs, not a second, parallel computation. (Usage comes from
+    same inputs, not a second, parallel computation. (ResponseTokenUsage comes from
     the LLM calls made, none here; see the usage tests.)
     """
 

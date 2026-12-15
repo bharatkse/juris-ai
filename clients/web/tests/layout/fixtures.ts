@@ -8,8 +8,11 @@ import {
   localStores,
   memoryItem,
   messages,
+  myUsage,
   NOW,
+  quotaSettings,
   user,
+  userUsage,
 } from "./data";
 
 export type Theme = "light" | "dark";
@@ -125,6 +128,9 @@ async function mockBackend(page: Page, signedIn: () => boolean, data: Dataset) {
       const item = data.memoryItems.find((m) => backend === `/memory/items/${m.id}`);
       if (item) return route.fulfill(envelope(item));
       if (backend === "/admin/settings") return route.fulfill(envelope(adminSettings));
+      if (backend === "/me/usage") return route.fulfill(envelope(myUsage));
+      if (backend === "/admin/settings/quota") return route.fulfill(envelope(quotaSettings));
+      if (backend === "/admin/usage/users") return route.fulfill(envelope(userUsage));
       if (backend === "/health") {
         return route.fulfill(envelope({ status: "ok", service: "juris-ai" }));
       }

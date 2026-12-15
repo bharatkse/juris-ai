@@ -4,8 +4,8 @@ Unit tests for RequestContext.
 
 from __future__ import annotations
 
-from application.context.request import RequestContext
 from core.models.response import AIUsageModel
+from core.request_context import RequestContext
 
 
 def test_request_context_generates_request_id() -> None:

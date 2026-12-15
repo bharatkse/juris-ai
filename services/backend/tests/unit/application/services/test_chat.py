@@ -4,7 +4,6 @@ Unit tests for ChatService.
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -1015,7 +1014,7 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
     mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_compliance_log_service: MagicMock,
-    mock_usage_service: MagicMock,
+    mock_token_quota: MagicMock,
 ) -> None:
     """
     Regression test for the two bugs found in stream_chat(): it read
@@ -1113,6 +1112,7 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
         "assistant_message_id": str(assistant_event.id),
         "user_event_id": str(user_event.id),
         "assistant_event_id": str(assistant_event.id),
+        "usage_warning": None,
     }
 
     mock_message_service.create.assert_any_await(
@@ -1145,11 +1145,9 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
         action_required=False,
     )
 
-    assert _recorded(mock_usage_service) == (
-        str(conversation.user_id),
-        str(request_id),
-        response.usage.prompt_tokens,
-        response.usage.completion_tokens,
+    # No quota read at turn start (quota=None): the warning has no base.
+    mock_token_quota.turn_warning.assert_called_once_with(
+        start=None, turn_tokens=0, user_id=str(conversation.user_id)
     )
 
     chat_service.commit.assert_awaited_once_with()
@@ -1314,19 +1312,6 @@ def _spend(prompt_tokens: int = 700, completion_tokens: int = 200) -> None:
         )
 
 
-def _recorded(mock_usage_service: MagicMock) -> tuple[str, str, int, int]:
-    """(user_id, request_id, input, output) of the one usage record."""
-
-    mock_usage_service.record.assert_awaited_once()
-    kwargs = mock_usage_service.record.await_args.kwargs
-    return (
-        kwargs["user_id"],
-        kwargs["request_id"],
-        kwargs["input_tokens"],
-        kwargs["output_tokens"],
-    )
-
-
 def _quota_refusal():
     from core.exceptions.rate_limit import RequestTokenQuotaExceededError
 
@@ -1359,12 +1344,12 @@ async def test_chat_runs_the_orchestrator_under_the_request_token_quota(
     mock_conversation_service: MagicMock,
     mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
-    mock_usage_service: MagicMock,
+    mock_token_quota: MagicMock,
 ) -> None:
     from core.usage import usage_scope
 
     conversation = _arrange_chat(mock_conversation_service, mock_message_service)
-    mock_usage_service.request_token_quota = MagicMock(return_value=4321)
+    mock_token_quota.request_token_quota = MagicMock(return_value=4321)
     quotas: list[int | None] = []
 
     async def handle(**_kwargs):
@@ -1386,13 +1371,6 @@ async def test_chat_runs_the_orchestrator_under_the_request_token_quota(
         )
 
     assert quotas == [4321]
-    # R19: a request that fails after its LLM calls still records them.
-    assert _recorded(mock_usage_service) == (
-        str(conversation.user_id),
-        str(request_id),
-        300,
-        50,
-    )
 
     with usage_scope() as after:
         pass
@@ -1400,12 +1378,12 @@ async def test_chat_runs_the_orchestrator_under_the_request_token_quota(
 
 
 @pytest.mark.asyncio
-async def test_chat_records_the_usage_of_a_request_the_quota_refused(
+async def test_chat_reports_a_request_the_quota_refused(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
     mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
-    mock_usage_service: MagicMock,
+    mock_token_quota: MagicMock,
 ) -> None:
     from core.exceptions.rate_limit import RequestTokenQuotaExceededError
 
@@ -1434,27 +1412,21 @@ async def test_chat_records_the_usage_of_a_request_the_quota_refused(
     rejected.assert_called_once_with(quota="per_request")
     chat_service.rollback.assert_awaited_once()
     chat_service.commit.assert_not_awaited()
-    assert _recorded(mock_usage_service) == (
-        str(conversation.user_id),
-        str(request_id),
-        700,
-        200,
-    )
 
 
 @pytest.mark.asyncio
-async def test_stream_chat_records_the_usage_of_a_request_the_quota_refused(
+async def test_stream_chat_reports_a_request_the_quota_refused(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
     mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
-    mock_usage_service: MagicMock,
+    mock_token_quota: MagicMock,
 ) -> None:
     from core.exceptions.rate_limit import RequestTokenQuotaExceededError
     from core.usage import usage_scope
 
     conversation = _arrange_chat(mock_conversation_service, mock_message_service)
-    mock_usage_service.request_token_quota = MagicMock(return_value=1000)
+    mock_token_quota.request_token_quota = MagicMock(return_value=1000)
     quotas: list[int | None] = []
 
     async def stream(**_kwargs):
@@ -1482,123 +1454,6 @@ async def test_stream_chat_records_the_usage_of_a_request_the_quota_refused(
 
     rejected.assert_called_once_with(quota="per_request")
     assert quotas == [1000]
-    assert _recorded(mock_usage_service) == (
-        str(conversation.user_id),
-        str(request_id),
-        700,
-        200,
-    )
-
-
-@pytest.mark.asyncio
-async def test_a_stream_cancelled_mid_run_records_its_usage(
-    chat_service: ChatService,
-    mock_conversation_service: MagicMock,
-    mock_message_service: MagicMock,
-    mock_orchestrator: MagicMock,
-    mock_usage_service: MagicMock,
-) -> None:
-    """
-    R19: the client disconnects while the orchestrator is still working
-    (the request task is cancelled). The tokens spent so far are recorded
-    once, and the cancellation still propagates.
-    """
-
-    conversation = _arrange_chat(mock_conversation_service, mock_message_service)
-    working = asyncio.Event()
-
-    async def stream(**_kwargs):
-        from core.usage import record_llm_usage, usage_scope
-
-        with usage_scope():
-            record_llm_usage(
-                provider="groq",
-                model="test",
-                prompt_tokens=400,
-                completion_tokens=40,
-                total_tokens=440,
-            )
-            working.set()
-            await asyncio.Event().wait()  # the next LLM call never returns
-        yield  # pragma: no cover
-
-    mock_orchestrator.stream = stream
-    chat_service.rollback = AsyncMock()
-    request_id = _request_id()
-
-    async def consume() -> None:
-        async for _ in chat_service.stream_chat(
-            user_id=conversation.user_id,
-            conversation_id=conversation.id,
-            message=TEST_MESSAGE,
-            request_id=request_id,
-        ):
-            pass
-
-    task = asyncio.create_task(consume())
-    await working.wait()
-    task.cancel()
-
-    with pytest.raises(asyncio.CancelledError):
-        await task
-
-    assert _recorded(mock_usage_service) == (
-        str(conversation.user_id),
-        str(request_id),
-        400,
-        40,
-    )
-
-
-@pytest.mark.asyncio
-async def test_a_stream_closed_between_chunks_records_its_usage(
-    chat_service: ChatService,
-    mock_conversation_service: MagicMock,
-    mock_message_service: MagicMock,
-    mock_orchestrator: MagicMock,
-    mock_usage_service: MagicMock,
-) -> None:
-    """
-    R19: the client goes away after the first chunk; the stream is closed
-    while suspended at a yield (aclose). Recorded once, with the tokens the
-    orchestrator's scope counted before it was closed.
-    """
-
-    conversation = _arrange_chat(mock_conversation_service, mock_message_service)
-
-    async def stream(**_kwargs):
-        from core.usage import record_llm_usage, usage_scope
-
-        with usage_scope():
-            record_llm_usage(
-                provider="groq",
-                model="test",
-                prompt_tokens=900,
-                completion_tokens=90,
-                total_tokens=990,
-            )
-            yield ChatStreamChunkDTO(content="Hello ", is_final=False)
-            yield ChatStreamChunkDTO(content="world", is_final=False)  # pragma: no cover
-
-    mock_orchestrator.stream = stream
-    chat_service.rollback = AsyncMock()
-    request_id = _request_id()
-
-    chunks = chat_service.stream_chat(
-        user_id=conversation.user_id,
-        conversation_id=conversation.id,
-        message=TEST_MESSAGE,
-        request_id=request_id,
-    )
-    await anext(chunks)
-    await chunks.aclose()
-
-    assert _recorded(mock_usage_service) == (
-        str(conversation.user_id),
-        str(request_id),
-        900,
-        90,
-    )
 
 
 def _summarizing(mock_conversation_summarization_service: MagicMock, seen: dict) -> None:
@@ -1621,19 +1476,19 @@ def _summarizing(mock_conversation_summarization_service: MagicMock, seen: dict)
 
 
 @pytest.mark.asyncio
-async def test_chat_summarizes_under_the_request_quota_and_deadline_and_records_it(
+async def test_chat_summarizes_under_the_request_quota_and_deadline(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
     mock_message_service: MagicMock,
     mock_conversation_summarization_service: MagicMock,
     mock_orchestrator: MagicMock,
-    mock_usage_service: MagicMock,
+    mock_token_quota: MagicMock,
 ) -> None:
     from core.deadline import deadline_within
     from core.usage import usage_scope
 
     conversation = _arrange_chat(mock_conversation_service, mock_message_service)
-    mock_usage_service.request_token_quota = MagicMock(return_value=1000)
+    mock_token_quota.request_token_quota = MagicMock(return_value=1000)
     mock_orchestrator.request_deadline = MagicMock(side_effect=lambda: deadline_within(300))
     seen: dict = {}
     _summarizing(mock_conversation_summarization_service, seen)
@@ -1665,30 +1520,23 @@ async def test_chat_summarizes_under_the_request_quota_and_deadline_and_records_
 
     assert seen["quota"] == 1000
     assert seen["remaining"] is not None and 0 < seen["remaining"] <= 300
-    # Summarization's tokens count toward the per-request quota ...
+    # Summarization's tokens count toward the per-request quota.
     assert used_before_orchestration == [120]
-    # ... and are recorded with the rest of the request's usage.
-    assert _recorded(mock_usage_service) == (
-        str(conversation.user_id),
-        str(request_id),
-        400,
-        70,
-    )
 
 
 @pytest.mark.asyncio
-async def test_stream_chat_summarizes_under_the_request_quota_and_deadline_and_records_it(
+async def test_stream_chat_summarizes_under_the_request_quota_and_deadline(
     chat_service: ChatService,
     mock_conversation_service: MagicMock,
     mock_message_service: MagicMock,
     mock_conversation_summarization_service: MagicMock,
     mock_orchestrator: MagicMock,
-    mock_usage_service: MagicMock,
+    mock_token_quota: MagicMock,
 ) -> None:
     from core.deadline import deadline_within
 
     conversation = _arrange_chat(mock_conversation_service, mock_message_service)
-    mock_usage_service.request_token_quota = MagicMock(return_value=1000)
+    mock_token_quota.request_token_quota = MagicMock(return_value=1000)
     mock_orchestrator.request_deadline = MagicMock(side_effect=lambda: deadline_within(300))
     seen: dict = {}
     _summarizing(mock_conversation_summarization_service, seen)
@@ -1713,9 +1561,109 @@ async def test_stream_chat_summarizes_under_the_request_quota_and_deadline_and_r
 
     assert seen["quota"] == 1000
     assert seen["remaining"] is not None and 0 < seen["remaining"] <= 300
-    assert _recorded(mock_usage_service) == (
-        str(conversation.user_id),
-        str(request_id),
-        400,
-        70,
+
+
+# ---------------------------------------------------------------------------
+# Daily / weekly token quota: the turn-end usage_warning
+# ---------------------------------------------------------------------------
+
+
+def _quota_status(used: int, limit: int = 1000):
+    from datetime import UTC, datetime
+
+    from core.quota import QuotaStatus, QuotaWindowStatus
+
+    resets = datetime(2026, 12, 16, tzinfo=UTC)
+    return QuotaStatus(
+        daily=QuotaWindowStatus(window="daily", used=used, limit=limit, resets_at=resets),
+        weekly=QuotaWindowStatus(window="weekly", used=used, limit=limit * 5, resets_at=resets),
     )
+
+
+def _spend_on(provider: str, tokens: int) -> None:
+    from core.usage import record_llm_usage, usage_scope
+
+    with usage_scope():
+        record_llm_usage(
+            provider=provider,
+            model="m",
+            prompt_tokens=tokens,
+            completion_tokens=0,
+            total_tokens=tokens,
+        )
+
+
+@pytest.mark.asyncio
+async def test_the_warning_counts_this_turn_s_remote_tokens_from_the_turn_start_read(
+    chat_service: ChatService,
+    mock_conversation_service: MagicMock,
+    mock_message_service: MagicMock,
+    mock_orchestrator: MagicMock,
+    mock_token_quota: MagicMock,
+) -> None:
+    """
+    70% at turn start, plus 300 remote tokens this turn: the warning sees
+    100%, with no second read. The local model's 500 tokens don't count.
+    """
+
+    from application.services.token_quota import TokenQuotaService
+
+    conversation = _arrange_chat(mock_conversation_service, mock_message_service)
+    mock_token_quota.turn_warning = TokenQuotaService.turn_warning
+    start = _quota_status(used=700)
+
+    async def handle(**_kwargs):
+        _spend_on("groq", 200)
+        _spend_on("xai", 100)
+        _spend_on("local", 500)
+        return build_orchestrator_response()
+
+    mock_orchestrator.handle = handle
+    chat_service.commit = AsyncMock()
+
+    result = await chat_service.chat(
+        user_id=conversation.user_id,
+        conversation_id=conversation.id,
+        message=TEST_MESSAGE,
+        request_id=_request_id(),
+        quota=start,
+    )
+
+    assert result.usage_warning is not None
+    assert (result.usage_warning.window, result.usage_warning.used) == ("daily", 1000)
+
+
+@pytest.mark.asyncio
+async def test_a_stream_s_complete_event_carries_the_usage_warning(
+    chat_service: ChatService,
+    mock_conversation_service: MagicMock,
+    mock_message_service: MagicMock,
+    mock_orchestrator: MagicMock,
+    mock_token_quota: MagicMock,
+) -> None:
+    from application.services.token_quota import TokenQuotaService
+
+    conversation = _arrange_chat(mock_conversation_service, mock_message_service)
+    mock_token_quota.turn_warning = TokenQuotaService.turn_warning
+    final = build_orchestrator_response()
+
+    async def stream(**_kwargs):
+        _spend_on("groq", 150)
+        yield ChatStreamChunkDTO(content="", is_final=True, response=final)
+
+    mock_orchestrator.stream = stream
+    chat_service.commit = AsyncMock()
+
+    chunks = [
+        chunk
+        async for chunk in chat_service.stream_chat(
+            user_id=conversation.user_id,
+            conversation_id=conversation.id,
+            message=TEST_MESSAGE,
+            request_id=_request_id(),
+            quota=_quota_status(used=700),
+        )
+    ]
+
+    warning = chunks[-1].metadata["usage_warning"]
+    assert (warning["quota_window"], warning["used"], warning["limit"]) == ("daily", 850, 1000)

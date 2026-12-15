@@ -7,7 +7,7 @@ from __future__ import annotations
 from fastapi import Request
 
 from api.dependencies.context import get_request_context
-from application.context.request import RequestContext
+from core.request_context import RequestContext
 
 
 def test_get_request_context_returns_request_context() -> None:

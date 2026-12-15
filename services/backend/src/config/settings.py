@@ -82,7 +82,7 @@ class Settings(BaseAppSettings):
         env = self.app.ENVIRONMENT
 
         if env is EnvironmentEnum.DEVELOPMENT:
-            required = {
+            required: dict[str, object] = {
                 "SECRET_KEY": self.security.SECRET_KEY,
                 "DB_HOST": self.database.DB_HOST,
                 "DB_NAME": self.database.DB_NAME,
@@ -95,8 +95,12 @@ class Settings(BaseAppSettings):
                 # implement those environments at all).
                 "APP_DB_USER": self.database.APP_DB_USER,
                 "APP_DB_PASSWORD": self.database.APP_DB_PASSWORD,
-                "GROQ_API_KEY": self.llm.GROQ_API_KEY,
             }
+            # With a master key, the Groq key can be stored from the admin
+            # UI instead (llm_provider_credentials); without one, env is
+            # the only place it can come from.
+            if self.security.LLM_CREDENTIALS_MASTER_KEY is None:
+                required["GROQ_API_KEY"] = self.llm.GROQ_API_KEY
             self._check_missing(required)
 
         elif env is EnvironmentEnum.STAGING:

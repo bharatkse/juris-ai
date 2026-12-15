@@ -23,12 +23,10 @@ from __future__ import annotations
 from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.repositories.role import RoleRepository
 from adapters.persistence.sqlalchemy.session import session_factory
-from core.constants import DEFAULT_USER_ROLE
+from core.constants import ADMIN_USER_ROLE, DEFAULT_USER_ROLE, READER_USER_ROLE
 from core.enums import ActionTypeEnum
 
 logger = get_logger(__name__)
-
-ADMIN_ROLE = "admin"
 
 _RESEARCH = [
     ActionTypeEnum.READ.value,
@@ -38,8 +36,8 @@ _RESEARCH = [
 
 DEFAULT_ROLES: dict[str, list[str]] = {
     DEFAULT_USER_ROLE: [*_RESEARCH, ActionTypeEnum.SEND.value],
-    "reader": list(_RESEARCH),
-    ADMIN_ROLE: [*_RESEARCH, ActionTypeEnum.SEND.value, ActionTypeEnum.MANAGE_SETTINGS.value],
+    READER_USER_ROLE: list(_RESEARCH),
+    ADMIN_USER_ROLE: [*_RESEARCH, ActionTypeEnum.SEND.value, ActionTypeEnum.MANAGE_SETTINGS.value],
 }
 
 

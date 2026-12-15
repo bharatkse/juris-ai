@@ -49,7 +49,7 @@ Notes:
 
 **Access scoping is never an `execute()` parameter.** Values that restrict
 what an LLM can see (e.g. `allowed_library_ids`) come from the server-side
-request context (`application/context/request.py`, set by
+request context (`core/request_context.py`, set by
 `api/dependencies/authorization.py:bind_library_acl`), so the model can't
 set, omit or be prompt-injected into overriding them.
 

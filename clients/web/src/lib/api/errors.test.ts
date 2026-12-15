@@ -86,4 +86,35 @@ describe("normalizeApiError", () => {
       ),
     ).toBe(10);
   });
+
+  it("keeps the usage-limit details of a USAGE_LIMIT_REACHED", () => {
+    const details = {
+      quota_window: "weekly",
+      limit: 500000,
+      used: 500120,
+      resets_at: "2026-12-21T18:30:00Z",
+    };
+    expect(
+      normalizeApiError(
+        { error: { code: "USAGE_LIMIT_REACHED", message: "Limit", details } },
+        429,
+      ).usageLimit,
+    ).toEqual({
+      quotaWindow: "weekly",
+      limit: 500000,
+      used: 500120,
+      resetsAt: "2026-12-21T18:30:00Z",
+    });
+    // Malformed details, or the same details under another code, are ignored.
+    expect(
+      normalizeApiError(
+        { error: { code: "USAGE_LIMIT_REACHED", details: { ...details, resets_at: "soon" } } },
+        429,
+      ).usageLimit,
+    ).toBeUndefined();
+    expect(
+      normalizeApiError({ error: { code: "RATE_LIMIT_EXCEEDED", details } }, 429)
+        .usageLimit,
+    ).toBeUndefined();
+  });
 });

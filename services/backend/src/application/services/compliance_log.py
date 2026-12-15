@@ -572,7 +572,7 @@ class StandaloneComplianceLogWriter:
         except Exception:
             # Compliance logging must never take down the request it is
             # observing -- a write failure here is logged and swallowed,
-            # same "never blocks the response" stance UsageService.record
+            # same "never blocks the response" stance TokenUsageRecorder
             # already takes for usage accounting.
             logger.exception(
                 "Standalone compliance log write failed.",

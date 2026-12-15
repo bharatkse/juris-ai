@@ -4,6 +4,8 @@ User repository.
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from sqlalchemy import exists, select
 
 from adapters.persistence.sqlalchemy.models.user import User
@@ -51,6 +53,19 @@ class UserRepository(
         )
 
         return result.scalar_one_or_none()
+
+    async def get_many(
+        self,
+        user_ids: Collection[str],
+    ) -> dict[str, User]:
+        """The users with these ids that exist, by id."""
+
+        if not user_ids:
+            return {}
+        result = await self._session.scalars(
+            select(self._model).where(self._model.id.in_(list(user_ids)))
+        )
+        return {user.id: user for user in result.all()}
 
     async def get_by_email(
         self,

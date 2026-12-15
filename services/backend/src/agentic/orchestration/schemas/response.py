@@ -73,7 +73,7 @@ class Source(BaseModel):
     type: str | None = None
 
 
-class Usage(BaseModel):
+class ResponseTokenUsage(BaseModel):
     """
     LLM usage information.
     """
@@ -155,8 +155,8 @@ class ResponsePayload(BaseModel):
         default_factory=list,
     )
 
-    usage: Usage = Field(
-        default_factory=Usage,
+    usage: ResponseTokenUsage = Field(
+        default_factory=ResponseTokenUsage,
     )
 
     metadata: ResponseMetadata = Field(

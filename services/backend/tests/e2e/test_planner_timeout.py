@@ -15,6 +15,12 @@ E2E: the planner's local-model call is bounded, and fails over to Groq
 The model calls are stubbed one level down (LocalLLMClient._generate,
 GroqClient._generate) so the real LLMClient.generate() and the real
 LLMPlanGenerator run; timeouts are shortened on the running app.
+
+These assert wall-clock bounds, so they are marked ``timing``: run them on
+their own with ``make test-timing``, not alongside other load (a parallel
+Playwright or Docker build once stretched a 0.5 s timeout past its 5 s margin
+and ate the failover's deadline before planning). ``make test-e2e`` and CI's
+main e2e step deselect them; CI runs them in a separate step after it.
 """
 
 from __future__ import annotations
@@ -38,7 +44,7 @@ from core.models.planning import ExecutionPlanResponseSchema, ExecutionStepRespo
 from main import app as fastapi_app
 from tests.e2e.hitl_helpers import final_decision
 
-pytestmark = pytest.mark.requires_remote_routing
+pytestmark = [pytest.mark.requires_remote_routing, pytest.mark.timing]
 
 REAL_GENERATE = LLMClient.generate
 TIMEOUT = 0.5

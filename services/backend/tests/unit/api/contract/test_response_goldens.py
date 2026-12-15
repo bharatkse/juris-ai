@@ -1,5 +1,5 @@
 """
-Byte-for-byte response goldens: one case per /api/v1 route (28).
+Byte-for-byte response goldens: one case per /api/v1 route (43).
 
 Each case calls the real app (router, dependencies, middleware, exception
 handlers) with its services replaced by fixed fixtures and every volatile
@@ -40,11 +40,13 @@ from httpx import ASGITransport, AsyncClient
 from jsonschema import Draft202012Validator
 
 from adapters.clients.llm.local import OllamaProbeResult
+from adapters.persistence.sqlalchemy.repositories.llm_call_token_usage import QueryTokenUsage
+from adapters.persistence.sqlalchemy.repositories.llm_provider_setting import UserKeyRow
 from agentic.orchestration.schemas.response import (
     Citation,
     OrchestratorStreamChunk,
+    ResponseTokenUsage,
     Source,
-    Usage,
 )
 from api.dependencies.approval import get_approval_lifecycle_service
 from api.dependencies.auth import get_authentication_service, get_current_user
@@ -56,23 +58,51 @@ from api.dependencies.hitl_resume import get_hitl_resume_service
 from api.dependencies.rate_limit import enforce_usage_limits
 from api.dependencies.system_settings import (
     get_capabilities_service,
+    get_llm_credential_service,
     get_system_settings_service,
+    get_user_llm_settings_service,
     require_settings_admin,
 )
+from api.dependencies.token_usage import get_token_usage_report_service
 from api.dependencies.user import get_user_service
 from api.dependencies.user_memory import get_user_memory_service
-from application.context.request import RequestContext
 from application.services.auth import TokenPair
 from application.services.capabilities import Capabilities
-from application.services.system_settings import SettingView
+from application.services.hitl_resume import HitlResumeResult
+from application.services.llm_credentials import TransportKeyView
+from application.services.system_settings import (
+    LLMModelView,
+    LLMProviderModelsView,
+    LLMSettingsView,
+    SettingView,
+)
+from application.services.token_usage_report import MyTokenUsage, UserTokenTotal
+from application.services.user_llm_settings import UserLLMSettingsView, UserRoleView
 from config.settings import get_settings
+from core.credentials import (
+    CredentialSourceEnum,
+    CredentialStatus,
+    ProviderProbeErrorEnum,
+    ProviderProbeResult,
+    UserKeyStatus,
+)
 from core.enums import (
     ApprovalStatusEnum,
     HitlResumeStatusEnum,
+    LLMProviderEnum,
     MessageRoleEnum,
     UserMemoryKindEnum,
     UserMemoryStatusEnum,
 )
+from core.llm_roles import (
+    EffectiveRole,
+    LLMRoleConfig,
+    LLMRoleEnum,
+    RoleFallbackEnum,
+    RoleSourceEnum,
+)
+from core.quota import QuotaStatus, QuotaWindowStatus
+from core.request_context import RequestContext
 from main import app
 
 GOLDENS = Path(__file__).parent / "goldens"
@@ -85,6 +115,14 @@ INTENDED_CHANGES: dict[str, str] = {
     # any 204; tests checked the status only). Re-recorded: no body, no
     # content type.
     "conversations_archive": "204 must carry no body",
+    # feature/JA-121: answer_provider reports the llm.query role's provider
+    # (local | groq | xai) instead of the constant "default".
+    "capabilities": "answer_provider is the query role's provider",
+    # feature/JA-121: a user's own API key. Calls made with it are recorded
+    # but not counted toward the quota: each query reports the tokens they
+    # used, and each call which key it used (user | global | env).
+    "me_usage": "today_queries[].own_key_tokens added",
+    "admin_usage_query": "calls[].key_source added",
 }
 
 FROZEN = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
@@ -337,7 +375,7 @@ def _chat_service() -> MagicMock:
                     ),
                 ],
                 sources=[Source(title="Constitution of India", type="pdf")],
-                usage=Usage(
+                usage=ResponseTokenUsage(
                     provider="groq",
                     model="golden-model",
                     prompt_tokens=10,
@@ -346,6 +384,7 @@ def _chat_service() -> MagicMock:
                     latency_ms=120.5,
                 ),
             ),
+            usage_warning=None,
         ),
     )
     service.stream_chat = _stream_chunks
@@ -374,8 +413,10 @@ def _approval_services() -> tuple[MagicMock, MagicMock]:
     lifecycle.process = AsyncMock(return_value=_approval())
     lifecycle.get = AsyncMock(return_value=_approval(status=ApprovalStatusEnum.APPROVED))
     resume = MagicMock()
-    resume.resume_after_decision = AsyncMock(return_value=HitlResumeStatusEnum.COMPLETED)
-    resume.retry = AsyncMock(return_value=HitlResumeStatusEnum.COMPLETED)
+    resume.resume_after_decision = AsyncMock(
+        return_value=HitlResumeResult(status=HitlResumeStatusEnum.COMPLETED)
+    )
+    resume.retry = AsyncMock(return_value=HitlResumeResult(status=HitlResumeStatusEnum.COMPLETED))
     return lifecycle, resume
 
 
@@ -412,13 +453,334 @@ def _settings_service() -> MagicMock:
     return service
 
 
+def _quota_setting(key: str, value_type: str, value: Any, version: int) -> SettingView:
+    return _setting(
+        key=key,
+        value=value,
+        default_value=value,
+        value_type=value_type,
+        description=f"{key} golden.",
+        version=version,
+    )
+
+
+def _quota_settings(version: int) -> tuple[SettingView, SettingView]:
+    return (
+        _quota_setting(
+            "quota.limits",
+            "quota_limits",
+            {
+                "member": {"daily_tokens": 2_000_000, "weekly_tokens": 10_000_000},
+                "admin": {"daily_tokens": None, "weekly_tokens": None},
+            },
+            version,
+        ),
+        _quota_setting(
+            "quota.user_overrides",
+            "quota_overrides",
+            # weekly overridden to unlimited: on the wire, a row with no limit.
+            {USER_ID: {"daily_tokens": 5_000_000, "weekly_tokens": None}},
+            version,
+        ),
+    )
+
+
+def _quota_admin() -> dict[Callable[..., Any], Any]:
+    service = _settings_service()
+    service.quota = MagicMock(return_value=_quota_settings(2))
+    service.update_quota = AsyncMock(return_value=_quota_settings(3))
+    return {
+        require_settings_admin: lambda: _user(),
+        get_system_settings_service: lambda: service,
+    }
+
+
+def _llm_role(key: str, value: dict[str, Any], version: int) -> SettingView:
+    return _setting(
+        key=key,
+        value=value,
+        default_value=value,
+        value_type="llm_role",
+        description=f"{key} golden.",
+        version=version,
+    )
+
+
+def _llm_settings(version: int) -> LLMSettingsView:
+    return LLMSettingsView(
+        routing=_llm_role(
+            "llm.routing",
+            {
+                "provider": "local",
+                "model": "qwen3:8b",
+                "temperature": None,
+                "max_tokens": None,
+                "reasoning_effort": None,
+            },
+            version,
+        ),
+        query=_llm_role(
+            "llm.query",
+            {
+                "provider": "xai",
+                "model": "grok-4.7",
+                "temperature": 0.2,
+                "max_tokens": 4096,
+                "reasoning_effort": "low",
+            },
+            version,
+        ),
+        providers=(
+            LLMProviderModelsView(
+                provider="local",
+                configured=True,
+                models=(LLMModelView("qwen3:8b", False, False),),
+            ),
+            LLMProviderModelsView(
+                provider="xai",
+                configured=True,
+                models=(
+                    LLMModelView("grok-4.7", True, True),
+                    LLMModelView("grok-4.20-0309-non-reasoning", False, False),
+                ),
+            ),
+        ),
+    )
+
+
+def _credential_status(version: int) -> CredentialStatus:
+    return CredentialStatus(
+        provider=LLMProviderEnum.XAI,
+        source=CredentialSourceEnum.DB,
+        fingerprint="9xQz",
+        updated_at=FROZEN,
+        version=version,
+    )
+
+
+def _llm_admin() -> dict[Callable[..., Any], Any]:
+    settings = _settings_service()
+    settings.llm = AsyncMock(return_value=_llm_settings(2))
+    settings.update_llm = AsyncMock(return_value=_llm_settings(3))
+    credentials = MagicMock()
+    credentials.providers = AsyncMock(
+        return_value=[
+            CredentialStatus(provider=LLMProviderEnum.GROQ, source=CredentialSourceEnum.ENV),
+            _credential_status(2),
+        ]
+    )
+    credentials.transport_key = MagicMock(
+        return_value=TransportKeyView(
+            kid="t1",
+            alg="RSA-OAEP-256",
+            public_key_jwk={
+                "kty": "RSA",
+                "kid": "t1",
+                "alg": "RSA-OAEP-256",
+                "use": "enc",
+                "key_ops": ["encrypt"],
+                "n": "golden-modulus",
+                "e": "AQAB",
+            },
+        )
+    )
+    credentials.set = AsyncMock(return_value=None)
+    credentials.delete = AsyncMock(return_value=None)
+    credentials.revoke = AsyncMock(return_value=None)
+    # After a set, the stored key; after a delete, none.
+    credentials.global_status = AsyncMock(
+        side_effect=lambda _provider: (
+            CredentialStatus(provider=LLMProviderEnum.XAI, source=CredentialSourceEnum.NONE)
+            if credentials.delete.await_count
+            else _credential_status(3)
+        )
+    )
+    credentials.user_keys = AsyncMock(
+        return_value=(
+            [
+                UserKeyRow(
+                    user_id=USER_ID,
+                    email="golden@example.com",
+                    provider="xai",
+                    api_key_fingerprint="9xQz",
+                    updated_at=FROZEN,
+                )
+            ],
+            41,
+        )
+    )
+    credentials.test = AsyncMock(
+        return_value=ProviderProbeResult(
+            ok=False, latency_ms=812, error_code=ProviderProbeErrorEnum.AUTH_FAILED
+        )
+    )
+    return {
+        require_settings_admin: lambda: _user(),
+        get_system_settings_service: lambda: settings,
+        get_llm_credential_service: lambda: credentials,
+    }
+
+
+def _user_llm_settings_view(version: int) -> UserLLMSettingsView:
+    own = LLMRoleConfig(provider="xai", model="grok-4.7", reasoning_effort="low")
+    default = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
+    return UserLLMSettingsView(
+        overrides_enabled=True,
+        api_keys_enabled=True,
+        roles=(
+            UserRoleView(
+                role=LLMRoleEnum.ROUTING,
+                effective=EffectiveRole(
+                    config=default,
+                    source=RoleSourceEnum.GLOBAL,
+                    fallback_reason=RoleFallbackEnum.NO_KEY,
+                ),
+                choice=own,
+                version=1,
+                updated_at=FROZEN,
+            ),
+            UserRoleView(
+                role=LLMRoleEnum.QUERY,
+                effective=EffectiveRole(config=own, source=RoleSourceEnum.USER),
+                choice=own,
+                version=version,
+                updated_at=FROZEN,
+            ),
+        ),
+        providers=(
+            LLMProviderModelsView(
+                provider="xai",
+                configured=True,
+                models=(LLMModelView("grok-4.7", True, True),),
+            ),
+        ),
+    )
+
+
+def _user_key_status() -> UserKeyStatus:
+    return UserKeyStatus(
+        provider=LLMProviderEnum.XAI,
+        has_own_key=True,
+        global_available=False,
+        fingerprint="9xQz",
+        updated_at=FROZEN,
+        version=2,
+    )
+
+
+def _llm_me() -> dict[Callable[..., Any], Any]:
+    service = MagicMock()
+    service.settings = AsyncMock(return_value=_user_llm_settings_view(2))
+    service.set_role = AsyncMock(return_value=_user_llm_settings_view(3))
+    service.delete_role = AsyncMock(return_value=_user_llm_settings_view(0))
+    service.providers = AsyncMock(return_value=[_user_key_status()])
+    service.transport_key = MagicMock(
+        return_value=TransportKeyView(
+            kid="t1",
+            alg="RSA-OAEP-256",
+            public_key_jwk={
+                "kty": "RSA",
+                "kid": "t1",
+                "alg": "RSA-OAEP-256",
+                "use": "enc",
+                "key_ops": ["encrypt"],
+                "n": "golden-modulus",
+                "e": "AQAB",
+            },
+        )
+    )
+    service.set_key = AsyncMock(return_value=_user_key_status())
+    service.delete_key = AsyncMock(return_value=_user_llm_settings_view(2))
+    service.test_key = AsyncMock(
+        return_value=ProviderProbeResult(ok=True, latency_ms=233, error_code=None)
+    )
+    return _signed_in()() | {get_user_llm_settings_service: lambda: service}
+
+
+def _token_usage_service() -> MagicMock:
+    service = MagicMock()
+    service.my_usage = AsyncMock(
+        return_value=MyTokenUsage(
+            quota=QuotaStatus(
+                daily=QuotaWindowStatus(
+                    window="daily", used=1_200, limit=2_000_000, resets_at=LATER
+                ),
+                weekly=QuotaWindowStatus(
+                    window="weekly", used=8_400, limit=10_000_000, resets_at=LATER
+                ),
+            ),
+            today_queries=[
+                QueryTokenUsage(
+                    request_id=REQUEST_ID,
+                    conversation_id=CONV_ID,
+                    total_tokens=1_500,
+                    quota_tokens=1_200,
+                    created_at=FROZEN,
+                    by_model={"groq/golden-model": 1_200, "local/qwen3:8b": 300},
+                    own_key_tokens=0,
+                ),
+            ],
+            today_query_count=1,
+        ),
+    )
+    service.users = AsyncMock(
+        return_value=(
+            FROZEN.date(),
+            [
+                UserTokenTotal(
+                    user_id=USER_ID,
+                    email="golden@example.com",
+                    role="member",
+                    tokens_used=1_200,
+                    limit=2_000_000,
+                ),
+            ],
+            41,
+        ),
+    )
+    service.query_calls = AsyncMock(
+        return_value=(
+            [
+                SimpleNamespace(
+                    id="lctu_" + "8" * 32,
+                    user_id=USER_ID,
+                    conversation_id=CONV_ID,
+                    request_id=REQUEST_ID,
+                    role="query",
+                    provider="xai",
+                    model="grok-golden",
+                    key_source="global",
+                    input_tokens=900,
+                    output_tokens=200,
+                    reasoning_tokens=100,
+                    total_tokens=1_200,
+                    status="ok",
+                    latency_ms=840,
+                    created_at=FROZEN,
+                ),
+            ],
+            1,
+        ),
+    )
+    return service
+
+
+def _token_usage() -> dict[Callable[..., Any], Any]:
+    service = _token_usage_service()
+    return {
+        get_current_user: lambda: _user(role="member"),
+        require_settings_admin: lambda: _user(),
+        get_token_usage_report_service: lambda: service,
+    }
+
+
 def _capabilities_service() -> MagicMock:
     service = MagicMock()
     service.for_user = AsyncMock(
         return_value=Capabilities(
             rag="enabled",
             routing_provider="default",
-            answer_provider="default",
+            answer_provider="groq",
             memory=True,
             can_manage_settings=False,
         ),
@@ -470,7 +832,8 @@ def _users() -> dict[Callable[..., Any], Any]:
 
 def _approvals() -> dict[Callable[..., Any], Any]:
     lifecycle, resume = _approval_services()
-    return _signed_in()() | {
+    return {
+        get_current_user: lambda: _user(role="member"),
         get_approval_lifecycle_service: lambda: lifecycle,
         get_hitl_resume_service: lambda: resume,
     }
@@ -680,6 +1043,184 @@ CASES: list[Case] = [
         {"json": {"base_url": "http://ollama:11434", "model": "qwen3:8b"}},
     ),
     Case(
+        "admin_llm_get",
+        "GET",
+        "/api/v1/admin/settings/llm",
+        "/api/v1/admin/settings/llm",
+        _llm_admin,
+    ),
+    Case(
+        "admin_llm_put",
+        "PUT",
+        "/api/v1/admin/settings/llm",
+        "/api/v1/admin/settings/llm",
+        _llm_admin,
+        {
+            "json": {
+                "query": {
+                    "provider": "xai",
+                    "model": "grok-4.7",
+                    "temperature": 0.2,
+                    "max_tokens": 4096,
+                    "reasoning_effort": "low",
+                    "version": 2,
+                }
+            }
+        },
+    ),
+    Case(
+        "admin_llm_providers",
+        "GET",
+        "/api/v1/admin/settings/llm/providers",
+        "/api/v1/admin/settings/llm/providers",
+        _llm_admin,
+    ),
+    Case(
+        "admin_llm_credential_key",
+        "GET",
+        "/api/v1/admin/settings/llm/credential-key",
+        "/api/v1/admin/settings/llm/credential-key",
+        _llm_admin,
+    ),
+    Case(
+        "admin_llm_credential_put",
+        "PUT",
+        "/api/v1/admin/settings/llm/providers/xai/credential",
+        "/api/v1/admin/settings/llm/providers/{provider}/credential",
+        _llm_admin,
+        {"json": {"kid": "t1", "ciphertext_b64": "c2VhbGVk", "version": 2}},
+    ),
+    Case(
+        "admin_llm_credential_delete",
+        "DELETE",
+        "/api/v1/admin/settings/llm/providers/xai/credential?version=3",
+        "/api/v1/admin/settings/llm/providers/{provider}/credential",
+        _llm_admin,
+    ),
+    Case(
+        "admin_llm_credential_test",
+        "POST",
+        "/api/v1/admin/settings/llm/providers/xai/test",
+        "/api/v1/admin/settings/llm/providers/{provider}/test",
+        _llm_admin,
+    ),
+    Case(
+        "admin_llm_user_keys",
+        "GET",
+        "/api/v1/admin/settings/llm/user-keys?offset=0&limit=20",
+        "/api/v1/admin/settings/llm/user-keys",
+        _llm_admin,
+    ),
+    Case(
+        "admin_llm_user_key_revoke",
+        "DELETE",
+        f"/api/v1/admin/settings/llm/user-keys/{USER_ID}/xai",
+        "/api/v1/admin/settings/llm/user-keys/{user_id}/{provider}",
+        _llm_admin,
+    ),
+    Case("me_llm_get", "GET", "/api/v1/me/settings/llm", "/api/v1/me/settings/llm", _llm_me),
+    Case(
+        "me_llm_role_put",
+        "PUT",
+        "/api/v1/me/settings/llm/query",
+        "/api/v1/me/settings/llm/{role}",
+        _llm_me,
+        {
+            "json": {
+                "provider": "xai",
+                "model": "grok-4.7",
+                "reasoning_effort": "low",
+                "version": 2,
+            }
+        },
+    ),
+    Case(
+        "me_llm_role_delete",
+        "DELETE",
+        "/api/v1/me/settings/llm/query?version=3",
+        "/api/v1/me/settings/llm/{role}",
+        _llm_me,
+    ),
+    Case(
+        "me_llm_providers",
+        "GET",
+        "/api/v1/me/settings/llm/providers",
+        "/api/v1/me/settings/llm/providers",
+        _llm_me,
+    ),
+    Case(
+        "me_llm_credential_key",
+        "GET",
+        "/api/v1/me/settings/llm/credential-key",
+        "/api/v1/me/settings/llm/credential-key",
+        _llm_me,
+    ),
+    Case(
+        "me_llm_credential_put",
+        "PUT",
+        "/api/v1/me/settings/llm/providers/xai/credential",
+        "/api/v1/me/settings/llm/providers/{provider}/credential",
+        _llm_me,
+        {"json": {"kid": "t1", "ciphertext_b64": "c2VhbGVk", "version": 1}},
+    ),
+    Case(
+        "me_llm_credential_delete",
+        "DELETE",
+        "/api/v1/me/settings/llm/providers/xai/credential?version=2",
+        "/api/v1/me/settings/llm/providers/{provider}/credential",
+        _llm_me,
+    ),
+    Case(
+        "me_llm_credential_test",
+        "POST",
+        "/api/v1/me/settings/llm/providers/xai/test",
+        "/api/v1/me/settings/llm/providers/{provider}/test",
+        _llm_me,
+    ),
+    Case(
+        "admin_settings_quota_get",
+        "GET",
+        "/api/v1/admin/settings/quota",
+        "/api/v1/admin/settings/quota",
+        _quota_admin,
+    ),
+    Case(
+        "admin_settings_quota_put",
+        "PUT",
+        "/api/v1/admin/settings/quota",
+        "/api/v1/admin/settings/quota",
+        _quota_admin,
+        {
+            "json": {
+                "limits": [
+                    {"role": "member", "daily_tokens": 2_000_000, "weekly_tokens": 10_000_000},
+                    {"role": "admin", "daily_tokens": None, "weekly_tokens": None},
+                ],
+                "limits_version": 2,
+                "user_overrides": [
+                    {"user_id": USER_ID, "quota_window": "daily", "limit": 5_000_000},
+                    {"user_id": USER_ID, "quota_window": "weekly", "limit": None},
+                ],
+                "user_overrides_version": 2,
+            },
+        },
+    ),
+    Case("me_usage", "GET", "/api/v1/me/usage", "/api/v1/me/usage", _token_usage),
+    Case(
+        "admin_usage_users",
+        "GET",
+        "/api/v1/admin/usage/users?quota_window=weekly&date=2026-01-02&offset=20&limit=20",
+        "/api/v1/admin/usage/users",
+        _token_usage,
+    ),
+    Case(
+        "admin_usage_query",
+        "GET",
+        f"/api/v1/admin/usage/queries/{REQUEST_ID}",
+        "/api/v1/admin/usage/queries/{request_id}",
+        _token_usage,
+    ),
+    Case(
         "admin_settings_get",
         "GET",
         "/api/v1/admin/settings/rag.enabled",
@@ -755,7 +1296,7 @@ def _api_routes() -> dict[tuple[str, str], APIRoute]:
 def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
-    assert len(CASES) == 31
+    assert len(CASES) == 53
     assert covered == set(_api_routes())
 
 

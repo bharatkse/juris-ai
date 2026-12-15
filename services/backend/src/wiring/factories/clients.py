@@ -5,18 +5,20 @@ Runtime client composition.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from typing import TYPE_CHECKING
 
 from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.clients.resolver import LLMResolver
+from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.observability.logger import get_logger
 from agentic.agents.prompts.token_budget import count_tokens
 from core.enums import LLMProviderEnum
 from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer
 from wiring.factories.cache import build_cache
-from wiring.factories.llm_resolver import build_llm_resolver
+from wiring.factories.llm_resolver import build_credential_store, build_llm_resolver
 from wiring.factories.mcp import build_mcp_registry
 from wiring.factories.search import build_content_fetcher, build_searxng_client
 from wiring.rag_runtime import LazyHybridRetriever, RagRuntime, SwitchableEmbeddingProvider
@@ -31,15 +33,20 @@ def create_clients(
     *,
     settings: Settings,
     runtime_config: RuntimeConfig | None = None,
+    credentials: EncryptedCredentialStore | None = None,
 ) -> ClientContainer:
     """
     ``runtime_config``: the effective runtime settings at startup
     (RuntimeSettingsService), which decide whether the RAG models are
     loaded now. Omitted: core.runtime_config's current values.
+
+    ``credentials``: the provider API key store main.py built and checked
+    at startup (build_credential_store()). Omitted: one is built.
     """
 
     config = runtime_config or current_runtime_config()
-    llm_resolver: LLMResolver = build_llm_resolver(settings=settings)
+    credential_store = credentials or build_credential_store(settings=settings)
+    llm_resolver: LLMResolver = build_llm_resolver(settings=settings, credentials=credential_store)
     mcp_registry: MCPServerRegistry = build_mcp_registry(settings=settings)
     # Built once, shared by build_rag_pipeline() (embedding memoization)
     # and build_faithfulness_backend() (judge memoization, wired in
@@ -63,6 +70,7 @@ def create_clients(
         embedding_provider=SwitchableEmbeddingProvider(rag_runtime),
         cache=cache,
         rag_runtime=rag_runtime,
+        credential_store=credential_store,
     )
 
 
@@ -91,37 +99,91 @@ async def close_clients(clients: ClientContainer) -> None:
             )
 
 
-async def warm_up_local_llm(clients: ClientContainer) -> None:
+def local_role_models(config: RuntimeConfig) -> tuple[str, ...]:
     """
-    Load the local model the planner uses, so the first requests after
-    startup don't wait for a cold load (~80 s on a CPU host, longer than
-    PLANNER_TIMEOUT_S; review R18). Run in the background by main.py's
-    lifespan. Logs how long it took; a failure (Ollama down) is logged
-    and never raised (the planner fails over, if configured to).
+    The local models the LLM roles name, routing first (the planner runs
+    before the answer), without repeats; empty when no role is local.
     """
 
-    started = time.monotonic()
+    models: list[str] = []
+    for role in (config.llm_routing, config.llm_query):
+        if role.provider == LLMProviderEnum.LOCAL.value and role.model not in models:
+            models.append(role.model)
+    return tuple(models)
 
-    try:
-        await clients.llm_resolver.get(LLMProviderEnum.LOCAL).warm_up()
-    except Exception as exc:
-        log.warning(
-            "Local LLM warm-up failed.",
-            extra={
-                "operation": "warm_up_local_llm",
-                "error_type": type(exc).__name__,
-                "duration_seconds": round(time.monotonic() - started, 1),
-            },
+
+async def warm_up_local_llm(clients: ClientContainer, config: RuntimeConfig) -> None:
+    """
+    Load the local models the LLM roles name (llm.routing's first), so
+    the first requests don't wait for a cold load (~80 s on a CPU host,
+    longer than PLANNER_TIMEOUT_S; review R18). Not llm.local.model: a role
+    may name another local model. Logs how long each took; a failure
+    (Ollama down) is logged and never raised (the planner fails over, if
+    configured to).
+    """
+
+    models = local_role_models(config)
+    if not models:
+        log.info(
+            "Local LLM warm-up skipped: no LLM role uses the local provider.",
+            extra={"operation": "warm_up_local_llm"},
         )
         return
 
-    log.info(
-        "Local LLM warmed up.",
-        extra={
-            "operation": "warm_up_local_llm",
-            "duration_seconds": round(time.monotonic() - started, 1),
-        },
-    )
+    local = clients.llm_resolver.get(LLMProviderEnum.LOCAL)
+    for model in models:
+        started = time.monotonic()
+        try:
+            await local.warm_up(model=model)
+        except Exception as exc:
+            log.warning(
+                "Local LLM warm-up failed.",
+                extra={
+                    "operation": "warm_up_local_llm",
+                    "model": model,
+                    "error_type": type(exc).__name__,
+                    "duration_seconds": round(time.monotonic() - started, 1),
+                },
+            )
+            continue
+        log.info(
+            "Local LLM warmed up.",
+            extra={
+                "operation": "warm_up_local_llm",
+                "model": model,
+                "duration_seconds": round(time.monotonic() - started, 1),
+            },
+        )
+
+
+class LocalModelWarmer:
+    """
+    Runs warm_up_local_llm() in the background at startup and again when
+    a settings change names different local role models
+    (RuntimeSettingsService.on_change), so a role switched to a local
+    model is loaded before its first turn. One warm-up at a time: a newer
+    change cancels the one in flight.
+    """
+
+    def __init__(self, clients: ClientContainer) -> None:
+        self._clients = clients
+        self._task: asyncio.Task[None] | None = None
+
+    def start(self, config: RuntimeConfig) -> None:
+        if self._task is not None:
+            self._task.cancel()
+        self._task = asyncio.create_task(warm_up_local_llm(self._clients, config))
+
+    def on_settings_change(self, old: RuntimeConfig, new: RuntimeConfig) -> None:
+        if local_role_models(new) and local_role_models(new) != local_role_models(old):
+            self.start(new)
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
 
 
 async def warm_up_token_counter() -> None:

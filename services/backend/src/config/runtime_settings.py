@@ -19,22 +19,55 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from urllib.parse import urlparse
 
+from config.model_catalog import capabilities_for
+from core.constants import DEFAULT_USER_ROLE
+from core.dto.inference import REASONING_EFFORTS
 from core.exceptions.settings import SettingNotFoundError, SettingValidationError
+from core.llm_roles import LLMRoleConfig
+from core.quota import QuotaLimit
 from core.runtime_config import RuntimeConfig
 
 if TYPE_CHECKING:
     from config.settings import Settings
 
-ValueType = Literal["bool", "int", "float", "string", "url", "enum", "duration"]
+ValueType = Literal[
+    "bool",
+    "int",
+    "float",
+    "string",
+    "url",
+    "enum",
+    "duration",
+    "llm_role",
+    "quota_limits",
+    "quota_overrides",
+    "model_allowlist",
+]
 Source = Literal["db", "env", "default"]
 
 # Ollama keep_alive: a duration ("30m", "1h", "90s") or a number of seconds.
 _DURATION = re.compile(r"^-?\d+(\.\d+)?(ms|s|m|h)?$")
 # Largest JSON value a write may carry (bytes of its repr).
 MAX_VALUE_CHARS = 2048
+# Providers an LLM role (core/llm_roles.py) may name.
+LLM_ROLE_PROVIDERS = ("local", "groq", "xai")
+_LLM_ROLE_FIELDS = frozenset({"provider", "model", "temperature", "max_tokens", "reasoning_effort"})
+_MAX_ROLE_TOKENS = 131_072
+# quota.limits / quota.user_overrides: a window's limit is a whole number of
+# tokens, or null for unlimited.
+_QUOTA_FIELDS = ("daily_tokens", "weekly_tokens")
+_MAX_QUOTA_TOKENS = 10**12
+_MAX_QUOTA_KEY_CHARS = 64
+QUOTA_LIMITS_KEY = "quota.limits"
+LLM_USER_OVERRIDES_KEY = "llm.user_overrides_enabled"
+LLM_USER_API_KEYS_KEY = "llm.user_api_keys_enabled"
+LLM_USER_ALLOWED_MODELS_KEY = "llm.user_allowed_models"
+QUOTA_OVERRIDES_KEY = "quota.user_overrides"
+# quota.user_overrides grows with the users it names.
+MAX_OVERRIDES_CHARS = 65_536
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,13 +87,21 @@ class SettingSpec:
     nullable: bool = False
     is_secret: bool = False
     scope: Literal["global"] = "global"
+    # Env vars behind a computed ``field`` (a property): any of them set
+    # makes the bootstrap value's source "env".
+    env_fields: tuple[str, ...] = ()
+    # Largest value a write may carry (characters of its repr).
+    max_chars: int = MAX_VALUE_CHARS
 
     def bootstrap(self, settings: Settings) -> tuple[Any, Source]:
         """The env value if the env var is set, else the code default."""
 
         section = getattr(settings, self.section)
         value = getattr(section, self.field)
-        source: Source = "env" if self.field in section.model_fields_set else "default"
+        fields = self.env_fields or (self.field,)
+        source: Source = (
+            "env" if any(name in section.model_fields_set for name in fields) else "default"
+        )
         return value, source
 
     def validate(self, value: Any) -> Any:
@@ -70,8 +111,16 @@ class SettingSpec:
             if self.nullable:
                 return None
             return self._fail("must not be empty")
-        if len(repr(value)) > MAX_VALUE_CHARS:
-            return self._fail(f"is longer than {MAX_VALUE_CHARS} characters")
+        if len(repr(value)) > self.max_chars:
+            return self._fail(f"is longer than {self.max_chars} characters")
+        if self.value_type == "llm_role":
+            return self._validate_llm_role(value)
+        if self.value_type == "quota_limits":
+            return self._validate_quota_limits(value)
+        if self.value_type == "quota_overrides":
+            return self._validate_quota_overrides(value)
+        if self.value_type == "model_allowlist":
+            return self._validate_model_allowlist(value)
 
         if self.value_type == "bool":
             if not isinstance(value, bool):
@@ -101,7 +150,132 @@ class SettingSpec:
             return self._fail('must be a duration like "30m", "1h" or "90s"')
         return text
 
-    def _fail(self, reason: str) -> Any:
+    def _validate_llm_role(self, value: Any) -> dict[str, Any]:
+        """
+        Shape only: {provider, model, temperature?, max_tokens?,
+        reasoning_effort?}. Whether the model is in the catalog, and can
+        serve a role, is a cross-key rule
+        (validate_combination), since the catalog is configuration.
+        """
+
+        if not isinstance(value, dict):
+            return self._fail("must be an object with provider and model")
+        unknown = set(value) - _LLM_ROLE_FIELDS
+        if unknown:
+            return self._fail(f"has unknown field(s): {', '.join(sorted(unknown))}")
+        provider = value.get("provider")
+        if provider not in LLM_ROLE_PROVIDERS:
+            return self._fail(f"provider must be one of {', '.join(LLM_ROLE_PROVIDERS)}")
+        model = value.get("model")
+        if not isinstance(model, str) or not model.strip() or len(model) > 128:
+            return self._fail("model must be a non-empty model id")
+        temperature = value.get("temperature")
+        if temperature is not None and (
+            isinstance(temperature, bool)
+            or not isinstance(temperature, int | float)
+            or not 0 <= temperature <= 2
+        ):
+            return self._fail("temperature must be a number from 0 to 2")
+        max_tokens = value.get("max_tokens")
+        if max_tokens is not None and (
+            isinstance(max_tokens, bool)
+            or not isinstance(max_tokens, int)
+            or not 1 <= max_tokens <= _MAX_ROLE_TOKENS
+        ):
+            return self._fail(f"max_tokens must be a whole number from 1 to {_MAX_ROLE_TOKENS}")
+        reasoning_effort = value.get("reasoning_effort")
+        if reasoning_effort is not None and reasoning_effort not in REASONING_EFFORTS:
+            return self._fail(f"reasoning_effort must be one of {', '.join(REASONING_EFFORTS)}")
+        return LLMRoleConfig(
+            provider=provider,
+            model=model.strip(),
+            temperature=None if temperature is None else float(temperature),
+            max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
+        ).to_value()
+
+    def _validate_model_allowlist(self, value: Any) -> dict[str, list[str]]:
+        """
+        Shape only: {provider: [model, ...]}. Whether each model is in the
+        catalog is a cross-key rule (validate_combination).
+        """
+
+        if not isinstance(value, dict):
+            return self._fail("must be an object of providers to lists of models")
+        allowed: dict[str, list[str]] = {}
+        for provider, models in value.items():
+            if provider not in LLM_ROLE_PROVIDERS:
+                return self._fail(f"provider must be one of {', '.join(LLM_ROLE_PROVIDERS)}")
+            if not isinstance(models, list) or not all(
+                isinstance(model, str) and model.strip() for model in models
+            ):
+                return self._fail(f"[{provider}] must be a list of model ids")
+            names = [model.strip() for model in models]
+            if len(set(names)) != len(names):
+                return self._fail(f"[{provider}] lists a model twice")
+            allowed[provider] = names
+        return allowed
+
+    def _validate_quota_limits(self, value: Any) -> dict[str, dict[str, int | None]]:
+        """{role: {daily_tokens, weekly_tokens}}; the default user role must be listed."""
+
+        if not isinstance(value, dict):
+            return self._fail("must be an object of role names to limits")
+        limits = {
+            self._quota_key(role, "role"): self._quota_limit(role, limit, partial=False)
+            for role, limit in value.items()
+        }
+        if DEFAULT_USER_ROLE not in limits:
+            return self._fail(
+                f"must list the {DEFAULT_USER_ROLE!r} role, whose limits apply to "
+                "any role not listed"
+            )
+        return limits
+
+    def _validate_quota_overrides(self, value: Any) -> dict[str, dict[str, int | None]]:
+        """{user_id: {daily_tokens?, weekly_tokens?}}: each window named replaces the role's."""
+
+        if not isinstance(value, dict):
+            return self._fail("must be an object of user ids to limits")
+        return {
+            self._quota_key(user_id, "user id"): self._quota_limit(user_id, limit, partial=True)
+            for user_id, limit in value.items()
+        }
+
+    def _quota_key(self, key: Any, what: str) -> str:
+        if not isinstance(key, str) or not key.strip() or len(key) > _MAX_QUOTA_KEY_CHARS:
+            return self._fail(f"has an invalid {what}")
+        return key.strip()
+
+    def _quota_limit(self, name: str, limit: Any, *, partial: bool) -> dict[str, int | None]:
+        if not isinstance(limit, dict):
+            return self._fail(f"[{name}] must be an object with daily_tokens and weekly_tokens")
+        unknown = set(limit) - set(_QUOTA_FIELDS)
+        if unknown:
+            return self._fail(f"[{name}] has unknown field(s): {', '.join(sorted(unknown))}")
+        missing = [field for field in _QUOTA_FIELDS if field not in limit]
+        if partial and len(missing) == len(_QUOTA_FIELDS):
+            return self._fail(f"[{name}] must set daily_tokens or weekly_tokens")
+        if not partial and missing:
+            return self._fail(f"[{name}] must set {' and '.join(missing)} (null for unlimited)")
+        result: dict[str, int | None] = {}
+        for field_name in _QUOTA_FIELDS:
+            if field_name not in limit:
+                continue
+            tokens = limit[field_name]
+            if tokens is not None and (
+                isinstance(tokens, bool)
+                or not isinstance(tokens, int)
+                or not 1 <= tokens <= _MAX_QUOTA_TOKENS
+            ):
+                return self._fail(f"[{name}] {field_name} must be a whole number of tokens or null")
+            result[field_name] = tokens
+        daily, weekly = result.get("daily_tokens"), result.get("weekly_tokens")
+        if daily is not None and weekly is not None and weekly < daily:
+            return self._fail(f"[{name}] weekly_tokens must be at least daily_tokens")
+        return result
+
+    def _fail(self, reason: str) -> NoReturn:
         raise SettingValidationError(key=self.key, message=f"{self.key} {reason}.")
 
 
@@ -238,6 +412,88 @@ REGISTRY: dict[str, SettingSpec] = {
             config_attr="local_think",
         ),
         SettingSpec(
+            key="llm.routing",
+            value_type="llm_role",
+            description=(
+                "The planner's primary model: provider, model, and optional temperature and "
+                "max tokens. routing.provider then decides only failover."
+            ),
+            section="llm",
+            field="llm_routing_role",
+            config_attr="llm_routing",
+            env_fields=("LLM_ROUTING_PROVIDER", "LLM_ROUTING_MODEL"),
+        ),
+        SettingSpec(
+            key="llm.query",
+            value_type="llm_role",
+            description=(
+                "The agents' answer model: provider, model, and optional temperature and max tokens."
+            ),
+            section="llm",
+            field="llm_query_role",
+            config_attr="llm_query",
+            env_fields=("LLM_QUERY_PROVIDER", "LLM_QUERY_MODEL"),
+        ),
+        SettingSpec(
+            key=LLM_USER_OVERRIDES_KEY,
+            value_type="bool",
+            description=(
+                "Whether users may pick their own models for the routing and query roles. "
+                "Off: their choices are kept but ignored."
+            ),
+            section="llm",
+            field="LLM_USER_OVERRIDES_ENABLED",
+            config_attr="llm_user_overrides_enabled",
+        ),
+        SettingSpec(
+            key=LLM_USER_API_KEYS_KEY,
+            value_type="bool",
+            description=(
+                "Whether users may bring their own provider API keys (their calls then don't "
+                "count toward their quota). Off: their keys are kept but ignored."
+            ),
+            section="llm",
+            field="LLM_USER_API_KEYS_ENABLED",
+            config_attr="llm_user_api_keys_enabled",
+        ),
+        SettingSpec(
+            key=LLM_USER_ALLOWED_MODELS_KEY,
+            value_type="model_allowlist",
+            description=(
+                "The catalog models users may pick: {provider: [model, ...]}; null for all. "
+                "Routing still needs a model with structured output."
+            ),
+            section="llm",
+            field="LLM_USER_ALLOWED_MODELS",
+            config_attr="llm_user_allowed_models",
+            nullable=True,
+            max_chars=8192,
+        ),
+        SettingSpec(
+            key=QUOTA_LIMITS_KEY,
+            value_type="quota_limits",
+            description=(
+                "Token limits per user role: {role: {daily_tokens, weekly_tokens}}, null for "
+                "unlimited. A role not listed gets the member role's."
+            ),
+            section="rate_limit",
+            field="quota_role_limits",
+            config_attr="quota_limits",
+            env_fields=("TOKEN_QUOTA_DAILY", "TOKEN_QUOTA_WEEKLY"),
+        ),
+        SettingSpec(
+            key=QUOTA_OVERRIDES_KEY,
+            value_type="quota_overrides",
+            description=(
+                "Token limits for single users: {user_id: {daily_tokens?, weekly_tokens?}}; "
+                "each window named replaces the role's limit."
+            ),
+            section="rate_limit",
+            field="quota_user_overrides",
+            config_attr="quota_user_overrides",
+            max_chars=MAX_OVERRIDES_CHARS,
+        ),
+        SettingSpec(
             key="planner.timeout_s",
             value_type="float",
             description="Most seconds the planner's local-model call may take.",
@@ -347,6 +603,53 @@ def validate_combination(values: Mapping[str, Any], *, settings: Settings) -> No
             key="routing.provider",
             message="routing.provider=local needs llm.local.model.",
         )
+    # A role on the local provider without llm.local.base_url is allowed,
+    # as the planner's local-first default always was: its calls fail and
+    # fail over. Requiring it would refuse every admin write on a
+    # deployment without Ollama.
+    for role_key in ("llm.routing", "llm.query"):
+        role = values[role_key]
+        capabilities = capabilities_for(
+            settings.llm.LLM_MODEL_CATALOG, role["provider"], role["model"]
+        )
+        if capabilities is None:
+            raise SettingValidationError(
+                key=role_key,
+                message=(
+                    f"{role_key}: {role['model']!r} is not in "
+                    f"LLM_MODEL_CATALOG[{role['provider']!r}]."
+                ),
+            )
+        if not capabilities.supports_structured_output:
+            # The planner and the agents only call generate_structured()
+            # (ExecutionPlanResponseSchema, AgentDecision).
+            raise SettingValidationError(
+                key=role_key,
+                message=(
+                    f"{role_key}: {role['model']!r} doesn't support structured output "
+                    "(json_schema), which the planner and the agents need."
+                ),
+            )
+    allowed = values[LLM_USER_ALLOWED_MODELS_KEY]
+    for provider, models in (allowed or {}).items():
+        unknown = [
+            m
+            for m in models
+            if capabilities_for(settings.llm.LLM_MODEL_CATALOG, provider, m) is None
+        ]
+        if unknown:
+            raise SettingValidationError(
+                key=LLM_USER_ALLOWED_MODELS_KEY,
+                message=(
+                    f"{LLM_USER_ALLOWED_MODELS_KEY}: {', '.join(map(repr, unknown))} not in "
+                    f"LLM_MODEL_CATALOG[{provider!r}]."
+                ),
+            )
+    if values["routing.provider"] == "local" and values["llm.routing"]["provider"] != "local":
+        raise SettingValidationError(
+            key="routing.provider",
+            message="routing.provider=local (local-only planning) needs llm.routing on provider local.",
+        )
     if values["turn.answer_reserve_s"] >= values["turn.deadline_s"]:
         raise SettingValidationError(
             key="turn.answer_reserve_s",
@@ -362,8 +665,22 @@ def validate_combination(values: Mapping[str, Any], *, settings: Settings) -> No
 def to_runtime_config(values: Mapping[str, Any]) -> RuntimeConfig:
     """The RuntimeConfig for a full set of effective values."""
 
-    kwargs = {spec.config_attr: values[key] for key, spec in REGISTRY.items() if spec.config_attr}
+    kwargs: dict[str, Any] = {
+        spec.config_attr: _config_value(spec, values[key])
+        for key, spec in REGISTRY.items()
+        if spec.config_attr
+    }
     return RuntimeConfig(**kwargs)
+
+
+def _config_value(spec: SettingSpec, value: Any) -> Any:
+    if spec.value_type == "llm_role":
+        return LLMRoleConfig.from_value(value)
+    if spec.value_type == "quota_limits":
+        return {role: QuotaLimit.from_value(limit) for role, limit in value.items()}
+    if spec.value_type == "model_allowlist":
+        return None if value is None else {p: tuple(models) for p, models in value.items()}
+    return value
 
 
 def mask(spec: SettingSpec, value: Any) -> Any:

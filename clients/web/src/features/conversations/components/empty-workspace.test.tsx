@@ -11,6 +11,9 @@ const replace = vi.fn();
 const mutateAsync = vi.fn(async (title?: string) => ({ id: "conv_1", title }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+vi.mock("@/features/usage/queries", () => ({
+  useComposerUsage: () => ({ locked: null, warning: null }),
+}));
 vi.mock("@/features/conversations/queries", () => ({
   useCreateConversation: () => ({ mutateAsync, isPending: false }),
 }));

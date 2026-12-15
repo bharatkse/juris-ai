@@ -42,7 +42,7 @@ def services(
     mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_action_workflow_service: MagicMock,
-    mock_usage_service: MagicMock,
+    mock_token_quota: MagicMock,
     mock_conversation_summarization_service: MagicMock,
     mock_compliance_log_service: MagicMock,
 ):
@@ -53,7 +53,7 @@ def services(
             mock_message_service,
             mock_orchestrator,
             mock_action_workflow_service,
-            mock_usage_service,
+            mock_token_quota,
             mock_conversation_summarization_service,
             mock_compliance_log_service,
             input_screener=screener,

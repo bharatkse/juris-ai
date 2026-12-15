@@ -4,9 +4,41 @@ Client exceptions.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from http import HTTPStatus
+from typing import Any
 
 from core.exceptions.base import AppError
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderErrorDetail:
+    """
+    What a hosted LLM call's failure may record: never the provider's
+    response body, which can echo the request (the user's documents) or
+    part of the API key. The SDK/httpx exception is not chained either;
+    this is what is kept instead, for logs and debugging.
+    """
+
+    provider: str
+    model: str | None
+    error_type: str
+    status_code: int | None = None
+    request_id: str | None = None
+
+    def summary(self) -> str:
+        status = f"HTTP {self.status_code}" if self.status_code is not None else "no response"
+        request = f", request id {self.request_id}" if self.request_id else ""
+        return f"{self.provider} call failed: {status} ({self.error_type}{request})"
+
+    def log_fields(self) -> dict[str, Any]:
+        return {
+            "provider": self.provider,
+            "model": self.model,
+            "error_type": self.error_type,
+            "status_code": self.status_code,
+            "provider_request_id": self.request_id,
+        }
 
 
 class ClientError(AppError):
@@ -21,6 +53,14 @@ class ClientError(AppError):
     # (hosts, URLs, its own error text): never shown to the client, even
     # for a 4xx such as a provider's 429 or 401. Logged server-side.
     expose_message = False
+    # Set by the hosted LLM clients (Groq, xAI) on every failure they map:
+    # the sanitized status, error type and request id, in place of the
+    # provider exception, which is never chained.
+    provider_detail: ProviderErrorDetail | None = None
+
+    def with_detail(self, detail: ProviderErrorDetail) -> ClientError:
+        self.provider_detail = detail
+        return self
 
 
 class ClientConfigurationError(ClientError):

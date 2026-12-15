@@ -18,8 +18,11 @@ from api.v1.endpoints import (
     chat,
     conversations,
     health,
+    llm_settings,
     memory,
     system_settings,
+    token_usage,
+    user_llm_settings,
     users,
 )
 
@@ -35,4 +38,8 @@ api_router.include_router(chat.router)
 api_router.include_router(memory.router)
 api_router.include_router(approval.router)
 api_router.include_router(capabilities.router)
+# Before system_settings: its /admin/settings/{key} would match /admin/settings/llm.
+api_router.include_router(llm_settings.router)
 api_router.include_router(system_settings.router)
+api_router.include_router(token_usage.router)
+api_router.include_router(user_llm_settings.router)

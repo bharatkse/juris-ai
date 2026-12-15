@@ -111,6 +111,10 @@ def setup_logging(
     # Reduce noise
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
+    # The Groq SDK logs every request's options at DEBUG, the prompt (the
+    # user's documents) included: kept out even with LOG_LEVEL=DEBUG (and
+    # over GROQ_LOG, which the SDK applies at import, before this runs).
+    logging.getLogger("groq").setLevel(logging.WARNING)
 
 
 def get_logger(name: str) -> logging.Logger:

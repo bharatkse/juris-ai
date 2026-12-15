@@ -20,6 +20,8 @@ from api.middleware.request_context import RequestContextMiddleware
 from application.services.memory_content_guard import MemoryContentGuard
 from config.rate_limit import DeprecatedSetting
 from core.enums import CacheBackendEnum
+from core.runtime_config import RuntimeConfig
+from wiring.llm_turn_config import UserTurnConfig
 
 
 @patch("main.register_exception_handlers")
@@ -196,22 +198,44 @@ async def test_lifespan(
     runtime_settings.start = AsyncMock()
     runtime_settings.stop = AsyncMock()
     runtime_settings.snapshot = AsyncMock()
+    runtime_settings.current.return_value = RuntimeConfig()
+
+    credential_store = MagicMock()
+    credential_store.verify_startup = AsyncMock()
 
     with (
-        patch.object(main, "warm_up_local_llm", AsyncMock()) as warm_up,
+        patch.object(main, "LocalModelWarmer") as warmer_cls,
+        patch.object(main, "TokenUsageRecorder") as recorder_cls,
+        patch.object(main, "install_token_usage_sink") as install_sink,
         patch.object(main, "warm_up_token_counter", AsyncMock()) as token_warm_up,
         patch.object(main, "RuntimeSettingsService", return_value=runtime_settings) as settings_cls,
         patch.object(main, "log_feature_configuration") as log_features,
+        patch.object(main, "build_credential_store", return_value=credential_store),
     ):
+        warmer_cls.return_value.stop = AsyncMock()
+        recorder_cls.return_value.stop = AsyncMock()
         async with main.lifespan(app):
             # The scheduler is already on app.state DURING the yielded
             # lifetime, not only after -- built once here, not per request.
             assert app.state.memory_extraction_scheduler is scheduler
             clients.llm_resolver.aclose.assert_not_awaited()
 
-    # The planner's local model is warmed up in the background, from the
-    # shared clients, without holding up startup.
-    warm_up.assert_called_once_with(clients)
+    # The local models the LLM roles name are warmed up in the background,
+    # from the shared clients, and again when a role changes.
+    warmer = warmer_cls.return_value
+    warmer_cls.assert_called_once_with(clients)
+    warmer.start.assert_called_once_with(runtime_settings.current.return_value)
+    runtime_settings.on_change.assert_any_call(warmer.on_settings_change)
+    warmer.stop.assert_awaited_once()
+    # Each call's token usage goes to the recorder from startup to
+    # shutdown, which writes what is still queued.
+    recorder = recorder_cls.return_value
+    recorder_cls.assert_called_once_with(
+        session_factory=main.session_factory, timezone=main.settings.rate_limit.quota_timezone
+    )
+    recorder.start.assert_called_once_with()
+    recorder.stop.assert_awaited_once()
+    assert [c.args for c in install_sink.call_args_list] == [(recorder.record,), (None,)]
     # So are the RAG models' weights (built, not loaded, by create_clients).
     clients.rag_runtime.warm_up.assert_called_once_with()
     # And the token counter's encoding (tiktoken), off the event loop.
@@ -253,17 +277,32 @@ async def test_lifespan(
     runtime_settings.start.assert_awaited_once_with()
     log_features.assert_called_once_with(runtime_settings.current.return_value)
     mock_create_clients.assert_called_once_with(
-        settings=main.settings, runtime_config=runtime_settings.current.return_value
+        settings=main.settings,
+        runtime_config=runtime_settings.current.return_value,
+        credentials=credential_store,
     )
-    runtime_settings.on_change.assert_called_once_with(clients.rag_runtime.on_settings_change)
+    # Provider API keys: the store's cache follows credential writes on
+    # every worker, and stored keys the master keys can't open stop startup.
+    runtime_settings.on_notify.assert_called_once_with(
+        "llm_credentials_changed", credential_store.invalidate
+    )
+    credential_store.verify_startup.assert_awaited_once_with(
+        expected_providers=main.hosted_providers_in_use(
+            main.settings, runtime_settings.current.return_value
+        )
+    )
+    runtime_settings.on_change.assert_any_call(clients.rag_runtime.on_settings_change)
     assert app.state.runtime_settings is runtime_settings
     assert app.state.rag_runtime is clients.rag_runtime
 
-    mock_create_ai_orchestrator.assert_called_once_with(
-        checkpointer=checkpointer,
-        clients=mock_create_clients.return_value,
-        runtime_config=runtime_settings.snapshot,
-    )
+    # Each turn's config: the global snapshot with the user's own LLM roles.
+    orchestrator_kwargs = mock_create_ai_orchestrator.call_args.kwargs
+    assert orchestrator_kwargs["checkpointer"] is checkpointer
+    assert orchestrator_kwargs["clients"] is mock_create_clients.return_value
+    turn_config = orchestrator_kwargs["runtime_config"]
+    assert isinstance(turn_config, UserTurnConfig)
+    assert turn_config._runtime is runtime_settings
+    assert turn_config._resolver is app.state.user_role_resolver
     runtime_settings.stop.assert_awaited_once_with()
 
     assert app.state.ai_orchestrator is mock_create_ai_orchestrator.return_value

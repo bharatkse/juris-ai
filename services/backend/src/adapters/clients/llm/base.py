@@ -11,23 +11,116 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
+from adapters.observability.tracing import set_span_attributes, span
+from core.credentials import (
+    KeySourceEnum,
+    KeyUse,
+    record_key_use,
+    without_user_keys,
+)
 from core.deadline import remaining_seconds
-from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMStreamChunkDTO
-from core.exceptions.client import ClientInvalidResponseError, ClientTimeoutError
+from core.dto.clients.llm import (
+    LLMRequestDTO,
+    LLMResponseDTO,
+    LLMStreamChunkDTO,
+    LLMTokenUsageDTO,
+)
+from core.exceptions.client import (
+    ClientAuthenticationError,
+    ClientAuthorizationError,
+    ClientInvalidResponseError,
+    ClientRateLimitError,
+    ClientTimeoutError,
+)
+from core.exceptions.credentials import CredentialDecryptError
+from core.request_context import current_request_context
+from core.token_usage import (
+    LLM_CALL_ROLES,
+    LLMCallStatus,
+    LLMCallTokenUsageDTO,
+    emit_call_token_usage,
+    token_usage_recording,
+)
 from core.usage import check_request_token_quota, record_llm_usage
 
 log = get_logger(__name__)
+
+# request.metadata key naming the LLM role a call was made for
+# (core/llm_roles.py), set by wiring's RoleBoundLLMClient and recorded on
+# the call's span as juris.llm.role.
+LLM_ROLE_METADATA_KEY = "llm_role"
+
+# Failures an internal call retries on the global key when they came from
+# the user's own key (_retries_on_global_key).
+_OWN_KEY_FAILURES = (
+    ClientAuthenticationError,
+    ClientAuthorizationError,
+    ClientRateLimitError,
+    CredentialDecryptError,
+)
+_ROLE_CALLS = frozenset({"routing", "query"})
+
+
+def _retries_on_global_key(request: LLMRequestDTO, key_use: KeyUse, exc: Exception) -> bool:
+    if request.metadata.get(LLM_ROLE_METADATA_KEY) in _ROLE_CALLS:
+        return False
+    if isinstance(exc, CredentialDecryptError):
+        return exc.own_key
+    return key_use.source is KeySourceEnum.USER
+
 
 T = TypeVar(
     "T",
     bound=BaseModel,
 )
+
+
+def _record_call(
+    *,
+    request: LLMRequestDTO,
+    provider: str,
+    model: str,
+    usage: LLMTokenUsageDTO | None,
+    status: LLMCallStatus,
+    started: float,
+    key_use: KeyUse,
+) -> None:
+    """
+    Report one call's token usage (llm_call_token_usage). User,
+    conversation and turn come from the request context of the task
+    making the call; counts only, no text. Nothing is built without a
+    recorder.
+    """
+
+    if not token_usage_recording():
+        return
+    context = current_request_context()
+    role = request.metadata.get(LLM_ROLE_METADATA_KEY)
+    emit_call_token_usage(
+        LLMCallTokenUsageDTO(
+            user_id=context.user_id if context is not None else None,
+            conversation_id=context.conversation_id if context is not None else None,
+            request_id=(context.turn_id or context.request_id) if context is not None else None,
+            role=role if role in LLM_CALL_ROLES else "internal",
+            provider=provider,
+            model=model,
+            key_source=key_use.source.value if key_use.source is not None else None,
+            status=status,
+            latency_ms=round((time.perf_counter() - started) * 1000),
+            created_at=datetime.now(UTC),
+            input_tokens=usage.prompt_tokens if usage is not None else None,
+            output_tokens=usage.completion_tokens if usage is not None else None,
+            reasoning_tokens=usage.reasoning_tokens if usage is not None else None,
+            total_tokens=usage.total_tokens if usage is not None else None,
+        )
+    )
 
 
 class LLMClient(ABC):
@@ -68,10 +161,10 @@ class LLMClient(ABC):
         """
         raise NotImplementedError
 
-    async def warm_up(self) -> None:
+    async def warm_up(self, *, model: str | None = None) -> None:
         """
-        Load the model ahead of the first real call (application startup).
-        A no-op here for hosted providers, which have nothing to load.
+        Load ``model`` (default: the client's own) ahead of the first real
+        call. A no-op here for hosted providers, which have nothing to load.
         """
 
         return None
@@ -105,11 +198,81 @@ class LLMClient(ABC):
         total time), so it's left out rather than given a
         half-meaningful number.
 
+        Each call is one OpenTelemetry span, "chat {model}", with the
+        GenAI attributes (gen_ai.system, gen_ai.request.model,
+        gen_ai.response.model, token usage) and the LLM role when the call
+        was made for one. Never the prompt, the answer or a key. stream()
+        has no span: nothing in production streams from an LLM client.
+
         Before the provider is called, the request's token quota is
         checked (core.usage): a call that would take the request past
         TOKEN_QUOTA_PER_REQUEST raises
         RequestTokenQuotaExceededError and is never made.
         """
+
+        requested_model = request.inference.model or self.model
+        with span(
+            f"chat {requested_model}",
+            attributes={
+                "gen_ai.operation.name": "chat",
+                "gen_ai.system": self.provider,
+                "gen_ai.request.model": requested_model,
+                "gen_ai.request.temperature": request.inference.temperature,
+                "gen_ai.request.max_tokens": request.inference.max_output_tokens,
+                "juris.llm.role": request.metadata.get(LLM_ROLE_METADATA_KEY),
+            },
+        ) as current_span:
+            response = await self._generate_with_key_fallback(request=request)
+            set_span_attributes(
+                current_span,
+                {
+                    "gen_ai.response.model": response.model,
+                    "gen_ai.response.finish_reasons": response.finish_reason,
+                    "gen_ai.usage.input_tokens": (
+                        response.usage.prompt_tokens if response.usage else None
+                    ),
+                    "gen_ai.usage.output_tokens": (
+                        response.usage.completion_tokens if response.usage else None
+                    ),
+                },
+            )
+            return response
+
+    async def _generate_with_key_fallback(self, *, request: LLMRequestDTO) -> LLMResponseDTO:
+        """
+        One call, recorded per attempt with whose key it used. An internal
+        call (judges, guardrails, summarization: no LLM role) that fails on
+        the user's own key (refused, rate-limited, or undecryptable) is made
+        once more on the global key (then env), counted toward the quota as
+        usual: a bad user key never skips a guardrail or makes it fail open.
+        A role call on the user's key fails as itself: they chose the key.
+        """
+
+        with record_key_use() as key_use:
+            try:
+                return await self._generate_instrumented(request=request, key_use=key_use)
+            except _OWN_KEY_FAILURES as exc:
+                if not _retries_on_global_key(request, key_use, exc):
+                    raise
+                log.warning(
+                    "An internal LLM call failed on the user's own API key; "
+                    "retrying once on the global key.",
+                    extra={
+                        "operation": "llm_own_key_fallback",
+                        "provider": self.provider,
+                        "error_type": type(exc).__name__,
+                    },
+                )
+        with without_user_keys(), record_key_use() as retry_key_use:
+            return await self._generate_instrumented(request=request, key_use=retry_key_use)
+
+    async def _generate_instrumented(
+        self,
+        *,
+        request: LLMRequestDTO,
+        key_use: KeyUse,
+    ) -> LLMResponseDTO:
+        """One attempt inside generate()'s span: quota check, call, metrics, usage."""
 
         check_request_token_quota(message.content for message in request.messages)
 
@@ -138,6 +301,22 @@ class LLMClient(ABC):
                 duration=time.perf_counter() - start,
                 usage=response.usage if response is not None else None,
             )
+            # One row per call, ok or failed (llm_call_token_usage).
+            # Retries inside the client are one call: only the attempt
+            # that answered returns usage.
+            _record_call(
+                request=request,
+                provider=response.provider if response is not None else self.provider,
+                model=(
+                    response.model
+                    if response is not None
+                    else request.inference.model or self.model
+                ),
+                usage=response.usage if response is not None else None,
+                status="ok" if response is not None else "error",
+                started=start,
+                key_use=key_use,
+            )
 
             # The request's total, for the user's token quota
             # (core.usage; read by AIOrchestrator).
@@ -162,6 +341,7 @@ class LLMClient(ABC):
                     prompt_tokens=response.usage.prompt_tokens,
                     completion_tokens=response.usage.completion_tokens,
                     total_tokens=response.usage.total_tokens,
+                    key_source=key_use.source.value if key_use.source is not None else None,
                 )
 
     async def _generate_within_deadline(
@@ -275,14 +455,71 @@ class LLMClient(ABC):
 
         return result
 
-    @abstractmethod
-    def stream(
+    async def stream(
         self,
         *,
         request: LLMRequestDTO,
     ) -> AsyncIterator[LLMStreamChunkDTO]:
         """
-        Stream a completion.
+        Stream a completion: the provider's _stream(), recorded as one
+        call's usage when it ends (the usage from the final chunk; status
+        ok only when the stream ran to its end). Clients that delegate to
+        another client's stream() (failover, the role-bound client)
+        override this instead, so nothing is recorded twice.
+        """
+
+        started = time.perf_counter()
+        usage: LLMTokenUsageDTO | None = None
+        status: LLMCallStatus = "error"
+        key_use = KeyUse()
+        try:
+            async for chunk in self._stream_noting_key(request=request, key_use=key_use):
+                if chunk.usage is not None:
+                    usage = chunk.usage
+                yield chunk
+            status = "ok"
+        finally:
+            _record_call(
+                request=request,
+                provider=self.provider,
+                model=request.inference.model or self.model,
+                usage=usage,
+                status=status,
+                started=started,
+                key_use=key_use,
+            )
+
+    async def _stream_noting_key(
+        self, *, request: LLMRequestDTO, key_use: KeyUse
+    ) -> AsyncIterator[LLMStreamChunkDTO]:
+        """
+        _stream() with its key source noted on ``key_use``. The key is read
+        before the first chunk, so the note is set around each step only:
+        a context var set across a yield would leak into the consumer.
+        """
+
+        stream = self._stream(request=request)
+        while True:
+            with record_key_use() as step:
+                try:
+                    chunk = await anext(stream)
+                except StopAsyncIteration:
+                    return
+                finally:
+                    # Also when the step raised: a failed stream keeps the
+                    # source its client noted before failing.
+                    if step.source is not None:
+                        key_use.source = step.source
+            yield chunk
+
+    def _stream(
+        self,
+        *,
+        request: LLMRequestDTO,
+    ) -> AsyncIterator[LLMStreamChunkDTO]:
+        """
+        The provider's stream, wrapped by stream(); put the usage on the
+        final chunk when the provider sends it.
 
         Declared without ``async`` deliberately: an ``async def``
         abstract method whose body never ``yield``s (just ``raise``s)
@@ -296,7 +533,7 @@ class LLMClient(ABC):
         this fix). A plain method returning ``AsyncIterator[...]`` is
         exactly what an async-generator-function call site expects,
         and concrete subclasses still implement it as
-        ``async def stream(...)`` with real ``yield`` statements --
+        ``async def _stream(...)`` with real ``yield`` statements --
         Python itself doesn't require the abstract and concrete
         signatures to match on ``async``-ness, only mypy's shape
         inference cared.

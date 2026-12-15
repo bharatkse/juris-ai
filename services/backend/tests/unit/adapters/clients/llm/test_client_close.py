@@ -13,11 +13,12 @@ from adapters.clients.llm.local import LocalLLMClient
 from adapters.clients.resolver import LLMResolver
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
 from core.enums import LLMProviderEnum, MessageRoleEnum
+from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 from wiring.factories.clients import close_clients
 
 
 async def test_the_groq_client_closes_its_http_client() -> None:
-    client = GroqClient(api_key="test-key", model="m")
+    client = GroqClient(credentials=StaticCredentialStore(), model="m")
 
     await client.aclose()
 
@@ -110,6 +111,6 @@ async def test_the_local_client_asks_every_call_to_keep_the_model_loaded() -> No
 
 
 async def test_warm_up_is_a_no_op_for_other_clients() -> None:
-    client = GroqClient(api_key="test-key", model="m")
+    client = GroqClient(credentials=StaticCredentialStore(), model="m")
 
     await client.warm_up()

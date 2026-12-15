@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { UsagePage } from "@/features/settings/components/placeholder-pages";
+import { UsagePage } from "@/features/usage/components/usage-page";
 
 export const metadata: Metadata = { title: "Usage" };
 

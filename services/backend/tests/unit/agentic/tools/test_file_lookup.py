@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from adapters.persistence.sqlalchemy.repositories.library import LibraryRepository
 from agentic.tools.library.file_lookup import LibraryLookupTool
-from application.context.request import bind_request_context
+from core.request_context import bind_request_context
 from tests.unit.factories.conversation import ConversationFactory
 from tests.unit.factories.library import LibraryFactory
 from tests.unit.factories.user import UserFactory

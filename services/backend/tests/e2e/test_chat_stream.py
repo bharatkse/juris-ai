@@ -40,9 +40,6 @@ from adapters.persistence.sqlalchemy.repositories.compliance_log import (
 from adapters.persistence.sqlalchemy.repositories.message import (
     MessageRepository,
 )
-from adapters.persistence.sqlalchemy.repositories.usage_record import (
-    UsageRecordRepository,
-)
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.agents.base import BaseAgent
 from agentic.decisions.decision import AgentDecisionType
@@ -214,27 +211,6 @@ async def test_stream_chat_completes_end_to_end_with_real_db_rows(
     assert payload["content_hash"] == _hash(FINAL_ANSWER)
     assert payload["content_length"] == len(FINAL_ANSWER)
     assert payload["action_required"] is False
-
-    # --------------------------------------------------------------
-    # Usage: a real, pre-existing gap, not a streaming-specific one --
-    # confirmed while building this test (traced AgentResponseMapper.
-    # map(), which never sets AgentResponseDTO.usage at all -- true
-    # for chat() too, mocked or fully real LLM calls, streaming or
-    # not). UsageService.record()'s own zero-token guard means no row
-    # is written. Asserting that honestly here, not fabricating usage
-    # data that no real code path supplies today, per this session's
-    # standing rule against guessing past real gaps.
-    # --------------------------------------------------------------
-
-    day_window = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-
-    async with session_factory() as session:
-        daily_tokens = await UsageRecordRepository(session=session).get_daily_token_usage(
-            user_id=registered_user["user_id"],
-            window_start=day_window,
-        )
-
-    assert daily_tokens == 0
 
 
 @pytest.mark.asyncio

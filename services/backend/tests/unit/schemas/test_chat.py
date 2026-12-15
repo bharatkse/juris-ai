@@ -9,7 +9,7 @@ from datetime import datetime
 import pytest
 from pydantic import ValidationError
 
-from agentic.orchestration.schemas.response import ResponseMetadata, Usage
+from agentic.orchestration.schemas.response import ResponseMetadata, ResponseTokenUsage
 from api.schemas.chat import (
     AIResponse,
     ChatRequest,
@@ -157,7 +157,7 @@ def test_ai_response_accepts_valid_response() -> None:
 
     response = AIResponse(
         content="Legal answer",
-        usage=Usage(
+        usage=ResponseTokenUsage(
             provider="groq",
             model="llama-3.3-70b-versatile",
             prompt_tokens=100,
@@ -252,7 +252,7 @@ def test_chat_response_accepts_valid_response() -> None:
 
     ai_response = AIResponse(
         content="Legal answer",
-        usage=Usage(
+        usage=ResponseTokenUsage(
             provider="groq",
             model="llama-3.3-70b-versatile",
         ),

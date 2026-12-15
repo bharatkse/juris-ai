@@ -1,16 +1,15 @@
 """
-E2E: a chat request's token usage is recorded exactly once, whether the
+E2E: every LLM call a chat request makes is recorded, once, whether the
 request succeeds, fails partway, is refused by the request token quota,
 or is cancelled by a client disconnecting from /chat/stream (review R19).
 
-Before the fix only a returned response's usage (and the quota refusal's)
-was recorded: tokens spent by a request that raised or was cancelled never
-reached the daily quota.
-
-Each request leaves one usage_request_records row (unique request_id) with
-the tokens its LLM calls used; the day bucket in usage_records grows by the
-same amount. Provider calls are stubbed at each client's _generate(), as in
-test_token_usage.py, so the real LLMClient.generate() counts them.
+Usage is recorded per call, where the call is made (LLMClient.generate()
+reports it to the app's TokenUsageRecorder), not per response: a request
+that raises or is cancelled has already recorded the calls it made. Each
+call is one llm_call_token_usage row on the request's id; the remote
+calls' tokens also reach the user's quota counters. A call the per-request
+quota refuses is never made, so it has no row. Provider calls are stubbed
+at each client's _generate(), as in test_token_usage.py.
 
 Requires the real Postgres/Redis services with migrations applied. Run via
 `make test-e2e`.
@@ -21,21 +20,18 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from datetime import UTC, datetime
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
 
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
-from adapters.persistence.sqlalchemy.models.usage_request_record import UsageRequestRecord
-from adapters.persistence.sqlalchemy.repositories.usage_record import UsageRecordRepository
-from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.guardrails.service import OutputGuardrailService
 from config.settings import get_settings
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMTokenUsageDTO
+from core.quota import QUOTA_PROVIDERS
+from tests.e2e.token_usage_helpers import call_count, call_rows, eventually, quota_used
 
 # Captured at import, before the hermetic_llm fixture replaces it.
 REAL_GENERATE = LLMClient.generate
@@ -71,6 +67,8 @@ class _Provider:
 
     def __init__(self) -> None:
         self.calls: list[str | None] = []
+        # (provider, total tokens) of each call answered.
+        self.answered: list[tuple[str, int]] = []
         self.hold_agent: asyncio.Event | None = None
         self.agent_waiting = asyncio.Event()
         self.planner_usage = PLANNER_USAGE
@@ -82,10 +80,11 @@ class _Provider:
             self.agent_waiting.set()
             await self.hold_agent.wait()
 
-        self.calls.append(schema)
         content, usage = (
             (PLAN, self.planner_usage) if schema == PLANNER else (DECISION, AGENT_USAGE)
         )
+        self.calls.append(schema)
+        self.answered.append((client.provider, usage.total_tokens or 0))
 
         return LLMResponseDTO(
             content=json.dumps(content),
@@ -95,13 +94,12 @@ class _Provider:
         )
 
     @property
-    def expected(self) -> tuple[int, int]:
-        planner = self.calls.count(PLANNER)
-        agent = len(self.calls) - planner
-        return (
-            planner * self.planner_usage.prompt_tokens + agent * AGENT_USAGE.prompt_tokens,
-            planner * self.planner_usage.completion_tokens + agent * AGENT_USAGE.completion_tokens,
-        )
+    def total(self) -> int:
+        return sum(tokens for _, tokens in self.answered)
+
+    @property
+    def counted(self) -> int:
+        return sum(tokens for provider, tokens in self.answered if provider in QUOTA_PROVIDERS)
 
 
 @pytest.fixture
@@ -122,27 +120,15 @@ def _rate_limit_on() -> None:
     assert get_settings().rate_limit.RATE_LIMIT_ENABLED, "these tests need RATE_LIMIT_ENABLED"
 
 
-async def _records(user_id: str) -> list[UsageRequestRecord]:
-    async with session_factory() as session:
-        result = await session.execute(
-            select(UsageRequestRecord).where(UsageRequestRecord.user_id == user_id)
-        )
-        return list(result.scalars().all())
+async def _recorded(user_id: str, provider: _Provider, *, rows: int) -> None:
+    """``rows`` call rows, on one request id, with the answered calls' tokens."""
 
-
-async def _tokens_today(user_id: str) -> int:
-    day = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    async with session_factory() as session:
-        return await UsageRecordRepository(session=session).get_daily_token_usage(
-            user_id=user_id, window_start=day
-        )
-
-
-async def _one_record(user_id: str, expected: tuple[int, int]) -> None:
-    records = await _records(user_id)
-    assert len(records) == 1, records
-    assert (records[0].input_tokens, records[0].output_tokens) == expected
-    assert await _tokens_today(user_id) == sum(expected)
+    assert await eventually(lambda: call_count(user_id), rows) == rows
+    recorded = await call_rows(user_id)
+    assert len({row.request_id for row in recorded}) == 1
+    assert sum(row.total_tokens or 0 for row in recorded) == provider.total
+    expected = {"daily": provider.counted, "weekly": provider.counted}
+    assert await eventually(lambda: quota_used(user_id), expected) == expected
 
 
 async def test_a_successful_request_is_recorded_once(
@@ -159,7 +145,7 @@ async def test_a_successful_request_is_recorded_once(
 
     assert response.status_code == 200, response.text
     assert PLANNER in provider.calls and len(provider.calls) >= 2
-    await _one_record(registered_user["user_id"], provider.expected)
+    await _recorded(registered_user["user_id"], provider, rows=len(provider.calls))
 
 
 async def test_a_request_failing_after_its_llm_calls_is_recorded(
@@ -185,7 +171,7 @@ async def test_a_request_failing_after_its_llm_calls_is_recorded(
         )
 
     assert PLANNER in provider.calls and len(provider.calls) >= 2
-    await _one_record(registered_user["user_id"], provider.expected)
+    await _recorded(registered_user["user_id"], provider, rows=len(provider.calls))
 
 
 async def test_a_quota_refusal_is_recorded_once(
@@ -195,7 +181,7 @@ async def test_a_quota_refusal_is_recorded_once(
     provider: _Provider,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Unchanged behaviour (413, the planner's tokens counted), now one ledger row."""
+    """413; the planner's call is recorded, the refused agent call was never made."""
 
     monkeypatch.setattr(get_settings().rate_limit, "TOKEN_QUOTA_PER_REQUEST", 50_000)
     # The planner's call leaves 10 tokens, so the agent's call is refused.
@@ -211,7 +197,7 @@ async def test_a_quota_refusal_is_recorded_once(
 
     assert response.status_code == 413, response.text
     assert provider.calls == [PLANNER]
-    await _one_record(registered_user["user_id"], provider.expected)
+    await _recorded(registered_user["user_id"], provider, rows=1)
 
 
 async def test_a_stream_the_client_abandons_is_recorded(
@@ -245,37 +231,7 @@ async def test_a_stream_the_client_abandons_is_recorded(
         await client
 
     assert provider.calls == [PLANNER]
-
-    # The write is shielded from the cancellation and finishes on its own.
-    for _ in range(50):
-        if await _records(registered_user["user_id"]):
-            break
-        await asyncio.sleep(0.1)
-
-    await _one_record(registered_user["user_id"], provider.expected)
-
-
-async def test_recording_the_same_request_twice_counts_it_once(
-    registered_user: dict,
-) -> None:
-    """The ledger's unique request_id makes record() idempotent."""
-
-    from uuid import uuid4
-
-    from application.services.usage import UsageService
-
-    user_id = registered_user["user_id"]
-    request_id = str(uuid4())
-
-    async with session_factory() as session:
-        service = UsageService(
-            session=session,
-            repository=UsageRecordRepository(session=session),
-            record_session_factory=session_factory,
-        )
-        for _ in range(2):
-            await service.record(
-                user_id=user_id, request_id=request_id, input_tokens=120, output_tokens=30
-            )
-
-    await _one_record(user_id, (120, 30))
+    # The planner's call, and the cancelled agent call as an error with no tokens.
+    await _recorded(registered_user["user_id"], provider, rows=2)
+    statuses = sorted(row.status for row in await call_rows(registered_user["user_id"]))
+    assert statuses == ["error", "ok"]

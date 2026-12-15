@@ -21,6 +21,8 @@ import {
   validateChatMessage,
 } from "@/features/chat/files";
 import type { SendMessageInput } from "@/features/chat/queries";
+import { UsageNotice } from "@/features/usage/components/usage-notice";
+import { useComposerUsage } from "@/features/usage/queries";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +47,8 @@ export function Composer({
   onStop?: () => void;
   centered?: boolean;
 }) {
+  const usage = useComposerUsage();
+  const blocked = sendBlocked || usage.locked !== null;
   const [message, setMessage] = useState(initialPrompt);
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
@@ -88,7 +92,7 @@ export function Composer({
 
   async function submit(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (sendBlocked || sending) return;
+    if (blocked || sending) return;
     const messageError = validateChatMessage(message);
     if (messageError) {
       setErrors([messageError]);
@@ -132,6 +136,7 @@ export function Composer({
         onSubmit={submit}
         noValidate
       >
+        <UsageNotice usage={usage} />
         {errors.length ? (
           <Alert tone="error" className="mb-2">
             <AlertDescription>
@@ -284,7 +289,7 @@ export function Composer({
                 size="icon"
                 className="size-8 rounded-full"
                 loading={sending}
-                disabled={!message.trim() || sendBlocked}
+                disabled={!message.trim() || blocked}
                 aria-label="Send"
               >
                 <ArrowUp

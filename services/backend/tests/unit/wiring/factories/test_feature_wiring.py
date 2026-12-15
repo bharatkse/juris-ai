@@ -18,6 +18,7 @@ from config import AppSettings, LLMSettings, Settings
 from config.features import FeatureSettings
 from core.enums import EnvironmentEnum, LLMProviderEnum
 from core.exceptions.rag import RagDisabledError, RagUnavailableError
+from core.llm_roles import LLMRoleConfig, LLMRoleEnum
 from core.runtime_config import RuntimeConfig, runtime_config_scope
 from wiring.containers import RegistryContainer
 from wiring.factories import clients as clients_factory
@@ -261,8 +262,34 @@ def _planner():
             True,
             "qwen3:8b",
         ),
+        (
+            # llm.routing is the failover's own client: nothing to fail
+            # over to.
+            RuntimeConfig(
+                llm_routing=LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b"),
+            ),
+            False,
+            False,
+            None,
+        ),
+        (
+            RuntimeConfig(
+                routing_provider="local",
+                local_base_url="http://o:11434",
+                llm_routing=LLMRoleConfig(provider="local", model="qwen3:4b"),
+            ),
+            True,
+            False,
+            "qwen3:4b",
+        ),
     ],
-    ids=["default", "local_only", "local_with_fallback"],
+    ids=[
+        "default",
+        "local_only",
+        "local_with_fallback",
+        "routing_role_is_the_failover",
+        "budget_follows_the_routing_model",
+    ],
 )
 def test_the_planner_reads_its_routing_per_request(
     config: RuntimeConfig, local_only: bool, use_fallback: bool, budget_model: str | None
@@ -272,7 +299,7 @@ def test_the_planner_reads_its_routing_per_request(
     with runtime_config_scope(config):
         routing = planner._routing()
 
-    assert planner._llm == f"client:{LLMProviderEnum.LOCAL.value}"
+    assert planner._llm.role is LLMRoleEnum.ROUTING
     assert planner._fallback_llm == f"client:{LLMProviderEnum.GROQ.value}"
     assert (routing.local_only, routing.use_fallback, routing.budget_model) == (
         local_only,

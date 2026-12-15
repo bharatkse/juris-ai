@@ -346,3 +346,25 @@ async def test_an_answer_from_the_fallback_is_marked_on_the_request() -> None:
         assert not fallback_answered()
         await _failover(primary, fallback).generate(request=REQUEST)
         assert fallback_answered()
+
+
+@pytest.mark.asyncio
+async def test_no_failover_when_the_query_role_is_already_local(monkeypatch) -> None:
+    """llm.query on the local provider: repeating the call there can't help."""
+
+    from adapters.clients.llm import failover as failover_module
+
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        failover_module.metrics,
+        "record_llm_failover",
+        lambda **kwargs: recorded.append(kwargs["outcome"]),
+    )
+    primary = FakeClient(provider="local", error=ClientConnectionError())
+    fallback = FakeClient(provider="local")
+
+    with pytest.raises(ClientConnectionError):
+        await _failover(primary, fallback).generate(request=REQUEST)
+
+    assert fallback.requests == []
+    assert recorded == ["skipped_same_provider"]

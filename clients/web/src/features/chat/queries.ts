@@ -11,6 +11,7 @@ import {
 } from "@/features/chat/stream";
 import { isAbortError } from "@/lib/api/sse";
 import { conversationKeys } from "@/features/conversations/queries";
+import { recordTurnUsage, recordUsageLimit } from "@/features/usage/queries";
 import type {
   ChatResponse,
   ChatStreamComplete,
@@ -80,6 +81,7 @@ export function useSendMessage(conversationId: string) {
         streaming ? { status: "connecting", draftContent: "" } : null,
       );
     },
+    onError: (error) => recordUsageLimit(queryClient, error),
     onSuccess: (result) => {
       if (result.kind === "cancelled") {
         void queryClient.invalidateQueries({
@@ -87,6 +89,13 @@ export function useSendMessage(conversationId: string) {
         });
         return;
       }
+
+      recordTurnUsage(
+        queryClient,
+        result.kind === "stream"
+          ? result.complete.metadata.usage_warning
+          : result.response.usage_warning,
+      );
 
       const assistantMessageId =
         result.kind === "stream"

@@ -11,14 +11,29 @@ from api.dependencies.approval import get_approval_lifecycle_service
 from api.dependencies.auth import get_current_user
 from api.dependencies.hitl_resume import get_hitl_resume_service
 from api.schemas.approval import ApprovalDecisionRequest, ApprovalResponse
+from api.schemas.chat import UsageWarning
 from api.utilities.api_response import ApiResponse
 from application.services.approval_lifecycle import ApprovalLifecycleService
-from application.services.hitl_resume import HitlResumeService
-from core.dto.approval import ApprovalDecisionRequestDTO
+from application.services.hitl_resume import HitlResumeResult, HitlResumeService
+from core.dto.approval import ApprovalDecisionRequestDTO, ApprovalResponseDTO
 from core.exceptions.authorization import AuthorizationError
 from core.models.response import ApiResponseModel
 
 logger = get_logger(__name__)
+
+
+def _approval_response(approval: ApprovalResponseDTO, resume: HitlResumeResult) -> ApprovalResponse:
+    return ApprovalResponse.model_validate(approval, from_attributes=True).model_copy(
+        update={
+            "resume_status": resume.status,
+            "usage_warning": (
+                UsageWarning.model_validate(resume.usage_warning.to_payload())
+                if resume.usage_warning is not None
+                else None
+            ),
+        },
+    )
+
 
 router = APIRouter(
     prefix="/approvals",
@@ -74,22 +89,18 @@ async def process_approval(
             user_id=current_user.id,
         )
 
-        resume_status = await hitl_resume_service.resume_after_decision(
+        resume = await hitl_resume_service.resume_after_decision(
             approval_id=result.approval_id,
             agent_action_id=result.agent_action_id,
             decision_type=result.decision_type,
+            roles=(current_user.role,),
             edited_payload=result.edited_payload,
         )
 
         return ApiResponse(
             success=True,
             status_code=status.HTTP_200_OK,
-            data=ApprovalResponse.model_validate(
-                result,
-                from_attributes=True,
-            ).model_copy(
-                update={"resume_status": resume_status},
-            ),
+            data=_approval_response(result, resume),
         )
 
     except AuthorizationError:
@@ -169,18 +180,14 @@ async def retry_approval_resume(
         user_id=current_user.id,
     )
 
-    resume_status = await hitl_resume_service.retry(
+    resume = await hitl_resume_service.retry(
         approval=approval,
+        roles=(current_user.role,),
         force=force,
     )
 
     return ApiResponse(
         success=True,
         status_code=status.HTTP_200_OK,
-        data=ApprovalResponse.model_validate(
-            approval,
-            from_attributes=True,
-        ).model_copy(
-            update={"resume_status": resume_status},
-        ),
+        data=_approval_response(approval, resume),
     )

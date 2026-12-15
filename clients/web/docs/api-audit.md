@@ -9,7 +9,7 @@ either drifts from the backend).
 
 | File | Line (before) | What it faked | After |
 |---|---|---|---|
-| `features/settings/components/settings-content.tsx` | Usage card `20 / minute`, `200,000 / day` | Invented quotas; API has no usage endpoint | Removed. Hidden behind `usageDashboard` (off) |
+| `features/settings/components/settings-content.tsx` | Usage card `20 / minute`, `200,000 / day` | Invented quotas; API had no usage endpoint | Removed. Now `/settings/usage` reads `GET /me/usage` |
 | Same | Document library card | UI with no library/ingestion API | Removed. Hidden behind `documentLibrary` (off) |
 | `features/conversations/api.ts` | `GET .../events` | Wrong path | `GET .../messages` |
 | `app/api/auth/me/route.ts` | `GET /auth/me` | Route does not exist | JWT `sub` → `GET /users/{id}` |
@@ -52,8 +52,13 @@ Auth: JWT bearer (except register, login, health, root). Roles are DB-backed on 
 | POST | `/memory/items` | Add a memory | user | `{content, kind?}` | MemoryItem (201, or 200 if you had it) | no | yes | Memory |
 | PATCH | `/memory/items/{id}` | Edit a memory | user | `{content?, kind?}` | MemoryItem | no | yes | Memory |
 | DELETE | `/memory/items` | Clear all | user | — | 204 | no | yes | Memory |
-| POST | `/approvals/{id}` | Decide HITL | requester | `{decision, edited_payload?, decision_reason?}` | ApprovalResponse + resume_status | no | yes | Approval card |
-| POST | `/approvals/{id}/resume` | Retry resume | requester | `force?` | ApprovalResponse | no | yes | Approval card |
+| POST | `/approvals/{id}` | Decide HITL | requester | `{decision, edited_payload?, decision_reason?}` | ApprovalResponse + resume_status, usage_warning | no | yes | Approval card |
+| POST | `/approvals/{id}/resume` | Retry resume | requester | `force?` | ApprovalResponse + usage_warning | no | yes | Approval card |
+| GET | `/me/usage` | My daily/weekly meters, today's questions | user | — | MyTokenUsageResponse | no | yes | Usage page, composer warning/lock |
+| GET | `/admin/settings/quota` | Usage limits per role and user | admin | — | QuotaSettingsResponse | no | yes | Usage page (admin) |
+| PUT | `/admin/settings/quota` | Replace the usage limits | admin | UpdateQuotaSettingsRequest (with both versions) | QuotaSettingsResponse | no | yes | Usage page (admin) |
+| GET | `/admin/usage/users` | Tokens per user in a window | admin | `quota_window`, `date?`, offset/limit | Page of UserTokenTotalResponse | no | yes | Usage page (admin) |
+| GET | `/admin/usage/queries/{request_id}` | One question's LLM calls | admin | offset/limit | Page of LLMCallTokenUsageResponse | no | no | — |
 | GET | `/capabilities` | What this deployment allows the user | user | — | `{rag, routing_provider, answer_provider, memory, can_manage_settings}` | no | yes | Navigation, feature gating |
 | GET | `/admin/settings` | List runtime settings | admin (`manage_settings`) | — | SystemSettingResponse[] | no | yes | System settings |
 | GET | `/admin/settings/{key}` | One setting | admin | — | SystemSettingResponse | no | yes | System settings |
@@ -61,7 +66,7 @@ Auth: JWT bearer (except register, login, health, root). Roles are DB-backed on 
 | DELETE | `/admin/settings/{key}` | Reset to env/default | admin | `?version=` | SystemSettingResponse | no | yes | System settings |
 | POST | `/admin/settings/test-local-llm` | Probe the local LLM | admin | TestLocalLLMRequest | TestLocalLLMResponse | no | yes | System settings |
 
-**Not in FastAPI (no UI invented):** document library, ingestion status, RAG search, agents/plans list, GET `/approvals/{id}`, GET `/auth/me`, PATCH conversation title, usage/quotas, role management, tools/MCP admin, Grafana.
+**Not in FastAPI (no UI invented):** document library, ingestion status, RAG search, agents/plans list, GET `/approvals/{id}`, GET `/auth/me`, PATCH conversation title, role management, tools/MCP admin, Grafana.
 
 ## C. Gap analysis
 
@@ -81,7 +86,6 @@ Auth: JWT bearer (except register, login, health, root). Roles are DB-backed on 
 | UI | Flag | Why |
 |---|---|---|
 | Conversation rename | `NEXT_PUBLIC_FEATURE_CONVERSATION_RENAME` | `UpdateConversationRequest` unused; no PATCH route |
-| Usage dashboard | `usageDashboard` always off | No usage API |
 | Document library / ingestion | `documentLibrary` always off | Uploads only on `POST /chat` |
 | Agent/plan browser, RAG search, admin | off | No routes |
 
@@ -102,7 +106,7 @@ Auth: JWT bearer (except register, login, health, root). Roles are DB-backed on 
 2. **`UpdateConversationRequest` has no route.** Rename cannot be implemented honestly.
 3. **No GET `/approvals/{id}`.** Pending payload is whatever landed on the assistant message metadata. Orchestrator `action` is not persisted on messages — user may approve without seeing the exact tool JSON.
 4. **Approval POST response has no `resumed_event`.** Resume continues the graph; the client must refetch messages.
-5. **No usage API.** Quotas exist only as server settings.
+5. ~~**No usage API.**~~ Served now: `GET /me/usage`, the admin quota and per-user usage routes, and `usage_warning` on chat and approval responses.
 6. **No document library / ingestion job API.** Chat multipart is the only upload path.
 7. **Login tokens are unwrapped** (not `ApiResponse`) while other routes are enveloped.
 8. **Health `environment` / `APP_NAME`** are fine for ops; do not treat as a feature-flag API.

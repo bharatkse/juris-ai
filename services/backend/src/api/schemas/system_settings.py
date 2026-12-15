@@ -67,6 +67,8 @@ class TestLocalLLMResponse(BaseModel):
 class CapabilitiesResponse(BaseModel):
     rag: Literal["enabled", "initializing", "unavailable", "disabled"]
     routing_provider: Literal["default", "local"]
-    answer_provider: Literal["default"]
+    answer_provider: Literal["local", "groq", "xai"] = Field(
+        description="The provider of the llm.query role, which writes the answers."
+    )
     memory: bool
     can_manage_settings: bool

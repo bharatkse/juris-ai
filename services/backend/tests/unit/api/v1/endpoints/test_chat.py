@@ -18,10 +18,10 @@ from api.schemas.chat import ChatStreamResponse, ConversationEventResponse
 from api.utilities.api_response import ApiResponse
 from api.v1.endpoints.chat import chat, stream_chat
 from application.authorization.service import AuthorizationService
-from application.context.request import bind_request_context
 from core.constants import ERROR_INTERNAL_SERVER_ERROR
 from core.exceptions.base import AppError
 from core.exceptions.client import ClientProviderError
+from core.request_context import bind_request_context
 from tests.builders.api.schemas import build_chat_request
 from tests.builders.application.chat import (
     build_chat_result,
@@ -137,6 +137,7 @@ async def test_chat(
             chat_request=request,
             current_user=current_user,
             service=service,
+            quota=None,
         )
 
     assert isinstance(
@@ -152,6 +153,7 @@ async def test_chat(
         message=request.message,
         request_id=http_request.state.context.request_id,
         files=(),
+        quota=None,
     )
 
     authorization_service.get_allowed_library_ids.assert_called_once_with(
@@ -206,6 +208,7 @@ async def test_stream_chat_returns_streaming_response() -> None:
             chat_request=request,
             current_user=current_user,
             service=service,
+            quota=None,
         )
 
     assert isinstance(
@@ -266,6 +269,7 @@ async def test_stream_chat_streams_events(
             chat_request=request,
             current_user=current_user,
             service=service,
+            quota=None,
         )
 
         body = []
@@ -281,6 +285,7 @@ async def test_stream_chat_streams_events(
         message=request.message,
         request_id=http_request.state.context.request_id,
         files=(),
+        quota=None,
     )
 
     authorization_service.get_allowed_library_ids.assert_called_once_with(
@@ -340,6 +345,7 @@ async def test_stream_chat_propagates_cancelled_error(
             chat_request=request,
             current_user=current_user,
             service=service,
+            quota=None,
         )
 
         with pytest.raises(
@@ -401,6 +407,7 @@ async def _stream_events(error: BaseException) -> tuple[list[str], str]:
             chat_request=request,
             current_user=current_user,
             service=service,
+            quota=None,
         )
 
         events = [item async for item in response.body_iterator]

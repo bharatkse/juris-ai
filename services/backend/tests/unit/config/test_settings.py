@@ -4,6 +4,8 @@ Unit tests for application settings.
 
 from __future__ import annotations
 
+import base64
+
 import pytest
 from pydantic import SecretStr, ValidationError
 
@@ -510,3 +512,33 @@ def test_settings_allow_wildcard_origin_without_credentials() -> None:
     )
 
     assert app.CORS_ORIGINS == ["*"]
+
+
+def test_a_master_key_makes_the_groq_api_key_optional(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    With LLM_CREDENTIALS_MASTER_KEY set, the Groq key can be stored from
+    the admin UI, so development no longer requires GROQ_API_KEY.
+    """
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+    settings = Settings(
+        app=AppSettings(ENVIRONMENT=EnvironmentEnum.DEVELOPMENT),
+        security=SecuritySettings(
+            SECRET_KEY="secret",
+            JWT_SECRET_KEY=SecretStr("jwt-secret"),
+            LLM_CREDENTIALS_MASTER_KEY=SecretStr(base64.b64encode(bytes(32)).decode()),
+        ),
+        database=DatabaseSettings(
+            DB_HOST="localhost",
+            DB_NAME="legal_ai",
+            DB_USER="postgres",
+            DB_PASSWORD="password",
+            APP_DB_USER="app_role",
+            APP_DB_PASSWORD="app_password",
+        ),
+        llm=LLMSettings(SEARXNG_BASE_URL="http://localhost:8080", GROQ_API_KEY=None),
+    )
+
+    assert settings.llm.GROQ_API_KEY is None

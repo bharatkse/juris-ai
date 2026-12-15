@@ -35,6 +35,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from core.exceptions.rate_limit import RequestTokenQuotaExceededError
+from core.quota import quota_call
 
 TokenEstimator = Callable[[str], int]
 
@@ -63,6 +64,10 @@ class UsageMeter:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    # The part of total_tokens that counts toward the user's daily and
+    # weekly quota: calls to a remote provider on a deployment key, not the
+    # user's own (core.quota.quota_call).
+    quota_tokens: int = 0
     calls: int = 0
     providers: set[str] = field(default_factory=set)
     models: set[str] = field(default_factory=set)
@@ -84,10 +89,13 @@ class UsageMeter:
         prompt_tokens: int,
         completion_tokens: int,
         total_tokens: int,
+        key_source: str | None,
     ) -> None:
         self.prompt_tokens += prompt_tokens
         self.completion_tokens += completion_tokens
         self.total_tokens += total_tokens
+        if quota_call(provider=provider, key_source=key_source):
+            self.quota_tokens += total_tokens
         self.calls += 1
         self.providers.add(provider)
         self.models.add(model)
@@ -116,6 +124,7 @@ class UsageMeter:
         self.prompt_tokens += other.prompt_tokens
         self.completion_tokens += other.completion_tokens
         self.total_tokens += other.total_tokens
+        self.quota_tokens += other.quota_tokens
         self.calls += other.calls
         self.providers |= other.providers
         self.models |= other.models
@@ -280,6 +289,7 @@ def record_llm_usage(
     prompt_tokens: int,
     completion_tokens: int,
     total_tokens: int,
+    key_source: str | None = None,
 ) -> None:
     """Add one call's usage to the current meter; a no-op outside a scope."""
 
@@ -294,6 +304,7 @@ def record_llm_usage(
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         total_tokens=total_tokens,
+        key_source=key_source,
     )
 
 

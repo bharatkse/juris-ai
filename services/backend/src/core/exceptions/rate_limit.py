@@ -2,10 +2,12 @@
 Rate limiting / usage quota / upload limit exceptions.
 """
 
+from datetime import datetime
+
 from core.constants import (
     ERROR_RATE_LIMIT_EXCEEDED,
     ERROR_REQUEST_TOKEN_QUOTA_EXCEEDED,
-    ERROR_TOKEN_QUOTA_EXCEEDED,
+    ERROR_USAGE_LIMIT_REACHED,
     HTTP_413_CONTENT_TOO_LARGE,
     HTTP_422_UNPROCESSABLE_ENTITY,
     HTTP_429_TOO_MANY_REQUESTS,
@@ -36,26 +38,42 @@ class RateLimitExceededError(DomainError):
         )
 
 
-class TokenQuotaExceededError(DomainError):
+class UsageLimitReachedError(DomainError):
     """
-    Raised when a user has exhausted their daily token quota.
+    Raised at the start of a turn when the user has used their daily or
+    weekly token limit (core.quota). No LLM call has been made.
+
+    ``window`` is the one that blocks: when both are reached, the one
+    that resets later, since that is when the user can send again.
+    Retry-After is the seconds until then.
     """
 
     status_code = HTTP_429_TOO_MANY_REQUESTS
-    error_code = ERROR_TOKEN_QUOTA_EXCEEDED
+    error_code = ERROR_USAGE_LIMIT_REACHED
 
     def __init__(
         self,
         *,
-        quota: int,
+        window: str,
+        limit: int,
         used: int,
+        resets_at: datetime,
+        retry_after_seconds: int,
     ) -> None:
-        self.quota = quota
+        self.window = window
+        self.limit = limit
         self.used = used
+        self.resets_at = resets_at
 
         super().__init__(
-            f"Daily token quota exceeded: used {used}/{quota} tokens today. "
-            "Quota resets at midnight UTC.",
+            f"You've reached your {window} usage limit. It resets at {resets_at.isoformat()}.",
+            details={
+                "quota_window": window,
+                "limit": limit,
+                "used": used,
+                "resets_at": resets_at.isoformat(),
+            },
+            headers={"Retry-After": str(retry_after_seconds)},
         )
 
 
@@ -67,7 +85,7 @@ class RequestTokenQuotaExceededError(DomainError):
     Raised before the LLM call that would cross the quota, never after
     it (core.usage). prompt_tokens/completion_tokens are what the
     request's earlier calls had already used, so that usage can still
-    be recorded against the daily quota.
+    be recorded against the daily and weekly quotas.
     """
 
     status_code = HTTP_413_CONTENT_TOO_LARGE

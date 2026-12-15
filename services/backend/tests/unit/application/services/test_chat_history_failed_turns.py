@@ -25,7 +25,7 @@ async def test_unanswered_assistant_turns_are_not_sent_back_to_the_model(
     mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_action_workflow_service: MagicMock,
-    mock_usage_service: MagicMock,
+    mock_token_quota: MagicMock,
     mock_conversation_summarization_service: MagicMock,
     mock_compliance_log_service: MagicMock,
 ) -> None:
@@ -68,7 +68,7 @@ async def test_unanswered_assistant_turns_are_not_sent_back_to_the_model(
         message_service=mock_message_service,
         orchestrator=mock_orchestrator,
         action_workflow_service=mock_action_workflow_service,
-        usage_service=mock_usage_service,
+        token_quota=mock_token_quota,
         conversation_summarization_service=mock_conversation_summarization_service,
         compliance_log_service=mock_compliance_log_service,
     )

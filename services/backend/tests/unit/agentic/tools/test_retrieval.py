@@ -6,7 +6,7 @@ import pytest
 from juris_rag import Chunk, RetrievalResult
 
 from agentic.tools.retrieval import RetrieverTool
-from application.context.request import bind_request_context
+from core.request_context import bind_request_context
 
 
 @pytest.mark.asyncio

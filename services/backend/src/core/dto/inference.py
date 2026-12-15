@@ -6,6 +6,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Literal
+
+ReasoningEffort = Literal["low", "medium", "high"]
+REASONING_EFFORTS: tuple[ReasoningEffort, ...] = ("low", "medium", "high")
 
 
 class LLMTask(StrEnum):
@@ -28,6 +32,9 @@ class LLMInferenceConfig:
     top_p: float | None = None
     max_output_tokens: int | None = None
     structured_output: bool = False
+    # Sent only to models that take it (an LLM role on a reasoning model,
+    # wiring/factories/llm_resolver.py); None: the provider's default.
+    reasoning_effort: ReasoningEffort | None = None
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.temperature <= 2.0:

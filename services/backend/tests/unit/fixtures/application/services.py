@@ -58,11 +58,11 @@ def mock_action_workflow_service() -> MagicMock:
 
 
 @pytest.fixture
-def mock_usage_service() -> MagicMock:
+def mock_token_quota() -> MagicMock:
     service = MagicMock()
 
-    service.record = AsyncMock()
     service.request_token_quota = MagicMock(return_value=None)
+    service.turn_warning = MagicMock(return_value=None)
 
     return service
 
@@ -95,7 +95,7 @@ def chat_service(
     mock_message_service: MagicMock,
     mock_orchestrator: MagicMock,
     mock_action_workflow_service: MagicMock,
-    mock_usage_service: MagicMock,
+    mock_token_quota: MagicMock,
     mock_conversation_summarization_service: MagicMock,
     mock_compliance_log_service: MagicMock,
 ) -> ChatService:
@@ -109,7 +109,7 @@ def chat_service(
         message_service=mock_message_service,
         orchestrator=mock_orchestrator,
         action_workflow_service=mock_action_workflow_service,
-        usage_service=mock_usage_service,
+        token_quota=mock_token_quota,
         conversation_summarization_service=mock_conversation_summarization_service,
         compliance_log_service=mock_compliance_log_service,
     )
