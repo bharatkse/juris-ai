@@ -12,6 +12,7 @@ _execute_gated_tool() for the pausing half this resumes.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -42,6 +43,7 @@ from core.exceptions.approval import (
 )
 from core.request_context import current_request_context
 from core.runtime_config import current_runtime_config
+from core.usage import usage_tally
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,8 +54,10 @@ if TYPE_CHECKING:
     from application.services.action_workflow import ActionWorkflowService
     from application.services.compliance_log import ComplianceLogService
     from application.services.message import MessageService
+    from application.services.token_quota import TokenQuotaService
     from application.services.user_memory_extraction import MemoryExtractionScheduler
     from core.dto.approval import ApprovalResponseDTO
+    from core.quota import QuotaWindowStatus
 
 logger = get_logger(__name__)
 
@@ -96,6 +100,14 @@ def _bind_turn(*, turn_id: str, conversation_id: str) -> None:
         context.conversation_id = conversation_id
 
 
+@dataclass(frozen=True, slots=True)
+class HitlResumeResult:
+    status: HitlResumeStatusEnum
+    # As on a chat turn: set when the resumed turn left a quota window at
+    # 80% or more (the read before it plus its own counted tokens).
+    usage_warning: QuotaWindowStatus | None = None
+
+
 class HitlResumeService(BaseService):
     """
     Executes an approved gated tool call for real and resumes the
@@ -130,6 +142,7 @@ class HitlResumeService(BaseService):
         orchestrator: AIOrchestrator,
         action_workflow_service: ActionWorkflowService,
         authorization_service: AuthorizationService,
+        token_quota: TokenQuotaService,
         memory_extraction_scheduler: MemoryExtractionScheduler | None = None,
         compliance_log_service: ComplianceLogService | None = None,
     ) -> None:
@@ -139,6 +152,7 @@ class HitlResumeService(BaseService):
         # still builds without it (api.dependencies.hitl_resume provides it).
         self._compliance_log_service = compliance_log_service
         self._authorization_service = authorization_service
+        self._token_quota = token_quota
         self._agent_action_repository = agent_action_repository
         self._message_service = message_service
         self._orchestrator = orchestrator
@@ -153,9 +167,10 @@ class HitlResumeService(BaseService):
         approval_id: str,
         agent_action_id: str,
         decision_type: ApprovalDecisionEnum | None,
+        roles: tuple[str, ...],
         edited_payload: dict[str, Any] | None = None,
         take_over_stale: bool = False,
-    ) -> HitlResumeStatusEnum:
+    ) -> HitlResumeResult:
         """
         Resume the execution paused by agent_action_id's gated tool
         call, using the decision ApprovalLifecycleService has already
@@ -182,6 +197,12 @@ class HitlResumeService(BaseService):
         decision_type None (a still-pending approval) is not resumed:
         returns NOT_RESUMED without touching the session.
 
+        Token quota: not checked (the turn started before the approval and
+        is allowed to finish), but a completed resume carries
+        usage_warning like a chat turn: the user's windows read before the
+        resumed run (roles: the user's roles, for their limits) plus the
+        run's own counted tokens.
+
         Concurrency: the resume first claims the action (an atomic
         conditional UPDATE to EXECUTING, committed at once), so of two
         overlapping resumes of the same action -- the decision and a
@@ -192,7 +213,7 @@ class HitlResumeService(BaseService):
         """
 
         if decision_type not in _RESUMABLE_DECISIONS:
-            return HitlResumeStatusEnum.NOT_RESUMED
+            return HitlResumeResult(status=HitlResumeStatusEnum.NOT_RESUMED)
 
         approved = decision_type in (
             ApprovalDecisionEnum.APPROVE,
@@ -216,7 +237,7 @@ class HitlResumeService(BaseService):
                     "agent_action_id": agent_action_id,
                 },
             )
-            return HitlResumeStatusEnum.FAILED
+            return HitlResumeResult(status=HitlResumeStatusEnum.FAILED)
 
         if not claimed:
             logger.info(
@@ -227,7 +248,7 @@ class HitlResumeService(BaseService):
                     "agent_action_id": agent_action_id,
                 },
             )
-            return HitlResumeStatusEnum.IN_PROGRESS
+            return HitlResumeResult(status=HitlResumeStatusEnum.IN_PROGRESS)
 
         try:
             agent_action = await self._agent_action_repository.get(
@@ -243,7 +264,7 @@ class HitlResumeService(BaseService):
                         "agent_action_id": agent_action_id,
                     },
                 )
-                return HitlResumeStatusEnum.FAILED
+                return HitlResumeResult(status=HitlResumeStatusEnum.FAILED)
 
             if agent_action.plan_snapshot is None:
                 logger.error(
@@ -256,7 +277,7 @@ class HitlResumeService(BaseService):
                         "agent_action_id": agent_action_id,
                     },
                 )
-                return HitlResumeStatusEnum.FAILED
+                return HitlResumeResult(status=HitlResumeStatusEnum.FAILED)
 
             plan = deserialize_plan(agent_action.plan_snapshot)
 
@@ -305,20 +326,23 @@ class HitlResumeService(BaseService):
             # toward the user's quota as they are made, under the original
             # turn and conversation. The quota is not checked again: the
             # turn started before the approval and is allowed to finish.
+            # The read is the base of the resumed turn's usage_warning.
+            quota = await self._token_quota.read(user_id=str(user_id), roles=roles)
             _bind_turn(
                 turn_id=str(originating_message.request_id),
                 conversation_id=str(originating_message.conversation_id),
             )
-            response = await self._orchestrator.resume(
-                thread_id=agent_action.thread_id,
-                user_id=user_id,
-                conversation_id=originating_message.conversation_id,
-                plan=plan,
-                approved=approved,
-                tool_result=tool_result,
-                action_workflow_service=self._action_workflow_service,
-                **run_ids,
-            )
+            with usage_tally() as tally:
+                response = await self._orchestrator.resume(
+                    thread_id=agent_action.thread_id,
+                    user_id=user_id,
+                    conversation_id=originating_message.conversation_id,
+                    plan=plan,
+                    approved=approved,
+                    tool_result=tool_result,
+                    action_workflow_service=self._action_workflow_service,
+                    **run_ids,
+                )
 
             metadata: dict[str, Any] = {"resumed_agent_action_id": agent_action.id}
 
@@ -416,7 +440,7 @@ class HitlResumeService(BaseService):
                 error=type(exc).__name__,
             )
 
-            return HitlResumeStatusEnum.FAILED
+            return HitlResumeResult(status=HitlResumeStatusEnum.FAILED)
 
         else:
             # After the commit, like ChatService: the extractor only ever
@@ -442,14 +466,20 @@ class HitlResumeService(BaseService):
                 },
             )
 
-            return HitlResumeStatusEnum.COMPLETED
+            return HitlResumeResult(
+                status=HitlResumeStatusEnum.COMPLETED,
+                usage_warning=self._token_quota.turn_warning(
+                    start=quota, turn_tokens=tally.quota_tokens, user_id=str(user_id)
+                ),
+            )
 
     async def retry(
         self,
         *,
         approval: ApprovalResponseDTO,
+        roles: tuple[str, ...],
         force: bool = False,
-    ) -> HitlResumeStatusEnum:
+    ) -> HitlResumeResult:
         """
         Re-run the resume for a decided approval whose conversation is
         stuck: the resume failed (AgentAction FAILED), or the process
@@ -522,22 +552,23 @@ class HitlResumeService(BaseService):
             },
         )
 
-        status = await self.resume_after_decision(
+        result = await self.resume_after_decision(
             approval_id=approval.approval_id,
             agent_action_id=approval.agent_action_id,
             decision_type=approval.decision_type,
+            roles=roles,
             edited_payload=approval.edited_payload,
             take_over_stale=take_over_stale,
         )
 
-        if status is HitlResumeStatusEnum.IN_PROGRESS:
+        if result.status is HitlResumeStatusEnum.IN_PROGRESS:
             # Lost the claim: another request is resuming it, or it was
             # claimed too recently to be taken over.
             raise ApprovalResumeNotAllowedError(
                 "This approval's action is already being resumed. Try again later.",
             )
 
-        return status
+        return result
 
     @staticmethod
     def _may_have_sent(

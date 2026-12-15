@@ -26,6 +26,7 @@ from tests.unit.application.services.test_hitl_resume import (  # noqa: F401 -- 
     repository,
     session,
     state,
+    token_quota,
 )
 
 EXECUTION_ID = "e" * 32
@@ -85,6 +86,7 @@ def lifecycle_service(
     messages: MagicMock,
     compliance: MagicMock,
     loaded_action,  # noqa: F811
+    token_quota,  # noqa: F811
 ) -> HitlResumeService:
     loaded_action.execution_id = EXECUTION_ID
     orchestrator.resume = AsyncMock(side_effect=_answer())
@@ -95,6 +97,7 @@ def lifecycle_service(
         orchestrator=orchestrator,
         action_workflow_service=MagicMock(),
         authorization_service=authorization,
+        token_quota=token_quota,
         memory_extraction_scheduler=MagicMock(),
         compliance_log_service=compliance,
     )

@@ -306,7 +306,9 @@ the limit, the tokens used and `resets_at`, and `Retry-After` is the
 seconds until then (with both windows spent, the later reset). The check is
 a soft cap: a turn that has started always finishes, so the turn that
 crosses a limit can overshoot it. A `/chat` or `/chat/stream` answer that
-leaves a window at 80% or more carries `usage_warning`.
+leaves a window at 80% or more carries `usage_warning`; so does the
+approval response of a turn resumed after an approval, which is never
+refused.
 
 - **What counts:** calls to a remote provider (Groq, xAI) made for a
   signed-in user, including the planner, agents, judges and a turn resumed

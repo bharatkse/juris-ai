@@ -65,6 +65,7 @@ from api.dependencies.user import get_user_service
 from api.dependencies.user_memory import get_user_memory_service
 from application.services.auth import TokenPair
 from application.services.capabilities import Capabilities
+from application.services.hitl_resume import HitlResumeResult
 from application.services.system_settings import SettingView
 from application.services.token_usage_report import MyTokenUsage, UserTokenTotal
 from config.settings import get_settings
@@ -379,8 +380,10 @@ def _approval_services() -> tuple[MagicMock, MagicMock]:
     lifecycle.process = AsyncMock(return_value=_approval())
     lifecycle.get = AsyncMock(return_value=_approval(status=ApprovalStatusEnum.APPROVED))
     resume = MagicMock()
-    resume.resume_after_decision = AsyncMock(return_value=HitlResumeStatusEnum.COMPLETED)
-    resume.retry = AsyncMock(return_value=HitlResumeStatusEnum.COMPLETED)
+    resume.resume_after_decision = AsyncMock(
+        return_value=HitlResumeResult(status=HitlResumeStatusEnum.COMPLETED)
+    )
+    resume.retry = AsyncMock(return_value=HitlResumeResult(status=HitlResumeStatusEnum.COMPLETED))
     return lifecycle, resume
 
 
@@ -592,7 +595,8 @@ def _users() -> dict[Callable[..., Any], Any]:
 
 def _approvals() -> dict[Callable[..., Any], Any]:
     lifecycle, resume = _approval_services()
-    return _signed_in()() | {
+    return {
+        get_current_user: lambda: _user(role="member"),
         get_approval_lifecycle_service: lambda: lifecycle,
         get_hitl_resume_service: lambda: resume,
     }

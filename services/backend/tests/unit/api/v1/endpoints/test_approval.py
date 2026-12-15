@@ -14,10 +14,11 @@ import pytest
 from api.schemas.approval import ApprovalDecisionRequest
 from api.v1.endpoints.approval import process_approval
 from application.services.approval_lifecycle import ApprovalLifecycleService
-from application.services.hitl_resume import HitlResumeService
+from application.services.hitl_resume import HitlResumeResult, HitlResumeService
 from core.dto.approval import ApprovalDecisionRequestDTO
 from core.enums import ApprovalDecisionEnum, ApprovalStatusEnum, HitlResumeStatusEnum
 from core.exceptions.authorization import AuthorizationError
+from core.quota import QuotaWindowStatus
 
 
 def build_current_user() -> SimpleNamespace:
@@ -27,6 +28,7 @@ def build_current_user() -> SimpleNamespace:
 
     return SimpleNamespace(
         id="user-123",
+        role="member",
     )
 
 
@@ -54,7 +56,17 @@ def build_hitl_resume_service() -> MagicMock:
     """
 
     service = MagicMock(spec=HitlResumeService)
-    service.resume_after_decision = AsyncMock(return_value=HitlResumeStatusEnum.COMPLETED)
+    service.resume_after_decision = AsyncMock(
+        return_value=HitlResumeResult(
+            status=HitlResumeStatusEnum.COMPLETED,
+            usage_warning=QuotaWindowStatus(
+                window="daily",
+                used=1_700_000,
+                limit=2_000_000,
+                resets_at=datetime(2026, 1, 1, 18, 30, tzinfo=UTC),
+            ),
+        )
+    )
     return service
 
 
@@ -97,6 +109,13 @@ async def test_process_approval_returns_success_response() -> None:
     assert result["data"]["approval_id"] == "approval-123"
     assert result["data"]["status"] == "approved"
     assert result["data"]["resume_status"] == "completed"
+    # The resumed turn's warning, as a chat turn carries it.
+    assert result["data"]["usage_warning"] == {
+        "quota_window": "daily",
+        "used": 1_700_000,
+        "limit": 2_000_000,
+        "resets_at": "2026-01-01T18:30:00Z",
+    }
 
     service.process.assert_awaited_once()
 
@@ -104,6 +123,7 @@ async def test_process_approval_returns_success_response() -> None:
         approval_id="approval-123",
         agent_action_id="action-123",
         decision_type=ApprovalDecisionEnum.APPROVE,
+        roles=("member",),
         edited_payload=None,
     )
 

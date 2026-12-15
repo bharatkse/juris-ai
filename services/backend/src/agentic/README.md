@@ -338,11 +338,11 @@ sequenceDiagram
     else requester
         ALSO->>ALSO: expired? (commit EXPIRED, 410) still WAITING? (else 409)<br/>then save the decision only if still WAITING (conditional UPDATE; lost: 409)<br/>+ compliance log and commit
         ALSO-->>API: ApprovalResponseDTO
-        API->>HR: resume_after_decision(approval_id, agent_action_id, decision_type, edited_payload)
+        API->>HR: resume_after_decision(approval_id, agent_action_id, decision_type, roles, edited_payload)
         HR->>X: approve/edit: run_approved_tool(approved draft, token=approval_id),<br/>result committed on the AgentAction; reject: nothing runs
         HR->>X: resume(thread_id, tool_result) -> the paused graph continues
-        HR-->>API: resume_status (completed / failed / in_progress)
-        API-->>C: 200 + decision + resume_status
+        HR-->>API: HitlResumeResult: status (completed / failed / in_progress),<br/>usage_warning (quota read before the run + the run's counted tokens; no quota check)
+        API-->>C: 200 + decision + resume_status + usage_warning
     end
 ```
 
@@ -381,7 +381,7 @@ sequenceDiagram
     HR->>HR: action FAILED / PENDING_APPROVAL / EXECUTING? (else 409)
     HR->>HR: stale send, no stored result, no force? (409 possibly_sent)
     HR->>HR: resume_after_decision: claim (lost: 409), stored tool result reused
-    HR-->>C: 200 + resume_status
+    HR-->>C: 200 + resume_status + usage_warning
 ```
 
 The decision is committed before `HitlResumeService` runs, so nothing

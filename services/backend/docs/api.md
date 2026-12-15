@@ -411,7 +411,8 @@ removed in a later release.
   (Groq, xAI) count: planner, agents, answer checks and guardrail judge,
   including a turn resumed after an approval; local model calls don't. The
   limit is checked before a turn, so the turn that crosses it still
-  completes, and its response carries `usage_warning`. Limits per role and
+  completes, and its response carries `usage_warning` (a resumed turn's
+  approval response too). Limits per role and
   per user: [`configuration.md`](configuration.md), "Token quotas".
 - **Tokens per request:** one request may use at most
   `TOKEN_QUOTA_PER_REQUEST` tokens (default 100,000). Each LLM call
@@ -770,6 +771,13 @@ approve, edit or reject it."
 request is already resuming the same approval (only one request ever
 runs the approved call). (The enum also has `not_resumed`, which these
 endpoints no longer return, since every decision now resumes.)
+
+A completed resume carries `usage_warning`, as `/chat` does, when the
+resumed turn left a token quota window at 80% or more: the user's usage
+read before the resumed run plus that run's own counted tokens. A resumed
+turn is not checked against the quota (it started before the approval),
+so it can finish past a limit. Both `POST /approvals/{id}` and
+`POST /approvals/{id}/resume` return it.
 
 #### Approval Status Codes
 

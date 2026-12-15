@@ -885,6 +885,7 @@ export interface components {
              */
             expires_at: string;
             resume_status?: components["schemas"]["HitlResumeStatusEnum"] | null;
+            usage_warning?: components["schemas"]["UsageWarning"] | null;
         };
         /**
          * ApprovalStatusEnum

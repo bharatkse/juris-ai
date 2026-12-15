@@ -110,28 +110,40 @@ class TokenQuotaService:
         )
         return QuotaStatus(daily=daily, weekly=weekly)
 
-    async def check(self, *, user_id: str, roles: Iterable[str]) -> QuotaStatus | None:
+    async def read(self, *, user_id: str, roles: Iterable[str]) -> QuotaStatus | None:
         """
-        At turn start, before any LLM call: raise UsageLimitReachedError
-        when a window's limit is used up. Returns the status read (the base
-        of the turn-end warning), or None when there is no quota to apply
-        (rate limiting off, or the counters couldn't be read).
+        The user's windows now, as the base of a turn-end warning, or None
+        when there is no quota to apply: rate limiting off, or the counters
+        couldn't be read (fail-open: a warning log and
+        juris_ai_token_quota_errors_total{operation="read"}). Never raises.
         """
 
         if not get_settings().rate_limit.RATE_LIMIT_ENABLED:
             return None
         try:
-            status = await self.status(user_id=user_id, roles=roles)
+            return await self.status(user_id=user_id, roles=roles)
         except Exception as exc:
             metrics.record_token_quota_error(operation="read")
             logger.warning(
                 "Token quota counters unreadable; the turn goes on without the quota.",
                 extra={
-                    "operation": "token_quota_check",
+                    "operation": "token_quota_read",
                     "user_id": user_id,
                     "error_type": type(exc).__name__,
                 },
             )
+            return None
+
+    async def check(self, *, user_id: str, roles: Iterable[str]) -> QuotaStatus | None:
+        """
+        At turn start, before any LLM call: raise UsageLimitReachedError
+        when a window's limit is used up. Returns the status read (the base
+        of the turn-end warning), or None when there is no quota to apply
+        (see read()).
+        """
+
+        status = await self.read(user_id=user_id, roles=roles)
+        if status is None:
             return None
 
         reached = [window for window in status.windows if window.reached]

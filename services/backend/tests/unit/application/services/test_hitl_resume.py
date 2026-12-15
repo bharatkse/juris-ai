@@ -20,16 +20,19 @@ from sqlalchemy.exc import MissingGreenlet
 
 from agentic.tools.result import ToolResult
 from application.services import hitl_resume
-from application.services.hitl_resume import HitlResumeService
+from application.services.hitl_resume import HitlResumeResult, HitlResumeService
+from application.services.token_quota import TokenQuotaService
 from core.enums import AgentActionStatusEnum, ApprovalDecisionEnum, HitlResumeStatusEnum
 from core.exceptions.approval import (
     ApprovalResumeNeedsConfirmationError,
     ApprovalResumeNotAllowedError,
 )
+from core.quota import QuotaStatus, QuotaWindowStatus
 from core.request_context import bind_request_context, current_request_context
 from core.usage import record_llm_usage, usage_scope
 
 APPROVAL_ID = "appr_" + "a" * 32
+ROLES = ("member",)
 ACTION_ID = "actn_" + "b" * 32
 # The request id of the chat turn that paused for the approval.
 ORIGINAL_TURN = UUID("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0")
@@ -169,11 +172,20 @@ def authorization() -> MagicMock:
 
 
 @pytest.fixture
+def token_quota() -> MagicMock:
+    quota = MagicMock()
+    quota.read = AsyncMock(return_value=None)
+    quota.turn_warning = TokenQuotaService.turn_warning
+    return quota
+
+
+@pytest.fixture
 def service(
     session: MagicMock,
     repository: MagicMock,
     orchestrator: MagicMock,
     authorization: MagicMock,
+    token_quota: MagicMock,
 ) -> HitlResumeService:
     events = MagicMock()
     events.get_by_id = AsyncMock(
@@ -187,6 +199,7 @@ def service(
         orchestrator=orchestrator,
         action_workflow_service=MagicMock(),
         authorization_service=authorization,
+        token_quota=token_quota,
         memory_extraction_scheduler=MagicMock(),
     )
 
@@ -197,17 +210,26 @@ def _plan():
         yield
 
 
-async def _resume(
+async def _resume_result(
     service: HitlResumeService,
     decision=ApprovalDecisionEnum.APPROVE,
     edited_payload: dict | None = None,
-):
+) -> HitlResumeResult:
     return await service.resume_after_decision(
         approval_id=APPROVAL_ID,
         agent_action_id=ACTION_ID,
         decision_type=decision,
+        roles=ROLES,
         edited_payload=edited_payload,
     )
+
+
+async def _resume(
+    service: HitlResumeService,
+    decision=ApprovalDecisionEnum.APPROVE,
+    edited_payload: dict | None = None,
+) -> HitlResumeStatusEnum:
+    return (await _resume_result(service, decision, edited_payload)).status
 
 
 @pytest.mark.asyncio
@@ -272,9 +294,9 @@ async def test_resume_failure_does_not_touch_expired_state_or_raise(
 
     orchestrator.resume.side_effect = RuntimeError("resume failed")
 
-    result = await _resume(service)
+    result = await _resume_result(service)
 
-    assert result is HitlResumeStatusEnum.FAILED
+    assert result.status is HitlResumeStatusEnum.FAILED
     session.rollback.assert_awaited_once()
     # The failure is recorded on a re-fetched action, in its own commit.
     assert refetched_action.status is AgentActionStatusEnum.FAILED
@@ -348,13 +370,13 @@ async def test_edit_runs_the_edited_draft(
     EDIT used to leave the conversation paused for good (NOT_RESUMED).
     """
 
-    result = await _resume(
+    result = await _resume_result(
         service,
         ApprovalDecisionEnum.EDIT,
         edited_payload={"body": "Please sign by Friday."},
     )
 
-    assert result is HitlResumeStatusEnum.COMPLETED
+    assert result.status is HitlResumeStatusEnum.COMPLETED
     assert orchestrator.run_approved_tool.await_args.kwargs["parameters"] == {
         **DRAFT,
         "body": "Please sign by Friday.",
@@ -430,9 +452,11 @@ async def test_retry_resumes_a_stuck_action(
     loaded_action.status = status
     repository.get.side_effect = [loaded_action, loaded_action]
 
-    result = await service.retry(approval=_approval(ApprovalDecisionEnum.EDIT, {"subject": "New"}))
+    result = await service.retry(
+        approval=_approval(ApprovalDecisionEnum.EDIT, {"subject": "New"}), roles=ROLES
+    )
 
-    assert result is HitlResumeStatusEnum.COMPLETED
+    assert result.status is HitlResumeStatusEnum.COMPLETED
     assert orchestrator.run_approved_tool.await_args.kwargs["parameters"]["subject"] == "New"
 
 
@@ -452,7 +476,7 @@ async def test_retry_refuses_a_finished_resume(
     repository.get.side_effect = [loaded_action]
 
     with pytest.raises(ApprovalResumeNotAllowedError):
-        await service.retry(approval=_approval())
+        await service.retry(approval=_approval(), roles=ROLES)
 
     orchestrator.run_approved_tool.assert_not_awaited()
     orchestrator.resume.assert_not_awaited()
@@ -463,7 +487,7 @@ async def test_retry_refuses_an_undecided_approval(
     service: HitlResumeService, repository: MagicMock
 ) -> None:
     with pytest.raises(ApprovalResumeNotAllowedError):
-        await service.retry(approval=_approval(None))
+        await service.retry(approval=_approval(None), roles=ROLES)
 
     repository.get.assert_not_awaited()
 
@@ -535,9 +559,10 @@ async def test_a_resume_that_loses_the_claim_runs_nothing(
         approval_id="appr-1",
         agent_action_id=ACTION_ID,
         decision_type=ApprovalDecisionEnum.APPROVE,
+        roles=ROLES,
     )
 
-    assert result is HitlResumeStatusEnum.IN_PROGRESS
+    assert result.status is HitlResumeStatusEnum.IN_PROGRESS
     orchestrator.run_approved_tool.assert_not_awaited()
     orchestrator.resume.assert_not_awaited()
     repository.get.assert_not_awaited()
@@ -555,7 +580,7 @@ async def test_a_retry_that_loses_the_claim_is_refused(
     repository.claim.return_value = False
 
     with pytest.raises(ApprovalResumeNotAllowedError):
-        await service.retry(approval=_approval(ApprovalDecisionEnum.APPROVE))
+        await service.retry(approval=_approval(ApprovalDecisionEnum.APPROVE), roles=ROLES)
 
     orchestrator.run_approved_tool.assert_not_awaited()
 
@@ -578,7 +603,7 @@ async def test_a_stale_send_is_not_retried_without_confirmation(
     repository.get.side_effect = [loaded_action]
 
     with pytest.raises(ApprovalResumeNeedsConfirmationError) as exc_info:
-        await service.retry(approval=_approval())
+        await service.retry(approval=_approval(), roles=ROLES)
 
     assert exc_info.value.status_code == 409
     assert exc_info.value.details == {"possibly_sent": True}
@@ -597,9 +622,9 @@ async def test_a_confirmed_retry_of_a_stale_send_is_logged_and_sends_once(
     repository.get.side_effect = [loaded_action, loaded_action]
 
     with patch.object(hitl_resume, "logger") as logger:
-        result = await service.retry(approval=_approval(), force=True)
+        result = await service.retry(approval=_approval(), roles=ROLES, force=True)
 
-    assert result is HitlResumeStatusEnum.COMPLETED
+    assert result.status is HitlResumeStatusEnum.COMPLETED
     assert repository.claim.await_args.kwargs["stale_before"] is not None
     orchestrator.run_approved_tool.assert_awaited_once()
     logger.warning.assert_called_once()
@@ -631,9 +656,9 @@ async def test_a_stale_resume_that_cannot_send_again_needs_no_confirmation(
         loaded_action.result = {"tool_result": SENT.to_dict(), "approval_id": APPROVAL_ID}
     repository.get.side_effect = [loaded_action, loaded_action]
 
-    result = await service.retry(approval=_approval(decision))
+    result = await service.retry(approval=_approval(decision), roles=ROLES)
 
-    assert result is HitlResumeStatusEnum.COMPLETED
+    assert result.status is HitlResumeStatusEnum.COMPLETED
     assert repository.claim.await_args.kwargs["stale_before"] is not None
     orchestrator.run_approved_tool.assert_not_awaited()
 
@@ -654,7 +679,7 @@ async def test_a_recent_claim_is_never_taken_over(
     repository.claim.return_value = False
 
     with pytest.raises(ApprovalResumeNotAllowedError):
-        await service.retry(approval=_approval(), force=force)
+        await service.retry(approval=_approval(), roles=ROLES, force=force)
 
     orchestrator.run_approved_tool.assert_not_awaited()
 
@@ -666,3 +691,74 @@ async def test_a_decision_never_takes_over_a_stale_claim(
     await _resume(service)
 
     assert repository.claim.await_args.kwargs["stale_before"] is None
+
+
+def _quota(daily_used: int, daily_limit: int) -> QuotaStatus:
+    resets = datetime(2026, 1, 8, tzinfo=UTC)
+    return QuotaStatus(
+        daily=QuotaWindowStatus(
+            window="daily", used=daily_used, limit=daily_limit, resets_at=resets
+        ),
+        weekly=QuotaWindowStatus(window="weekly", used=daily_used, limit=None, resets_at=resets),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_turn_warns_from_the_read_before_it_plus_its_own_tokens(
+    service: HitlResumeService,
+    token_quota: MagicMock,
+    loaded_action: _Action,
+) -> None:
+    """The read is 9,000 of 12,000; the resumed run spends 1,500 at Groq: 87.5%."""
+
+    token_quota.read.return_value = _quota(9_000, 12_000)
+
+    result = await _resume_result(service)
+
+    assert result.status is HitlResumeStatusEnum.COMPLETED
+    token_quota.read.assert_awaited_once_with(user_id=str(loaded_action.user_id), roles=ROLES)
+    assert result.usage_warning is not None
+    assert (result.usage_warning.window, result.usage_warning.used) == ("daily", 10_500)
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_turn_below_80_percent_or_without_a_read_has_no_warning(
+    service: HitlResumeService,
+    token_quota: MagicMock,
+    loaded_action: _Action,
+) -> None:
+    token_quota.read.return_value = _quota(1_000, 12_000)
+    assert (await _resume_result(service)).usage_warning is None
+
+
+@pytest.mark.asyncio
+async def test_a_failed_resume_has_no_warning(
+    service: HitlResumeService,
+    orchestrator: MagicMock,
+    token_quota: MagicMock,
+    loaded_action: _Action,
+    refetched_action: _Action,
+) -> None:
+    token_quota.read.return_value = _quota(11_000, 12_000)
+    orchestrator.resume.side_effect = _spending(error=RuntimeError("resume failed"))
+
+    result = await _resume_result(service)
+
+    assert result == HitlResumeResult(status=HitlResumeStatusEnum.FAILED)
+
+
+@pytest.mark.asyncio
+async def test_a_resume_never_checks_the_quota(
+    service: HitlResumeService,
+    token_quota: MagicMock,
+    loaded_action: _Action,
+) -> None:
+    """A user over the limit still gets their resumed turn (and a warning)."""
+
+    token_quota.read.return_value = _quota(12_000, 12_000)
+
+    result = await _resume_result(service)
+
+    assert result.status is HitlResumeStatusEnum.COMPLETED
+    token_quota.check.assert_not_called()
+    assert result.usage_warning is not None

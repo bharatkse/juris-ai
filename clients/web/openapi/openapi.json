@@ -2970,6 +2970,16 @@
                 "type": "null"
               }
             ]
+          },
+          "usage_warning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageWarning"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
