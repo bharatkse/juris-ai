@@ -8,6 +8,7 @@ import {
   type ApprovalDecisionInput,
 } from "@/features/approvals/api";
 import { conversationKeys } from "@/features/conversations/queries";
+import { recordTurnUsage } from "@/features/usage/queries";
 import { ApiError } from "@/lib/api/errors";
 import type {
   ApprovalDecisionResponse,
@@ -51,6 +52,10 @@ export function useApprovalDecision(conversationId: string) {
     mutationFn: (input: ApprovalDecisionInput) => decideApproval(input),
     onSuccess: (response) => {
       writeApproval(queryClient, conversationId, approvalMetadata(response));
+      // A decision that resumed the paused turn spent tokens on it.
+      if (response.resume_status) {
+        recordTurnUsage(queryClient, response.usage_warning);
+      }
     },
     onError: (error, input) => {
       if (
@@ -86,6 +91,10 @@ export function useApprovalResume(conversationId: string) {
     }) => retryApprovalResume(approvalId, force),
     onSuccess: (response) => {
       writeApproval(queryClient, conversationId, approvalMetadata(response));
+      // A decision that resumed the paused turn spent tokens on it.
+      if (response.resume_status) {
+        recordTurnUsage(queryClient, response.usage_warning);
+      }
     },
   });
 }

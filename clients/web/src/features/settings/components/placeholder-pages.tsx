@@ -9,7 +9,6 @@ import { SettingRow, SettingsSection } from "@/components/ui/setting-row";
 import { Switch } from "@/components/ui/switch";
 import { getApiKeyRepository } from "@/features/api-keys/repository";
 import { useCurrentUser } from "@/features/auth/use-current-user";
-import { getBackendHealth } from "@/features/health/api";
 import { getIntegrationRepository } from "@/features/integrations/repository";
 import {
   usePreferences,
@@ -130,29 +129,6 @@ export function PrivacyPage() {
         <Button type="button" variant="outline" size="sm" disabled>
           Unavailable
         </Button>
-      </SettingRow>
-    </SettingsSection>
-  );
-}
-
-export function UsagePage() {
-  const health = useQuery({
-    queryKey: ["health", "backend"],
-    queryFn: ({ signal }) => getBackendHealth(signal),
-  });
-  return (
-    <SettingsSection level={1}
-      title="Usage"
-      description="Detailed usage is coming soon."
-    >
-      <SettingRow label="Service status">
-        <p className="text-body">
-          {health.isPending
-            ? "Loading…"
-            : health.error
-              ? "Unavailable"
-              : health.data?.status}
-        </p>
       </SettingRow>
     </SettingsSection>
   );

@@ -10,8 +10,6 @@ function flag(value: string | undefined): boolean {
 export const features = {
   /** FastAPI has UpdateConversationRequest but no PATCH conversation route. */
   conversationRename: flag(process.env.NEXT_PUBLIC_FEATURE_CONVERSATION_RENAME),
-  /** No usage/quota read API. */
-  usageDashboard: false,
   /** No document library or ingestion-status API; uploads ride on POST /chat. */
   documentLibrary: false,
 } as const;

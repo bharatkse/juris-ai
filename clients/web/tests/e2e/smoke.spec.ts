@@ -55,6 +55,14 @@ async function authenticate(page: Page) {
   await page.route("**/api/auth/me", (route) => fulfillJson(route, user));
 }
 
+/** `/me/usage` with no limits: the composer shows no usage notice. */
+const unlimitedUsage = {
+  daily: { used: 0, resets_at: "2099-01-01T00:00:00Z" },
+  weekly: { used: 0, resets_at: "2099-01-05T00:00:00Z" },
+  today_queries: [],
+  today_query_count: 0,
+};
+
 function conversationPage(items: (typeof conversation)[] = []) {
   return {
     items,
@@ -94,6 +102,9 @@ test("login reaches the authenticated workspace", async ({ page }) => {
   await page.route("**/api/auth/me", (route) => fulfillJson(route, user));
   await page.route("**/api/backend/conversations**", (route) =>
     fulfillJson(route, conversationPage()),
+  );
+  await page.route("**/api/backend/me/usage", (route) =>
+    fulfillJson(route, unlimitedUsage),
   );
 
   await page.goto("/login");
@@ -501,9 +512,12 @@ test("general-information answers show a badge, not the old sentence", async ({
   );
 });
 
-test("shows distinct rate-limit and token-quota banners", async ({ page }) => {
+test("a minute rate limit offers a retry; a used-up allowance locks the composer", async ({
+  page,
+}) => {
   await authenticate(page);
   let chatCalls = 0;
+  const resetsAt = new Date(Date.now() + 3 * 3_600_000).toISOString();
 
   await page.route("**/api/backend/**", async (route) => {
     const request = route.request();
@@ -522,20 +536,27 @@ test("shows distinct rate-limit and token-quota banners", async ({ page }) => {
       await fulfillJson(route, messagePage([]));
       return;
     }
+    if (path === "/me/usage") {
+      // Lags behind the 429, as the server's counters can.
+      await fulfillJson(route, unlimitedUsage);
+      return;
+    }
     if (path === "/chat/stream" && request.method() === "POST") {
       chatCalls += 1;
-      const code =
-        chatCalls === 1 ? "RATE_LIMIT_EXCEEDED" : "TOKEN_QUOTA_EXCEEDED";
-      const message =
+      const error =
         chatCalls === 1
-          ? "Too many requests this minute. Wait and try again."
-          : "Daily token quota reached. Try again tomorrow.";
+          ? { code: "RATE_LIMIT_EXCEEDED", message: "Too many requests." }
+          : {
+              code: "USAGE_LIMIT_REACHED",
+              message: "Server copy that must not be shown.",
+              details: { quota_window: "daily", limit: 1000, used: 1000, resets_at: resetsAt },
+            };
       await route.fulfill({
         status: 429,
         contentType: "application/json",
         body: JSON.stringify({
           success: false,
-          error: { code, message },
+          error,
           metadata: { request_id: `req-quota-${chatCalls}` },
         }),
       });
@@ -554,9 +575,14 @@ test("shows distinct rate-limit and token-quota banners", async ({ page }) => {
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(
-    page.getByText("Daily token quota reached. Try again tomorrow."),
-  ).toBeVisible();
+  const notice = page.getByTestId("usage-notice");
+  await expect(notice.getByText("Daily usage limit reached")).toBeVisible();
+  await expect(notice.getByText(/You can send again/u)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  await expect(page.getByText("Server copy that must not be shown.")).toHaveCount(0);
+  // The draft stays, and no second banner repeats the limit.
+  await expect(page.getByLabel("Legal question")).toHaveValue("Explain Article 21");
+  await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
 });
 
 test("chat errors show copy for the code, never the server's message", async ({

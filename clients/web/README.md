@@ -1,8 +1,8 @@
 # Juris AI Web
 
 Next.js 15 App Router (TypeScript, npm) for marketing, authentication,
-conversations, streaming chat, attachments, citations, HITL approvals, quota
-UX, and profile settings.
+conversations, streaming chat, attachments, citations, HITL approvals, usage
+limits, and profile settings.
 
 ## Requirements
 
@@ -124,6 +124,8 @@ in `tests/readme/data.ts` (no real people, clients or case numbers). Then
 The browser never talks to FastAPI hosts or ports. It calls same-origin `/api/auth/*` and `/api/backend/*`. `src/lib/api/client.ts` unwraps `ApiResponse`, times out, retries **GET/HEAD** on network/502/503/504, and normalizes `ApiError`. Feature modules live in `src/features/<name>/api.ts` with TanStack Query hooks.
 
 There is no `GET /auth/me`. `/api/auth/me` decodes JWT `sub` and loads `GET /users/{id}`. Messages are `GET /conversations/{id}/messages` (not `/events`).
+
+**Usage limits** (`src/features/usage/`). `/settings/usage` shows the daily and weekly meters (`GET /me/usage`: used, limit or unlimited, reset time) and today's questions. Admins (`can_manage_settings`) also get the limits editor (`GET`/`PUT /admin/settings/quota`: limits per role, where `member` must stay, and per-user limits; an empty field is no limit; both lists go back with their versions, and a 409 asks for a reload) and usage by user (`GET /admin/usage/users`). The composer reads the same meters (`useComposerUsage`): from 80% of a window it shows a warning, and on a used-up window it locks Send (the draft stays editable) until `resets_at`, then refetches. A turn's `usage_warning` (`POST /chat`, the stream's `complete` event, and the approval decision or resume that ran the paused turn) is merged into the cached meters at once (`used` = the higher of the two), with a refetch 2 s later once the server's counters settle; a 429 `USAGE_LIMIT_REACHED` merges its `details` (`ApiError.usageLimit`) so the lock engages without waiting, and the chat error banner then stays hidden. Reset times are shown in the viewer's time zone.
 
 Copy lives in `src/constants/copy.ts`. UI copy never names the implementation: `src/constants/ui-copy.test.ts` fails on "endpoint", "API" (except "API keys"), "FastAPI", "NEXT_PUBLIC_", "route", "POST /" or "GET /" in JSX text or any prose string in `src/` (`console.*` arguments excepted). Chat stream protocol errors show `COPY.answerFailed` and log the detail with `console.error`. Every other chat error (the error banner, failed turns, approval decisions) shows copy chosen by error code from `src/features/chat/error-copy.ts`, with a generic fallback for unknown codes; the server's message, which can name hosts, URLs or settings, goes only to `console.error` (`logChatError`).
 
@@ -264,7 +266,7 @@ Primary and accent are tokens only; do not edit components to rebrand.
 
 - **Shell** (`src/components/layout/app-shell.tsx`): `h-dvh`, slim header, left sidebar ~260px.
 - **Sidebar** (`conversation-sidebar.tsx`): New chat, Search, Library, Matters, and Dashboard as matching `NavItem` rows. Matters opens `/matters`; Dashboard opens `/dashboard`. Pinned stays visible and collapsible. Chats and tasks preview 8 items, then Show more. The list is newest first with no date headings. Each conversation row has a message icon. Only that list scrolls; the profile block stays pinned. Row menus portal to the right of the “…” button. The logo is a row like the nav rows (mark in the icon column, links to `/app`). The sidebar collapses to an icon rail on desktop, where the mark alone is the expand button (tooltip "Juris AI"; ⌘/Ctrl+B also toggles) and becomes an overlay drawer below 768px. New chat navigates to `/app` and does not POST a conversation.
-- **Dashboard** (`/dashboard`): recent conversations (`GET /conversations`, newest `updated_at` first), device-local matters (with the storage info icon), and a 7-day activity list counted from conversation `updated_at` only (a chat counts once, on its last active day; with more than one page of chats it says how many it is based on). Each section has loading, empty, and error states. No usage or token numbers until the backend has a usage endpoint. Sign-in still lands on `/app`.
+- **Dashboard** (`/dashboard`): recent conversations (`GET /conversations`, newest `updated_at` first), device-local matters (with the storage info icon), and a 7-day activity list counted from conversation `updated_at` only (a chat counts once, on its last active day; with more than one page of chats it says how many it is based on). Each section has loading, empty, and error states. Usage numbers live on `/settings/usage`, not here. Sign-in still lands on `/app`.
 - **Library** (`/library`): responsive document cards with a persisted grid/list toggle, search, sort, upload, and ingestion status. Thumbnails use `thumbnail_url` when the API sends one, otherwise a client-side first-page render for PDFs the browser already has, otherwise a file-type icon. Missing HTTP thumbnail and download routes are listed under Backend gaps.
 - **Chat** (`features/chat/components/`): `max-w-chat` column; assistant prose without a bubble; user bubble `max-w-[80%]`; composer rounded ~24px with circular Send / Stop.
 - **Panel** (`side-panel.tsx`): resizable right rail on desktop, full-screen sheet on mobile (citations / sources).
