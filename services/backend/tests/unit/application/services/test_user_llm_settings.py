@@ -425,3 +425,50 @@ async def test_a_turn_whose_choices_cannot_be_read_runs_on_the_global_roles(user
 
     assert config.llm_query == GLOBAL_QUERY
     assert "could not be read" in caplog.text
+
+
+# -- a saved choice that no longer qualifies -----------------------------------------
+
+
+async def _store_choice(factory, user: str, provider: str, model: str) -> None:
+    """Written directly: a choice saved before the catalog changed."""
+
+    async with factory() as session:
+        session.add(UserLLMRoleSetting(user_id=user, role="query", provider=provider, model=model))
+        await session.commit()
+
+
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [
+        ("xai", "grok-retired"),  # no longer in the catalog
+        ("groq", "llama-plain"),  # in the catalog, without structured output
+    ],
+    ids=["left-the-catalog", "no-structured-output"],
+)
+async def test_a_saved_choice_that_no_longer_qualifies_falls_back(
+    factory, user, provider: str, model: str
+) -> None:
+    await _store_choice(factory, user, provider, model)
+    keys = _Keys(own={(user, "xai")}, global_={"groq", "xai"})
+
+    async with factory() as session:
+        view = await _service(session, keys=keys).settings(user)
+    config = await _turn(_turn_config(factory, runtime=_Runtime(), keys=keys), user)
+
+    query = _role(view, LLMRoleEnum.QUERY)
+    assert query.effective.config == GLOBAL_QUERY
+    assert query.effective.fallback_reason is RoleFallbackEnum.MODEL_NOT_ALLOWED
+    assert query.choice is not None and query.choice.model == model
+    assert config.llm_query == GLOBAL_QUERY
+
+
+async def test_the_choosable_models_have_structured_output_for_both_roles(factory, user) -> None:
+    """The web app fills both role selects from this list."""
+
+    async with factory() as session:
+        view = await _service(session).settings(user)
+
+    offered = {(p.provider, m.id) for p in view.providers for m in p.models}
+    assert ("groq", "llama-plain") not in offered
+    assert ("groq", "openai/gpt-oss-120b") in offered

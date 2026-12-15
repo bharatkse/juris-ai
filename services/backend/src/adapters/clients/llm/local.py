@@ -18,6 +18,7 @@ from ollama import AsyncClient
 
 from adapters.clients.llm.base import LLMClient
 from adapters.observability.logger import get_logger
+from core.credentials import KeySourceEnum, note_key_source
 from core.dto.clients.llm import (
     LLMMessageDTO,
     LLMRequestDTO,
@@ -198,6 +199,8 @@ class LocalLLMClient(LLMClient):
         token metrics -- see that method's docstring.
         """
 
+        note_key_source(KeySourceEnum.NONE)
+
         log.info(
             "Generating completion using provider '%s', model '%s'.",
             self.provider,
@@ -310,6 +313,8 @@ class LocalLLMClient(LLMClient):
         Stream a completion using the local LLM. The done chunk carries
         Ollama's prompt/eval counts as the stream's usage.
         """
+
+        note_key_source(KeySourceEnum.NONE)
 
         log.info(
             "Starting streamed completion using provider '%s', model '%s'.",

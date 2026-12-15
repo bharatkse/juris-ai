@@ -998,7 +998,7 @@ calls add to that query. `total_tokens` counts every call;
 `quota_tokens` only the ones that count toward the quota (remote
 providers, on a deployment key); `own_key_tokens` the ones made with the
 user's own API key, which never count. A call's `key_source` is `user`,
-`global` or `env` (none for local calls). `role` is `routing` (planner), `query` (agents) or
+`global`, `env`, or `none` (a local call, or a call that found no key). `role` is `routing` (planner), `query` (agents) or
 `internal` (judges, guardrails, summarization). A failed call has
 `status` `error` and no token counts.
 

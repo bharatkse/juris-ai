@@ -505,8 +505,11 @@ class LLMClient(ABC):
                     chunk = await anext(stream)
                 except StopAsyncIteration:
                     return
-            if step.source is not None:
-                key_use.source = step.source
+                finally:
+                    # Also when the step raised: a failed stream keeps the
+                    # source its client noted before failing.
+                    if step.source is not None:
+                        key_use.source = step.source
             yield chunk
 
     def _stream(

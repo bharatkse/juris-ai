@@ -326,7 +326,8 @@ refused.
   other key.
 - **Where it is kept:** every LLM call is one `llm_call_token_usage` row
   (user, conversation, request id, role, provider, model, which key it
-  used (`key_source`: `user`, `global`, `env`), input, output, reasoning
+  used (`key_source`: `user`, `global`, `env`, or `none` for a local call
+  or one that found no key), input, output, reasoning
   and total tokens, status, latency; never prompt or answer text). Calls
   made with the user's own API key are recorded but never counted toward
   the quota. A query's usage is the sum of its calls. The counted tokens are

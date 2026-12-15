@@ -21,6 +21,7 @@ from typing import Protocol
 from pydantic import SecretStr
 
 from core.enums import LLMProviderEnum
+from core.exceptions.credentials import CredentialDecryptError, LLMCredentialMissingError
 
 # A key sent from the admin UI is encrypted in the browser as the JSON
 # {"provider", "api_key", "iat"} (iat: Unix seconds). The server refuses it
@@ -63,13 +64,17 @@ class CredentialSourceEnum(StrEnum):
 class KeySourceEnum(StrEnum):
     """
     Whose key a call used: the user's own (bring your own key), the global
-    stored one, or the env var. Recorded per call (llm_call_token_usage);
-    a call on the user's own key doesn't count toward their quota.
+    stored one, the env var, or none (the local provider takes no key).
+    Every client call notes one (LLMClient tests), so a recorded None only
+    comes from a caller that isn't an LLM client. Recorded per call
+    (llm_call_token_usage); a call on the user's own key doesn't count
+    toward their quota.
     """
 
     USER = "user"
     GLOBAL = "global"
     ENV = "env"
+    NONE = "none"
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +166,26 @@ def note_key_source(source: KeySourceEnum) -> None:
     use = _key_use.get()
     if use is not None:
         use.source = source
+
+
+async def read_api_key(store: CredentialStore, provider: LLMProviderEnum) -> SecretStr:
+    """
+    A hosted client's key for one call, with its source noted for the
+    call's usage record on every outcome: the key's own source; the
+    owner's when a stored key won't decrypt; none when there is no key.
+    So an LLM client never records a call without a key_source.
+    """
+
+    try:
+        resolved = await store.get_api_key(provider)
+    except CredentialDecryptError as exc:
+        note_key_source(KeySourceEnum.USER if exc.own_key else KeySourceEnum.GLOBAL)
+        raise
+    except LLMCredentialMissingError:
+        note_key_source(KeySourceEnum.NONE)
+        raise
+    note_key_source(resolved.source)
+    return resolved.key
 
 
 @contextmanager

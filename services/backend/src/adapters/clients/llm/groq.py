@@ -28,7 +28,7 @@ from pydantic import SecretStr
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.retry import retry_wait
 from adapters.observability.logger import get_logger
-from core.credentials import CredentialStore, note_key_source
+from core.credentials import CredentialStore, read_api_key
 from core.dto.clients.llm import (
     LLMMessageDTO,
     LLMRequestDTO,
@@ -332,10 +332,8 @@ class GroqClient(LLMClient):
         (LLMCredentialMissingError, 503) and is never retried.
         """
 
-        resolved = await self._credentials.get_api_key(LLMProviderEnum.GROQ)
-        # Whose key (user | global | env), for this call's usage record.
-        note_key_source(resolved.source)
-        return resolved.key
+        # Notes whose key (user | global | env) for this call's usage record.
+        return await read_api_key(self._credentials, LLMProviderEnum.GROQ)
 
     @property
     def provider(

@@ -15,7 +15,9 @@ import os
 import uuid
 from collections.abc import AsyncIterator
 from functools import cache
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -31,9 +33,12 @@ from adapters.persistence.sqlalchemy.models.llm_provider_setting import (
     LLMProviderSettingsAuditLog,
 )
 from adapters.persistence.sqlalchemy.models.user import User
+from adapters.persistence.sqlalchemy.models.user_llm_role_setting import UserLLMRoleSetting
 from adapters.security.credential_crypto import StorageCipher, TransportKeyring
 from application.services.llm_credentials import LLMCredentialService
 from application.services.system_settings import WriteRateLimiter
+from application.services.user_llm_settings import UserRoleResolver
+from config.model_catalog import ModelCapabilities
 from core.credentials import CredentialSourceEnum, ProviderProbeErrorEnum
 from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientAuthenticationError, ClientConnectionError
@@ -47,8 +52,10 @@ from core.exceptions.credentials import (
     LLMProviderInvalidError,
 )
 from core.exceptions.settings import SettingWriteRateLimitedError
+from core.llm_roles import LLMRoleConfig
 from core.request_context import bind_request_context, get_request_context
 from core.runtime_config import RuntimeConfig
+from wiring.llm_turn_config import UserTurnConfig
 
 NOW = 1_765_000_000.0
 NEW_KEY = "xai-new-key-0123456789-WXYZ"
@@ -621,3 +628,63 @@ async def test_the_transport_key_is_the_public_jwk(factory) -> None:
         view = _service(session, _store(factory)).transport_key()
     assert (view.kid, view.alg) == ("t1", "RSA-OAEP-256")
     assert set(view.public_key_jwk) == {"kty", "kid", "alg", "use", "key_ops", "n", "e"}
+
+
+@pytest.mark.asyncio
+async def test_after_a_revoke_the_users_next_turn_falls_back_to_the_global_role(
+    factory, marker
+) -> None:
+    """
+    Revocation is never refused as in use: the user's choice on that
+    provider loses its key, so their next turn runs on the global role
+    (resolve_user_role, NO_KEY) instead of failing.
+    """
+
+    global_query = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
+    runtime = SimpleNamespace(
+        snapshot=AsyncMock(
+            return_value=RuntimeConfig(
+                llm_query=global_query,
+                llm_user_overrides_enabled=True,
+                llm_user_api_keys_enabled=True,
+            )
+        ),
+        effective=lambda: {
+            "llm.routing": SimpleNamespace(source="env"),
+            "llm.query": SimpleNamespace(source="db"),
+        },
+    )
+    store = _store(factory)
+    catalog = {"xai": {"grok-4.7": ModelCapabilities(supports_structured_output=True)}}
+    turn_config = UserTurnConfig(
+        runtime=runtime,  # type: ignore[arg-type]
+        resolver=UserRoleResolver(catalog=catalog, keys=store),
+        session_factory=factory,
+    )
+
+    async def next_turn() -> RuntimeConfig:
+        with bind_request_context() as context:
+            context.user_id = USER
+            return await turn_config()
+
+    await _set_own(factory, store, marker)
+    async with factory() as session:
+        session.add(
+            UserLLMRoleSetting(user_id=USER, role="query", provider="xai", model="grok-4.7")
+        )
+        await session.commit()
+    try:
+        assert (await next_turn()).llm_query.model == "grok-4.7"
+
+        async with factory() as session:
+            await _service(session, store, in_use={LLMProviderEnum.XAI}).revoke(
+                provider="xai", owner_user_id=USER, actor_user_id=ADMIN, request_id=marker
+            )
+
+        assert (await next_turn()).llm_query == global_query
+    finally:
+        async with factory() as session:
+            await session.execute(
+                delete(UserLLMRoleSetting).where(UserLLMRoleSetting.user_id == USER)
+            )
+            await session.commit()

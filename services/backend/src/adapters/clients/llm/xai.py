@@ -39,7 +39,7 @@ from pydantic import SecretStr
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.retry import retry_wait
 from adapters.observability.logger import get_logger
-from core.credentials import CredentialStore, note_key_source
+from core.credentials import CredentialStore, read_api_key
 from core.dto.clients.llm import (
     LLMMessageDTO,
     LLMRequestDTO,
@@ -302,9 +302,7 @@ class XAIClient(LLMClient):
         surfaces as itself; notes whose it is for the call's usage record.
         """
 
-        resolved = await self._credentials.get_api_key(LLMProviderEnum.XAI)
-        note_key_source(resolved.source)
-        return resolved.key
+        return await read_api_key(self._credentials, LLMProviderEnum.XAI)
 
     def _failed(self, exc: Exception, *, model: str, operation: str) -> ClientError:
         error, detail = _failure(exc, model=model)
