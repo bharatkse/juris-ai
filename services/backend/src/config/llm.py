@@ -234,6 +234,17 @@ class LLMSettings(BaseAppSettings):
     # None: the provider's default for the model.
     LLM_QUERY_REASONING_EFFORT: ReasoningEffort | None = None
 
+    # Per-user LLM settings (user_llm_role_settings, llm_provider_settings
+    # rows with an owner). Off: user rows are ignored, not deleted, and
+    # every turn uses the global roles and keys. Runtime settings
+    # llm.user_overrides_enabled / llm.user_api_keys_enabled /
+    # llm.user_allowed_models; these are their bootstrap values.
+    LLM_USER_OVERRIDES_ENABLED: bool = False
+    LLM_USER_API_KEYS_ENABLED: bool = False
+    # {"provider": ["model", ...]}: the catalog models users may pick. None:
+    # every catalog model (routing still needs structured output).
+    LLM_USER_ALLOWED_MODELS: dict[str, list[str]] | None = None
+
     # LangSmith Observability
     LANGSMITH_TRACING: bool = False
     LANGSMITH_TRACING_V2: bool = False

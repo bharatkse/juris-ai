@@ -44,6 +44,7 @@ ValueType = Literal[
     "llm_role",
     "quota_limits",
     "quota_overrides",
+    "model_allowlist",
 ]
 Source = Literal["db", "env", "default"]
 
@@ -61,6 +62,9 @@ _QUOTA_FIELDS = ("daily_tokens", "weekly_tokens")
 _MAX_QUOTA_TOKENS = 10**12
 _MAX_QUOTA_KEY_CHARS = 64
 QUOTA_LIMITS_KEY = "quota.limits"
+LLM_USER_OVERRIDES_KEY = "llm.user_overrides_enabled"
+LLM_USER_API_KEYS_KEY = "llm.user_api_keys_enabled"
+LLM_USER_ALLOWED_MODELS_KEY = "llm.user_allowed_models"
 QUOTA_OVERRIDES_KEY = "quota.user_overrides"
 # quota.user_overrides grows with the users it names.
 MAX_OVERRIDES_CHARS = 65_536
@@ -115,6 +119,8 @@ class SettingSpec:
             return self._validate_quota_limits(value)
         if self.value_type == "quota_overrides":
             return self._validate_quota_overrides(value)
+        if self.value_type == "model_allowlist":
+            return self._validate_model_allowlist(value)
 
         if self.value_type == "bool":
             if not isinstance(value, bool):
@@ -187,6 +193,28 @@ class SettingSpec:
             max_tokens=max_tokens,
             reasoning_effort=reasoning_effort,
         ).to_value()
+
+    def _validate_model_allowlist(self, value: Any) -> dict[str, list[str]]:
+        """
+        Shape only: {provider: [model, ...]}. Whether each model is in the
+        catalog is a cross-key rule (validate_combination).
+        """
+
+        if not isinstance(value, dict):
+            return self._fail("must be an object of providers to lists of models")
+        allowed: dict[str, list[str]] = {}
+        for provider, models in value.items():
+            if provider not in LLM_ROLE_PROVIDERS:
+                return self._fail(f"provider must be one of {', '.join(LLM_ROLE_PROVIDERS)}")
+            if not isinstance(models, list) or not all(
+                isinstance(model, str) and model.strip() for model in models
+            ):
+                return self._fail(f"[{provider}] must be a list of model ids")
+            names = [model.strip() for model in models]
+            if len(set(names)) != len(names):
+                return self._fail(f"[{provider}] lists a model twice")
+            allowed[provider] = names
+        return allowed
 
     def _validate_quota_limits(self, value: Any) -> dict[str, dict[str, int | None]]:
         """{role: {daily_tokens, weekly_tokens}}; the default user role must be listed."""
@@ -407,6 +435,41 @@ REGISTRY: dict[str, SettingSpec] = {
             env_fields=("LLM_QUERY_PROVIDER", "LLM_QUERY_MODEL"),
         ),
         SettingSpec(
+            key=LLM_USER_OVERRIDES_KEY,
+            value_type="bool",
+            description=(
+                "Whether users may pick their own models for the routing and query roles. "
+                "Off: their choices are kept but ignored."
+            ),
+            section="llm",
+            field="LLM_USER_OVERRIDES_ENABLED",
+            config_attr="llm_user_overrides_enabled",
+        ),
+        SettingSpec(
+            key=LLM_USER_API_KEYS_KEY,
+            value_type="bool",
+            description=(
+                "Whether users may bring their own provider API keys (their calls then don't "
+                "count toward their quota). Off: their keys are kept but ignored."
+            ),
+            section="llm",
+            field="LLM_USER_API_KEYS_ENABLED",
+            config_attr="llm_user_api_keys_enabled",
+        ),
+        SettingSpec(
+            key=LLM_USER_ALLOWED_MODELS_KEY,
+            value_type="model_allowlist",
+            description=(
+                "The catalog models users may pick: {provider: [model, ...]}; null for all. "
+                "Routing still needs a model with structured output."
+            ),
+            section="llm",
+            field="LLM_USER_ALLOWED_MODELS",
+            config_attr="llm_user_allowed_models",
+            nullable=True,
+            max_chars=8192,
+        ),
+        SettingSpec(
             key=QUOTA_LIMITS_KEY,
             value_type="quota_limits",
             description=(
@@ -567,6 +630,21 @@ def validate_combination(values: Mapping[str, Any], *, settings: Settings) -> No
                     "(json_schema), which the planner and the agents need."
                 ),
             )
+    allowed = values[LLM_USER_ALLOWED_MODELS_KEY]
+    for provider, models in (allowed or {}).items():
+        unknown = [
+            m
+            for m in models
+            if capabilities_for(settings.llm.LLM_MODEL_CATALOG, provider, m) is None
+        ]
+        if unknown:
+            raise SettingValidationError(
+                key=LLM_USER_ALLOWED_MODELS_KEY,
+                message=(
+                    f"{LLM_USER_ALLOWED_MODELS_KEY}: {', '.join(map(repr, unknown))} not in "
+                    f"LLM_MODEL_CATALOG[{provider!r}]."
+                ),
+            )
     if values["routing.provider"] == "local" and values["llm.routing"]["provider"] != "local":
         raise SettingValidationError(
             key="routing.provider",
@@ -600,6 +678,8 @@ def _config_value(spec: SettingSpec, value: Any) -> Any:
         return LLMRoleConfig.from_value(value)
     if spec.value_type == "quota_limits":
         return {role: QuotaLimit.from_value(limit) for role, limit in value.items()}
+    if spec.value_type == "model_allowlist":
+        return None if value is None else {p: tuple(models) for p, models in value.items()}
     return value
 
 

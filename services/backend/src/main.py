@@ -18,7 +18,9 @@ from redis.exceptions import RedisError
 
 from adapters.observability.logger import get_logger, setup_logging
 from adapters.observability.telemetry import configure_telemetry, shutdown_telemetry
-from adapters.persistence.sqlalchemy.repositories.llm_credential import LLM_CREDENTIALS_CHANNEL
+from adapters.persistence.sqlalchemy.repositories.llm_provider_setting import (
+    LLM_CREDENTIALS_CHANNEL,
+)
 from adapters.persistence.sqlalchemy.session import session_factory
 from adapters.persistence.token_usage_recorder import TokenUsageRecorder
 from api.exception_handlers import register_exception_handlers
@@ -26,6 +28,7 @@ from api.middleware.request_context import RequestContextMiddleware
 from api.openapi import build_openapi
 from api.utilities.api_response import ApiResponse
 from api.v1.routers import api_router
+from application.services.user_llm_settings import UserRoleResolver
 from config.settings import get_settings
 from core.constants import API_DESCRIPTION, API_TITLE
 from core.enums import CacheBackendEnum
@@ -41,12 +44,18 @@ from wiring.factories.clients import (
     warm_up_token_counter,
 )
 from wiring.factories.guardrails import create_input_guardrail_service
-from wiring.factories.llm_resolver import build_credential_store, hosted_providers_in_use
+from wiring.factories.llm_resolver import (
+    ResolverProviderProber,
+    build_credential_store,
+    build_transport_keyring,
+    hosted_providers_in_use,
+)
 from wiring.factories.roles import seed_default_roles
 from wiring.factories.user_memory import (
     create_memory_content_guard,
     create_memory_extraction_scheduler,
 )
+from wiring.llm_turn_config import UserTurnConfig
 from wiring.runtime_settings import RuntimeSettingsService, listen_dsn_for
 
 logger = get_logger(__name__)
@@ -269,8 +278,8 @@ async def lifespan(
                 ttl_seconds=settings.features.RUNTIME_SETTINGS_TTL_S,
                 listen_dsn=listen_dsn_for(settings),
             )
-            # Provider API keys (llm_provider_credentials over env). Its
-            # cached sealed rows are dropped when a write is notified.
+            # Provider API keys (llm_provider_settings: a user's own, the
+            # global one, then env). Its cached sealed rows are dropped when a write is notified.
             credential_store = build_credential_store(settings=settings)
             runtime_settings.on_notify(LLM_CREDENTIALS_CHANNEL, credential_store.invalidate)
             await runtime_settings.start()
@@ -289,6 +298,19 @@ async def lifespan(
                 settings=settings,
                 runtime_config=runtime_settings.current(),
                 credentials=credential_store,
+            )
+            # The admin API's provider keys: the store it writes through,
+            # the RSA key the browser encrypts a key to (None: keys can't
+            # be set from the UI; a bad key stops startup), and the key test.
+            app.state.credential_store = credential_store
+            app.state.credential_transport = build_transport_keyring(settings=settings)
+            app.state.provider_prober = ResolverProviderProber(
+                resolver=clients.llm_resolver, settings=settings
+            )
+            # What a user's turn runs with (their own LLM roles, else the
+            # global ones): the turn config below and /me/settings/llm.
+            app.state.user_role_resolver = UserRoleResolver(
+                catalog=settings.llm.LLM_MODEL_CATALOG, keys=credential_store
             )
             runtime_settings.on_change(clients.rag_runtime.on_settings_change)
             app.state.rag_runtime = clients.rag_runtime
@@ -326,7 +348,12 @@ async def lifespan(
             app.state.ai_orchestrator = create_ai_orchestrator(
                 checkpointer=checkpointer,
                 clients=clients,
-                runtime_config=runtime_settings.snapshot,
+                # The global snapshot with the user's own LLM roles merged in.
+                runtime_config=UserTurnConfig(
+                    runtime=runtime_settings,
+                    resolver=app.state.user_role_resolver,
+                    session_factory=session_factory,
+                ),
             )
 
             logger.info(

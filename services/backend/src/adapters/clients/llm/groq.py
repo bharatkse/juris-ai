@@ -28,7 +28,7 @@ from pydantic import SecretStr
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.retry import retry_wait
 from adapters.observability.logger import get_logger
-from core.credentials import CredentialStore
+from core.credentials import CredentialStore, note_key_source
 from core.dto.clients.llm import (
     LLMMessageDTO,
     LLMRequestDTO,
@@ -303,6 +303,28 @@ class GroqClient(LLMClient):
         finally:
             _request_api_key.reset(token)
 
+    async def probe(self) -> None:
+        """
+        Check the current key: list the models (no tokens used). Raises the
+        same sanitized ClientError as a call (ClientAuthenticationError for
+        a rejected key), or LLMCredentialMissingError. Not retried; the
+        caller bounds the time.
+        """
+
+        api_key = await self._api_key()
+        token = _request_api_key.set(api_key)
+        try:
+            await self._client.models.list()
+        except Exception as exc:
+            error, detail = _failure(exc, model=self._model)
+            log.warning(
+                "LLM provider key check failed.",
+                extra={"operation": "groq_probe", **detail.log_fields()},
+            )
+            raise error from None
+        finally:
+            _request_api_key.reset(token)
+
     async def _api_key(self) -> SecretStr:
         """
         This call's key. Read before the SDK call, outside its error
@@ -310,7 +332,10 @@ class GroqClient(LLMClient):
         (LLMCredentialMissingError, 503) and is never retried.
         """
 
-        return await self._credentials.get_api_key(LLMProviderEnum.GROQ)
+        resolved = await self._credentials.get_api_key(LLMProviderEnum.GROQ)
+        # Whose key (user | global | env), for this call's usage record.
+        note_key_source(resolved.source)
+        return resolved.key
 
     @property
     def provider(

@@ -39,7 +39,7 @@ from pydantic import SecretStr
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.retry import retry_wait
 from adapters.observability.logger import get_logger
-from core.credentials import CredentialStore
+from core.credentials import CredentialStore, note_key_source
 from core.dto.clients.llm import (
     LLMMessageDTO,
     LLMRequestDTO,
@@ -65,6 +65,7 @@ from core.exceptions.client import (
 log = get_logger(__name__)
 
 _COMPLETIONS_PATH = "/chat/completions"
+_MODELS_PATH = "/models"
 _CONNECT_TIMEOUT_SECONDS = 5.0
 _STREAM_DONE = "[DONE]"
 
@@ -179,7 +180,7 @@ class XAIClient(LLMClient):
     async def _generate(self, *, request: LLMRequestDTO) -> LLMResponseDTO:
         body = self._body(request, stream=False)
         # Before the error mapping below: a missing key surfaces as itself.
-        api_key = await self._credentials.get_api_key(LLMProviderEnum.XAI)
+        api_key = await self._api_key()
 
         try:
             response = await self._send(api_key, body, stream=False)
@@ -223,7 +224,7 @@ class XAIClient(LLMClient):
         """
 
         body = self._body(request, stream=True)
-        api_key = await self._credentials.get_api_key(LLMProviderEnum.XAI)
+        api_key = await self._api_key()
 
         try:
             response = await self._send(api_key, body, stream=True)
@@ -270,7 +271,40 @@ class XAIClient(LLMClient):
         finally:
             await response.aclose()
 
+    async def probe(self) -> None:
+        """
+        Check the current key: GET /models (no tokens used). Raises the same
+        sanitized ClientError as a call, or LLMCredentialMissingError. Not
+        retried; the caller bounds the time.
+        """
+
+        api_key = await self._api_key()
+        request = self._http.build_request(
+            "GET",
+            _MODELS_PATH,
+            headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
+        )
+        try:
+            response = await self._http.send(request)
+            await response.aclose()
+            if not response.is_success:
+                raise _XAIStatusError(
+                    f"xAI returned {response.status_code}", request=request, response=response
+                )
+        except Exception as exc:
+            raise self._failed(exc, model=self._model, operation="xai_probe") from None
+
     # -- internals -----------------------------------------------------------
+
+    async def _api_key(self) -> SecretStr:
+        """
+        This call's key, read before the error mapping so a missing key
+        surfaces as itself; notes whose it is for the call's usage record.
+        """
+
+        resolved = await self._credentials.get_api_key(LLMProviderEnum.XAI)
+        note_key_source(resolved.source)
+        return resolved.key
 
     def _failed(self, exc: Exception, *, model: str, operation: str) -> ClientError:
         error, detail = _failure(exc, model=model)

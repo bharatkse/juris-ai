@@ -67,18 +67,22 @@ def test_a_window_that_just_started_resets_a_full_period_later() -> None:
 
 
 @pytest.mark.parametrize(
-    ("provider", "user_id", "counts"),
+    ("provider", "user_id", "key_source", "counts"),
     [
-        ("groq", "user_1", True),
-        ("xai", "user_1", True),
-        ("local", "user_1", False),
-        ("groq", None, False),
+        ("groq", "user_1", "global", True),
+        ("xai", "user_1", "env", True),
+        ("groq", "user_1", None, True),
+        ("local", "user_1", None, False),
+        ("groq", None, "global", False),
+        # The user's own key: recorded, never counted.
+        ("groq", "user_1", "user", False),
+        ("xai", "user_1", "user", False),
     ],
 )
-def test_only_remote_calls_made_for_a_user_count(
-    provider: str, user_id: str | None, counts: bool
+def test_only_remote_calls_made_for_a_user_on_a_deployment_key_count(
+    provider: str, user_id: str | None, key_source: str | None, counts: bool
 ) -> None:
-    assert counts_toward_quota(provider=provider, user_id=user_id) is counts
+    assert counts_toward_quota(provider=provider, user_id=user_id, key_source=key_source) is counts
 
 
 ROLE_LIMITS = {

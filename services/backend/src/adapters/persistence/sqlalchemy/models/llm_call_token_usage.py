@@ -41,6 +41,9 @@ class LLMCallTokenUsage(Base, PrimaryKeyMixin):
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     provider: Mapped[str] = mapped_column(String(32), nullable=False)
     model: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Whose API key: user (the user's own, not counted toward the quota) |
+    # global | env; None when no key was read (local, or failed before).
+    key_source: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # None when the provider returned no usage (a failed call).
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)

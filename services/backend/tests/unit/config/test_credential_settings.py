@@ -76,3 +76,42 @@ def test_the_two_versions_must_differ() -> None:
             LLM_CREDENTIALS_PREVIOUS_MASTER_KEY=_key(),
             LLM_CREDENTIALS_PREVIOUS_KEY_VERSION=1,
         )
+
+
+# -- transport key (CREDENTIAL_TRANSPORT_*) ----------------------------------------
+
+
+def test_the_transport_keys_by_kid() -> None:
+    security = _security(
+        CREDENTIAL_TRANSPORT_PRIVATE_KEY=SecretStr("current-pem"),
+        CREDENTIAL_TRANSPORT_KID="t2",
+        CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY=SecretStr("previous-pem"),
+        CREDENTIAL_TRANSPORT_PREVIOUS_KID="t1",
+    )
+    assert security.credential_transport_keys == {"t2": "current-pem", "t1": "previous-pem"}
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {
+            "CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY": SecretStr("p"),
+            "CREDENTIAL_TRANSPORT_PREVIOUS_KID": "t0",
+        },
+        {
+            "CREDENTIAL_TRANSPORT_PRIVATE_KEY": SecretStr("c"),
+            "CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY": SecretStr("p"),
+        },
+        {
+            "CREDENTIAL_TRANSPORT_PRIVATE_KEY": SecretStr("c"),
+            "CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY": SecretStr("p"),
+            "CREDENTIAL_TRANSPORT_PREVIOUS_KID": "t1",
+        },
+        {"CREDENTIAL_TRANSPORT_KID": "has space"},
+    ],
+    ids=["previous-without-current", "previous-without-kid", "same-kid", "bad-kid"],
+)
+def test_inconsistent_transport_settings_are_refused(overrides: dict[str, object]) -> None:
+    with pytest.raises(ValidationError) as exc:
+        _security(**overrides)
+    assert "previous-pem" not in str(exc.value)

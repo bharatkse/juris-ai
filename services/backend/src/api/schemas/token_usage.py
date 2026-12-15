@@ -29,8 +29,13 @@ class QueryTokenUsageResponse(BaseModel):
     request_id: str
     conversation_id: str | None
     total_tokens: int
-    # The part that counts toward the quota (remote providers, not local).
-    quota_tokens: int
+    quota_tokens: int = Field(
+        description="The part that counts toward the quota: remote providers on the "
+        "deployment's keys."
+    )
+    own_key_tokens: int = Field(
+        description="The part made with the user's own API key: recorded, not counted."
+    )
     by_model: dict[str, int]
     created_at: datetime
 
@@ -68,6 +73,9 @@ class LLMCallTokenUsageResponse(BaseModel):
     role: str
     provider: str
     model: str
+    key_source: Literal["user", "global", "env"] | None = Field(
+        default=None, description="Whose API key the call used; none for local calls."
+    )
     input_tokens: int | None
     output_tokens: int | None
     reasoning_tokens: int | None

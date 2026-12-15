@@ -25,6 +25,12 @@ def _decode_master_key(value: SecretStr) -> bytes:
     return raw
 
 
+def _pem(value: SecretStr) -> str:
+    """A PEM from env, where newlines are often written as \\n."""
+
+    return value.get_secret_value().replace("\\n", "\n").strip()
+
+
 class SecuritySettings(BaseAppSettings):
     """Cryptographic secrets, JWT tokens, and Cache setup."""
 
@@ -99,6 +105,20 @@ class SecuritySettings(BaseAppSettings):
     LLM_CREDENTIALS_PREVIOUS_MASTER_KEY: SecretStr | None = None
     LLM_CREDENTIALS_PREVIOUS_KEY_VERSION: int | None = Field(default=None, ge=1)
 
+    # The browser encrypts a provider API key to this RSA key (RSA-OAEP,
+    # SHA-256, 3072 bits or more) before sending it, on top of TLS: PEM
+    # (PKCS#8 or PKCS#1), newlines as real newlines or as \n. The public
+    # half is served with its kid (GET /admin/settings/llm/credential-key).
+    # Unset: keys can't be set from the admin UI. To rotate, move the old
+    # key and kid to the PREVIOUS_* pair: a browser holding the old public
+    # key can still send for a while. docs/configuration.md "Provider API keys".
+    CREDENTIAL_TRANSPORT_PRIVATE_KEY: SecretStr | None = None
+    CREDENTIAL_TRANSPORT_KID: str = Field(default="t1", pattern=r"^[A-Za-z0-9._-]{1,32}$")
+    CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY: SecretStr | None = None
+    CREDENTIAL_TRANSPORT_PREVIOUS_KID: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9._-]{1,32}$"
+    )
+
     @field_validator("LLM_CREDENTIALS_MASTER_KEY", "LLM_CREDENTIALS_PREVIOUS_MASTER_KEY")
     @classmethod
     def validate_master_key(cls, value: SecretStr | None) -> SecretStr | None:
@@ -123,6 +143,40 @@ class SecuritySettings(BaseAppSettings):
                 "LLM_CREDENTIALS_PREVIOUS_KEY_VERSION must differ from LLM_CREDENTIALS_KEY_VERSION."
             )
         return self
+
+    @model_validator(mode="after")
+    def validate_transport_keys(self) -> SecuritySettings:
+        previous = self.CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY
+        if previous is not None and self.CREDENTIAL_TRANSPORT_PRIVATE_KEY is None:
+            raise ValueError(
+                "CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY needs CREDENTIAL_TRANSPORT_PRIVATE_KEY."
+            )
+        if (previous is None) != (self.CREDENTIAL_TRANSPORT_PREVIOUS_KID is None):
+            raise ValueError(
+                "CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY and CREDENTIAL_TRANSPORT_PREVIOUS_KID "
+                "are set together."
+            )
+        if self.CREDENTIAL_TRANSPORT_PREVIOUS_KID == self.CREDENTIAL_TRANSPORT_KID:
+            raise ValueError(
+                "CREDENTIAL_TRANSPORT_PREVIOUS_KID must differ from CREDENTIAL_TRANSPORT_KID."
+            )
+        return self
+
+    @property
+    def credential_transport_keys(self) -> dict[str, str]:
+        """Transport private keys (PEM) by kid: the current one, and the previous if set."""
+
+        keys: dict[str, str] = {}
+        if self.CREDENTIAL_TRANSPORT_PRIVATE_KEY is not None:
+            keys[self.CREDENTIAL_TRANSPORT_KID] = _pem(self.CREDENTIAL_TRANSPORT_PRIVATE_KEY)
+        if (
+            self.CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY is not None
+            and self.CREDENTIAL_TRANSPORT_PREVIOUS_KID is not None
+        ):
+            keys[self.CREDENTIAL_TRANSPORT_PREVIOUS_KID] = _pem(
+                self.CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY
+            )
+        return keys
 
     @property
     def llm_credential_master_keys(self) -> dict[int, bytes]:

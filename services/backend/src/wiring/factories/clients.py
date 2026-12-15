@@ -11,14 +11,14 @@ from typing import TYPE_CHECKING
 
 from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.clients.resolver import LLMResolver
+from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.observability.logger import get_logger
 from agentic.agents.prompts.token_budget import count_tokens
-from core.credentials import CredentialStore
 from core.enums import LLMProviderEnum
 from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer
 from wiring.factories.cache import build_cache
-from wiring.factories.llm_resolver import build_llm_resolver
+from wiring.factories.llm_resolver import build_credential_store, build_llm_resolver
 from wiring.factories.mcp import build_mcp_registry
 from wiring.factories.search import build_content_fetcher, build_searxng_client
 from wiring.rag_runtime import LazyHybridRetriever, RagRuntime, SwitchableEmbeddingProvider
@@ -33,7 +33,7 @@ def create_clients(
     *,
     settings: Settings,
     runtime_config: RuntimeConfig | None = None,
-    credentials: CredentialStore | None = None,
+    credentials: EncryptedCredentialStore | None = None,
 ) -> ClientContainer:
     """
     ``runtime_config``: the effective runtime settings at startup
@@ -45,7 +45,8 @@ def create_clients(
     """
 
     config = runtime_config or current_runtime_config()
-    llm_resolver: LLMResolver = build_llm_resolver(settings=settings, credentials=credentials)
+    credential_store = credentials or build_credential_store(settings=settings)
+    llm_resolver: LLMResolver = build_llm_resolver(settings=settings, credentials=credential_store)
     mcp_registry: MCPServerRegistry = build_mcp_registry(settings=settings)
     # Built once, shared by build_rag_pipeline() (embedding memoization)
     # and build_faithfulness_backend() (judge memoization, wired in
@@ -69,6 +70,7 @@ def create_clients(
         embedding_provider=SwitchableEmbeddingProvider(rag_runtime),
         cache=cache,
         rag_runtime=rag_runtime,
+        credential_store=credential_store,
     )
 
 

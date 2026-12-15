@@ -12,6 +12,8 @@ import os
 from collections.abc import Iterator
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import SecretStr
 
 from adapters.clients.llm.base import LLM_ROLE_METADATA_KEY, LLMClient
@@ -25,6 +27,7 @@ from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO, LLMResponseDTO
 from core.dto.inference import LLMInferenceConfig
 from core.enums import EnvironmentEnum, LLMProviderEnum, MessageRoleEnum
 from core.exceptions.client import ClientConfigurationError
+from core.exceptions.credentials import CredentialStorageConfigError
 from core.llm_roles import LLMRoleConfig, LLMRoleEnum
 from core.runtime_config import (
     RuntimeConfig,
@@ -33,10 +36,12 @@ from core.runtime_config import (
 )
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 from wiring.factories.llm_resolver import (
+    ResolverProviderProber,
     RoleBoundLLMClient,
     RoleLLMResolver,
     build_credential_store,
     build_llm_resolver,
+    build_transport_keyring,
     hosted_providers_in_use,
 )
 
@@ -324,3 +329,79 @@ async def test_reasoning_effort_is_sent_only_to_a_model_that_takes_it(
     await client.generate(request=_request(reasoning_effort="medium"))
 
     assert clients[(role.provider, role.model)].requests[0].inference.reasoning_effort == sent
+
+
+# --- Admin key tests and the transport key ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("provider", "client_type"),
+    [(LLMProviderEnum.GROQ, GroqClient), (LLMProviderEnum.XAI, XAIClient)],
+)
+async def test_a_key_test_probes_the_provider_s_pooled_client(
+    monkeypatch: pytest.MonkeyPatch, provider: LLMProviderEnum, client_type: type
+) -> None:
+    probed: list[LLMClient] = []
+
+    async def probe(self) -> None:
+        probed.append(self)
+
+    monkeypatch.setattr(client_type, "probe", probe)
+    settings = _settings()
+    resolver = build_llm_resolver(settings=settings, credentials=StaticCredentialStore())
+    prober = ResolverProviderProber(resolver=resolver, settings=settings)
+
+    await prober.probe(provider)
+    await prober.probe(provider)
+
+    assert len(probed) == 2
+    assert probed[0] is probed[1]  # built (xai) or static (groq) once, then reused
+    assert isinstance(probed[0], client_type)
+
+
+async def test_the_local_provider_has_no_key_test() -> None:
+    settings = _settings()
+    prober = ResolverProviderProber(
+        resolver=build_llm_resolver(settings=settings, credentials=StaticCredentialStore()),
+        settings=settings,
+    )
+    with pytest.raises(ClientConfigurationError):
+        await prober.probe(LLMProviderEnum.LOCAL)
+
+
+def _security(**overrides: object) -> Settings:
+    return Settings(
+        app=AppSettings(ENVIRONMENT=EnvironmentEnum.TESTING),
+        security=SecuritySettings(JWT_SECRET_KEY=SecretStr("jwt"), **overrides),
+    )
+
+
+def test_no_transport_key_means_keys_cannot_be_set_from_the_ui() -> None:
+    assert build_transport_keyring(settings=_security()) is None
+
+
+def test_a_transport_key_that_is_not_rsa_3072_stops_startup() -> None:
+    small = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = small.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+
+    with pytest.raises(CredentialStorageConfigError, match="at least 3072 bits"):
+        build_transport_keyring(settings=_security(CREDENTIAL_TRANSPORT_PRIVATE_KEY=SecretStr(pem)))
+
+
+def test_a_transport_key_from_env_may_use_escaped_newlines() -> None:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+
+    keyring = build_transport_keyring(
+        settings=_security(
+            CREDENTIAL_TRANSPORT_PRIVATE_KEY=SecretStr(pem.replace("\n", "\\n")),
+            CREDENTIAL_TRANSPORT_KID="t7",
+        )
+    )
+
+    assert keyring is not None
+    assert keyring.current_kid == "t7"

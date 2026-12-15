@@ -108,7 +108,7 @@ async function mockBackend(page: Page, { admin = true } = {}) {
     fulfillJson(route, {
       rag: state.rag,
       routing_provider: settings.find((s) => s.key === "routing.provider")?.value,
-      answer_provider: "default",
+      answer_provider: "groq",
       memory: state.rag === "enabled",
       can_manage_settings: admin,
     }),

@@ -12,9 +12,12 @@ import logging
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from adapters.clients.llm.groq import PLACEHOLDER_API_KEY, GroqClient
+from core.credentials import KeySourceEnum, ResolvedApiKey
 from core.enums import LLMProviderEnum
+from core.exceptions.client import ClientAuthenticationError
 from core.exceptions.credentials import LLMCredentialMissingError
 from tests.builders.adapters.clients.llm import build_llm_request
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
@@ -129,11 +132,10 @@ async def test_concurrent_calls_each_send_their_own_key() -> None:
     caller: ContextVar[str] = ContextVar("caller")
 
     class _PerCallerStore(StaticCredentialStore):
-        async def get_api_key(self, provider: LLMProviderEnum):  # type: ignore[override]
+        async def get_api_key(self, provider: LLMProviderEnum) -> ResolvedApiKey:
             self.reads += 1
-            from pydantic import SecretStr
-
-            return SecretStr(KEY_1 if caller.get() == "one" else KEY_2)
+            key = KEY_1 if caller.get() == "one" else KEY_2
+            return ResolvedApiKey(key=SecretStr(key), source=KeySourceEnum.GLOBAL)
 
     both_arrived = asyncio.Event()
     seen: dict[str, str] = {}
@@ -197,3 +199,40 @@ async def test_the_key_is_gone_from_the_context_after_the_call() -> None:
     await client.generate(request=build_llm_request())
 
     assert groq_module._request_api_key.get() is None
+
+
+# -- key test (probe) ------------------------------------------------------------
+
+
+async def test_a_probe_lists_the_models_with_the_stores_key() -> None:
+    seen: list[httpx.Request] = []
+
+    def server(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"object": "list", "data": []})
+
+    store = StaticCredentialStore({LLMProviderEnum.GROQ: KEY_1})
+    client = GroqClient(credentials=store, model="m")
+    client._client._client._transport = httpx.MockTransport(server)
+
+    await client.probe()
+
+    (request,) = seen
+    assert (request.method, request.url.path) == ("GET", "/openai/v1/models")
+    assert request.headers["Authorization"] == f"Bearer {KEY_1}"
+
+
+async def test_a_rejected_probe_is_an_authentication_error_without_the_body(caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    store = StaticCredentialStore({LLMProviderEnum.GROQ: KEY_1})
+    client = GroqClient(credentials=store, model="m")
+    client._client._client._transport = httpx.MockTransport(
+        lambda request: httpx.Response(401, json={"error": {"message": f"bad key {KEY_1}"}})
+    )
+
+    with pytest.raises(ClientAuthenticationError) as exc:
+        await client.probe()
+
+    assert exc.value.__cause__ is None
+    assert KEY_1 not in caplog.text
+    assert KEY_1 not in str(exc.value)

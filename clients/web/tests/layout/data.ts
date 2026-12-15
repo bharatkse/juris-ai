@@ -160,7 +160,7 @@ export const userUsage = {
 export const capabilities = {
   rag: "enabled",
   routing_provider: "default",
-  answer_provider: "default",
+  answer_provider: "groq",
   memory: true,
   can_manage_settings: true,
 };

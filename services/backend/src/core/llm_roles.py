@@ -15,8 +15,8 @@ summarization and memory extraction are not roles: they stay on Groq
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, cast
 
@@ -60,3 +60,72 @@ class LLMRoleConfig:
             "max_tokens": self.max_tokens,
             "reasoning_effort": self.reasoning_effort,
         }
+
+
+# -- per-user roles (user_llm_role_settings) ---------------------------------------
+
+
+class RoleSourceEnum(StrEnum):
+    """Where a turn's role config came from."""
+
+    USER = "user"  # the user's own choice
+    GLOBAL = "global"  # an admin's system_settings value
+    ENV = "env"  # the deployment's env or code default
+
+
+class RoleFallbackEnum(StrEnum):
+    """Why a user's own choice wasn't used for a turn (the global one was)."""
+
+    NO_KEY = "no_key"  # no API key for its provider is available to the user
+    MODEL_NOT_ALLOWED = "model_not_allowed"  # not in llm.user_allowed_models now
+
+
+@dataclass(frozen=True, slots=True)
+class EffectiveRole:
+    config: LLMRoleConfig
+    source: RoleSourceEnum
+    fallback_reason: RoleFallbackEnum | None = None
+
+
+def user_model_allowed(
+    allowed: Mapping[str, tuple[str, ...]] | None,
+    provider: str,
+    model: str,
+    *,
+    in_catalog: Callable[[str, str], bool],
+    structured_output: Callable[[str, str], bool],
+) -> bool:
+    """
+    Whether a user may pick ``provider``/``model`` for a role: in the catalog,
+    in llm.user_allowed_models (None: every catalog model), and with
+    structured output (the planner and the agents only call
+    generate_structured()).
+    """
+
+    if not in_catalog(provider, model) or not structured_output(provider, model):
+        return False
+    return allowed is None or model in allowed.get(provider, ())
+
+
+def resolve_user_role(
+    *,
+    global_role: EffectiveRole,
+    user_config: LLMRoleConfig | None,
+    overrides_enabled: bool,
+    model_allowed: Callable[[str, str], bool],
+    key_available: Callable[[str], bool],
+) -> EffectiveRole:
+    """
+    The role a user's turn runs with: their own choice while
+    llm.user_overrides_enabled, if its model is still allowed and a key for
+    its provider is available to them; otherwise the global role, with the
+    reason. Never fails: a choice that can't be used falls back.
+    """
+
+    if user_config is None or not overrides_enabled:
+        return global_role
+    if not model_allowed(user_config.provider, user_config.model):
+        return replace(global_role, fallback_reason=RoleFallbackEnum.MODEL_NOT_ALLOWED)
+    if user_config.provider != "local" and not key_available(user_config.provider):
+        return replace(global_role, fallback_reason=RoleFallbackEnum.NO_KEY)
+    return EffectiveRole(config=user_config, source=RoleSourceEnum.USER)

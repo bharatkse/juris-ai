@@ -5,6 +5,7 @@ Runtime settings (system_settings) errors.
 from __future__ import annotations
 
 from core.constants import (
+    ERROR_LLM_USER_SETTINGS_DISABLED,
     ERROR_SETTINGS_INVALID_VALUE,
     ERROR_SETTINGS_KEY_LOCKED,
     ERROR_SETTINGS_KEY_NOT_FOUND,
@@ -14,7 +15,7 @@ from core.constants import (
     HTTP_429_TOO_MANY_REQUESTS,
 )
 from core.exceptions.base import AppError
-from core.exceptions.httpx import ConflictError, NotFoundError
+from core.exceptions.httpx import ConflictError, ForbiddenError, NotFoundError
 
 
 class SettingNotFoundError(NotFoundError):
@@ -73,8 +74,18 @@ class SettingWriteRateLimitedError(AppError):
     error_code = ERROR_SETTINGS_RATE_LIMITED
     expose_message = True
 
-    def __init__(self, *, retry_after_seconds: int) -> None:
+    def __init__(self, *, retry_after_seconds: int, what: str = "settings changes") -> None:
         super().__init__(
-            f"Too many settings changes. Try again in {retry_after_seconds} seconds.",
+            f"Too many {what}. Try again in {retry_after_seconds} seconds.",
             headers={"Retry-After": str(retry_after_seconds)},
+        )
+
+
+class LLMUserSettingsDisabledError(ForbiddenError):
+    """A user's own LLM settings while an admin has them off (403)."""
+
+    def __init__(self, *, setting: str) -> None:
+        super().__init__(
+            message=f"Your own model settings are turned off ({setting}).",
+            error_code=ERROR_LLM_USER_SETTINGS_DISABLED,
         )

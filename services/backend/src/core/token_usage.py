@@ -44,6 +44,9 @@ class LLMCallTokenUsageDTO:
     status: LLMCallStatus
     latency_ms: int
     created_at: datetime
+    # Whose key the call used: user | global | env (core/credentials.py);
+    # None for a call that needs no key (local) or failed before reading one.
+    key_source: str | None = None
     # None when the provider returned no usage (a failed call).
     input_tokens: int | None = None
     output_tokens: int | None = None

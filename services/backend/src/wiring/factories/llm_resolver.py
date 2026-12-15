@@ -14,6 +14,9 @@ LLM resolver composition.
   only the role -> client mapping is resolved per call.
 - build_credential_store(): the CredentialStore the hosted clients read
   their API key through on every call.
+- build_transport_keyring(): the RSA key the admin UI encrypts a provider
+  key to (CREDENTIAL_TRANSPORT_PRIVATE_KEY); ResolverProviderProber: the
+  admin key test, through the pooled clients.
 
 Split out from factories/clients.py so provider wiring can grow without
 bloating the client composition entrypoint.
@@ -32,12 +35,13 @@ from adapters.clients.llm.xai import XAIClient
 from adapters.clients.resolver import LLMResolver
 from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.persistence.sqlalchemy.session import session_factory
-from adapters.security.credential_crypto import StorageCipher
+from adapters.security.credential_crypto import StorageCipher, TransportKeyring
 from config.model_catalog import ModelCapabilities
 from core.credentials import CredentialStore
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMStreamChunkDTO
 from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientConfigurationError
+from core.exceptions.credentials import CredentialStorageConfigError
 from core.llm_roles import LLMRoleConfig, LLMRoleEnum
 from core.runtime_config import RuntimeConfig, current_runtime_config
 
@@ -70,6 +74,47 @@ def build_credential_store(*, settings: Settings) -> EncryptedCredentialStore:
         },
         ttl_seconds=settings.features.RUNTIME_SETTINGS_TTL_S,
     )
+
+
+def build_transport_keyring(*, settings: Settings) -> TransportKeyring | None:
+    """
+    None when CREDENTIAL_TRANSPORT_PRIVATE_KEY isn't set (keys can't be set
+    from the admin UI). A key that isn't an RSA PEM of 3072 bits or more
+    stops startup (CredentialStorageConfigError).
+    """
+
+    keys = settings.security.credential_transport_keys
+    if not keys:
+        return None
+    try:
+        return TransportKeyring(keys=keys, current_kid=settings.security.CREDENTIAL_TRANSPORT_KID)
+    except ValueError as exc:
+        raise CredentialStorageConfigError(str(exc)) from None
+
+
+class ResolverProviderProber:
+    """
+    The admin key test (LLMCredentialService.test): the provider's pooled
+    client lists its models with the current key. Uses the static Groq
+    client and the xAI client for XAI_MODEL, so a test builds nothing new
+    after the first.
+    """
+
+    def __init__(self, *, resolver: LLMResolver, settings: Settings) -> None:
+        self._resolver = resolver
+        self._models = {
+            LLMProviderEnum.GROQ: settings.llm.GROQ_MODEL,
+            LLMProviderEnum.XAI: settings.llm.XAI_MODEL,
+        }
+
+    async def probe(self, provider: LLMProviderEnum) -> None:
+        model = self._models.get(provider)
+        if model is None:
+            raise ClientConfigurationError(message=f"No key test for '{provider.value}'.")
+        client = self._resolver.client_for(provider, model)
+        if not isinstance(client, GroqClient | XAIClient):
+            raise ClientConfigurationError(message=f"No key test for '{provider.value}'.")
+        await client.probe()
 
 
 def hosted_providers_in_use(settings: Settings, config: RuntimeConfig) -> set[LLMProviderEnum]:

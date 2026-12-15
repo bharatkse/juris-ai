@@ -58,7 +58,9 @@ def quota_increments(calls: list[LLMCallTokenUsageDTO], tz: tzinfo) -> Counter[Q
     for call in calls:
         if call.user_id is None or not call.total_tokens:
             continue
-        if not counts_toward_quota(provider=call.provider, user_id=call.user_id):
+        if not counts_toward_quota(
+            provider=call.provider, user_id=call.user_id, key_source=call.key_source
+        ):
             continue
         for window in QUOTA_WINDOWS:
             key = QuotaCounterKey(

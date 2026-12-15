@@ -34,7 +34,7 @@ describe("feature gating", () => {
   it("shows RAG UI only while RAG is enabled (and before capabilities load)", () => {
     const base = {
       routing_provider: "default" as const,
-      answer_provider: "default" as const,
+      answer_provider: "groq" as const,
       memory: true,
       can_manage_settings: false,
     };

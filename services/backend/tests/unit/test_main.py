@@ -21,6 +21,7 @@ from application.services.memory_content_guard import MemoryContentGuard
 from config.rate_limit import DeprecatedSetting
 from core.enums import CacheBackendEnum
 from core.runtime_config import RuntimeConfig
+from wiring.llm_turn_config import UserTurnConfig
 
 
 @patch("main.register_exception_handlers")
@@ -294,11 +295,14 @@ async def test_lifespan(
     assert app.state.runtime_settings is runtime_settings
     assert app.state.rag_runtime is clients.rag_runtime
 
-    mock_create_ai_orchestrator.assert_called_once_with(
-        checkpointer=checkpointer,
-        clients=mock_create_clients.return_value,
-        runtime_config=runtime_settings.snapshot,
-    )
+    # Each turn's config: the global snapshot with the user's own LLM roles.
+    orchestrator_kwargs = mock_create_ai_orchestrator.call_args.kwargs
+    assert orchestrator_kwargs["checkpointer"] is checkpointer
+    assert orchestrator_kwargs["clients"] is mock_create_clients.return_value
+    turn_config = orchestrator_kwargs["runtime_config"]
+    assert isinstance(turn_config, UserTurnConfig)
+    assert turn_config._runtime is runtime_settings
+    assert turn_config._resolver is app.state.user_role_resolver
     runtime_settings.stop.assert_awaited_once_with()
 
     assert app.state.ai_orchestrator is mock_create_ai_orchestrator.return_value

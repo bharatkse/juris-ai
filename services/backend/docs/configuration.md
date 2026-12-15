@@ -87,7 +87,7 @@ work (`core/llm_roles.py`):
 
 Judges, guardrails, summarization and memory extraction are not roles: they
 stay on Groq (`JUDGE_MODEL`, `SUMMARIZATION_MODEL`, ...). `GET /capabilities`
-still reports `answer_provider: "default"`.
+reports `llm.query`'s provider as `answer_provider`.
 
 A role's value is a JSON object:
 
@@ -146,6 +146,9 @@ once per `(provider, model)`, the first time a role names it, and kept for
 the life of the process. A role on Groq's `GROQ_MODEL` uses the same client
 as the judges. Any local model uses the one Ollama client, which takes the
 model per call.
+
+**Per user.** With `llm.user_overrides_enabled` on, a user may choose their
+own model per role; see [Per-user LLM settings](#per-user-llm-settings).
 
 **Provider keys.** A hosted provider counts as configured when it has a key,
 stored or in env (see [Provider API keys](#provider-api-keys)). A role on a
@@ -322,9 +325,11 @@ refused.
   Usage in the web app); every write is versioned and audited like any
   other key.
 - **Where it is kept:** every LLM call is one `llm_call_token_usage` row
-  (user, conversation, request id, role, provider, model, input, output,
-  reasoning and total tokens, status, latency; never prompt or answer
-  text). A query's usage is the sum of its calls. The counted tokens are
+  (user, conversation, request id, role, provider, model, which key it
+  used (`key_source`: `user`, `global`, `env`), input, output, reasoning
+  and total tokens, status, latency; never prompt or answer text). Calls
+  made with the user's own API key are recorded but never counted toward
+  the quota. A query's usage is the sum of its calls. The counted tokens are
   added to `user_token_quota_usage` (one row per user, window and window
   start, atomic upsert). Both are written in batches by the API's
   `TokenUsageRecorder`, about a second behind the calls; shutdown writes
@@ -568,25 +573,57 @@ without a restart.
 
 **Where a key comes from**, first match wins:
 
-1. A key stored in `llm_provider_credentials` (set from the admin UI,
-   sealed with AES-256-GCM).
-2. The provider's env var: `GROQ_API_KEY`, `XAI_API_KEY`.
-3. None: the call fails before any request is sent, with 503
+1. The signed-in user's own key, while `llm.user_api_keys_enabled` is on
+   (stored in `llm_provider_settings` with their `owner_user_id`; set from
+   Settings → Models).
+2. The global key stored in `llm_provider_settings` (`owner_user_id`
+   null; set from the admin UI).
+3. The provider's env var: `GROQ_API_KEY`, `XAI_API_KEY`.
+4. None: the call fails before any request is sent, with 503
    `LLM_CREDENTIAL_MISSING`. In a chat turn the agent answers with its
    "provider unavailable" sentence and the planner fails over, as for any
    provider error.
 
-**Storage.** Each row is sealed under a versioned master key, with the
-provider name as associated data (a ciphertext copied to another
-provider's row doesn't decrypt) and a fresh 96-bit nonce per write. Only
-the last 4 characters are kept in clear (`fingerprint`). Keys never go
-through `system_settings`, its audit table or its NOTIFY payloads.
+The user comes from the request context, which background work a turn
+starts (memory extraction) copies. Work with no user (startup, scripts)
+uses the global key, then env. One user's key is never used for another.
+
+**A refused own key.** An internal call (judges, guardrails,
+summarization, memory extraction: no LLM role) that the provider refuses
+on the user's own key (401, 403, 429, or a key that won't decrypt) is made
+once more on the global key (then env). That retry counts toward the
+quota. A bad user key never skips a guardrail or makes it pass: if the
+retry fails too, the call fails as before. A role call (planner, agents)
+on the user's key is not retried: the user chose that key. Each attempt is
+recorded with its `key_source`.
+
+**Storage.** Each row is sealed under a versioned master key, with
+`"<owner user id or global>:<provider>"` as associated data (a ciphertext
+copied to another user's or provider's row doesn't decrypt) and a fresh
+96-bit nonce per write. Only the last 4 characters are kept in clear
+(`api_key_fingerprint`). No API response, schema, `repr` or log carries
+`encrypted_api_key` or `api_key_nonce` (`tests/unit/api/test_no_key_material.py`).
+Keys never go through `system_settings`, its audit table or its NOTIFY
+payloads. Every write and revocation is audited in
+`llm_provider_settings_audit_log` (owner, actor, provider, action, last 4,
+request id). Deleting a user deletes their keys and role choices (`ON
+DELETE CASCADE`).
 
 | Env var | Meaning |
 |---|---|
 | `LLM_CREDENTIALS_MASTER_KEY` | base64 of 32 random bytes: `openssl rand -base64 32`. Unset: env keys only. |
 | `LLM_CREDENTIALS_KEY_VERSION` | Version new writes are sealed with (default 1). |
 | `LLM_CREDENTIALS_PREVIOUS_MASTER_KEY`, `LLM_CREDENTIALS_PREVIOUS_KEY_VERSION` | The old key during a rotation, so rows sealed with it still open. Set together. |
+| `CREDENTIAL_TRANSPORT_PRIVATE_KEY` | RSA private key (PEM, at least 3072 bits) the browser encrypts a key to (RSA-OAEP, SHA-256). Unset: keys can't be set from the UI (503 `LLM_CREDENTIAL_STORAGE_UNCONFIGURED`). A key that doesn't load stops startup. |
+| `CREDENTIAL_TRANSPORT_KID` | Its id (default `t1`), sent with the public key and echoed back with each encrypted key. |
+| `CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY`, `CREDENTIAL_TRANSPORT_PREVIOUS_KID` | The old transport key during a rotation, so a browser holding its public key still works. Set together. |
+
+**Sending a key.** The browser fetches the transport public key and
+encrypts `{"provider", "api_key", "iat"}` to it. The server refuses a
+payload for another provider, older than 5 minutes or more than a minute
+in the future, or a key that isn't 8–256 printable characters without
+spaces (422 `CREDENTIAL_TRANSPORT_KEY_INVALID`, with a `reason`). The
+decrypted key exists only while the request seals it.
 
 With a master key set, development no longer requires `GROQ_API_KEY`.
 Keep the master key out of the database and its backups; whoever has both
@@ -594,18 +631,20 @@ can read every stored key.
 
 **Startup checks** (`verify_startup`, from `main.py`):
 
-- Rows exist but `LLM_CREDENTIALS_MASTER_KEY` is unset: startup fails. It
-  doesn't silently fall back to env keys.
-- A row's `key_version` has no configured key: startup fails, naming the
-  provider and version.
+- Rows exist, global or a user's, but `LLM_CREDENTIALS_MASTER_KEY` is
+  unset: startup fails. It doesn't silently fall back to env keys.
+- A row's `api_key_version` has no configured key: startup fails, naming
+  the provider, whether it is a user's key, and the version.
 - A provider in use (Groq, the planner's failover provider, each LLM
   role's provider unless local) has no key anywhere: a warning, and its
   calls fail until one is set.
 
 **Caching.** Each worker caches the sealed rows only, never a decrypted
-key: every call decrypts again. A write notifies Postgres channel
-`llm_credentials_changed`, so every worker drops its cache at once
-(`RUNTIME_SETTINGS_TTL_S` is the fallback). If the table can't be read,
+key: every call decrypts again. The global rows are cached together, a
+user's per `(user, provider)` (including "no key"). A write notifies
+Postgres channel `llm_credentials_changed` with `"<owner>:<provider>"`, so
+every worker drops that row at once (`RUNTIME_SETTINGS_TTL_S` is the
+fallback). If the table can't be read,
 the last rows read stay in use (env when none were read yet), with a
 warning.
 
@@ -675,6 +714,46 @@ partial parse.
 | `XAI_API_KEY` | Bootstrap key; a stored key wins over it. |
 | `XAI_BASE_URL` | Default `https://api.x.ai/v1`. |
 | `XAI_TIMEOUT_S` | Read timeout per call (default 60). |
+
+
+## Per-user LLM settings
+
+Off by default. Three runtime settings, admin only (Settings → Models in
+the web app, or `/api/v1/admin/settings/{key}`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `llm.user_overrides_enabled` | `false` | Users may choose their own model per LLM role |
+| `llm.user_api_keys_enabled` | `false` | Users may store and use their own provider API keys |
+| `llm.user_allowed_models` | `null` | `{provider: [model, ...]}` users may choose; `null`: every catalog model |
+
+Env: `LLM_USER_OVERRIDES_ENABLED`, `LLM_USER_API_KEYS_ENABLED`,
+`LLM_USER_ALLOWED_MODELS` (JSON). Turning a flag off makes users' rows
+unused for the next turn; it deletes nothing, and turning it on again
+restores them.
+
+**What a turn runs with**, read once at turn start
+(`wiring/llm_turn_config.py`) and pinned for the turn:
+
+1. The user's choice (`user_llm_role_settings`), while
+   `llm.user_overrides_enabled` is on, if its model is still allowed and a
+   key for its provider is available to them (their own while
+   `llm.user_api_keys_enabled` is on, else global, else env; local needs
+   none).
+2. Otherwise the global role (`llm.routing`/`llm.query`: an admin's value,
+   else env, else the code default).
+
+A choice that can't be used falls back to the global role for that turn,
+never fails it; `GET /api/v1/me/settings/llm` shows the reason
+(`no_key`, `model_not_allowed`). A choice must name a catalog model with
+structured output, for both roles: the planner and the agents only call
+`generate_structured()`. Users manage their choices and keys at
+`/api/v1/me/settings/llm` (see `api.md`). Admins can list users' keys
+(who, which provider, last 4) and revoke them, never read them.
+
+Deleting a user's own key is refused (409 `LLM_CREDENTIAL_IN_USE`) only
+when the provider is in use and no global or env key would be left; a role
+that used the key just falls back.
 
 ## Tests
 

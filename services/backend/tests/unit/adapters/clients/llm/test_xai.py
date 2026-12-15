@@ -418,3 +418,41 @@ async def test_reasoning_effort_is_in_the_body_only_when_set(effort: str | None)
 
     assert server.bodies[0].get("reasoning_effort") == effort
     assert ("reasoning_effort" in server.bodies[0]) is (effort is not None)
+
+
+# -- key test (probe) ------------------------------------------------------------
+
+
+async def test_a_probe_gets_the_models_with_the_stores_key() -> None:
+    server = _Server(httpx.Response(200, json={"object": "list", "data": []}))
+    await _client(server).probe()
+
+    (request,) = server.requests
+    assert (request.method, request.url.path) == ("GET", "/v1/models")
+    assert request.headers["Authorization"] == f"Bearer {KEY}"
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (401, ClientAuthenticationError),
+        (403, ClientAuthorizationError),
+        (429, ClientRateLimitError),
+    ],
+)
+async def test_a_failed_probe_is_mapped_and_not_retried(
+    status: int, error: type[Exception], caplog
+) -> None:
+    server = _Server(httpx.Response(status, json={"error": f"key {KEY} rejected"}))
+    with pytest.raises(error) as exc:
+        await _client(server).probe()
+    assert len(server.requests) == 1
+    assert exc.value.__cause__ is None
+    assert KEY not in caplog.text
+
+
+async def test_a_probe_without_a_key_sends_nothing() -> None:
+    server = _Server()
+    with pytest.raises(LLMCredentialMissingError):
+        await _client(server, StaticCredentialStore()).probe()
+    assert server.requests == []

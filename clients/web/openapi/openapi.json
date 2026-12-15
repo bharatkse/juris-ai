@@ -1252,6 +1252,406 @@
         ]
       }
     },
+    "/admin/settings/llm": {
+      "get": {
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Get the LLM roles, and the providers and models they may use",
+        "operationId": "get_llm_settings",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_LLMSettingsResponse_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Change one or both LLM roles",
+        "operationId": "update_llm_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLLMSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_LLMSettingsResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/settings/llm/providers": {
+      "get": {
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Get each provider's API key status (never the key)",
+        "operationId": "list_provider_credentials",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_list_ProviderCredentialResponse__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/settings/llm/credential-key": {
+      "get": {
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Get the public key to encrypt a provider API key to",
+        "operationId": "get_credential_key",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_CredentialKeyResponse_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/settings/llm/providers/{provider}/credential": {
+      "put": {
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Set a provider's API key (sent encrypted)",
+        "operationId": "set_provider_credential",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProviderCredentialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_ProviderCredentialResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Remove a provider's stored API key (the env key applies again)",
+        "operationId": "delete_provider_credential",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The version last read.",
+              "title": "Version"
+            },
+            "description": "The version last read."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_ProviderCredentialResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/settings/llm/providers/{provider}/test": {
+      "post": {
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Check a provider's global API key works (saves nothing)",
+        "operationId": "test_provider_credential",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_ProviderTestResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/settings/llm/user-keys": {
+      "get": {
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "List users' own provider API keys (never the keys)",
+        "operationId": "list_user_keys",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_UserProviderKeyPage_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/settings/llm/user-keys/{user_id}/{provider}": {
+      "delete": {
+        "tags": [
+          "Admin settings"
+        ],
+        "summary": "Revoke a user's own provider API key",
+        "operationId": "revoke_user_key",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_RevokedUserKeyResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/settings": {
       "get": {
         "tags": [
@@ -1742,6 +2142,359 @@
           }
         }
       }
+    },
+    "/me/settings/llm": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Get the models your turns use, and your own choices",
+        "operationId": "get_my_llm_settings",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_UserLLMSettingsResponse_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/me/settings/llm/providers": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Get your own provider API keys' status (never the keys)",
+        "operationId": "list_my_provider_keys",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_list_UserProviderKeyResponse__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/me/settings/llm/credential-key": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Get the public key to encrypt your provider API key to",
+        "operationId": "get_my_credential_key",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_CredentialKeyResponse_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/me/settings/llm/providers/{provider}/credential": {
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Set your own provider API key (sent encrypted)",
+        "operationId": "set_my_provider_key",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProviderCredentialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_UserProviderKeyResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Remove your own provider API key; returns the models your turns now use",
+        "operationId": "delete_my_provider_key",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The version last read.",
+              "title": "Version"
+            },
+            "description": "The version last read."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_UserLLMSettingsResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/settings/llm/providers/{provider}/test": {
+      "post": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Check the API key your calls use works (saves nothing)",
+        "operationId": "test_my_provider_key",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_ProviderTestResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/settings/llm/{role}": {
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Choose your own model for an LLM role (routing or query)",
+        "operationId": "set_my_llm_role",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLLMRoleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_UserLLMSettingsResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Drop your own choice for an LLM role (the default applies)",
+        "operationId": "delete_my_llm_role",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Role"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The version last read.",
+              "title": "Version"
+            },
+            "description": "The version last read."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_UserLLMSettingsResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2196,6 +2949,55 @@
         ],
         "title": "ApiResponseModel[ConversationResponse]"
       },
+      "ApiResponseModel_CredentialKeyResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CredentialKeyResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[CredentialKeyResponse]"
+      },
       "ApiResponseModel_HealthResponse_": {
         "properties": {
           "success": {
@@ -2293,6 +3095,55 @@
           "metadata"
         ],
         "title": "ApiResponseModel[LLMCallTokenUsageListResponse]"
+      },
+      "ApiResponseModel_LLMSettingsResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMSettingsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[LLMSettingsResponse]"
       },
       "ApiResponseModel_LoginResponse_": {
         "properties": {
@@ -2588,6 +3439,104 @@
         ],
         "title": "ApiResponseModel[MyTokenUsageResponse]"
       },
+      "ApiResponseModel_ProviderCredentialResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderCredentialResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ProviderCredentialResponse]"
+      },
+      "ApiResponseModel_ProviderTestResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderTestResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ProviderTestResponse]"
+      },
       "ApiResponseModel_QuotaSettingsResponse_": {
         "properties": {
           "success": {
@@ -2636,6 +3585,55 @@
           "metadata"
         ],
         "title": "ApiResponseModel[QuotaSettingsResponse]"
+      },
+      "ApiResponseModel_RevokedUserKeyResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevokedUserKeyResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[RevokedUserKeyResponse]"
       },
       "ApiResponseModel_SystemSettingResponse_": {
         "properties": {
@@ -2735,6 +3733,153 @@
         ],
         "title": "ApiResponseModel[TestLocalLLMResponse]"
       },
+      "ApiResponseModel_UserLLMSettingsResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserLLMSettingsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[UserLLMSettingsResponse]"
+      },
+      "ApiResponseModel_UserProviderKeyPage_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserProviderKeyPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[UserProviderKeyPage]"
+      },
+      "ApiResponseModel_UserProviderKeyResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserProviderKeyResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[UserProviderKeyResponse]"
+      },
       "ApiResponseModel_UserResponse_": {
         "properties": {
           "success": {
@@ -2833,6 +3978,59 @@
         ],
         "title": "ApiResponseModel[UserTokenTotalListResponse]"
       },
+      "ApiResponseModel_list_ProviderCredentialResponse__": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProviderCredentialResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[list[ProviderCredentialResponse]]"
+      },
       "ApiResponseModel_list_SystemSettingResponse__": {
         "properties": {
           "success": {
@@ -2885,6 +4083,59 @@
           "metadata"
         ],
         "title": "ApiResponseModel[list[SystemSettingResponse]]"
+      },
+      "ApiResponseModel_list_UserProviderKeyResponse__": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/UserProviderKeyResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[list[UserProviderKeyResponse]]"
       },
       "ApprovalDecisionEnum": {
         "type": "string",
@@ -3141,8 +4392,13 @@
           },
           "answer_provider": {
             "type": "string",
-            "const": "default",
-            "title": "Answer Provider"
+            "enum": [
+              "local",
+              "groq",
+              "xai"
+            ],
+            "title": "Answer Provider",
+            "description": "The provider of the llm.query role, which writes the answers."
           },
           "memory": {
             "type": "boolean",
@@ -3744,6 +5000,29 @@
         "title": "CreateMemoryRequest",
         "description": "Request payload for saving a memory the user wrote."
       },
+      "CredentialKeyResponse": {
+        "properties": {
+          "kid": {
+            "type": "string",
+            "title": "Kid"
+          },
+          "alg": {
+            "type": "string",
+            "const": "RSA-OAEP-256",
+            "title": "Alg"
+          },
+          "public_key_jwk": {
+            "$ref": "#/components/schemas/PublicKeyJwk"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kid",
+          "alg",
+          "public_key_jwk"
+        ],
+        "title": "CredentialKeyResponse"
+      },
       "ErrorDetailModel": {
         "properties": {
           "code": {
@@ -3909,6 +5188,23 @@
             "type": "string",
             "title": "Model"
           },
+          "key_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "global",
+                  "env"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Source",
+            "description": "Whose API key the call used; none for local calls."
+          },
           "input_tokens": {
             "anyOf": [
               {
@@ -3979,6 +5275,245 @@
         ],
         "title": "LLMCallTokenUsageResponse",
         "description": "One LLM call of a query. Counts only: no prompt or answer text."
+      },
+      "LLMModelResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reasoning": {
+            "type": "boolean",
+            "title": "Reasoning"
+          },
+          "supports_reasoning_effort": {
+            "type": "boolean",
+            "title": "Supports Reasoning Effort"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reasoning",
+          "supports_reasoning_effort"
+        ],
+        "title": "LLMModelResponse"
+      },
+      "LLMProviderModelsResponse": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "groq",
+              "xai"
+            ],
+            "title": "Provider"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "description": "Has an API key (stored or env); local needs none. A role can only move to a configured provider."
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/LLMModelResponse"
+            },
+            "type": "array",
+            "title": "Models",
+            "description": "The models a role may name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "configured",
+          "models"
+        ],
+        "title": "LLMProviderModelsResponse"
+      },
+      "LLMRoleChoice": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "groq",
+              "xai"
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "LLMRoleChoice"
+      },
+      "LLMRoleResponse": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "groq",
+              "xai"
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature",
+            "description": "Replaces the caller's temperature; null: the caller's."
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens",
+            "description": "Caps the caller's output tokens; null: no cap."
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort",
+            "description": "Sent only to a model that takes it; null: the provider's default."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "db",
+              "env",
+              "default"
+            ],
+            "title": "Source"
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked",
+            "description": "Pinned by RUNTIME_SETTINGS_LOCKED; can't be changed here."
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "Send back on PUT (optimistic locking); 0: not stored."
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "source",
+          "locked",
+          "version"
+        ],
+        "title": "LLMRoleResponse"
+      },
+      "LLMSettingsResponse": {
+        "properties": {
+          "routing": {
+            "$ref": "#/components/schemas/LLMRoleResponse"
+          },
+          "query": {
+            "$ref": "#/components/schemas/LLMRoleResponse"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/LLMProviderModelsResponse"
+            },
+            "type": "array",
+            "title": "Providers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "routing",
+          "query",
+          "providers"
+        ],
+        "title": "LLMSettingsResponse"
       },
       "LoginResponse": {
         "properties": {
@@ -4422,6 +5957,157 @@
         "title": "PaginationModel",
         "description": "Pagination metadata."
       },
+      "ProviderCredentialResponse": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "groq",
+              "xai"
+            ],
+            "title": "Provider"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "db",
+              "env",
+              "none"
+            ],
+            "title": "Source",
+            "description": "db: set here; env: the deployment's env var; none: no key."
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint",
+            "description": "The stored key's last 4 characters (db only)."
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "Send back on PUT/DELETE (optimistic locking); 0: no stored key."
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "configured",
+          "source",
+          "version"
+        ],
+        "title": "ProviderCredentialResponse"
+      },
+      "ProviderTestResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "title": "Latency Ms"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "LLM_CREDENTIAL_MISSING",
+                  "PROVIDER_AUTH_FAILED",
+                  "PROVIDER_RATE_LIMITED",
+                  "PROVIDER_TIMEOUT",
+                  "PROVIDER_UNREACHABLE",
+                  "PROVIDER_ERROR"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code",
+            "description": "Why the test failed; never the provider's own message."
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "latency_ms"
+        ],
+        "title": "ProviderTestResponse"
+      },
+      "PublicKeyJwk": {
+        "properties": {
+          "kty": {
+            "type": "string",
+            "const": "RSA",
+            "title": "Kty"
+          },
+          "kid": {
+            "type": "string",
+            "title": "Kid"
+          },
+          "alg": {
+            "type": "string",
+            "const": "RSA-OAEP-256",
+            "title": "Alg"
+          },
+          "use": {
+            "type": "string",
+            "const": "enc",
+            "title": "Use"
+          },
+          "key_ops": {
+            "items": {
+              "type": "string",
+              "const": "encrypt"
+            },
+            "type": "array",
+            "title": "Key Ops"
+          },
+          "n": {
+            "type": "string",
+            "title": "N"
+          },
+          "e": {
+            "type": "string",
+            "title": "E"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kty",
+          "kid",
+          "alg",
+          "use",
+          "key_ops",
+          "n",
+          "e"
+        ],
+        "title": "PublicKeyJwk"
+      },
       "QueryTokenUsageResponse": {
         "properties": {
           "request_id": {
@@ -4445,7 +6131,13 @@
           },
           "quota_tokens": {
             "type": "integer",
-            "title": "Quota Tokens"
+            "title": "Quota Tokens",
+            "description": "The part that counts toward the quota: remote providers on the deployment's keys."
+          },
+          "own_key_tokens": {
+            "type": "integer",
+            "title": "Own Key Tokens",
+            "description": "The part made with the user's own API key: recorded, not counted."
           },
           "by_model": {
             "additionalProperties": {
@@ -4465,6 +6157,7 @@
           "request_id",
           "total_tokens",
           "quota_tokens",
+          "own_key_tokens",
           "by_model",
           "created_at"
         ],
@@ -4789,6 +6482,28 @@
           "total_tokens"
         ]
       },
+      "RevokedUserKeyResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "groq",
+              "xai"
+            ],
+            "title": "Provider"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "provider"
+        ],
+        "title": "RevokedUserKeyResponse"
+      },
       "RoleQuotaLimitBody": {
         "properties": {
           "role": {
@@ -4867,6 +6582,38 @@
           "role"
         ],
         "title": "RoleQuotaLimitResponse"
+      },
+      "SetProviderCredentialRequest": {
+        "properties": {
+          "kid": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Kid",
+            "description": "The transport key id used."
+          },
+          "ciphertext_b64": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Ciphertext B64"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Version",
+            "description": "The version last read; 0 when no key is stored."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kid",
+          "ciphertext_b64",
+          "version"
+        ],
+        "title": "SetProviderCredentialRequest",
+        "description": "The key, encrypted in the browser to the transport key (RSA-OAEP,\nSHA-256) as the JSON {\"provider\", \"api_key\", \"iat\"}."
       },
       "Source": {
         "properties": {
@@ -5111,6 +6858,107 @@
         "title": "UpdateConversationMemoryRequest",
         "description": "Request payload for the per-conversation \"don't remember this\" switch."
       },
+      "UpdateLLMRoleRequest": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "groq",
+              "xai"
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 2.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Version",
+            "description": "The version last read; 0 when not stored."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "version"
+        ],
+        "title": "UpdateLLMRoleRequest"
+      },
+      "UpdateLLMSettingsRequest": {
+        "properties": {
+          "routing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateLLMRoleRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "query": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateLLMRoleRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "UpdateLLMSettingsRequest"
+      },
       "UpdateMemoryRequest": {
         "properties": {
           "content": {
@@ -5325,6 +7173,110 @@
         "title": "UsageWarning",
         "description": "The turn left the user at 80% or more of a token quota window: the\nwindow most used relative to its limit, counting this turn's tokens."
       },
+      "UserLLMRoleResponse": {
+        "properties": {
+          "effective": {
+            "$ref": "#/components/schemas/LLMRoleChoice",
+            "description": "What the user's turns run with."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "user",
+              "global",
+              "env"
+            ],
+            "title": "Source",
+            "description": "user: their own choice; global: an admin's; env: the deployment default."
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_key",
+                  "model_not_allowed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason",
+            "description": "Why their own choice isn't used (the global role is): no API key for its provider is available to them, or its model can no longer be chosen."
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMRoleChoice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their saved choice, shown even while not used."
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "Send back on PUT/DELETE; 0: no saved choice."
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "effective",
+          "source",
+          "version"
+        ],
+        "title": "UserLLMRoleResponse"
+      },
+      "UserLLMSettingsResponse": {
+        "properties": {
+          "overrides_enabled": {
+            "type": "boolean",
+            "title": "Overrides Enabled"
+          },
+          "api_keys_enabled": {
+            "type": "boolean",
+            "title": "Api Keys Enabled"
+          },
+          "routing": {
+            "$ref": "#/components/schemas/UserLLMRoleResponse"
+          },
+          "query": {
+            "$ref": "#/components/schemas/UserLLMRoleResponse"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/LLMProviderModelsResponse"
+            },
+            "type": "array",
+            "title": "Providers",
+            "description": "The models the user may choose; configured: a key is available to them."
+          }
+        },
+        "type": "object",
+        "required": [
+          "overrides_enabled",
+          "api_keys_enabled",
+          "routing",
+          "query",
+          "providers"
+        ],
+        "title": "UserLLMSettingsResponse"
+      },
       "UserMemoryKindEnum": {
         "type": "string",
         "enum": [
@@ -5344,6 +7296,130 @@
         ],
         "title": "UserMemoryStatusEnum",
         "description": "Lifecycle state of a user memory.\n\nOnly ACTIVE rows are ever injected into a prompt. PENDING is\nreserved for facts awaiting the user's confirmation; SUPERSEDED\nmarks a fact replaced by a newer one."
+      },
+      "UserProviderKeyItem": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "groq",
+              "xai"
+            ],
+            "title": "Provider"
+          },
+          "api_key_fingerprint": {
+            "type": "string",
+            "title": "Api Key Fingerprint"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "provider",
+          "api_key_fingerprint",
+          "updated_at"
+        ],
+        "title": "UserProviderKeyItem",
+        "description": "A user's own key: whose, which provider, its last 4 characters."
+      },
+      "UserProviderKeyPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UserProviderKeyItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/PaginationModel"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "UserProviderKeyPage"
+      },
+      "UserProviderKeyResponse": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "groq",
+              "xai"
+            ],
+            "title": "Provider"
+          },
+          "has_own_key": {
+            "type": "boolean",
+            "title": "Has Own Key"
+          },
+          "global_available": {
+            "type": "boolean",
+            "title": "Global Available",
+            "description": "A global or deployment key is used when they have none."
+          },
+          "api_key_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Fingerprint",
+            "description": "Their key's last 4 characters."
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "Send back on PUT/DELETE; 0: no key of their own."
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "has_own_key",
+          "global_available",
+          "version"
+        ],
+        "title": "UserProviderKeyResponse"
       },
       "UserQuotaOverrideBody": {
         "properties": {

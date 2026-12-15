@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from adapters.clients.mcp.registry import MCPServerRegistry
     from adapters.clients.resolver import LLMResolver
     from adapters.clients.search_engine.searxng import SearxngClient
+    from adapters.credentials.encrypted_store import EncryptedCredentialStore
     from agentic.execution.executor import Executor
     from agentic.execution.validation.response import ResponseValidator
     from agentic.planning.planner import ExecutionPlanner
@@ -43,6 +44,9 @@ class ClientContainer:
     # above) and build_faithfulness_backend() (factories/executor.py).
     cache: AbstractCache
     rag_runtime: RagRuntime
+    # Provider API keys (stored over env), read by the hosted LLM clients on
+    # every call and written by the admin API (LLMCredentialService).
+    credential_store: EncryptedCredentialStore
 
 
 @dataclass(frozen=True, slots=True)

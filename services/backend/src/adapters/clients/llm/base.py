@@ -19,6 +19,12 @@ from pydantic import BaseModel, ValidationError
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from adapters.observability.tracing import set_span_attributes, span
+from core.credentials import (
+    KeySourceEnum,
+    KeyUse,
+    record_key_use,
+    without_user_keys,
+)
 from core.deadline import remaining_seconds
 from core.dto.clients.llm import (
     LLMRequestDTO,
@@ -26,7 +32,14 @@ from core.dto.clients.llm import (
     LLMStreamChunkDTO,
     LLMTokenUsageDTO,
 )
-from core.exceptions.client import ClientInvalidResponseError, ClientTimeoutError
+from core.exceptions.client import (
+    ClientAuthenticationError,
+    ClientAuthorizationError,
+    ClientInvalidResponseError,
+    ClientRateLimitError,
+    ClientTimeoutError,
+)
+from core.exceptions.credentials import CredentialDecryptError
 from core.request_context import current_request_context
 from core.token_usage import (
     LLM_CALL_ROLES,
@@ -44,6 +57,25 @@ log = get_logger(__name__)
 # the call's span as juris.llm.role.
 LLM_ROLE_METADATA_KEY = "llm_role"
 
+# Failures an internal call retries on the global key when they came from
+# the user's own key (_retries_on_global_key).
+_OWN_KEY_FAILURES = (
+    ClientAuthenticationError,
+    ClientAuthorizationError,
+    ClientRateLimitError,
+    CredentialDecryptError,
+)
+_ROLE_CALLS = frozenset({"routing", "query"})
+
+
+def _retries_on_global_key(request: LLMRequestDTO, key_use: KeyUse, exc: Exception) -> bool:
+    if request.metadata.get(LLM_ROLE_METADATA_KEY) in _ROLE_CALLS:
+        return False
+    if isinstance(exc, CredentialDecryptError):
+        return exc.own_key
+    return key_use.source is KeySourceEnum.USER
+
+
 T = TypeVar(
     "T",
     bound=BaseModel,
@@ -58,6 +90,7 @@ def _record_call(
     usage: LLMTokenUsageDTO | None,
     status: LLMCallStatus,
     started: float,
+    key_use: KeyUse,
 ) -> None:
     """
     Report one call's token usage (llm_call_token_usage). User,
@@ -78,6 +111,7 @@ def _record_call(
             role=role if role in LLM_CALL_ROLES else "internal",
             provider=provider,
             model=model,
+            key_source=key_use.source.value if key_use.source is not None else None,
             status=status,
             latency_ms=round((time.perf_counter() - started) * 1000),
             created_at=datetime.now(UTC),
@@ -188,7 +222,7 @@ class LLMClient(ABC):
                 "juris.llm.role": request.metadata.get(LLM_ROLE_METADATA_KEY),
             },
         ) as current_span:
-            response = await self._generate_instrumented(request=request)
+            response = await self._generate_with_key_fallback(request=request)
             set_span_attributes(
                 current_span,
                 {
@@ -204,12 +238,41 @@ class LLMClient(ABC):
             )
             return response
 
+    async def _generate_with_key_fallback(self, *, request: LLMRequestDTO) -> LLMResponseDTO:
+        """
+        One call, recorded per attempt with whose key it used. An internal
+        call (judges, guardrails, summarization: no LLM role) that fails on
+        the user's own key (refused, rate-limited, or undecryptable) is made
+        once more on the global key (then env), counted toward the quota as
+        usual: a bad user key never skips a guardrail or makes it fail open.
+        A role call on the user's key fails as itself: they chose the key.
+        """
+
+        with record_key_use() as key_use:
+            try:
+                return await self._generate_instrumented(request=request, key_use=key_use)
+            except _OWN_KEY_FAILURES as exc:
+                if not _retries_on_global_key(request, key_use, exc):
+                    raise
+                log.warning(
+                    "An internal LLM call failed on the user's own API key; "
+                    "retrying once on the global key.",
+                    extra={
+                        "operation": "llm_own_key_fallback",
+                        "provider": self.provider,
+                        "error_type": type(exc).__name__,
+                    },
+                )
+        with without_user_keys(), record_key_use() as retry_key_use:
+            return await self._generate_instrumented(request=request, key_use=retry_key_use)
+
     async def _generate_instrumented(
         self,
         *,
         request: LLMRequestDTO,
+        key_use: KeyUse,
     ) -> LLMResponseDTO:
-        """generate()'s body inside its span: quota check, call, metrics, usage."""
+        """One attempt inside generate()'s span: quota check, call, metrics, usage."""
 
         check_request_token_quota(message.content for message in request.messages)
 
@@ -252,6 +315,7 @@ class LLMClient(ABC):
                 usage=response.usage if response is not None else None,
                 status="ok" if response is not None else "error",
                 started=start,
+                key_use=key_use,
             )
 
             # The request's total, for the user's token quota
@@ -277,6 +341,7 @@ class LLMClient(ABC):
                     prompt_tokens=response.usage.prompt_tokens,
                     completion_tokens=response.usage.completion_tokens,
                     total_tokens=response.usage.total_tokens,
+                    key_source=key_use.source.value if key_use.source is not None else None,
                 )
 
     async def _generate_within_deadline(
@@ -406,8 +471,9 @@ class LLMClient(ABC):
         started = time.perf_counter()
         usage: LLMTokenUsageDTO | None = None
         status: LLMCallStatus = "error"
+        key_use = KeyUse()
         try:
-            async for chunk in self._stream(request=request):
+            async for chunk in self._stream_noting_key(request=request, key_use=key_use):
                 if chunk.usage is not None:
                     usage = chunk.usage
                 yield chunk
@@ -420,7 +486,28 @@ class LLMClient(ABC):
                 usage=usage,
                 status=status,
                 started=started,
+                key_use=key_use,
             )
+
+    async def _stream_noting_key(
+        self, *, request: LLMRequestDTO, key_use: KeyUse
+    ) -> AsyncIterator[LLMStreamChunkDTO]:
+        """
+        _stream() with its key source noted on ``key_use``. The key is read
+        before the first chunk, so the note is set around each step only:
+        a context var set across a yield would leak into the consumer.
+        """
+
+        stream = self._stream(request=request)
+        while True:
+            with record_key_use() as step:
+                try:
+                    chunk = await anext(stream)
+                except StopAsyncIteration:
+                    return
+            if step.source is not None:
+                key_use.source = step.source
+            yield chunk
 
     def _stream(
         self,

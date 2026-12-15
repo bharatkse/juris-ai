@@ -448,6 +448,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/settings/llm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the LLM roles, and the providers and models they may use */
+        get: operations["get_llm_settings"];
+        /** Change one or both LLM roles */
+        put: operations["update_llm_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/settings/llm/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get each provider's API key status (never the key) */
+        get: operations["list_provider_credentials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/settings/llm/credential-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the public key to encrypt a provider API key to */
+        get: operations["get_credential_key"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/settings/llm/providers/{provider}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a provider's API key (sent encrypted) */
+        put: operations["set_provider_credential"];
+        post?: never;
+        /** Remove a provider's stored API key (the env key applies again) */
+        delete: operations["delete_provider_credential"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/settings/llm/providers/{provider}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a provider's global API key works (saves nothing) */
+        post: operations["test_provider_credential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/settings/llm/user-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List users' own provider API keys (never the keys) */
+        get: operations["list_user_keys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/settings/llm/user-keys/{user_id}/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a user's own provider API key */
+        delete: operations["revoke_user_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/settings": {
         parameters: {
             query?: never;
@@ -570,6 +691,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/settings/llm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the models your turns use, and your own choices */
+        get: operations["get_my_llm_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/settings/llm/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get your own provider API keys' status (never the keys) */
+        get: operations["list_my_provider_keys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/settings/llm/credential-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the public key to encrypt your provider API key to */
+        get: operations["get_my_credential_key"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/settings/llm/providers/{provider}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set your own provider API key (sent encrypted) */
+        put: operations["set_my_provider_key"];
+        post?: never;
+        /** Remove your own provider API key; returns the models your turns now use */
+        delete: operations["delete_my_provider_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/settings/llm/providers/{provider}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check the API key your calls use works (saves nothing) */
+        post: operations["test_my_provider_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/settings/llm/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose your own model for an LLM role (routing or query) */
+        put: operations["set_my_llm_role"];
+        post?: never;
+        /** Drop your own choice for an LLM role (the default applies) */
+        delete: operations["delete_my_llm_role"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -685,6 +910,16 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[CredentialKeyResponse] */
+        ApiResponseModel_CredentialKeyResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["CredentialKeyResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[HealthResponse] */
         ApiResponseModel_HealthResponse_: {
             /** Success */
@@ -700,6 +935,16 @@ export interface components {
             /** Success */
             success: boolean;
             data?: components["schemas"]["LLMCallTokenUsageListResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[LLMSettingsResponse] */
+        ApiResponseModel_LLMSettingsResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["LLMSettingsResponse"] | null;
             error?: components["schemas"]["ErrorDetailModel"] | null;
             metadata: components["schemas"]["MetadataModel"];
             /** Message */
@@ -765,11 +1010,41 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[ProviderCredentialResponse] */
+        ApiResponseModel_ProviderCredentialResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ProviderCredentialResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[ProviderTestResponse] */
+        ApiResponseModel_ProviderTestResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ProviderTestResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[QuotaSettingsResponse] */
         ApiResponseModel_QuotaSettingsResponse_: {
             /** Success */
             success: boolean;
             data?: components["schemas"]["QuotaSettingsResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[RevokedUserKeyResponse] */
+        ApiResponseModel_RevokedUserKeyResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["RevokedUserKeyResponse"] | null;
             error?: components["schemas"]["ErrorDetailModel"] | null;
             metadata: components["schemas"]["MetadataModel"];
             /** Message */
@@ -795,6 +1070,36 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[UserLLMSettingsResponse] */
+        ApiResponseModel_UserLLMSettingsResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["UserLLMSettingsResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[UserProviderKeyPage] */
+        ApiResponseModel_UserProviderKeyPage_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["UserProviderKeyPage"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[UserProviderKeyResponse] */
+        ApiResponseModel_UserProviderKeyResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["UserProviderKeyResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[UserResponse] */
         ApiResponseModel_UserResponse_: {
             /** Success */
@@ -815,12 +1120,34 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[list[ProviderCredentialResponse]] */
+        ApiResponseModel_list_ProviderCredentialResponse__: {
+            /** Success */
+            success: boolean;
+            /** Data */
+            data?: components["schemas"]["ProviderCredentialResponse"][] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[list[SystemSettingResponse]] */
         ApiResponseModel_list_SystemSettingResponse__: {
             /** Success */
             success: boolean;
             /** Data */
             data?: components["schemas"]["SystemSettingResponse"][] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[list[UserProviderKeyResponse]] */
+        ApiResponseModel_list_UserProviderKeyResponse__: {
+            /** Success */
+            success: boolean;
+            /** Data */
+            data?: components["schemas"]["UserProviderKeyResponse"][] | null;
             error?: components["schemas"]["ErrorDetailModel"] | null;
             metadata: components["schemas"]["MetadataModel"];
             /** Message */
@@ -957,9 +1284,10 @@ export interface components {
             routing_provider: "default" | "local";
             /**
              * Answer Provider
-             * @constant
+             * @description The provider of the llm.query role, which writes the answers.
+             * @enum {string}
              */
-            answer_provider: "default";
+            answer_provider: "local" | "groq" | "xai";
             /** Memory */
             memory: boolean;
             /** Can Manage Settings */
@@ -1285,6 +1613,17 @@ export interface components {
              */
             kind: components["schemas"]["UserMemoryKindEnum"];
         };
+        /** CredentialKeyResponse */
+        CredentialKeyResponse: {
+            /** Kid */
+            kid: string;
+            /**
+             * Alg
+             * @constant
+             */
+            alg: "RSA-OAEP-256";
+            public_key_jwk: components["schemas"]["PublicKeyJwk"];
+        };
         /**
          * ErrorDetailModel
          * @description Standard API error.
@@ -1357,6 +1696,11 @@ export interface components {
             provider: string;
             /** Model */
             model: string;
+            /**
+             * Key Source
+             * @description Whose API key the call used; none for local calls.
+             */
+            key_source?: ("user" | "global" | "env") | null;
             /** Input Tokens */
             input_tokens?: number | null;
             /** Output Tokens */
@@ -1374,6 +1718,98 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** LLMModelResponse */
+        LLMModelResponse: {
+            /** Id */
+            id: string;
+            /** Reasoning */
+            reasoning: boolean;
+            /** Supports Reasoning Effort */
+            supports_reasoning_effort: boolean;
+        };
+        /** LLMProviderModelsResponse */
+        LLMProviderModelsResponse: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "local" | "groq" | "xai";
+            /**
+             * Configured
+             * @description Has an API key (stored or env); local needs none. A role can only move to a configured provider.
+             */
+            configured: boolean;
+            /**
+             * Models
+             * @description The models a role may name.
+             */
+            models: components["schemas"]["LLMModelResponse"][];
+        };
+        /** LLMRoleChoice */
+        LLMRoleChoice: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "local" | "groq" | "xai";
+            /** Model */
+            model: string;
+            /** Temperature */
+            temperature?: number | null;
+            /** Max Tokens */
+            max_tokens?: number | null;
+            /** Reasoning Effort */
+            reasoning_effort?: ("low" | "medium" | "high") | null;
+        };
+        /** LLMRoleResponse */
+        LLMRoleResponse: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "local" | "groq" | "xai";
+            /** Model */
+            model: string;
+            /**
+             * Temperature
+             * @description Replaces the caller's temperature; null: the caller's.
+             */
+            temperature?: number | null;
+            /**
+             * Max Tokens
+             * @description Caps the caller's output tokens; null: no cap.
+             */
+            max_tokens?: number | null;
+            /**
+             * Reasoning Effort
+             * @description Sent only to a model that takes it; null: the provider's default.
+             */
+            reasoning_effort?: ("low" | "medium" | "high") | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "db" | "env" | "default";
+            /**
+             * Locked
+             * @description Pinned by RUNTIME_SETTINGS_LOCKED; can't be changed here.
+             */
+            locked: boolean;
+            /**
+             * Version
+             * @description Send back on PUT (optimistic locking); 0: not stored.
+             */
+            version: number;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** LLMSettingsResponse */
+        LLMSettingsResponse: {
+            routing: components["schemas"]["LLMRoleResponse"];
+            query: components["schemas"]["LLMRoleResponse"];
+            /** Providers */
+            providers: components["schemas"]["LLMProviderModelsResponse"][];
         };
         /** LoginResponse */
         LoginResponse: {
@@ -1585,6 +2021,72 @@ export interface components {
             /** Has More */
             has_more: boolean;
         };
+        /** ProviderCredentialResponse */
+        ProviderCredentialResponse: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "groq" | "xai";
+            /** Configured */
+            configured: boolean;
+            /**
+             * Source
+             * @description db: set here; env: the deployment's env var; none: no key.
+             * @enum {string}
+             */
+            source: "db" | "env" | "none";
+            /**
+             * Fingerprint
+             * @description The stored key's last 4 characters (db only).
+             */
+            fingerprint?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Version
+             * @description Send back on PUT/DELETE (optimistic locking); 0: no stored key.
+             */
+            version: number;
+        };
+        /** ProviderTestResponse */
+        ProviderTestResponse: {
+            /** Ok */
+            ok: boolean;
+            /** Latency Ms */
+            latency_ms: number;
+            /**
+             * Error Code
+             * @description Why the test failed; never the provider's own message.
+             */
+            error_code?: ("LLM_CREDENTIAL_MISSING" | "PROVIDER_AUTH_FAILED" | "PROVIDER_RATE_LIMITED" | "PROVIDER_TIMEOUT" | "PROVIDER_UNREACHABLE" | "PROVIDER_ERROR") | null;
+        };
+        /** PublicKeyJwk */
+        PublicKeyJwk: {
+            /**
+             * Kty
+             * @constant
+             */
+            kty: "RSA";
+            /** Kid */
+            kid: string;
+            /**
+             * Alg
+             * @constant
+             */
+            alg: "RSA-OAEP-256";
+            /**
+             * Use
+             * @constant
+             */
+            use: "enc";
+            /** Key Ops */
+            key_ops: "encrypt"[];
+            /** N */
+            n: string;
+            /** E */
+            e: string;
+        };
         /**
          * QueryTokenUsageResponse
          * @description One query (chat turn): its tokens, summed over its LLM calls.
@@ -1596,8 +2098,16 @@ export interface components {
             conversation_id?: string | null;
             /** Total Tokens */
             total_tokens: number;
-            /** Quota Tokens */
+            /**
+             * Quota Tokens
+             * @description The part that counts toward the quota: remote providers on the deployment's keys.
+             */
             quota_tokens: number;
+            /**
+             * Own Key Tokens
+             * @description The part made with the user's own API key: recorded, not counted.
+             */
+            own_key_tokens: number;
             /** By Model */
             by_model: {
                 [key: string]: number;
@@ -1727,6 +2237,16 @@ export interface components {
             /** Latency Ms */
             latency_ms?: number | null;
         };
+        /** RevokedUserKeyResponse */
+        RevokedUserKeyResponse: {
+            /** User Id */
+            user_id: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "groq" | "xai";
+        };
         /** RoleQuotaLimitBody */
         RoleQuotaLimitBody: {
             /** Role */
@@ -1756,6 +2276,25 @@ export interface components {
              * @description Tokens; absent or null: unlimited.
              */
             weekly_tokens?: number | null;
+        };
+        /**
+         * SetProviderCredentialRequest
+         * @description The key, encrypted in the browser to the transport key (RSA-OAEP,
+         *     SHA-256) as the JSON {"provider", "api_key", "iat"}.
+         */
+        SetProviderCredentialRequest: {
+            /**
+             * Kid
+             * @description The transport key id used.
+             */
+            kid: string;
+            /** Ciphertext B64 */
+            ciphertext_b64: string;
+            /**
+             * Version
+             * @description The version last read; 0 when no key is stored.
+             */
+            version: number;
         };
         /**
          * Source
@@ -1851,6 +2390,32 @@ export interface components {
              * @description True: stop saving anything said in this conversation to long-term memory from now on. False: allow it again (subject to the account-level memory setting). This is forward-only -- it does NOT delete facts already saved from earlier messages; delete those from the memory list or turn memory off to delete everything.
              */
             memory_disabled: boolean;
+        };
+        /** UpdateLLMRoleRequest */
+        UpdateLLMRoleRequest: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "local" | "groq" | "xai";
+            /** Model */
+            model: string;
+            /** Temperature */
+            temperature?: number | null;
+            /** Max Tokens */
+            max_tokens?: number | null;
+            /** Reasoning Effort */
+            reasoning_effort?: ("low" | "medium" | "high") | null;
+            /**
+             * Version
+             * @description The version last read; 0 when not stored.
+             */
+            version: number;
+        };
+        /** UpdateLLMSettingsRequest */
+        UpdateLLMSettingsRequest: {
+            routing?: components["schemas"]["UpdateLLMRoleRequest"] | null;
+            query?: components["schemas"]["UpdateLLMRoleRequest"] | null;
         };
         /**
          * UpdateMemoryRequest
@@ -1949,6 +2514,45 @@ export interface components {
              */
             resets_at: string;
         };
+        /** UserLLMRoleResponse */
+        UserLLMRoleResponse: {
+            /** @description What the user's turns run with. */
+            effective: components["schemas"]["LLMRoleChoice"];
+            /**
+             * Source
+             * @description user: their own choice; global: an admin's; env: the deployment default.
+             * @enum {string}
+             */
+            source: "user" | "global" | "env";
+            /**
+             * Fallback Reason
+             * @description Why their own choice isn't used (the global role is): no API key for its provider is available to them, or its model can no longer be chosen.
+             */
+            fallback_reason?: ("no_key" | "model_not_allowed") | null;
+            /** @description Their saved choice, shown even while not used. */
+            choice?: components["schemas"]["LLMRoleChoice"] | null;
+            /**
+             * Version
+             * @description Send back on PUT/DELETE; 0: no saved choice.
+             */
+            version: number;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** UserLLMSettingsResponse */
+        UserLLMSettingsResponse: {
+            /** Overrides Enabled */
+            overrides_enabled: boolean;
+            /** Api Keys Enabled */
+            api_keys_enabled: boolean;
+            routing: components["schemas"]["UserLLMRoleResponse"];
+            query: components["schemas"]["UserLLMRoleResponse"];
+            /**
+             * Providers
+             * @description The models the user may choose; configured: a key is available to them.
+             */
+            providers: components["schemas"]["LLMProviderModelsResponse"][];
+        };
         /**
          * UserMemoryKindEnum
          * @description Category of a durable, user-stated fact.
@@ -1968,6 +2572,61 @@ export interface components {
          * @enum {string}
          */
         UserMemoryStatusEnum: "active" | "superseded" | "pending";
+        /**
+         * UserProviderKeyItem
+         * @description A user's own key: whose, which provider, its last 4 characters.
+         */
+        UserProviderKeyItem: {
+            /** User Id */
+            user_id: string;
+            /** Email */
+            email?: string | null;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "groq" | "xai";
+            /** Api Key Fingerprint */
+            api_key_fingerprint: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** UserProviderKeyPage */
+        UserProviderKeyPage: {
+            /** Items */
+            items: components["schemas"]["UserProviderKeyItem"][];
+            pagination: components["schemas"]["PaginationModel"];
+        };
+        /** UserProviderKeyResponse */
+        UserProviderKeyResponse: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "groq" | "xai";
+            /** Has Own Key */
+            has_own_key: boolean;
+            /**
+             * Global Available
+             * @description A global or deployment key is used when they have none.
+             */
+            global_available: boolean;
+            /**
+             * Api Key Fingerprint
+             * @description Their key's last 4 characters.
+             */
+            api_key_fingerprint?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Version
+             * @description Send back on PUT/DELETE; 0: no key of their own.
+             */
+            version: number;
+        };
         /** UserQuotaOverrideBody */
         UserQuotaOverrideBody: {
             /** User Id */
@@ -2900,6 +3559,263 @@ export interface operations {
             };
         };
     };
+    get_llm_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_LLMSettingsResponse_"];
+                };
+            };
+        };
+    };
+    update_llm_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLLMSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_LLMSettingsResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_provider_credentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_list_ProviderCredentialResponse__"];
+                };
+            };
+        };
+    };
+    get_credential_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_CredentialKeyResponse_"];
+                };
+            };
+        };
+    };
+    set_provider_credential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProviderCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ProviderCredentialResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_provider_credential: {
+        parameters: {
+            query: {
+                /** @description The version last read. */
+                version: number;
+            };
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ProviderCredentialResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    test_provider_credential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ProviderTestResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_user_keys: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_UserProviderKeyPage_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revoke_user_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_RevokedUserKeyResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_settings: {
         parameters: {
             query?: never;
@@ -3182,6 +4098,235 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseModel_LLMCallTokenUsageListResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_my_llm_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_UserLLMSettingsResponse_"];
+                };
+            };
+        };
+    };
+    list_my_provider_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_list_UserProviderKeyResponse__"];
+                };
+            };
+        };
+    };
+    get_my_credential_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_CredentialKeyResponse_"];
+                };
+            };
+        };
+    };
+    set_my_provider_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProviderCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_UserProviderKeyResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_my_provider_key: {
+        parameters: {
+            query: {
+                /** @description The version last read. */
+                version: number;
+            };
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_UserLLMSettingsResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    test_my_provider_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ProviderTestResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_my_llm_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLLMRoleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_UserLLMSettingsResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_my_llm_role: {
+        parameters: {
+            query: {
+                /** @description The version last read. */
+                version: number;
+            };
+            header?: never;
+            path: {
+                role: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_UserLLMSettingsResponse_"];
                 };
             };
             /** @description Validation error */

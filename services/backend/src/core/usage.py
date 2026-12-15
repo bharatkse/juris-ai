@@ -35,7 +35,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from core.exceptions.rate_limit import RequestTokenQuotaExceededError
-from core.quota import QUOTA_PROVIDERS
+from core.quota import quota_call
 
 TokenEstimator = Callable[[str], int]
 
@@ -65,7 +65,8 @@ class UsageMeter:
     completion_tokens: int = 0
     total_tokens: int = 0
     # The part of total_tokens that counts toward the user's daily and
-    # weekly quota: calls to a remote provider (core.quota).
+    # weekly quota: calls to a remote provider on a deployment key, not the
+    # user's own (core.quota.quota_call).
     quota_tokens: int = 0
     calls: int = 0
     providers: set[str] = field(default_factory=set)
@@ -88,11 +89,12 @@ class UsageMeter:
         prompt_tokens: int,
         completion_tokens: int,
         total_tokens: int,
+        key_source: str | None,
     ) -> None:
         self.prompt_tokens += prompt_tokens
         self.completion_tokens += completion_tokens
         self.total_tokens += total_tokens
-        if provider in QUOTA_PROVIDERS:
+        if quota_call(provider=provider, key_source=key_source):
             self.quota_tokens += total_tokens
         self.calls += 1
         self.providers.add(provider)
@@ -287,6 +289,7 @@ def record_llm_usage(
     prompt_tokens: int,
     completion_tokens: int,
     total_tokens: int,
+    key_source: str | None = None,
 ) -> None:
     """Add one call's usage to the current meter; a no-op outside a scope."""
 
@@ -301,6 +304,7 @@ def record_llm_usage(
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         total_tokens=total_tokens,
+        key_source=key_source,
     )
 
 

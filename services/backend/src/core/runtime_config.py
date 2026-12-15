@@ -59,6 +59,12 @@ class RuntimeConfig:
         provider="local", model="qwen3:8b", reasoning_effort="low"
     )
     llm_query: LLMRoleConfig = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
+    # Per-user LLM settings (core/llm_roles.py resolve_user_role): whether
+    # users may pick their own role models and bring their own keys, and
+    # which models they may pick ({provider: (model, ...)}; None: all).
+    llm_user_overrides_enabled: bool = False
+    llm_user_api_keys_enabled: bool = False
+    llm_user_allowed_models: dict[str, tuple[str, ...]] | None = None
     # Token quotas (core/quota.py): per role, and per user over the role's.
     quota_limits: dict[str, QuotaLimit] = field(default_factory=lambda: dict(_DEFAULT_QUOTA_LIMITS))
     quota_user_overrides: dict[str, dict[str, int | None]] = field(default_factory=dict)

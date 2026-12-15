@@ -11,13 +11,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import case, delete, func, insert, select
+from sqlalchemy import and_, case, delete, func, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adapters.persistence.sqlalchemy.mixins import generate_prefixed_uuid_pk
 from adapters.persistence.sqlalchemy.models.llm_call_token_usage import LLMCallTokenUsage
 from adapters.persistence.sqlalchemy.repositories.base import BaseRepository
-from core.quota import QUOTA_PROVIDERS
+from core.quota import OWN_KEY_SOURCE, QUOTA_PROVIDERS
 from core.token_usage import LLMCallTokenUsageDTO
 
 
@@ -28,8 +28,10 @@ class QueryTokenUsage:
     request_id: str
     conversation_id: str | None
     total_tokens: int
-    # The part that counts toward the quota (remote providers).
+    # The part that counts toward the quota (remote providers, deployment keys).
     quota_tokens: int
+    # The part on the user's own API key: recorded, not counted.
+    own_key_tokens: int
     created_at: datetime
     by_model: dict[str, int] = field(default_factory=dict)
 
@@ -54,6 +56,7 @@ class LLMCallTokenUsageRepository(BaseRepository[LLMCallTokenUsage]):
                     "role": call.role,
                     "provider": call.provider,
                     "model": call.model,
+                    "key_source": call.key_source,
                     "input_tokens": call.input_tokens,
                     "output_tokens": call.output_tokens,
                     "reasoning_tokens": call.reasoning_tokens,
@@ -82,14 +85,19 @@ class LLMCallTokenUsageRepository(BaseRepository[LLMCallTokenUsage]):
         table = LLMCallTokenUsage
         tokens = func.coalesce(table.total_tokens, 0)
         first_call = func.min(table.created_at)
+        # core.quota.quota_call, in SQL.
+        own_key = table.key_source == OWN_KEY_SOURCE
+        counted = and_(
+            table.provider.in_(QUOTA_PROVIDERS),
+            or_(table.key_source.is_(None), table.key_source != OWN_KEY_SOURCE),
+        )
         queries = (
             select(
                 table.request_id,
                 func.max(table.conversation_id).label("conversation_id"),
                 func.sum(tokens).label("total_tokens"),
-                func.sum(case((table.provider.in_(QUOTA_PROVIDERS), tokens), else_=0)).label(
-                    "quota_tokens"
-                ),
+                func.sum(case((counted, tokens), else_=0)).label("quota_tokens"),
+                func.sum(case((own_key, tokens), else_=0)).label("own_key_tokens"),
                 first_call.label("created_at"),
             )
             .where(table.user_id == user_id, table.request_id.is_not(None))
@@ -116,6 +124,7 @@ class LLMCallTokenUsageRepository(BaseRepository[LLMCallTokenUsage]):
                 conversation_id=row.conversation_id,
                 total_tokens=int(row.total_tokens),
                 quota_tokens=int(row.quota_tokens),
+                own_key_tokens=int(row.own_key_tokens),
                 created_at=row.created_at,
                 by_model=by_model[row.request_id],
             )

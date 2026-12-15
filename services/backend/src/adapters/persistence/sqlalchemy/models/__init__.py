@@ -12,12 +12,13 @@ from .knowledge_embedding import KnowledgeEmbedding
 from .knowledge_sources import KnowledgeSource
 from .library import Library
 from .llm_call_token_usage import LLMCallTokenUsage
-from .llm_credential import LLMProviderCredential
+from .llm_provider_setting import LLMProviderSetting, LLMProviderSettingsAuditLog
 from .message import Message
 from .refresh_token import RefreshToken
 from .role import PermissionModel, RoleModel
 from .system_setting import SystemSetting, SystemSettingAudit
 from .user import User
+from .user_llm_role_setting import UserLLMRoleSetting
 from .user_memory import UserMemory
 from .user_request_rate_counter import UserRequestRateCounter
 from .user_token_quota_usage import UserTokenQuotaUsage
@@ -41,7 +42,9 @@ __all__ = [
     "ComplianceLog",
     "UserMemory",
     "SystemSetting",
-    "LLMProviderCredential",
+    "LLMProviderSetting",
+    "LLMProviderSettingsAuditLog",
+    "UserLLMRoleSetting",
     "SystemSettingAudit",
     "RefreshToken",
 ]
