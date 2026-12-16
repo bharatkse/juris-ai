@@ -17,7 +17,7 @@ from .llm_provider_setting import LLMProviderSetting, LLMProviderSettingsAuditLo
 from .llm_provider_sync_state import LLMProviderSyncState
 from .message import Message
 from .refresh_token import RefreshToken
-from .role import PermissionModel, RoleModel
+from .role import RoleModel, RolePermissionGrant
 from .system_setting import SystemSetting, SystemSettingAudit
 from .user import User
 from .user_llm_role_setting import UserLLMRoleSetting
@@ -42,7 +42,7 @@ __all__ = [
     "UserRequestRateCounter",
     "AgentPolicyModel",
     "RoleModel",
-    "PermissionModel",
+    "RolePermissionGrant",
     "ComplianceLog",
     "UserMemory",
     "SystemSetting",

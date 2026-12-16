@@ -335,12 +335,23 @@ admin per minute (429 `SETTINGS_RATE_LIMITED`, per worker). Every write
 appends a row to `system_settings_audit` (key, old and new value, who,
 when, request id) and logs one `system_setting_write` line.
 
-**Admins**: the `admin` role (research, send, `manage_settings`) is seeded
-if missing; nobody has it by default. Grant it with:
+**Admins**: the `admin` role (research, send, `manage_settings`) is seeded;
+nobody has it by default. Grant it with:
 
 ```sql
 update users set role = 'admin' where email = 'you@example.com';
 ```
+
+**Roles and grants.** A role's permissions are its rows in
+`role_permission_grants` (one `ActionTypeEnum` value each: `read`,
+`analyze`, `generate`, `send`, `manage_settings`). At every startup the
+seeder (`wiring/factories/roles.py`) creates any missing default role
+(`member`, `reader`, `admin`) and adds any missing default grant, so a
+permission added to a default role in code reaches existing databases with
+no data migration. It never removes a grant or re-enables a role. The
+defaults are a minimum: a default grant revoked in the database comes back
+at the next start. A stored permission the code no longer knows grants
+nothing (logged).
 
 **`SETTINGS_OPEN_TO_ALL_USERS` (temporary, default `true`).** Until the web
 app has role-based settings access, every signed-in user passes the

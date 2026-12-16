@@ -104,7 +104,7 @@ replaced with the refusal; the request itself doesn't fail.
 - `authorize_request` runs a TF-IDF capability analysis of the message and,
   when capabilities are found, an RBAC intent check
   (`application/authorization/`). The user's permissions come from the
-  database: `users.role` → `roles` → `role_permissions` → `permissions`,
+  database: `users.role` → `roles` → `role_permission_grants`,
   read by `DatabaseRolePermissionProvider`
   (`application/authorization/rbac/roles.py`). A missing or disabled role
   grants nothing. `rbac/policy.py` holds only the agent → tool → action
