@@ -1,253 +1,258 @@
 """
-LLM settings admin API (/admin/settings/llm): the two LLM roles (which
-provider and model plan, and which answer) and the provider API keys.
+/settings/llm: the LLM providers, their shared keys and models, and the
+global role defaults. Every route needs manage_settings
+(require_settings_admin; temporarily every signed-in user,
+SETTINGS_OPEN_TO_ALL_USERS).
 
-Admin only (manage_settings, require_settings_admin). Registered before
-system_settings' /admin/settings/{key}. A key is sent encrypted to the
-transport key (GET /credential-key) and is never returned: responses carry
-its source, last 4 characters and version only. Users' own keys
-(/user-keys) can be listed (whose, which provider, last 4) and revoked,
-never read.
+A key is sent encrypted to the key from GET /settings/llm/key-encryption
+(ECIES, P-256) and is never returned: responses carry its state and last 4
+characters. A provider's models come from its own model list (synced when
+its key is set, on POST /providers/{provider}/sync, at startup and daily);
+only ready ones can be a role's model.
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict
-
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 
 from adapters.persistence.sqlalchemy.models.user import User
-from api.dependencies.system_settings import (
-    get_llm_credential_service,
-    get_system_settings_service,
-    require_settings_admin,
-)
+from adapters.security.credential_crypto import TransportEnvelope
+from api.dependencies.system_settings import get_llm_models_service, require_settings_admin
 from api.schemas.llm_settings import (
-    CredentialKeyResponse,
-    LLMModelResponse,
-    LLMProviderModelsResponse,
-    LLMRoleResponse,
-    LLMSettingsResponse,
-    ProviderCredentialResponse,
-    ProviderTestResponse,
-    RevokedUserKeyResponse,
-    SetProviderCredentialRequest,
-    UpdateLLMSettingsRequest,
-    UserProviderKeyItem,
-    UserProviderKeyPage,
+    EffectiveModelResponse,
+    KeyEncryptionResponse,
+    LLMDefaultResponse,
+    LLMDefaultsResponse,
+    LLMProviderResponse,
+    ProviderKeyTestResponse,
+    ProviderModelResponse,
+    SetLLMDefaultRequest,
+    SetProviderKeyRequest,
+    UnavailableModelResponse,
 )
 from api.utilities.api_response import ApiResponse
-from application.services.llm_credentials import LLMCredentialService
-from application.services.system_settings import (
-    LLM_QUERY_KEY,
-    LLM_ROUTING_KEY,
-    LLMSettingsView,
-    SettingChange,
-    SettingView,
-    SystemSettingsService,
+from application.services.llm_models import (
+    DefaultsView,
+    DefaultView,
+    LLMModelsService,
+    ProviderModelsView,
 )
-from core.constants import MAX_PAGE_SIZE
-from core.credentials import CredentialStatus
+from core.llm_models import ModelStatusEnum
+from core.llm_roles import EffectiveRole
 from core.models.response import ApiResponseModel
 from core.request_context import get_request_context
 
-router = APIRouter(
-    prefix="/admin/settings/llm",
-    tags=["Admin settings"],
-)
+router = APIRouter(prefix="/settings/llm", tags=["Admin settings"])
 
 
-def _role(view: SettingView) -> LLMRoleResponse:
-    return LLMRoleResponse(
-        **view.value,
-        source=view.source,
-        locked=view.locked,
-        version=view.version,
-        updated_at=view.updated_at,
+def effective_model(role: EffectiveRole) -> EffectiveModelResponse:
+    return EffectiveModelResponse(
+        provider=role.config.provider, model=role.config.model, model_id=role.model_id
     )
 
 
-def _settings(view: LLMSettingsView) -> LLMSettingsResponse:
-    return LLMSettingsResponse(
-        routing=_role(view.routing),
-        query=_role(view.query),
-        providers=[
-            LLMProviderModelsResponse(
-                provider=provider.provider,
-                configured=provider.configured,
-                models=[LLMModelResponse.model_validate(asdict(m)) for m in provider.models],
+def _provider(view: ProviderModelsView) -> LLMProviderResponse:
+    provider, key = view.provider, view.provider.key
+    return LLMProviderResponse(
+        provider=provider.provider,
+        label=provider.info.label,
+        needs_key=provider.info.needs_key,
+        models_url=provider.info.models_url,
+        key_status=key.key_status.value if key is not None else None,
+        api_key_fingerprint=key.fingerprint if key is not None else None,
+        from_env=key.from_env if key is not None else False,
+        updated_at=key.updated_at if key is not None else None,
+        last_synced_at=view.last_synced_at,
+        last_sync_error=view.last_sync_error,
+        ready_count=sum(item.model.status is ModelStatusEnum.READY for item in view.models),
+        unavailable=[
+            UnavailableModelResponse(
+                id=item.model.id,
+                model=item.model.model,
+                status=item.model.status.value,
+                status_detail=item.status_detail,
             )
-            for provider in view.providers
+            for item in view.models
+            if item.model.status in (ModelStatusEnum.NEEDS_CHECK, ModelStatusEnum.FAILED)
+        ],
+        models=[
+            ProviderModelResponse(
+                id=item.model.id,
+                model=item.model.model,
+                status=item.model.status.value,
+                status_detail=item.status_detail,
+                checked_at=item.checked_at,
+                provider_created_at=item.model.provider_created_at,
+                is_latest=item.is_latest,
+            )
+            for item in view.models
         ],
     )
 
 
-def _credential(status: CredentialStatus) -> ProviderCredentialResponse:
-    return ProviderCredentialResponse(
-        provider=status.provider.value,
-        configured=status.configured,
-        source=status.source.value,
-        fingerprint=status.fingerprint,
-        updated_at=status.updated_at,
-        version=status.version,
+def _default(view: DefaultView) -> LLMDefaultResponse:
+    setting, effective = view.setting, view.effective
+    reason = effective.fallback_reason
+    return LLMDefaultResponse(
+        provider=setting.value["provider"],
+        model=setting.value["model"],
+        source=setting.source,
+        locked=setting.locked,
+        version=setting.version,
+        updated_at=setting.updated_at,
+        effective=effective_model(effective),
+        fallback_reason=reason.value if reason is not None else None,
     )
 
 
-@router.get(
-    "",
-    response_model=ApiResponseModel[LLMSettingsResponse],
-    summary="Get the LLM roles, and the providers and models they may use",
-)
-async def get_llm_settings(
-    _admin: User = Depends(require_settings_admin),
-    service: SystemSettingsService = Depends(get_system_settings_service),
-) -> ApiResponse:
-    return ApiResponse(data=_settings(await service.llm()))
-
-
-@router.put(
-    "",
-    response_model=ApiResponseModel[LLMSettingsResponse],
-    summary="Change one or both LLM roles",
-)
-async def update_llm_settings(
-    request: UpdateLLMSettingsRequest,
-    admin: User = Depends(require_settings_admin),
-    service: SystemSettingsService = Depends(get_system_settings_service),
-) -> ApiResponse:
-    changes = {
-        key: SettingChange(value=role.value(), expected_version=role.version)
-        for key, role in ((LLM_ROUTING_KEY, request.routing), (LLM_QUERY_KEY, request.query))
-        if role is not None
-    }
-    view = await service.update_llm(
-        changes=changes, user_id=admin.id, request_id=get_request_context().request_id
-    )
-    return ApiResponse(data=_settings(view))
+def _defaults(view: DefaultsView) -> LLMDefaultsResponse:
+    return LLMDefaultsResponse(routing=_default(view.routing), query=_default(view.query))
 
 
 @router.get(
     "/providers",
-    response_model=ApiResponseModel[list[ProviderCredentialResponse]],
-    summary="Get each provider's API key status (never the key)",
+    response_model=ApiResponseModel[list[LLMProviderResponse]],
+    summary="The providers: their shared keys, last model-list sync, and models",
 )
-async def list_provider_credentials(
+async def list_providers(
     _admin: User = Depends(require_settings_admin),
-    service: LLMCredentialService = Depends(get_llm_credential_service),
+    service: LLMModelsService = Depends(get_llm_models_service),
 ) -> ApiResponse:
-    return ApiResponse(data=[_credential(status) for status in await service.providers()])
-
-
-@router.get(
-    "/credential-key",
-    response_model=ApiResponseModel[CredentialKeyResponse],
-    summary="Get the public key to encrypt a provider API key to",
-)
-async def get_credential_key(
-    _admin: User = Depends(require_settings_admin),
-    service: LLMCredentialService = Depends(get_llm_credential_service),
-) -> ApiResponse:
-    return ApiResponse(data=CredentialKeyResponse.model_validate(asdict(service.transport_key())))
-
-
-@router.put(
-    "/providers/{provider}/credential",
-    response_model=ApiResponseModel[ProviderCredentialResponse],
-    summary="Set a provider's API key (sent encrypted)",
-)
-async def set_provider_credential(
-    provider: str,
-    request: SetProviderCredentialRequest,
-    admin: User = Depends(require_settings_admin),
-    service: LLMCredentialService = Depends(get_llm_credential_service),
-) -> ApiResponse:
-    await service.set(
-        provider=provider,
-        kid=request.kid,
-        ciphertext_b64=request.ciphertext_b64,
-        expected_version=request.version,
-        owner_user_id=None,
-        actor_user_id=admin.id,
-        request_id=get_request_context().request_id,
-    )
-    return ApiResponse(data=_credential(await service.global_status(provider)))
-
-
-@router.delete(
-    "/providers/{provider}/credential",
-    response_model=ApiResponseModel[ProviderCredentialResponse],
-    summary="Remove a provider's stored API key (the env key applies again)",
-)
-async def delete_provider_credential(
-    provider: str,
-    version: int = Query(ge=0, description="The version last read."),
-    admin: User = Depends(require_settings_admin),
-    service: LLMCredentialService = Depends(get_llm_credential_service),
-) -> ApiResponse:
-    await service.delete(
-        provider=provider,
-        expected_version=version,
-        owner_user_id=None,
-        actor_user_id=admin.id,
-        request_id=get_request_context().request_id,
-    )
-    return ApiResponse(data=_credential(await service.global_status(provider)))
+    return ApiResponse(data=[_provider(view) for view in await service.providers()])
 
 
 @router.post(
-    "/providers/{provider}/test",
-    response_model=ApiResponseModel[ProviderTestResponse],
-    summary="Check a provider's global API key works (saves nothing)",
+    "/providers/{provider}/sync",
+    response_model=ApiResponseModel[LLMProviderResponse],
+    summary="Fetch a provider's model list now (its new models are checked after)",
 )
-async def test_provider_credential(
+async def sync_provider_models(
     provider: str,
     admin: User = Depends(require_settings_admin),
-    service: LLMCredentialService = Depends(get_llm_credential_service),
+    service: LLMModelsService = Depends(get_llm_models_service),
 ) -> ApiResponse:
-    result = await service.test(provider=provider, user_id=admin.id)
-    return ApiResponse(data=ProviderTestResponse.model_validate(asdict(result)))
+    return ApiResponse(
+        data=_provider(await service.refresh_models(provider=provider, user_id=admin.id))
+    )
+
+
+@router.post(
+    "/models/{model_id}/check",
+    response_model=ApiResponseModel[LLMProviderResponse],
+    summary="Check a model again (in the background)",
+)
+async def check_provider_model(
+    model_id: str,
+    admin: User = Depends(require_settings_admin),
+    service: LLMModelsService = Depends(get_llm_models_service),
+) -> ApiResponse:
+    return ApiResponse(data=_provider(await service.recheck(model_id=model_id, user_id=admin.id)))
 
 
 @router.get(
-    "/user-keys",
-    response_model=ApiResponseModel[UserProviderKeyPage],
-    summary="List users' own provider API keys (never the keys)",
+    "/defaults",
+    response_model=ApiResponseModel[LLMDefaultsResponse],
+    summary="The global default model of each LLM role, and what it resolves to now",
 )
-async def list_user_keys(
-    offset: int = Query(default=0, ge=0),
-    limit: int = Query(default=20, ge=1, le=MAX_PAGE_SIZE),
+async def get_llm_defaults(
     _admin: User = Depends(require_settings_admin),
-    service: LLMCredentialService = Depends(get_llm_credential_service),
+    service: LLMModelsService = Depends(get_llm_models_service),
 ) -> ApiResponse:
-    rows, total = await service.user_keys(offset=offset, limit=limit)
+    return ApiResponse(data=_defaults(await service.defaults()))
+
+
+@router.put(
+    "/defaults/{role}",
+    response_model=ApiResponseModel[LLMDefaultsResponse],
+    summary='Set a role\'s global default: a ready model, or "latest" (not for local)',
+)
+async def set_llm_default(
+    role: str,
+    request: SetLLMDefaultRequest,
+    admin: User = Depends(require_settings_admin),
+    service: LLMModelsService = Depends(get_llm_models_service),
+) -> ApiResponse:
+    view = await service.set_default(
+        role=role,
+        provider=request.provider,
+        model=request.model,
+        user_id=admin.id,
+        request_id=get_request_context().request_id,
+    )
+    return ApiResponse(data=_defaults(view))
+
+
+@router.get(
+    "/key-encryption",
+    response_model=ApiResponseModel[KeyEncryptionResponse],
+    summary="The public key the browser encrypts a provider key to",
+)
+async def get_key_encryption(
+    _admin: User = Depends(require_settings_admin),
+    service: LLMModelsService = Depends(get_llm_models_service),
+) -> ApiResponse:
+    view = service.transport_key()
     return ApiResponse(
-        data=UserProviderKeyPage(
-            items=[UserProviderKeyItem.model_validate(asdict(row)) for row in rows],
-            pagination={
-                "offset": offset,
-                "limit": limit,
-                "total": total,
-                "has_more": offset + limit < total,
-            },
-        )
+        data=KeyEncryptionResponse(kid=view.kid, alg=view.alg, public_key_jwk=view.public_key_jwk)
     )
 
 
-@router.delete(
-    "/user-keys/{user_id}/{provider}",
-    response_model=ApiResponseModel[RevokedUserKeyResponse],
-    summary="Revoke a user's own provider API key",
+@router.put(
+    "/keys/{provider}",
+    response_model=ApiResponseModel[LLMProviderResponse],
+    summary="Set or replace a provider's shared key (sent encrypted); its models are synced",
 )
-async def revoke_user_key(
-    user_id: str,
+async def set_provider_key(
     provider: str,
+    request: SetProviderKeyRequest,
     admin: User = Depends(require_settings_admin),
-    service: LLMCredentialService = Depends(get_llm_credential_service),
+    service: LLMModelsService = Depends(get_llm_models_service),
 ) -> ApiResponse:
-    await service.revoke(
+    view = await service.set_key(
         provider=provider,
-        owner_user_id=user_id,
+        envelope=TransportEnvelope(
+            kid=request.kid,
+            epk_jwk=request.epk_jwk.model_dump(),
+            iv=request.iv,
+            ciphertext=request.ciphertext,
+        ),
         actor_user_id=admin.id,
         request_id=get_request_context().request_id,
     )
-    return ApiResponse(data=RevokedUserKeyResponse(user_id=user_id, provider=provider))
+    return ApiResponse(data=_provider(view))
+
+
+@router.delete(
+    "/keys/{provider}",
+    response_model=ApiResponseModel[LLMProviderResponse],
+    summary="Remove a provider's shared key",
+)
+async def delete_provider_key(
+    provider: str,
+    admin: User = Depends(require_settings_admin),
+    service: LLMModelsService = Depends(get_llm_models_service),
+) -> ApiResponse:
+    view = await service.remove_key(
+        provider=provider, actor_user_id=admin.id, request_id=get_request_context().request_id
+    )
+    return ApiResponse(data=_provider(view))
+
+
+@router.post(
+    "/keys/{provider}/test",
+    response_model=ApiResponseModel[ProviderKeyTestResponse],
+    summary="Test a provider's key by listing its models (no tokens used)",
+)
+async def test_provider_key(
+    provider: str,
+    admin: User = Depends(require_settings_admin),
+    service: LLMModelsService = Depends(get_llm_models_service),
+) -> ApiResponse:
+    result = await service.test_key(provider=provider, user_id=admin.id)
+    return ApiResponse(
+        data=ProviderKeyTestResponse(
+            ok=result.ok,
+            latency_ms=result.latency_ms,
+            error_code=result.error_code.value if result.error_code is not None else None,
+        )
+    )

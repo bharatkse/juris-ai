@@ -17,19 +17,26 @@ Requires the real Postgres/Redis services with migrations applied. Run via
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import delete, select
 
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
+from adapters.persistence.sqlalchemy.models.user_token_quota_reset import UserTokenQuotaReset
+from adapters.persistence.sqlalchemy.session import session_factory
 from application.services.token_quota import TokenQuotaService
 from config.settings import get_settings
 from core.constants import ERROR_USAGE_LIMIT_REACHED
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMTokenUsageDTO
+from core.llm_roles import LLMRoleConfig
 from core.quota import QUOTA_PROVIDERS, QuotaLimit
+from core.runtime_config import RuntimeConfig
 from tests.e2e.token_usage_helpers import call_count, call_rows, eventually, quota_used
+from wiring.llm_turn_config import UserTurnConfig
 
 # Captured at import, before the hermetic_llm fixture replaces it.
 REAL_GENERATE = LLMClient.generate
@@ -112,6 +119,23 @@ def _limit(monkeypatch: pytest.MonkeyPatch, *, daily: int | None, weekly: int | 
         "limit_for",
         lambda self, *, user_id, roles: QuotaLimit(daily_tokens=daily, weekly_tokens=weekly),
     )
+
+
+@pytest.fixture(autouse=True)
+def _turns_on_groq(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Both roles on Groq, so the turn's calls count toward the quota (the
+    default is the local model, whose calls never count). The calls stay
+    stubbed by ``provider``: no key is used.
+    """
+
+    resolve = UserTurnConfig.__call__
+    role = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
+
+    async def on_groq(self: UserTurnConfig) -> RuntimeConfig:
+        return replace(await resolve(self), llm_routing=role, llm_query=role)
+
+    monkeypatch.setattr(UserTurnConfig, "__call__", on_groq)
 
 
 @pytest.fixture(autouse=True)
@@ -252,3 +276,86 @@ async def test_real_usage_exhausts_the_daily_quota_before_any_llm_call(
     assert (error["details"]["quota_window"], error["details"]["used"]) == ("daily", used)
     assert int(second.headers["Retry-After"]) >= 1
     assert len(provider.calls) == calls_before
+
+
+async def _reset_audit(user_id: str) -> list[UserTokenQuotaReset]:
+    async with session_factory() as session:
+        result = await session.scalars(
+            select(UserTokenQuotaReset).where(UserTokenQuotaReset.user_id == user_id)
+        )
+        return list(result.all())
+
+
+async def test_a_manual_reset_unlocks_the_user_and_keeps_the_history(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    provider: _Provider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    POST /admin/usage/users/{id}/reset?quota_window=daily zeroes only the
+    daily counter: the locked user chats again, the weekly counter and
+    every llm_call_token_usage row stay, and the reset is audited with
+    its actor.
+    """
+
+    # SETTINGS_OPEN_TO_ALL_USERS: the user may reset (their own) usage.
+    monkeypatch.setattr(get_settings().security, "SETTINGS_OPEN_TO_ALL_USERS", True)
+    user_id = registered_user["user_id"]
+    chat = {"conversation_id": conversation_id, "message": "What is an FIR?"}
+    first = await e2e_client.post("/api/v1/chat", data=chat, headers=registered_user["headers"])
+    assert first.status_code == 200, first.text
+    used = provider.counted
+    await eventually(lambda: quota_used(user_id), {"daily": used, "weekly": used})
+    calls = await eventually(lambda: call_count(user_id), len(provider.calls))
+    _limit(monkeypatch, daily=used, weekly=None)
+    locked = await e2e_client.post("/api/v1/chat", data=chat, headers=registered_user["headers"])
+    assert locked.status_code == 429, locked.text
+
+    try:
+        reset = await e2e_client.post(
+            f"/api/v1/admin/usage/users/{user_id}/reset",
+            params={"quota_window": "daily"},
+            headers=registered_user["headers"],
+        )
+
+        assert reset.status_code == 200, reset.text
+        windows = reset.json()["data"]["windows"]
+        assert [(w["quota_window"], w["tokens_cleared"]) for w in windows] == [("daily", used)]
+        assert await quota_used(user_id) == {"daily": 0, "weekly": used}
+        assert await call_count(user_id) == calls
+        (audit,) = await _reset_audit(user_id)
+        assert (audit.quota_window, audit.tokens_cleared, audit.reset_by) == (
+            "daily",
+            used,
+            user_id,
+        )
+
+        unlocked = await e2e_client.post(
+            "/api/v1/chat", data=chat, headers=registered_user["headers"]
+        )
+        assert unlocked.status_code == 200, unlocked.text
+    finally:
+        # Only this test's rows: its fresh user's resets, by id.
+        ids = [row.id for row in await _reset_audit(user_id)]
+        async with session_factory() as session:
+            await session.execute(
+                delete(UserTokenQuotaReset).where(UserTokenQuotaReset.id.in_(ids))
+            )
+            await session.commit()
+
+
+async def test_resetting_an_unknown_user_is_404(
+    e2e_client: AsyncClient, registered_user: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings().security, "SETTINGS_OPEN_TO_ALL_USERS", True)
+
+    response = await e2e_client.post(
+        "/api/v1/admin/usage/users/user_does-not-exist/reset",
+        params={"quota_window": "both"},
+        headers=registered_user["headers"],
+    )
+
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "USER_NOT_FOUND"

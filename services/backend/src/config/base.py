@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from pydantic import Field, field_validator, model_validator
@@ -10,11 +11,21 @@ from core.constants import DEFAULT_APP_NAME
 from core.enums import EnvironmentEnum
 
 
+def _env_file() -> str | None:
+    """
+    The dotenv file settings read under the environment: services/backend/.env,
+    or SETTINGS_ENV_FILE's; empty means none (the unit tests, tests/conftest.py).
+    Read once, when this module is imported.
+    """
+
+    return os.environ.get("SETTINGS_ENV_FILE", ".env") or None
+
+
 class BaseAppSettings(BaseSettings):
     """Base settings class with shared environment configuration."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_env_file(),
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",

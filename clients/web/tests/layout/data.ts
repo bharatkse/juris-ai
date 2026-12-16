@@ -75,7 +75,11 @@ export const messages = [
         },
       ],
       sources: [
-        { title: "Constitution of India", uri: "https://example.org/coi", type: "statute" },
+        {
+          title: "Constitution of India",
+          uri: "https://example.org/coi",
+          type: "statute",
+        },
       ],
     },
   ),
@@ -110,14 +114,23 @@ const setting = (key: string, value: unknown, extra: Record<string, unknown> = {
 
 export const adminSettings = [
   setting("rag.enabled", true),
-  setting("routing.provider", "default", { value_type: "enum", choices: ["default", "local"] }),
+  setting("routing.provider", "default", {
+    value_type: "enum",
+    choices: ["default", "local"],
+  }),
   setting("llm.local.model", "qwen3:8b", { locked: true }),
+  // Settings → Models reads this through /capabilities; the System page doesn't list it.
+  setting("llm.user_overrides_enabled", true, { source: "db", version: 1 }),
 ];
 
 /** `/me/usage`: under 80% of the daily limit, so no composer notice. */
 export const myUsage = {
   daily: { used: 42_000, limit: 200_000, resets_at: "2026-09-15T18:30:00Z" },
-  weekly: { used: 310_000, limit: 1_000_000, resets_at: "2026-09-20T18:30:00Z" },
+  weekly: {
+    used: 310_000,
+    limit: 1_000_000,
+    resets_at: "2026-09-20T18:30:00Z",
+  },
   today_queries: [
     {
       request_id: "req-layout-1",
@@ -132,10 +145,7 @@ export const myUsage = {
 };
 
 export const quotaSettings = {
-  limits: [
-    { role: "member", daily_tokens: 200_000, weekly_tokens: 1_000_000 },
-    { role: "admin" },
-  ],
+  limits: [{ role: "member", daily_tokens: 200_000, weekly_tokens: 1_000_000 }, { role: "admin" }],
   limits_version: 1,
   user_overrides: [{ user_id: "u2", quota_window: "weekly", limit: 2_000_000 }],
   user_overrides_version: 1,
@@ -157,12 +167,134 @@ export const userUsage = {
   pagination: { offset: 0, limit: 20, total: 1, has_more: false },
 };
 
+/** Settings → Models: the shared provider keys (manage_settings): each key state, a failed fetch, a long unavailable model id. */
+const longModel = "accounts/law-chambers/models/a-deliberately-long-fine-tuned-model-id-v2";
+export const llmProviders = [
+  {
+    provider: "local",
+    label: "Local",
+    needs_key: false,
+    models_url: "https://ollama.com/library",
+    from_env: false,
+    last_synced_at: "2026-09-15T09:00:00Z",
+    ready_count: 1,
+    unavailable: [],
+    models: [{ id: "lpm-local-1", model: "qwen3:8b", status: "ready", is_latest: false }],
+  },
+  {
+    provider: "groq",
+    label: "Groq",
+    needs_key: true,
+    models_url: "https://console.groq.com/docs/models",
+    key_status: "ready",
+    api_key_fingerprint: "a1b2",
+    from_env: false,
+    updated_at: "2026-09-15T09:00:00Z",
+    last_synced_at: "2026-09-15T09:00:00Z",
+    last_sync_error: "rate_limited",
+    ready_count: 1,
+    unavailable: [
+      {
+        id: "lpm-groq-2",
+        model: longModel,
+        status: "failed",
+        status_detail: "structured_output_unsupported",
+      },
+      { id: "lpm-groq-3", model: "qwen/qwen3-32b", status: "needs_check" },
+    ],
+    models: [
+      {
+        id: "lpm-groq-1",
+        model: "openai/gpt-oss-120b",
+        status: "ready",
+        checked_at: "2026-09-15T09:00:00Z",
+        provider_created_at: "2026-08-01T00:00:00Z",
+        is_latest: true,
+      },
+      {
+        id: "lpm-groq-2",
+        model: longModel,
+        status: "failed",
+        status_detail: "structured_output_unsupported",
+        checked_at: "2026-09-15T09:00:00Z",
+        is_latest: false,
+      },
+      { id: "lpm-groq-3", model: "qwen/qwen3-32b", status: "needs_check", is_latest: false },
+      { id: "lpm-groq-4", model: "llama3-70b-8192", status: "retired", is_latest: false },
+    ],
+  },
+  {
+    provider: "xai",
+    label: "Grok (xAI)",
+    needs_key: true,
+    models_url: "https://docs.x.ai/docs/models",
+    key_status: "none",
+    from_env: false,
+    ready_count: 0,
+    unavailable: [],
+    models: [],
+  },
+];
+
+const localEffective = { provider: "local", model: "qwen3:8b", model_id: "lpm-local-1" };
+const groqEffective = { provider: "groq", model: "openai/gpt-oss-120b", model_id: "lpm-groq-1" };
+
+export const llmDefaults = {
+  routing: {
+    provider: "local",
+    model: "qwen3:8b",
+    source: "default",
+    locked: false,
+    version: 0,
+    effective: localEffective,
+  },
+  query: {
+    provider: "groq",
+    model: "latest",
+    source: "db",
+    locked: false,
+    version: 2,
+    updated_at: "2026-09-15T09:00:00Z",
+    effective: groqEffective,
+  },
+};
+
+/** The user's picks: planning follows the default, answers picked a retired model. */
+export const myLlmSettings = {
+  planning: {
+    effective: localEffective,
+    source: "global",
+    default: localEffective,
+    default_is_latest: false,
+  },
+  answer: {
+    effective: groqEffective,
+    source: "global",
+    picked: { provider: "groq", model: "llama3-70b-8192", model_id: "lpm-groq-4" },
+    fallback_reason: "model_retired",
+    default: groqEffective,
+    default_is_latest: true,
+  },
+  overrides_enabled: true,
+  providers: [
+    { provider: "local", label: "Local", usable: true },
+    { provider: "groq", label: "Groq", usable: true },
+    { provider: "xai", label: "Grok (xAI)", usable: false },
+  ],
+  models_by_provider: {
+    local: [{ id: "lpm-local-1", model: "qwen3:8b", is_latest: false }],
+    groq: [{ id: "lpm-groq-1", model: "openai/gpt-oss-120b", is_latest: true }],
+    xai: [],
+  },
+};
+
 export const capabilities = {
   rag: "enabled",
   routing_provider: "default",
   answer_provider: "groq",
   memory: true,
   can_manage_settings: true,
+  llm_user_overrides: true,
 };
 
 const seededAt = "2026-09-15T09:00:00Z";

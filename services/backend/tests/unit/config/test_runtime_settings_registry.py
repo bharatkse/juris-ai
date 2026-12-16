@@ -12,6 +12,7 @@ import pytest
 
 from config import AppSettings, LLMSettings, Settings
 from config.features import FeatureSettings
+from config.model_catalog import ModelCapabilities
 from config.runtime_settings import (
     REGISTRY,
     mask,
@@ -113,8 +114,10 @@ def _values(**overrides: object) -> dict:
         ({"routing.provider": "local", "llm.local.model": ""}, "needs llm.local.model"),
         (
             {"turn.deadline_s": 20.0, "turn.answer_reserve_s": 20.0},
-            "must be less than turn.deadline_s",
+            "must be less than the turn's deadline",
         ),
+        # Unset, the shortest provider deadline (hosted, 60 s) bounds it.
+        ({"turn.answer_reserve_s": 60.0}, "must be less than the turn's deadline"),
     ],
 )
 def test_cross_key_rules(overrides: dict, message: str) -> None:
@@ -216,12 +219,12 @@ def test_every_key_maps_to_the_runtime_config_or_is_restart_only() -> None:
             assert hasattr(RuntimeConfig(), spec.config_attr), spec.key
 
 
-def test_the_turn_defaults_are_a_60_s_turn_with_a_15_s_answer_reserve() -> None:
+def test_the_turn_deadline_defaults_to_the_providers_with_a_15_s_answer_reserve() -> None:
     resolved = resolve(settings=_settings(), db_values={}, locked=frozenset())
 
-    assert resolved["turn.deadline_s"].value == 60.0
+    assert resolved["turn.deadline_s"].value is None
     assert resolved["turn.answer_reserve_s"].value == 15.0
-    assert RuntimeConfig().turn_deadline_s == 60.0
+    assert RuntimeConfig().turn_deadline_s is None
     assert RuntimeConfig().turn_answer_reserve_s == 15.0
 
 
@@ -265,22 +268,6 @@ def test_an_invalid_llm_role_is_rejected(value: object, reason: str) -> None:
     ("overrides", "key", "message"),
     [
         (
-            {"llm.query": {"provider": "xai", "model": "grok-imagine-image"}},
-            "llm.query",
-            r"not in LLM_MODEL_CATALOG\['xai'\]",
-        ),
-        (
-            # Excluded: Responses API only, not chat completions.
-            {"llm.routing": {"provider": "xai", "model": "grok-4.20-multi-agent-0309"}},
-            "llm.routing",
-            r"LLM_MODEL_CATALOG\['xai'\]",
-        ),
-        (
-            {"llm.query": {"provider": "groq", "model": "grok-4.7"}},
-            "llm.query",
-            r"LLM_MODEL_CATALOG\['groq'\]",
-        ),
-        (
             {
                 "routing.provider": "local",
                 "llm.routing": {"provider": "groq", "model": "openai/gpt-oss-120b"},
@@ -298,6 +285,27 @@ def test_llm_role_cross_key_rules(overrides: dict, key: str, message: str) -> No
         validate_combination(values, settings=_settings())
 
     assert raised.value.key == key
+
+
+@pytest.mark.parametrize("role_key", ["llm.routing", "llm.query"])
+def test_any_model_id_may_be_named_the_catalog_is_not_a_list_of_allowed_models(
+    role_key: str,
+) -> None:
+    values = _values()
+    values[role_key] = {"provider": "groq", "model": "a-model-the-catalog-never-heard-of"}
+
+    validate_combination(values, settings=_settings())
+
+
+def test_a_catalog_model_without_structured_output_is_refused() -> None:
+    catalog = {"xai": {"grok-text-only": ModelCapabilities(supports_structured_output=False)}}
+    values = _values()
+    values["llm.query"] = {"provider": "xai", "model": "grok-text-only"}
+
+    with pytest.raises(SettingValidationError, match="structured output") as raised:
+        validate_combination(values, settings=_settings(llm={"LLM_MODEL_CATALOG": catalog}))
+
+    assert raised.value.key == "llm.query"
 
 
 def test_a_local_role_without_a_base_url_is_allowed_as_before() -> None:
@@ -332,7 +340,9 @@ def test_role_defaults_and_their_env_source() -> None:
     )
 
     assert defaults["llm.routing"].value["provider"] == "local"
-    assert defaults["llm.query"].value["model"] == "openai/gpt-oss-120b"
+    # Both roles default to the local model (no key needed).
+    assert defaults["llm.query"].value["provider"] == "local"
+    assert defaults["llm.query"].value["model"] == "qwen3:8b"
     assert defaults["llm.query"].source == "default"
     # XAI_MODEL is the xAI role's model when LLM_QUERY_MODEL isn't set.
     assert from_env["llm.query"].value == {

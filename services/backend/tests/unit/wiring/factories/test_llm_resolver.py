@@ -7,13 +7,12 @@ runtime config, and the providers checked for a key at startup.
 
 from __future__ import annotations
 
-import base64
-import os
+import dataclasses
 from collections.abc import Iterator
+from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import SecretStr
 
 from adapters.clients.llm.base import LLM_ROLE_METADATA_KEY, LLMClient
@@ -26,8 +25,8 @@ from config.security import SecuritySettings
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO, LLMResponseDTO
 from core.dto.inference import LLMInferenceConfig
 from core.enums import EnvironmentEnum, LLMProviderEnum, MessageRoleEnum
-from core.exceptions.client import ClientConfigurationError
-from core.exceptions.credentials import CredentialStorageConfigError
+from core.exceptions.client import ClientConfigurationError, ClientConnectionError
+from core.llm_models import ListedModel, ModelNotListedError
 from core.llm_roles import LLMRoleConfig, LLMRoleEnum
 from core.runtime_config import (
     RuntimeConfig,
@@ -35,15 +34,19 @@ from core.runtime_config import (
     runtime_config_scope,
 )
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
+from wiring.factories import llm_resolver as llm_resolver_module
+from wiring.factories.executor import agent_budget_for, turn_deadline_for
 from wiring.factories.llm_resolver import (
-    ResolverProviderProber,
+    ResolverModelChecker,
     RoleBoundLLMClient,
     RoleLLMResolver,
     build_credential_store,
     build_llm_resolver,
-    build_transport_keyring,
+    build_storage_cipher,
+    build_transport_key,
     hosted_providers_in_use,
 )
+from wiring.factories.planner import planner_timeout_s
 
 CATALOG = default_model_catalog()
 
@@ -51,10 +54,7 @@ CATALOG = default_model_catalog()
 def _settings(**llm: object) -> Settings:
     return Settings(
         app=AppSettings(ENVIRONMENT=EnvironmentEnum.TESTING),
-        security=SecuritySettings(
-            JWT_SECRET_KEY=SecretStr("jwt"),
-            LLM_CREDENTIALS_MASTER_KEY=SecretStr(base64.b64encode(os.urandom(32)).decode()),
-        ),
+        security=SecuritySettings(JWT_SECRET_KEY=SecretStr("jwt-secret-for-resolver-tests")),
         llm=LLMSettings(**llm),
     )
 
@@ -273,25 +273,111 @@ async def test_a_role_changed_mid_turn_applies_from_the_next_turn(
 # --- Startup ----------------------------------------------------------------------
 
 
-def test_the_store_seals_with_the_configured_master_key_and_reads_env() -> None:
-    store = build_credential_store(settings=_settings(XAI_API_KEY=SecretStr("xai-env")))
+def test_the_store_and_the_transport_key_derive_from_the_app_secret() -> None:
+    settings = _settings(XAI_API_KEY=SecretStr("xai-env"))
+    store = build_credential_store(settings=settings)
 
-    assert store._cipher is not None
-    assert store._cipher.current_version == 1
-    assert LLMProviderEnum.XAI in store._env_keys
+    sealed = store.seal(LLMProviderEnum.XAI, SecretStr("xai-0123456789"))
+    # Another store (another worker) with the same app secret opens it.
+    assert build_storage_cipher(settings=settings).decrypt("xai", sealed) == b"xai-0123456789"
+    assert store.has_env_key(LLMProviderEnum.XAI)
+    assert not store.has_env_key(LLMProviderEnum.GROQ)
+    # The same secret gives every worker the same transport key.
+    assert build_transport_key(settings=settings).kid == build_transport_key(settings=settings).kid
 
 
-def test_groq_the_planner_failover_and_each_hosted_role_need_a_key() -> None:
-    local_roles = _config(query=LLMRoleConfig(provider="local", model="qwen3:8b"))
+def test_the_planner_failover_and_each_hosted_role_need_a_key() -> None:
+    local_roles = _config(
+        routing=LLMRoleConfig(provider="local", model="qwen3:8b"),
+        query=LLMRoleConfig(provider="local", model="qwen3:8b"),
+    )
     xai_query = _config(query=LLMRoleConfig(provider="xai", model="grok-4.7"))
 
-    assert hosted_providers_in_use(_settings(PLANNER_FAILOVER_PROVIDER=""), local_roles) == {
-        LLMProviderEnum.GROQ
-    }
+    # Internal calls run on the local model without a Groq key: none needed.
+    assert hosted_providers_in_use(_settings(PLANNER_FAILOVER_PROVIDER=""), local_roles) == set()
     assert hosted_providers_in_use(_settings(PLANNER_FAILOVER_PROVIDER="groq"), xai_query) == {
         LLMProviderEnum.GROQ,
         LLMProviderEnum.XAI,
     }
+
+
+# --- Per-provider timeouts -------------------------------------------------------
+
+
+def test_the_planner_timeout_is_the_routing_provider_s_unless_set_explicitly() -> None:
+    providers = _settings().llm.LLM_PROVIDERS
+    local = _config(routing=LLMRoleConfig(provider="local", model="qwen3:8b"))
+    groq = _config(routing=LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b"))
+
+    assert planner_timeout_s(local, providers) == 120.0
+    assert planner_timeout_s(groq, providers) == 8.0
+    pinned = RuntimeConfig(llm_routing=local.llm_routing, planner_timeout_s=30.0)
+    assert planner_timeout_s(pinned, providers) == 30.0
+
+
+def test_an_unset_planner_timeout_is_not_an_explicit_one() -> None:
+    assert LLMSettings().PLANNER_TIMEOUT_S is None
+    assert LLMSettings(PLANNER_TIMEOUT_S=45.0).PLANNER_TIMEOUT_S == 45.0
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "seconds"),
+    [
+        ("local", "qwen3:8b", 300.0),
+        ("groq", "openai/gpt-oss-120b", 120.0),
+        ("xai", "grok-4.7", 120.0),
+    ],
+)
+def test_the_agent_budget_is_the_answer_provider_s(
+    provider: str, model: str, seconds: float
+) -> None:
+    budget = agent_budget_for(_settings().llm.LLM_PROVIDERS)
+    config = _config(query=LLMRoleConfig(provider=provider, model=model))
+
+    with runtime_config_scope(config):
+        assert budget().max_execution_time_seconds == seconds
+
+
+class _Internal:
+    """InternalLLMClient's route(): Groq with a usable key, else local."""
+
+    def __init__(self, provider: str) -> None:
+        self._client = MagicMock(provider=provider)
+
+    async def route(self):
+        return self._client
+
+
+GROQ_ROLE = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
+LOCAL_ROLE = LLMRoleConfig(provider="local", model="qwen3:8b")
+
+
+@pytest.mark.parametrize(
+    ("routing", "query", "internal", "seconds"),
+    [
+        # Any role on the local model: local's 300 s.
+        (LOCAL_ROLE, LOCAL_ROLE, "groq", 300.0),
+        (GROQ_ROLE, LOCAL_ROLE, "groq", 300.0),
+        (LOCAL_ROLE, GROQ_ROLE, "groq", 300.0),
+        # Both roles hosted and the judges on Groq: 60 s.
+        (GROQ_ROLE, GROQ_ROLE, "groq", 60.0),
+        # Both roles hosted but the judges local (no usable Groq key): 300 s.
+        (GROQ_ROLE, GROQ_ROLE, "local", 300.0),
+    ],
+)
+async def test_the_turn_deadline_is_the_longest_of_the_turn_s_providers(
+    routing: LLMRoleConfig, query: LLMRoleConfig, internal: str, seconds: float
+) -> None:
+    deadline = turn_deadline_for(_settings().llm.LLM_PROVIDERS, _Internal(internal))
+
+    assert await deadline(_config(routing=routing, query=query)) == seconds
+
+
+async def test_an_explicit_turn_deadline_overrides_every_provider() -> None:
+    deadline = turn_deadline_for(_settings().llm.LLM_PROVIDERS, _Internal("local"))
+    config = dataclasses.replace(_config(routing=LOCAL_ROLE), turn_deadline_s=45.0)
+
+    assert await deadline(config) == 45.0
 
 
 @pytest.mark.parametrize(
@@ -331,77 +417,126 @@ async def test_reasoning_effort_is_sent_only_to_a_model_that_takes_it(
     assert clients[(role.provider, role.model)].requests[0].inference.reasoning_effort == sent
 
 
-# --- Admin key tests and the transport key ---------------------------------------
+# --- Key tests and model checks --------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("provider", "client_type"),
     [(LLMProviderEnum.GROQ, GroqClient), (LLMProviderEnum.XAI, XAIClient)],
 )
-async def test_a_key_test_probes_the_provider_s_pooled_client(
+async def test_a_key_test_lists_models_with_the_provider_s_pooled_client(
     monkeypatch: pytest.MonkeyPatch, provider: LLMProviderEnum, client_type: type
 ) -> None:
-    probed: list[LLMClient] = []
+    listed: list[LLMClient] = []
 
-    async def probe(self) -> None:
-        probed.append(self)
+    async def list_models(self: LLMClient) -> list[ListedModel]:
+        listed.append(self)
+        return [ListedModel(model="m")]
 
-    monkeypatch.setattr(client_type, "probe", probe)
+    monkeypatch.setattr(client_type, "list_models", list_models)
     settings = _settings()
     resolver = build_llm_resolver(settings=settings, credentials=StaticCredentialStore())
-    prober = ResolverProviderProber(resolver=resolver, settings=settings)
+    checker = ResolverModelChecker(
+        resolver=resolver, settings=settings, local_base_url=lambda: None
+    )
 
-    await prober.probe(provider)
-    await prober.probe(provider)
+    assert await checker.list_models(provider) == [ListedModel(model="m")]
+    await checker.list_models(provider)
 
-    assert len(probed) == 2
-    assert probed[0] is probed[1]  # built (xai) or static (groq) once, then reused
-    assert isinstance(probed[0], client_type)
+    assert listed[0] is listed[1]  # built (xai) or static (groq) once, then reused
+    assert isinstance(listed[0], client_type)
 
 
-async def test_the_local_provider_has_no_key_test() -> None:
+async def test_the_local_model_list_is_the_ollama_servers_with_no_dates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[str, float]] = []
+
+    async def list_ollama_models(*, base_url: str, timeout_seconds: float) -> list[str]:
+        seen.append((base_url, timeout_seconds))
+        return ["qwen3:8b", "llama3.2:3b"]
+
+    monkeypatch.setattr(llm_resolver_module, "list_ollama_models", list_ollama_models)
     settings = _settings()
-    prober = ResolverProviderProber(
+    checker = ResolverModelChecker(
         resolver=build_llm_resolver(settings=settings, credentials=StaticCredentialStore()),
         settings=settings,
-    )
-    with pytest.raises(ClientConfigurationError):
-        await prober.probe(LLMProviderEnum.LOCAL)
-
-
-def _security(**overrides: object) -> Settings:
-    return Settings(
-        app=AppSettings(ENVIRONMENT=EnvironmentEnum.TESTING),
-        security=SecuritySettings(JWT_SECRET_KEY=SecretStr("jwt"), **overrides),
+        local_base_url=lambda: "http://ollama:11434",
     )
 
-
-def test_no_transport_key_means_keys_cannot_be_set_from_the_ui() -> None:
-    assert build_transport_keyring(settings=_security()) is None
-
-
-def test_a_transport_key_that_is_not_rsa_3072_stops_startup() -> None:
-    small = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    pem = small.private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-    ).decode()
-
-    with pytest.raises(CredentialStorageConfigError, match="at least 3072 bits"):
-        build_transport_keyring(settings=_security(CREDENTIAL_TRANSPORT_PRIVATE_KEY=SecretStr(pem)))
+    assert await checker.list_models(LLMProviderEnum.LOCAL) == [
+        ListedModel(model="qwen3:8b"),
+        ListedModel(model="llama3.2:3b"),
+    ]
+    assert seen == [("http://ollama:11434", settings.llm.LLM_PROVIDERS["local"].check_timeout_s)]
 
 
-def test_a_transport_key_from_env_may_use_escaped_newlines() -> None:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-    pem = key.private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-    ).decode()
+caps: list[int | None] = []
 
-    keyring = build_transport_keyring(
-        settings=_security(
-            CREDENTIAL_TRANSPORT_PRIVATE_KEY=SecretStr(pem.replace("\n", "\\n")),
-            CREDENTIAL_TRANSPORT_KID="t7",
-        )
+
+def _checker(
+    monkeypatch: pytest.MonkeyPatch, *, listed: set[str]
+) -> tuple[ResolverModelChecker, list[Any]]:
+    calls: list[Any] = []
+    caps.clear()
+
+    async def list_models(self: LLMClient) -> list[ListedModel]:
+        return [ListedModel(model=name) for name in sorted(listed)]
+
+    async def generate_structured(self: LLMClient, *, request: Any, response_model: Any) -> Any:
+        calls.append((self.provider, request.inference.model, response_model.__name__))
+        caps.append(request.inference.max_output_tokens)
+        return response_model(ok=True)
+
+    monkeypatch.setattr(GroqClient, "list_models", list_models)
+    monkeypatch.setattr(LLMClient, "generate_structured", generate_structured)
+    settings = _settings()
+    checker = ResolverModelChecker(
+        resolver=build_llm_resolver(settings=settings, credentials=StaticCredentialStore()),
+        settings=settings,
+        local_base_url=lambda: None,
     )
+    return checker, calls
 
-    assert keyring is not None
-    assert keyring.current_kid == "t7"
+
+async def test_a_check_lists_the_model_then_asks_one_structured_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checker, calls = _checker(monkeypatch, listed={"openai/gpt-oss-20b"})
+
+    await checker.check(LLMProviderEnum.GROQ, "openai/gpt-oss-20b")
+
+    assert calls == [("groq", "openai/gpt-oss-20b", "_CheckDecision")]
+
+
+async def test_a_check_leaves_a_reasoning_model_room_to_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Groq counts gpt-oss's reasoning toward max_tokens: a 64-token cap
+    cut the JSON off (400) and marked a working model failed."""
+
+    checker, _ = _checker(monkeypatch, listed={"openai/gpt-oss-120b"})
+
+    await checker.check(LLMProviderEnum.GROQ, "openai/gpt-oss-120b")
+
+    assert caps and all(cap is not None and cap >= 512 for cap in caps)
+
+
+async def test_a_model_the_provider_does_not_list_fails_before_any_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checker, calls = _checker(monkeypatch, listed={"other"})
+
+    with pytest.raises(ModelNotListedError):
+        await checker.check(LLMProviderEnum.GROQ, "openai/gpt-oss-20b")
+    assert calls == []
+
+
+async def test_a_local_check_with_no_server_configured_is_a_connection_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checker, calls = _checker(monkeypatch, listed=set())
+
+    with pytest.raises(ClientConnectionError):
+        await checker.check(LLMProviderEnum.LOCAL, "qwen3:8b")
+    assert calls == []

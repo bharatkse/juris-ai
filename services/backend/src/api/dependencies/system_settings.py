@@ -2,10 +2,11 @@
 Dependencies for the runtime settings admin API, a user's own LLM settings
 (/me/settings/llm) and GET /capabilities.
 
-RuntimeSettingsService, RagRuntime and the provider key objects (the
-credential store, the transport keyring, the key prober) are
-process-lifetime objects built in main.py's lifespan and read from
-app.state, never built per request.
+RuntimeSettingsService, RagRuntime, the provider key objects (the
+credential store, the transport key, the model checker), the model-list
+sync, the role resolver and the users' role-pick cache are process-lifetime
+objects built in main.py's lifespan and read from app.state, never built per
+request.
 """
 
 from __future__ import annotations
@@ -18,13 +19,14 @@ from adapters.persistence.sqlalchemy.session import get_db_session
 from api.dependencies.auth import get_current_user
 from api.dependencies.authorization import get_authorization_service
 from application.authorization.service import AuthorizationService
+from application.authorization.settings_access import SettingsAccessPolicy
 from application.services.capabilities import CapabilitiesService
 from application.services.llm_credentials import LLMCredentialService
+from application.services.llm_models import LLMModelsService
 from application.services.system_settings import RuntimeSettingsPort, SystemSettingsService
 from application.services.user_llm_settings import UserLLMSettingsService
-from core.enums import ActionTypeEnum
+from config.settings import get_settings
 from core.exceptions.httpx import ForbiddenError
-from wiring.factories.llm_resolver import hosted_providers_in_use
 
 
 def get_runtime_settings(request: Request) -> RuntimeSettingsPort:
@@ -32,15 +34,26 @@ def get_runtime_settings(request: Request) -> RuntimeSettingsPort:
     return runtime
 
 
+def get_settings_access_policy(
+    authorization: AuthorizationService = Depends(get_authorization_service),
+) -> SettingsAccessPolicy:
+    return SettingsAccessPolicy(
+        authorization=authorization,
+        open_to_all_users=get_settings().security.SETTINGS_OPEN_TO_ALL_USERS,
+    )
+
+
 async def require_settings_admin(
     current_user: User = Depends(get_current_user),
-    authorization: AuthorizationService = Depends(get_authorization_service),
+    access: SettingsAccessPolicy = Depends(get_settings_access_policy),
 ) -> User:
-    """The caller, if their DB role grants manage_settings; 403 otherwise."""
+    """
+    The caller, if they may manage settings (SettingsAccessPolicy: their DB
+    role grants manage_settings, or SETTINGS_OPEN_TO_ALL_USERS is on); 403
+    otherwise.
+    """
 
-    if not await authorization.has_permission(
-        user_id=current_user.id, permission=ActionTypeEnum.MANAGE_SETTINGS
-    ):
+    if not await access.can_manage(user_id=current_user.id):
         raise ForbiddenError(message="Only administrators can manage system settings.")
     return current_user
 
@@ -61,13 +74,32 @@ def get_llm_credential_service(
     session: AsyncSession = Depends(get_db_session),
     runtime: RuntimeSettingsPort = Depends(get_runtime_settings),
 ) -> LLMCredentialService:
-    settings = runtime.settings
     return LLMCredentialService(
         session,
         store=request.app.state.credential_store,
         transport=request.app.state.credential_transport,
-        prober=request.app.state.provider_prober,
-        providers_in_use=lambda: hosted_providers_in_use(settings, runtime.current()),
+        lister=request.app.state.model_checker,
+        providers=runtime.settings.llm.LLM_PROVIDERS,
+        # A new or replaced key: fetch the provider's model list, then check.
+        on_key_set=request.app.state.llm_model_sync.start,
+    )
+
+
+def get_llm_models_service(
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    runtime: RuntimeSettingsPort = Depends(get_runtime_settings),
+    credentials: LLMCredentialService = Depends(get_llm_credential_service),
+    settings: SystemSettingsService = Depends(get_system_settings_service),
+) -> LLMModelsService:
+    return LLMModelsService(
+        session,
+        credentials=credentials,
+        sync=request.app.state.llm_model_sync,
+        settings=settings,
+        resolver=request.app.state.user_role_resolver,
+        runtime=runtime,
+        providers=runtime.settings.llm.LLM_PROVIDERS,
     )
 
 
@@ -75,23 +107,22 @@ def get_user_llm_settings_service(
     request: Request,
     session: AsyncSession = Depends(get_db_session),
     runtime: RuntimeSettingsPort = Depends(get_runtime_settings),
-    credentials: LLMCredentialService = Depends(get_llm_credential_service),
 ) -> UserLLMSettingsService:
     return UserLLMSettingsService(
         session,
         runtime=runtime,
         resolver=request.app.state.user_role_resolver,
-        credentials=credentials,
+        picks=request.app.state.user_role_picks,
     )
 
 
 def get_capabilities_service(
     request: Request,
     runtime: RuntimeSettingsPort = Depends(get_runtime_settings),
-    authorization: AuthorizationService = Depends(get_authorization_service),
+    access: SettingsAccessPolicy = Depends(get_settings_access_policy),
 ) -> CapabilitiesService:
     return CapabilitiesService(
         runtime=runtime,
         rag=request.app.state.rag_runtime,
-        authorization=authorization,
+        settings_access=access,
     )

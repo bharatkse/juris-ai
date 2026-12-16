@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adapters.persistence.sqlalchemy.models.user_token_quota_usage import UserTokenQuotaUsage
@@ -80,6 +80,34 @@ class UserTokenQuotaUsageRepository(BaseRepository[UserTokenQuotaUsage]):
         for window, tokens in rows.all():
             used[window] = int(tokens)
         return used
+
+    async def zero(
+        self, *, user_id: str, starts: Mapping[QuotaWindow, date], now: datetime
+    ) -> dict[QuotaWindow, int]:
+        """
+        Set each given window's counter to 0 (a manual reset); returns the
+        tokens each held (0 for a window with no counter). The rows are
+        locked first, so a turn recording tokens meanwhile is either counted
+        in what was cleared or added after the reset, never lost in between.
+        """
+
+        cleared: dict[QuotaWindow, int] = dict.fromkeys(starts, 0)
+        for window, start in starts.items():
+            condition = (
+                (UserTokenQuotaUsage.user_id == user_id)
+                & (UserTokenQuotaUsage.quota_window == window)
+                & (UserTokenQuotaUsage.window_start == start)
+            )
+            tokens = await self._session.scalar(
+                select(UserTokenQuotaUsage.tokens_used).where(condition).with_for_update()
+            )
+            if tokens is None:
+                continue
+            cleared[window] = int(tokens)
+            await self._session.execute(
+                update(UserTokenQuotaUsage).where(condition).values(tokens_used=0, updated_at=now)
+            )
+        return cleared
 
     async def users_in_window(
         self, *, window: QuotaWindow, window_start: date, offset: int, limit: int

@@ -22,7 +22,7 @@ from __future__ import annotations
 import hashlib
 from typing import TYPE_CHECKING
 
-from adapters.clients.llm.failover import FAILOVER_ERRORS
+from adapters.clients.llm.internal import LOCAL_FALLBACK_ERRORS
 from adapters.observability.metrics import metrics
 from agentic.evaluation.judging.evaluator import Judge, RAGEvaluator
 from agentic.evaluation.judging.faithfulness_backend import (
@@ -77,7 +77,12 @@ def build_llm_judge(
     async def judge(prompt: str) -> str:
         if not resolvers:
             resolvers.append(build_llm_resolver(settings=settings))
-        client = resolvers[0].get()
+        # Groq with a usable key, else (or when Groq can't answer) the
+        # local model (InternalLLMClient). The cache key names the model the
+        # call starts on; a local answer to a call that started on Groq is
+        # stored under the local model's key (the response says which).
+        client = resolvers[0].internal()
+        first = await client.route()
 
         # settings.llm.JUDGE_MODEL, not client.model (the default
         # GROQ_MODEL agent reasoning uses) -- validated empirically
@@ -89,12 +94,12 @@ def build_llm_judge(
         # judge-model change would silently share (or shadow) cache
         # entries with whatever model generated them.
         judge_model = settings.llm.JUDGE_MODEL.value
+        digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
-        cache_key = (
-            f"jurisai:cache:judge:{_JUDGE_CACHE_KEY_VERSION}:"
-            f"{client.provider}:{judge_model}:"
-            f"{hashlib.sha256(prompt.encode('utf-8')).hexdigest()}"
-        )
+        def cache_key_for(provider: str, model: str) -> str:
+            return f"jurisai:cache:judge:{_JUDGE_CACHE_KEY_VERSION}:{provider}:{model}:{digest}"
+
+        cache_key = cache_key_for(first.provider, client.model_on(first, judge_model))
 
         cached = await cache.get(cache_key)
 
@@ -130,15 +135,15 @@ def build_llm_judge(
                     inference=LLMInferenceConfig(temperature=0.0, model=judge_model),
                 ),
             )
-        except FAILOVER_ERRORS:
-            # The provider couldn't answer at all (the errors a failover
-            # would act on). The answer gate reads this to skip a retry
-            # the same judge couldn't check either (review R17).
+        except LOCAL_FALLBACK_ERRORS:
+            # Neither Groq nor the local model could answer. The answer gate
+            # reads this to skip a retry the same judge couldn't check
+            # either (review R17).
             record_judge_provider_unavailable()
             raise
 
         await cache.set(
-            cache_key,
+            cache_key_for(response.provider, response.model),
             response.content,
             ttl=settings.security.CACHE_TTL_SECONDS,
         )

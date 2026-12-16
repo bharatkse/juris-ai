@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import httpx
@@ -28,6 +29,7 @@ from core.exceptions.client import (
     ClientTimeoutError,
 )
 from core.exceptions.credentials import LLMCredentialMissingError
+from core.llm_models import ListedModel
 from tests.builders.adapters.clients.llm import build_llm_request
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 
@@ -420,12 +422,23 @@ async def test_reasoning_effort_is_in_the_body_only_when_set(effort: str | None)
     assert ("reasoning_effort" in server.bodies[0]) is (effort is not None)
 
 
-# -- key test (probe) ------------------------------------------------------------
+# -- model list (key test, model check) ------------------------------------------------------------
 
 
-async def test_a_probe_gets_the_models_with_the_stores_key() -> None:
-    server = _Server(httpx.Response(200, json={"object": "list", "data": []}))
-    await _client(server).probe()
+async def test_listing_gets_the_models_and_their_dates_with_the_stores_key() -> None:
+    server = _Server(
+        httpx.Response(
+            200,
+            json={
+                "object": "list",
+                "data": [{"id": "grok-4.7", "created": 1_754_000_000}, {"id": "grok-4.5"}],
+            },
+        )
+    )
+    assert await _client(server).list_models() == [
+        ListedModel(model="grok-4.7", created_at=datetime.fromtimestamp(1_754_000_000, tz=UTC)),
+        ListedModel(model="grok-4.5"),
+    ]
 
     (request,) = server.requests
     assert (request.method, request.url.path) == ("GET", "/v1/models")
@@ -440,19 +453,19 @@ async def test_a_probe_gets_the_models_with_the_stores_key() -> None:
         (429, ClientRateLimitError),
     ],
 )
-async def test_a_failed_probe_is_mapped_and_not_retried(
+async def test_a_failed_listing_is_mapped_and_not_retried(
     status: int, error: type[Exception], caplog
 ) -> None:
     server = _Server(httpx.Response(status, json={"error": f"key {KEY} rejected"}))
     with pytest.raises(error) as exc:
-        await _client(server).probe()
+        await _client(server).list_models()
     assert len(server.requests) == 1
     assert exc.value.__cause__ is None
     assert KEY not in caplog.text
 
 
-async def test_a_probe_without_a_key_sends_nothing() -> None:
+async def test_listing_without_a_key_sends_nothing() -> None:
     server = _Server()
     with pytest.raises(LLMCredentialMissingError):
-        await _client(server, StaticCredentialStore()).probe()
+        await _client(server, StaticCredentialStore()).list_models()
     assert server.requests == []

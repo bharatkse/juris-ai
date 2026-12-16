@@ -4,11 +4,15 @@ Output and input guardrail composition.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
+from adapters.clients.llm.internal import LOCAL_FALLBACK_ERRORS
+from adapters.observability.logger import get_logger
 from agentic.guardrails.harmful_content import HarmfulContentJudge
 from agentic.guardrails.input import InputGuardrailService, PromptAttackScorer
 from agentic.guardrails.pii import PresidioPIIDetector
+from agentic.guardrails.prompt_attack import LocalPromptAttackClassifier
 from agentic.guardrails.service import OutputGuardrailService
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
 from core.dto.inference import LLMInferenceConfig
@@ -19,6 +23,11 @@ if TYPE_CHECKING:
     from adapters.cache.base import AbstractCache
     from adapters.clients.resolver import LLMResolver
     from config.settings import Settings
+
+logger = get_logger(__name__)
+
+# Groq's classifier couldn't score the window: ask the local model instead.
+_GROQ_GAVE_UP: tuple[type[Exception], ...] = (*LOCAL_FALLBACK_ERRORS, TimeoutError, ValueError)
 
 
 def create_output_guardrail_service(
@@ -57,30 +66,52 @@ def build_prompt_attack_scorer(
     *,
     model: str,
     llm_resolver: LLMResolver,
+    groq_timeout_s: float,
+    local_timeout_s: float,
 ) -> PromptAttackScorer:
     """
-    Score one text window with the prompt-attack classifier on Groq.
+    Score one text window for prompt attacks.
 
-    Prompt Guard 2 answers with the probability that the text is a prompt
-    attack as the message text (e.g. "0.9995"), and no completion tokens.
-    Anything that doesn't parse as a number in [0, 1] is an error, which
-    INPUT_GUARD_FAIL_MODE then decides.
+    Groq has a usable key: Prompt Guard 2 (``model``), which answers with the
+    probability that the text is a prompt attack as the message text (e.g.
+    "0.9995"), within ``groq_timeout_s``. Anything that doesn't parse as a
+    number in [0, 1] is an error. Groq has no usable key, or can't answer
+    (LOCAL_FALLBACK_ERRORS, or its time is up): the local model's
+    classifier (agentic/guardrails/prompt_attack.py), within
+    ``local_timeout_s``. When that fails too, the error reaches the guard,
+    which refuses the message (it never fails open).
     """
 
-    async def score(text: str) -> float:
-        client = llm_resolver.get(LLMProviderEnum.GROQ)
-        response = await client.generate(
+    internal = llm_resolver.internal()
+    local = LocalPromptAttackClassifier(llm_client=llm_resolver.get(LLMProviderEnum.LOCAL))
+
+    async def on_groq(text: str) -> float:
+        response = await llm_resolver.get(LLMProviderEnum.GROQ).generate(
             request=LLMRequestDTO(
                 messages=(LLMMessageDTO(role=MessageRoleEnum.USER, content=text),),
                 inference=LLMInferenceConfig(temperature=0.0, model=model),
             ),
         )
-
         value = float(response.content.strip())
         if not 0.0 <= value <= 1.0:
             raise ValueError("Prompt-attack score out of range.")
-
         return value
+
+    async def on_local(text: str) -> float:
+        async with asyncio.timeout(local_timeout_s):
+            return await local.score(text)
+
+    async def score(text: str) -> float:
+        if model and (await internal.route()).provider == LLMProviderEnum.GROQ.value:
+            try:
+                async with asyncio.timeout(groq_timeout_s):
+                    return await on_groq(text)
+            except _GROQ_GAVE_UP as exc:
+                logger.warning(
+                    "Prompt-attack classifier failed on Groq; asking the local model.",
+                    extra={"operation": "input_guard", "error_type": type(exc).__name__},
+                )
+        return await on_local(text)
 
     return score
 
@@ -93,8 +124,9 @@ def create_input_guardrail_service(
     """
     Build the input guardrail (review S6), or None when
     INPUT_GUARD_ENABLED is off. Built once at startup (main.py's lifespan)
-    and read from app.state by the chat dependency. With INPUT_GUARD_MODEL
-    empty only the heuristic layer runs.
+    and read from app.state by the chat dependency. The classifier layer is
+    always there: Prompt Guard on Groq (INPUT_GUARD_MODEL; empty skips it),
+    else the local model.
     """
 
     guardrails = settings.guardrails
@@ -102,14 +134,15 @@ def create_input_guardrail_service(
     if not guardrails.INPUT_GUARD_ENABLED:
         return None
 
-    model = guardrails.INPUT_GUARD_MODEL.strip()
-
     return InputGuardrailService(
-        scorer=(
-            build_prompt_attack_scorer(model=model, llm_resolver=llm_resolver) if model else None
+        scorer=build_prompt_attack_scorer(
+            model=guardrails.INPUT_GUARD_MODEL.strip(),
+            llm_resolver=llm_resolver,
+            groq_timeout_s=guardrails.INPUT_GUARD_TIMEOUT_S,
+            local_timeout_s=guardrails.INPUT_GUARD_LOCAL_TIMEOUT_S,
         ),
         threshold=guardrails.INPUT_GUARD_THRESHOLD,
-        timeout_seconds=guardrails.INPUT_GUARD_TIMEOUT_S,
-        fail_mode=guardrails.INPUT_GUARD_FAIL_MODE,
+        # Groq's attempt, then the local model's.
+        timeout_seconds=guardrails.INPUT_GUARD_TIMEOUT_S + guardrails.INPUT_GUARD_LOCAL_TIMEOUT_S,
         classifier_action=guardrails.INPUT_GUARD_CLASSIFIER_ACTION,
     )

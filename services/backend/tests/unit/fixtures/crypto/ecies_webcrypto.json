@@ -1,0 +1,17 @@
+{
+  "app_secret": "ecies-fixture-app-secret-0123456789",
+  "provider": "xai",
+  "api_key": "xai-0123456789abcdefWXYZ",
+  "iat": 1765000000,
+  "body": {
+    "kid": "56a70421b6ffa6c4",
+    "epk_jwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "F-UvhLT5M9KyBMD_dUDOrmjRdm_t4zmre8ZlCwVlrJw",
+      "y": "Swnkb1ittXsiuFxUx-G8N5rw8l0pT6WdndmD83CicC8"
+    },
+    "iv": "doCe1FtqAEnFIM-N",
+    "ciphertext": "uY6wCd4g05SW9gxPudQZsk8ONkH1y6kAM_Ih1iYCqDS4EgQWdo-W_FywyLiBlF1PZ-PisxJMQp1_ewOmWgGYfzmi5inOz_aduLFIesqFDgJM3piaj1lqFQ"
+  }
+}

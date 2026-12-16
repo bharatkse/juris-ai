@@ -70,11 +70,9 @@ def test_no_api_schema_model_has_a_key_material_field(model: type[BaseModel]) ->
 
 def test_the_row_repr_shows_no_key_material() -> None:
     row = LLMProviderSetting(
-        owner_user_id="user_x",
         provider="xai",
         encrypted_api_key=b"ciphertext-canary",
         api_key_nonce=b"nonce-canary",
-        api_key_version=1,
         api_key_fingerprint="WXYZ",
     )
 

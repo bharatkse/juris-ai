@@ -7,20 +7,31 @@ LLM roles: which provider and model does each kind of LLM work.
 Each role is a runtime setting (llm.routing, llm.query in
 config/runtime_settings.py), pinned per turn with the rest of
 core.runtime_config, so a change applies from the next turn without a
-restart. Wiring resolves a role to a client on every call
-(wiring/factories/llm_resolver.py RoleBoundLLMClient). Judges, guardrails,
-summarization and memory extraction are not roles: they stay on Groq
-(review R17).
+restart. A role's model may be ``"latest"`` (a hosted provider's newest
+ready model); resolve_role() turns it, and a user's own pick, into the
+concrete model a turn runs with (wiring/llm_turn_config.py). Wiring
+resolves a role to a client on every call (wiring/factories/llm_resolver.py
+RoleBoundLLMClient). Judges, guardrails, summarization and memory
+extraction are not roles: they run on LLMResolver.internal().
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, cast
 
 from core.dto.inference import ReasoningEffort
+from core.llm_models import (
+    LATEST_MODEL,
+    LOCAL_PROVIDER,
+    CatalogModel,
+    KeyStatusEnum,
+    KeyStatuses,
+    ModelCatalog,
+    ModelStatusEnum,
+)
 
 
 class LLMRoleEnum(StrEnum):
@@ -62,70 +73,128 @@ class LLMRoleConfig:
         }
 
 
-# -- per-user roles (user_llm_role_settings) ---------------------------------------
+# -- resolution (a user's pick, the global default, the local fallback) -----------
 
 
 class RoleSourceEnum(StrEnum):
-    """Where a turn's role config came from."""
+    """Where a turn's role model came from."""
 
-    USER = "user"  # the user's own choice
-    GLOBAL = "global"  # an admin's system_settings value
-    ENV = "env"  # the deployment's env or code default
+    USER = "user"  # the user's own pick
+    GLOBAL = "global"  # the global default (llm.routing / llm.query)
+    FALLBACK = "fallback"  # neither could be used: the local default model
 
 
 class RoleFallbackEnum(StrEnum):
-    """Why a user's own choice wasn't used for a turn (the global one was)."""
+    """Why the user's pick, or else the global default, wasn't used for a turn."""
 
-    NO_KEY = "no_key"  # no API key for its provider is available to the user
-    MODEL_NOT_ALLOWED = "model_not_allowed"  # not in llm.user_allowed_models now
+    NO_KEY = "no_key"  # its provider has no key
+    KEY_INVALID = "key_invalid"  # its provider's stored key can't be opened
+    MODEL_RETIRED = "model_retired"  # the provider no longer lists it
+    MODEL_NOT_READY = "model_not_ready"  # not checked yet, its check failed, or unknown
+    NO_READY_MODEL = "no_ready_model"  # "latest", and the provider has no ready model
 
 
 @dataclass(frozen=True, slots=True)
 class EffectiveRole:
     config: LLMRoleConfig
     source: RoleSourceEnum
+    # The global model in use (llm_provider_models id), when it is one.
+    model_id: str | None = None
+    # The user's pick for the role, used or not (None: they follow the default).
+    picked_model_id: str | None = None
+    # The first link of the chain that couldn't be used, and why.
     fallback_reason: RoleFallbackEnum | None = None
 
 
-def user_model_allowed(
-    allowed: Mapping[str, tuple[str, ...]] | None,
-    provider: str,
-    model: str,
+def _unusable(model: CatalogModel, keys: KeyStatuses) -> RoleFallbackEnum | None:
+    if model.provider != LOCAL_PROVIDER:
+        key = keys.get(model.provider, KeyStatusEnum.NONE)
+        if key is KeyStatusEnum.NONE:
+            return RoleFallbackEnum.NO_KEY
+        if key is KeyStatusEnum.INVALID:
+            return RoleFallbackEnum.KEY_INVALID
+    if model.status is ModelStatusEnum.RETIRED:
+        return RoleFallbackEnum.MODEL_RETIRED
+    if model.status is not ModelStatusEnum.READY:
+        return RoleFallbackEnum.MODEL_NOT_READY
+    return None
+
+
+def _global_default(
+    role: LLMRoleConfig, catalog: ModelCatalog, keys: KeyStatuses
+) -> CatalogModel | RoleFallbackEnum | LLMRoleConfig:
+    """The global default's model, or why it can't be used."""
+
+    if role.provider == LOCAL_PROVIDER:
+        # The local default needs no key and no check: it is the fallback too.
+        return role
+    key = keys.get(role.provider, KeyStatusEnum.NONE)
+    if key is KeyStatusEnum.NONE:
+        return RoleFallbackEnum.NO_KEY
+    if key is KeyStatusEnum.INVALID:
+        return RoleFallbackEnum.KEY_INVALID
+    if role.model == LATEST_MODEL:
+        latest = catalog.latest(role.provider)
+        return RoleFallbackEnum.NO_READY_MODEL if latest is None else latest
+    model = catalog.find(role.provider, role.model)
+    if model is None:
+        return RoleFallbackEnum.MODEL_NOT_READY
+    return _unusable(model, keys) or model
+
+
+def resolve_role(
     *,
-    in_catalog: Callable[[str, str], bool],
-    structured_output: Callable[[str, str], bool],
-) -> bool:
-    """
-    Whether a user may pick ``provider``/``model`` for a role: in the catalog,
-    in llm.user_allowed_models (None: every catalog model), and with
-    structured output (the planner and the agents only call
-    generate_structured()).
-    """
-
-    if not in_catalog(provider, model) or not structured_output(provider, model):
-        return False
-    return allowed is None or model in allowed.get(provider, ())
-
-
-def resolve_user_role(
-    *,
-    global_role: EffectiveRole,
-    user_config: LLMRoleConfig | None,
-    overrides_enabled: bool,
-    model_allowed: Callable[[str, str], bool],
-    key_available: Callable[[str], bool],
+    role: LLMRoleConfig,
+    local_model: str,
+    pick_id: str | None,
+    catalog: ModelCatalog,
+    keys: KeyStatuses,
 ) -> EffectiveRole:
     """
-    The role a user's turn runs with: their own choice while
-    llm.user_overrides_enabled, if its model is still allowed and a key for
-    its provider is available to them; otherwise the global role, with the
-    reason. Never fails: a choice that can't be used falls back.
+    The role a turn runs with: the user's pick (``pick_id``; None: no pick,
+    or picks are off), else the global default (``role``: a fixed model or
+    "latest"), else the local default model. A link that can't be used (no
+    or unreadable key, retired, not ready, no ready model for "latest") is
+    skipped, and the first one's reason is reported. A pick of a model that
+    no longer exists counts as no pick. The global role's tuning
+    (temperature, max tokens, reasoning effort) is kept whatever model
+    runs. Never fails, never calls a provider: database and key state only.
     """
 
-    if user_config is None or not overrides_enabled:
-        return global_role
-    if not model_allowed(user_config.provider, user_config.model):
-        return replace(global_role, fallback_reason=RoleFallbackEnum.MODEL_NOT_ALLOWED)
-    if user_config.provider != "local" and not key_available(user_config.provider):
-        return replace(global_role, fallback_reason=RoleFallbackEnum.NO_KEY)
-    return EffectiveRole(config=user_config, source=RoleSourceEnum.USER)
+    reason: RoleFallbackEnum | None = None
+    if pick_id is not None and (picked := catalog.get(pick_id)) is not None:
+        reason = _unusable(picked, keys)
+        if reason is None:
+            return EffectiveRole(
+                config=replace(role, provider=picked.provider, model=picked.model),
+                source=RoleSourceEnum.USER,
+                model_id=picked.id,
+                picked_model_id=pick_id,
+            )
+    chosen = _global_default(role, catalog, keys)
+    if isinstance(chosen, CatalogModel):
+        return EffectiveRole(
+            config=replace(role, provider=chosen.provider, model=chosen.model),
+            source=RoleSourceEnum.GLOBAL,
+            model_id=chosen.id,
+            picked_model_id=pick_id,
+            fallback_reason=reason,
+        )
+    if isinstance(chosen, LLMRoleConfig):
+        local = catalog.find(chosen.provider, chosen.model)
+        return EffectiveRole(
+            config=chosen,
+            source=RoleSourceEnum.GLOBAL,
+            model_id=local.id if local is not None else None,
+            picked_model_id=pick_id,
+            fallback_reason=reason,
+        )
+    fallback = replace(role, provider=LOCAL_PROVIDER, model=local_model)
+    local = catalog.find(LOCAL_PROVIDER, local_model)
+    return EffectiveRole(
+        config=fallback,
+        source=RoleSourceEnum.FALLBACK,
+        model_id=local.id if local is not None else None,
+        picked_model_id=pick_id,
+        fallback_reason=reason or chosen,
+    )

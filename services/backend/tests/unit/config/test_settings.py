@@ -202,6 +202,7 @@ def test_admin_database_url_raises_for_production() -> None:
         security=SecuritySettings(
             SECRET_KEY="secret",
             JWT_SECRET_KEY=SecretStr("jwt-secret"),
+            SETTINGS_OPEN_TO_ALL_USERS=False,
         ),
         llm=LLMSettings(
             SEARXNG_BASE_URL="http://localhost:8080",
@@ -223,6 +224,7 @@ def test_database_url_raises_for_production() -> None:
         security=SecuritySettings(
             SECRET_KEY="secret",
             JWT_SECRET_KEY=SecretStr("jwt-secret"),
+            SETTINGS_OPEN_TO_ALL_USERS=False,
         ),
         llm=LLMSettings(
             SEARXNG_BASE_URL="http://localhost:8080",
@@ -412,34 +414,36 @@ def test_validate_configuration_requires_database_configuration(
         )
 
 
-def test_validate_configuration_requires_groq_api_key(
+def test_development_starts_without_a_groq_api_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    It should require a Groq API key in the development environment.
+    No provider key is required: both roles default to the local model, the
+    internal calls fall back to it, and a key can be set in Settings, Models.
     """
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
 
-    with pytest.raises(ValidationError, match="GROQ_API_KEY"):
-        Settings(
-            app=AppSettings(ENVIRONMENT=EnvironmentEnum.DEVELOPMENT),
-            security=SecuritySettings(
-                SECRET_KEY="secret",
-                JWT_SECRET_KEY=SecretStr("jwt-secret"),
-            ),
-            database=DatabaseSettings(
-                DB_HOST="localhost",
-                DB_NAME="legal_ai",
-                DB_USER="postgres",
-                DB_PASSWORD="password",
-                APP_DB_USER="app_role",
-                APP_DB_PASSWORD="app_password",
-            ),
-            llm=LLMSettings(
-                SEARXNG_BASE_URL="http://localhost:8080",
-                GROQ_API_KEY=None,
-            ),
-        )
+    settings = Settings(
+        app=AppSettings(ENVIRONMENT=EnvironmentEnum.DEVELOPMENT),
+        security=SecuritySettings(
+            SECRET_KEY="secret",
+            JWT_SECRET_KEY=SecretStr("jwt-secret"),
+        ),
+        database=DatabaseSettings(
+            DB_HOST="localhost",
+            DB_NAME="legal_ai",
+            DB_USER="postgres",
+            DB_PASSWORD="password",
+            APP_DB_USER="app_role",
+            APP_DB_PASSWORD="app_password",
+        ),
+        llm=LLMSettings(
+            SEARXNG_BASE_URL="http://localhost:8080",
+            GROQ_API_KEY=None,
+        ),
+    )
+
+    assert settings.llm.GROQ_API_KEY is None
 
 
 def test_validate_required_fields_raises() -> None:
@@ -542,3 +546,38 @@ def test_a_master_key_makes_the_groq_api_key_optional(
     )
 
     assert settings.llm.GROQ_API_KEY is None
+
+
+def test_settings_open_to_all_users_is_refused_in_production() -> None:
+    """
+    SETTINGS_OPEN_TO_ALL_USERS (temporary, on by default) lets every user
+    manage settings: startup fails with it on in production.
+    """
+    with pytest.raises(ValidationError, match="SETTINGS_OPEN_TO_ALL_USERS"):
+        Settings(
+            app=AppSettings(ENVIRONMENT=EnvironmentEnum.PRODUCTION),
+            security=SecuritySettings(
+                SECRET_KEY="secret",
+                JWT_SECRET_KEY=SecretStr("jwt-secret"),
+                SETTINGS_OPEN_TO_ALL_USERS=True,
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [EnvironmentEnum.DEVELOPMENT, EnvironmentEnum.STAGING, EnvironmentEnum.TESTING],
+)
+def test_settings_open_to_all_users_is_allowed_outside_production(
+    environment: EnvironmentEnum,
+) -> None:
+    # model_construct: only the open-settings check runs, not the
+    # environment's other required settings.
+    settings = Settings.model_construct(
+        app=AppSettings(ENVIRONMENT=environment),
+        security=SecuritySettings(
+            JWT_SECRET_KEY=SecretStr("jwt-secret"), SETTINGS_OPEN_TO_ALL_USERS=True
+        ),
+    )
+
+    assert settings.refuse_open_settings_in_production() is settings

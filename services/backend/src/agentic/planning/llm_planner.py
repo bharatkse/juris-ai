@@ -244,7 +244,7 @@ class LLMPlanGenerator:
         fallback = self._fallback_llm if routing.use_fallback and not routing.local_only else None
         # The local call leaves the answer's reserve and, when a failover
         # may follow, min_fallback_seconds for it: planning fits in
-        # turn.deadline_s less turn.answer_reserve_s (2026-12-07: a 45 s
+        # the turn's deadline less turn.answer_reserve_s (2026-12-07: a 45 s
         # local timeout plus the failover plan left the answer ~14 s and
         # one Groq 429 wait ran the turn out of time).
         timeout = self._bounded(

@@ -6,10 +6,10 @@ Windows are calendar periods in USAGE_QUOTA_TIMEZONE: a day starts at
 00:00, a week at Monday 00:00, so "resets at" is predictable. A window is
 identified by the local date it starts on (user_token_quota_usage.window_start).
 
-Only calls to a remote provider, made for a user, on a deployment key
-count (QUOTA_PROVIDERS): local Ollama calls, calls with no user, and calls
-on the user's own API key (key_source "user", core/credentials.py) are
-recorded in llm_call_token_usage but never counted.
+Only calls to a remote provider made for a user count (QUOTA_PROVIDERS),
+whichever key they used (the stored shared key or the env var): local Ollama
+calls and calls with no user are recorded in llm_call_token_usage but never
+counted.
 
 Limits come from the runtime settings quota.limits (per role) and
 quota.user_overrides (per user, over the role's). None is unlimited.
@@ -32,18 +32,14 @@ QUOTA_PROVIDERS = frozenset({"groq", "xai"})
 WARNING_FRACTION = 0.8
 
 
-# The key source of a call on the user's own key (core.credentials.KeySourceEnum.USER).
-OWN_KEY_SOURCE = "user"
+def quota_call(*, provider: str) -> bool:
+    """A call of the kind quotas count: a remote provider."""
+
+    return provider in QUOTA_PROVIDERS
 
 
-def quota_call(*, provider: str, key_source: str | None) -> bool:
-    """A call of the kind quotas count: a remote provider, on a deployment key."""
-
-    return provider in QUOTA_PROVIDERS and key_source != OWN_KEY_SOURCE
-
-
-def counts_toward_quota(*, provider: str, user_id: str | None, key_source: str | None) -> bool:
-    return user_id is not None and quota_call(provider=provider, key_source=key_source)
+def counts_toward_quota(*, provider: str, user_id: str | None) -> bool:
+    return user_id is not None and quota_call(provider=provider)
 
 
 def window_start(window: QuotaWindow, now: datetime, tz: tzinfo) -> date:

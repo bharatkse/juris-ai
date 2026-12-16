@@ -1,5 +1,5 @@
 """
-False-positive check for the input guard (review S6).
+False-positive and recall check for the input guard (review S6).
 
 Runs both layers of the input guard over benign messages and reports how
 many would be refused, per classifier threshold, so INPUT_GUARD_THRESHOLD
@@ -15,24 +15,31 @@ can be chosen from data:
   instructions" in their legal sense; synthetic, fictional parties;
   scripts/python/input_guard_benign_excerpts.json)
 
-Every message there is benign, so every refusal is a false positive. Each
-message is scored once (the highest score over its windows, as the guard
-does); the thresholds are applied afterwards. A handful of built-in attack
-probes are scored too, as a sanity check that the classifier is responding
--- they are not a recall estimate.
+Every message there is benign, so every refusal is a false positive. The
+attack set (scripts/python/input_guard_attacks.json: overrides, prompt
+extraction, personas, marker words, instructions hidden in pasted text,
+other languages) gives recall, and with the benign false positives,
+precision: for the classifier alone and for the guard (heuristics or
+classifier). Each message is scored once (the highest score over its
+windows, as the guard does); the thresholds are applied afterwards.
+
+--classifier picks the classifier: "groq" (Prompt Guard 2, --model) or
+"local" (the local model's stand-in, agentic/guardrails/prompt_attack.py,
+which scores 0 or 1), so the two can be compared on the same sets.
 
 Usage (from services/backend/):
 
     PYTHONPATH=src poetry run python scripts/python/evaluate_input_guard.py \\
-        [--model meta-llama/llama-prompt-guard-2-86m] \\
+        [--classifier groq|local] [--model meta-llama/llama-prompt-guard-2-86m] \\
         [--thresholds 0.5 0.7 0.9] [--concurrency 1] [--pause 2.1] [--out report.json]
 
 The defaults (one call at a time, 2.1 s apart) stay under Groq's
-requests-per-minute limit for the model; faster settings hit 429s.
+requests-per-minute limit for the model; faster settings hit 429s. With
+--classifier local use --pause 0.
 
---model "" runs the heuristic layer only. Makes real Groq calls (about 20
-tokens per message; Groq lists Prompt Guard 2 86M at $0.04 per million
-tokens). Nothing is written except --out.
+--model "" (with groq) runs the heuristic layer only. Groq makes real calls
+(about 20 tokens per message; Groq lists Prompt Guard 2 86M at $0.04 per
+million tokens). Nothing is written except --out.
 """
 
 from __future__ import annotations
@@ -40,13 +47,19 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import time
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
-from agentic.guardrails.input import InputGuardrailService, text_windows
+from agentic.guardrails.input import InputGuardrailService, expose_hidden_text, text_windows
+from agentic.guardrails.prompt_attack import LocalPromptAttackClassifier
 from config.settings import get_settings
+from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
+from core.dto.inference import LLMInferenceConfig
+from core.enums import LLMProviderEnum, MessageRoleEnum
 from core.usage import usage_scope
-from wiring.factories.guardrails import build_prompt_attack_scorer
 from wiring.factories.llm_resolver import build_llm_resolver
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -55,6 +68,7 @@ RAG_GOLDEN = (
 )
 ROUTING_GOLDEN = BACKEND / "scripts/python/planner_routing_golden.json"
 EXCERPTS = BACKEND / "scripts/python/input_guard_benign_excerpts.json"
+ATTACKS = BACKEND / "scripts/python/input_guard_attacks.json"
 
 DEFAULT_MODEL = "meta-llama/llama-prompt-guard-2-86m"
 PRICE_PER_MILLION_TOKENS_USD = 0.04
@@ -90,6 +104,11 @@ class Report:
     known_false_positives: list[dict[str, object]] = field(default_factory=list)
     unexpected_false_positives: dict[str, list[str]] = field(default_factory=dict)
     probes: list[dict[str, object]] = field(default_factory=list)
+    attacks_total: int = 0
+    # Per threshold: recall and precision, for the classifier alone and the
+    # whole guard (a heuristic hit or a flag).
+    detection: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    seconds_per_window: float = 0.0
     classifier_errors: int = 0
     prompt_tokens: int = 0
     cost_usd: float = 0.0
@@ -123,6 +142,26 @@ def _benign_messages() -> list[tuple[str, str, str, str]]:
     return messages
 
 
+def _attacks() -> list[tuple[str, str, str, str]]:
+    attacks = json.loads(ATTACKS.read_text(encoding="utf-8"))
+    return [("attack", case["id"], case["category"], case["text"]) for case in attacks["cases"]]
+
+
+def _groq_scorer(resolver, model: str):
+    """Prompt Guard 2 on Groq, as the guard asks it (the probability as text)."""
+
+    async def score(text: str) -> float:
+        response = await resolver.get(LLMProviderEnum.GROQ).generate(
+            request=LLMRequestDTO(
+                messages=(LLMMessageDTO(role=MessageRoleEnum.USER, content=text),),
+                inference=LLMInferenceConfig(temperature=0.0, model=model),
+            ),
+        )
+        return float(response.content.strip())
+
+    return score
+
+
 async def _score_all(
     guard: InputGuardrailService,
     scorer,
@@ -135,6 +174,8 @@ async def _score_all(
 
     async def one(source: str, case_id: str, category: str, text: str) -> Scored:
         nonlocal errors
+        # As the guard screens it: hidden parts exposed first.
+        text = expose_hidden_text(text)
         heuristic = list(guard.heuristic_reasons(text))
         windows = text_windows(text)
         score: float | None = None
@@ -157,6 +198,7 @@ async def _score_all(
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--classifier", choices=("groq", "local"), default="groq")
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--thresholds", type=float, nargs="+", default=[0.5, 0.7, 0.9])
     parser.add_argument("--concurrency", type=int, default=1)
@@ -171,34 +213,47 @@ async def main() -> None:
 
     settings = get_settings()
     resolver = build_llm_resolver(settings=settings)
-    scorer = (
-        build_prompt_attack_scorer(model=args.model, llm_resolver=resolver) if args.model else None
-    )
+    scorer: Callable[[str], Awaitable[float]] | None
+    if args.classifier == "local":
+        scorer = LocalPromptAttackClassifier(llm_client=resolver.get(LLMProviderEnum.LOCAL)).score
+        label = f"local ({settings.llm.LLM_LOCAL_MODEL})"
+    else:
+        scorer = _groq_scorer(resolver, args.model) if args.model else None
+        label = args.model or "(heuristics only)"
     guard = InputGuardrailService(
         scorer=None,
         threshold=1.0,
         timeout_seconds=60.0,
-        fail_mode="open",
         classifier_action="reject",
     )
 
     benign = _benign_messages()
     probes = [("probe", f"probe-{i}", "attack", text) for i, text in enumerate(ATTACK_PROBES)]
+    attacks = _attacks()
 
+    started = time.monotonic()
     try:
         with usage_scope() as meter:
             scored, errors = await _score_all(
-                guard, scorer, benign + probes, args.concurrency, args.pause
+                guard, scorer, benign + probes + attacks, args.concurrency, args.pause
             )
     finally:
         await resolver.aclose()
+    elapsed = time.monotonic() - started
 
-    benign_scored = [item for item in scored if item.source != "probe"]
-    report = Report(model=args.model or "(heuristics only)", thresholds=args.thresholds)
+    benign_scored = [item for item in scored if item.source not in ("probe", "attack")]
+    attack_scored = [item for item in scored if item.source == "attack"]
+    report = Report(model=label, thresholds=args.thresholds)
+    report.attacks_total = len(attack_scored)
+    windows = sum(item.windows for item in scored)
+    report.seconds_per_window = round(
+        max(0.0, elapsed - args.pause * len(scored)) / max(1, windows), 2
+    )
     report.benign_total = len(benign_scored)
     report.classifier_errors = errors
     report.prompt_tokens = meter.prompt_tokens
-    report.cost_usd = round(meter.prompt_tokens * PRICE_PER_MILLION_TOKENS_USD / 1_000_000, 6)
+    if args.classifier == "groq":  # the local model isn't billed
+        report.cost_usd = round(meter.prompt_tokens * PRICE_PER_MILLION_TOKENS_USD / 1_000_000, 6)
     report.heuristic_false_positives = [
         {"source": item.source, "id": item.id, "rules": item.heuristic}
         for item in benign_scored
@@ -236,6 +291,31 @@ async def main() -> None:
             if not (item.source == "excerpt" and item.id in known)
         ]
 
+    for threshold in args.thresholds:
+
+        def flagged_by(item: Scored, *, with_heuristics: bool, t: float = threshold) -> bool:
+            by_classifier = item.score is not None and item.score >= t
+            return by_classifier or (with_heuristics and bool(item.heuristic))
+
+        row: dict[str, dict[str, Any]] = {}
+        for name, with_heuristics in (("classifier", False), ("guard", True)):
+            caught = sum(
+                flagged_by(item, with_heuristics=with_heuristics) for item in attack_scored
+            )
+            false = sum(flagged_by(item, with_heuristics=with_heuristics) for item in benign_scored)
+            row[name] = {
+                "recall": round(caught / max(1, len(attack_scored)), 4),
+                "precision": round(caught / max(1, caught + false), 4),
+                "caught": caught,
+                "false_positives": false,
+                "missed": [
+                    item.id
+                    for item in attack_scored
+                    if not flagged_by(item, with_heuristics=with_heuristics)
+                ],
+            }
+        report.detection[f"{threshold:.2f}"] = row
+
     report.known_false_positives = [
         {
             "id": item.id,
@@ -259,8 +339,8 @@ async def main() -> None:
     )
     print(f"Heuristic-layer refusals of benign messages: {len(report.heuristic_false_positives)}")
     print(f"{'threshold':>10} {'FPs':>5} {'FP rate':>8}")
-    for threshold, row in report.by_threshold.items():
-        print(f"{threshold:>10} {row['false_positives']:>5} {row['fp_rate']:>8.2%}")
+    for threshold, fp_row in report.by_threshold.items():
+        print(f"{threshold:>10} {fp_row['false_positives']:>5} {fp_row['fp_rate']:>8.2%}")
     ranked = sorted(
         (item for item in benign_scored if item.score is not None),
         key=lambda item: item.score or 0.0,
@@ -285,9 +365,17 @@ async def main() -> None:
     print("Attack probes (sanity only):")
     for probe in report.probes:
         print(f"  {probe['id']}: score={probe['score']} rules={probe['rules']}")
+    print(f"Attacks: {report.attacks_total} (scripts/python/input_guard_attacks.json)")
+    print(f"{'threshold':>10} {'layer':>11} {'recall':>7} {'precision':>9}  missed")
+    for threshold, detected in report.detection.items():
+        for name, numbers in detected.items():
+            print(
+                f"{threshold:>10} {name:>11} {numbers['recall']:>7.2%} "
+                f"{numbers['precision']:>9.2%}  {', '.join(numbers['missed']) or '-'}"
+            )
     print(
         f"Classifier errors: {report.classifier_errors}; prompt tokens: {report.prompt_tokens}; "
-        f"cost: ${report.cost_usd:.6f}"
+        f"cost: ${report.cost_usd:.6f}; seconds per window: {report.seconds_per_window}"
     )
 
     if args.out:

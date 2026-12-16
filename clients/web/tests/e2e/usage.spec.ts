@@ -17,9 +17,13 @@ const user = {
 const LATER = new Date(Date.now() + 6 * 3_600_000).toISOString();
 const NEXT_WEEK = new Date(Date.now() + 5 * 86_400_000).toISOString();
 
-function myUsage(dailyUsed: number, dailyLimit: number) {
+function myUsage(dailyUsed: number, dailyLimit: number | null) {
   return {
-    daily: { used: dailyUsed, limit: dailyLimit, resets_at: LATER },
+    daily: {
+      used: dailyUsed,
+      ...(dailyLimit === null ? {} : { limit: dailyLimit }),
+      resets_at: LATER,
+    },
     weekly: { used: 12_000, resets_at: NEXT_WEEK },
     today_queries: [
       {
@@ -62,7 +66,11 @@ async function fulfillError(
 
 async function mockBackend(
   page: Page,
-  { admin = false, dailyUsed = 2_000 } = {},
+  {
+    admin = false,
+    dailyUsed = 2_000,
+    dailyLimit = 10_000 as number | null,
+  } = {},
 ) {
   await page.context().addCookies([
     {
@@ -88,10 +96,11 @@ async function mockBackend(
       answer_provider: "groq",
       memory: true,
       can_manage_settings: admin,
+      llm_user_overrides: false,
     }),
   );
   // What `/me/usage` answers; a test raises `dailyLimit` as an admin would.
-  const mine = { dailyUsed, dailyLimit: 10_000, fetches: 0 };
+  const mine = { dailyUsed, dailyLimit, fetches: 0 };
   await page.route("**/api/backend/me/usage", (route) => {
     mine.fetches += 1;
     return fulfillJson(route, myUsage(mine.dailyUsed, mine.dailyLimit));
@@ -142,6 +151,27 @@ async function mockBackend(
     });
     await fulfillJson(route, quota);
   });
+  const resets: string[] = [];
+  await page.route(
+    "**/api/backend/admin/usage/users/*/reset?*",
+    async (route) => {
+      const url = new URL(route.request().url());
+      const window = url.searchParams.get("quota_window") ?? "";
+      resets.push(`${route.request().method()} ${url.pathname} ${window}`);
+      const cleared = mine.dailyUsed;
+      mine.dailyUsed = 0;
+      await fulfillJson(route, {
+        user_id: user.id,
+        windows: [
+          {
+            quota_window: window,
+            window_start: "2026-12-15",
+            tokens_cleared: cleared,
+          },
+        ],
+      });
+    },
+  );
   await page.route("**/api/backend/admin/usage/users?*", (route) => {
     const url = new URL(route.request().url());
     return fulfillJson(route, {
@@ -152,14 +182,14 @@ async function mockBackend(
           role: "member",
           quota_window: url.searchParams.get("quota_window"),
           window_start: "2026-12-15",
-          tokens_used: 2_000,
+          tokens_used: mine.dailyUsed,
           limit: 10_000,
         },
       ],
       pagination: { offset: 0, limit: 20, total: 1, has_more: false },
     });
   });
-  return { quota, puts, mine };
+  return { quota, puts, mine, resets };
 }
 
 test("a member sees their meters and today's questions, and no admin tools", async ({
@@ -189,6 +219,61 @@ test("a member sees their meters and today's questions, and no admin tools", asy
   ).toHaveCount(0);
 });
 
+test("an unlimited user still sees what they used and when it resets", async ({
+  page,
+}) => {
+  await mockBackend(page, { dailyUsed: 3_400, dailyLimit: null });
+  await page.goto("/settings/usage");
+
+  await expect(page.getByText("3,400 tokens · Unlimited")).toBeVisible();
+  await expect(page.getByText("12,000 tokens · Unlimited")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await expect(page.getByText(/^Resets /u)).toHaveCount(2);
+});
+
+test("a locked user's usage is reset from the table, and their meter is 0 again", async ({
+  page,
+}) => {
+  const { resets } = await mockBackend(page, {
+    admin: true,
+    dailyUsed: 10_000,
+  });
+  await page.goto("/settings/usage");
+  await expect(page.getByText("10,000 of 10,000 tokens")).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "Reset usage for member@example.com" })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Their usage history is kept.");
+  await dialog.getByRole("button", { name: "Reset usage" }).click();
+
+  await expect(
+    page.getByText("Usage for today reset for member@example.com."),
+  ).toBeVisible();
+  expect(resets).toEqual([
+    "POST /api/backend/admin/usage/users/user_usage/reset daily",
+  ]);
+  // Every usage query refetches: the meter, and the composer's lock with it.
+  await expect(page.getByText("0 of 10,000 tokens")).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "0 (0%)", exact: true }),
+  ).toBeVisible();
+});
+
+test("a past window has no reset", async ({ page }) => {
+  await mockBackend(page, { admin: true });
+  await page.goto("/settings/usage");
+  await expect(
+    page.getByRole("button", { name: "Reset usage for member@example.com" }),
+  ).toBeVisible();
+
+  await page.getByLabel("Including the date").fill("2026-12-01");
+  await expect(page.getByRole("button", { name: /^Reset usage/u })).toHaveCount(
+    0,
+  );
+});
+
 test("an admin changes the limits, adds a user limit, and sees usage by user", async ({
   page,
 }) => {
@@ -199,7 +284,7 @@ test("an admin changes the limits, adds a user limit, and sees usage by user", a
     page.getByRole("heading", { name: "Usage by user" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("cell", { name: /member@example.com/u }),
+    page.getByRole("cell", { name: /^member@example.com/u }),
   ).toBeVisible();
 
   await page.getByLabel("member daily limit").fill("20000");

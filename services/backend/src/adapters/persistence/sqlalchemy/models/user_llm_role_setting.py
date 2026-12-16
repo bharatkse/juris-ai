@@ -1,17 +1,20 @@
 """
-user_llm_role_settings: a user's own choice for an LLM role (core/llm_roles.py).
+user_llm_role_settings: a user's own pick for an LLM role
+(core/llm_roles.py), one of the global models (llm_provider_models).
 
-Used for their turns only while llm.user_overrides_enabled is on, and only
-when the model is still allowed and a key for its provider is available to
-them (core.llm_roles.resolve_user_role); otherwise the global role applies.
-Never deleted by a flag change: switching the flag back on restores them.
+No row, or ``model_id`` NULL (or the model deleted: ON DELETE SET NULL),
+means the global default for the role. A pick that can't be used this turn
+(retired, not ready, its provider's key missing or unreadable) falls back
+to the global default (application/services/user_llm_settings.py
+UserRoleResolver); the row is kept, so it applies again once usable.
+Cached per user in Redis (UserRolePicks), never the resolved config.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from adapters.persistence.sqlalchemy.base import Base
@@ -26,13 +29,9 @@ class UserLLMRoleSetting(Base):
     )
     # routing | query
     role: Mapped[str] = mapped_column(String(16), primary_key=True)
-    provider: Mapped[str] = mapped_column(String(32), nullable=False)
-    model: Mapped[str] = mapped_column(String(128), nullable=False)
-    temperature: Mapped[float | None] = mapped_column(Float, nullable=True)
-    max_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # low | medium | high
-    reasoning_effort: Mapped[str | None] = mapped_column(String(8), nullable=True)
-    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    model_id: Mapped[str | None] = mapped_column(
+        ForeignKey("llm_provider_models.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
@@ -40,5 +39,5 @@ class UserLLMRoleSetting(Base):
     def __repr__(self) -> str:
         return (
             f"UserLLMRoleSetting(user_id={self.user_id!r}, role={self.role!r}, "
-            f"provider={self.provider!r}, model={self.model!r})"
+            f"model_id={self.model_id!r})"
         )

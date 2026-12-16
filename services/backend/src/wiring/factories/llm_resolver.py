@@ -1,8 +1,9 @@
 """
 LLM resolver composition.
 
-- build_llm_resolver(): the LLMResolver with the static Groq (judges,
-  summarization, planner failover) and local clients, and a factory that
+- build_llm_resolver(): the LLMResolver with the static Groq (planner
+  failover) and local clients, the internal client (judges, summarization,
+  memory extraction: Groq with a usable key, else local), and a factory that
   builds a hosted client per (provider, model) the first time an LLM role
   names it (xAI is only ever built that way).
 - RoleLLMResolver / RoleBoundLLMClient: the LLM roles (core/llm_roles.py).
@@ -13,10 +14,11 @@ LLM resolver composition.
   and never needs a restart. Clients stay process-lifetime singletons;
   only the role -> client mapping is resolved per call.
 - build_credential_store(): the CredentialStore the hosted clients read
-  their API key through on every call.
-- build_transport_keyring(): the RSA key the admin UI encrypts a provider
-  key to (CREDENTIAL_TRANSPORT_PRIVATE_KEY); ResolverProviderProber: the
-  admin key test, through the pooled clients.
+  their API key through on every call, sealing and opening stored keys
+  with a key derived from JWT_SECRET_KEY (build_storage_cipher()).
+- build_transport_key(): the P-256 key the browser encrypts a provider key
+  to, also derived from JWT_SECRET_KEY; ResolverModelChecker: a user
+  model's check, through the pooled clients.
 
 Split out from factories/clients.py so provider wiring can grow without
 bloating the client composition entrypoint.
@@ -28,20 +30,29 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel, ConfigDict
+
 from adapters.clients.llm.base import LLM_ROLE_METADATA_KEY, LLMClient
 from adapters.clients.llm.groq import GroqClient
-from adapters.clients.llm.local import LocalLLMClient, LocalLLMOptions
+from adapters.clients.llm.internal import InternalLLMClient
+from adapters.clients.llm.local import LocalLLMClient, LocalLLMOptions, list_ollama_models
 from adapters.clients.llm.xai import XAIClient
 from adapters.clients.resolver import LLMResolver
 from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.persistence.sqlalchemy.session import session_factory
-from adapters.security.credential_crypto import StorageCipher, TransportKeyring
+from adapters.security.credential_crypto import StorageCipher, TransportKey
 from config.model_catalog import ModelCapabilities
 from core.credentials import CredentialStore
-from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMStreamChunkDTO
-from core.enums import LLMProviderEnum
-from core.exceptions.client import ClientConfigurationError
-from core.exceptions.credentials import CredentialStorageConfigError
+from core.dto.clients.llm import (
+    LLMMessageDTO,
+    LLMRequestDTO,
+    LLMResponseDTO,
+    LLMStreamChunkDTO,
+)
+from core.dto.inference import LLMInferenceConfig
+from core.enums import LLMProviderEnum, MessageRoleEnum
+from core.exceptions.client import ClientConfigurationError, ClientConnectionError
+from core.llm_models import ListedModel, ModelNotListedError
 from core.llm_roles import LLMRoleConfig, LLMRoleEnum
 from core.runtime_config import RuntimeConfig, current_runtime_config
 
@@ -49,25 +60,21 @@ if TYPE_CHECKING:
     from config.settings import Settings
 
 
+def build_storage_cipher(*, settings: Settings) -> StorageCipher:
+    """Stored provider keys' AES-256-GCM key, derived from JWT_SECRET_KEY (HKDF)."""
+
+    return StorageCipher(app_secret=settings.security.JWT_SECRET_KEY)
+
+
 def build_credential_store(*, settings: Settings) -> EncryptedCredentialStore:
     """
-    Provider API keys: stored ones (llm_provider_credentials, sealed under
-    LLM_CREDENTIALS_MASTER_KEY) over the env vars. Without a master key the
-    store serves env keys only, and main.py's startup check refuses to run
-    if the table holds rows. Reads as the restricted app role.
+    Provider API keys: the stored shared one over the env var. Reads as the
+    restricted app role.
     """
 
-    master_keys = settings.security.llm_credential_master_keys
-    cipher = (
-        StorageCipher(
-            keys=master_keys, current_version=settings.security.LLM_CREDENTIALS_KEY_VERSION
-        )
-        if master_keys
-        else None
-    )
     return EncryptedCredentialStore(
         session_factory=session_factory,
-        cipher=cipher,
+        cipher=build_storage_cipher(settings=settings),
         env_keys={
             LLMProviderEnum.GROQ: settings.llm.GROQ_API_KEY,
             LLMProviderEnum.XAI: settings.llm.XAI_API_KEY,
@@ -76,56 +83,106 @@ def build_credential_store(*, settings: Settings) -> EncryptedCredentialStore:
     )
 
 
-def build_transport_keyring(*, settings: Settings) -> TransportKeyring | None:
-    """
-    None when CREDENTIAL_TRANSPORT_PRIVATE_KEY isn't set (keys can't be set
-    from the admin UI). A key that isn't an RSA PEM of 3072 bits or more
-    stops startup (CredentialStorageConfigError).
-    """
+def build_transport_key(*, settings: Settings) -> TransportKey:
+    """The browser's ECIES target, derived from JWT_SECRET_KEY: the same on every worker."""
 
-    keys = settings.security.credential_transport_keys
-    if not keys:
-        return None
-    try:
-        return TransportKeyring(keys=keys, current_kid=settings.security.CREDENTIAL_TRANSPORT_KID)
-    except ValueError as exc:
-        raise CredentialStorageConfigError(str(exc)) from None
+    return TransportKey(app_secret=settings.security.JWT_SECRET_KEY)
 
 
-class ResolverProviderProber:
+class _CheckDecision(BaseModel):
+    """The trivial schema a model check asks for: can the model fill it?"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ok: bool
+
+
+# Room for a reasoning model's thinking: Groq counts gpt-oss's reasoning
+# tokens toward max_tokens, and at 64 the JSON was cut off (400
+# json_validate_failed, so a working model was marked failed). A real
+# answer to this prompt takes ~100 completion tokens.
+_CHECK_MAX_OUTPUT_TOKENS = 1024
+
+_CHECK_REQUEST = LLMRequestDTO(
+    messages=(
+        LLMMessageDTO(
+            role=MessageRoleEnum.USER,
+            content='Reply with the JSON object {"ok": true} and nothing else.',
+        ),
+    ),
+    inference=LLMInferenceConfig(
+        temperature=0.0, max_output_tokens=_CHECK_MAX_OUTPUT_TOKENS, structured_output=True
+    ),
+)
+
+
+class ResolverModelChecker:
     """
-    The admin key test (LLMCredentialService.test): the provider's pooled
-    client lists its models with the current key. Uses the static Groq
-    client and the xAI client for XAI_MODEL, so a test builds nothing new
-    after the first.
+    Lists a provider's models and checks one (application/services/
+    llm_model_sync.py): Groq/xAI GET /models with the shared key, Ollama
+    /api/tags; a check is the model listed, then a tiny structured call
+    (the planner and the agents only call generate_structured()). The call
+    goes through the pooled client, so it is recorded in usage like any
+    call. Raises the clients' sanitized errors; ModelNotListedError when
+    the provider doesn't list the model. The caller bounds the time.
     """
 
-    def __init__(self, *, resolver: LLMResolver, settings: Settings) -> None:
+    def __init__(
+        self, *, resolver: LLMResolver, settings: Settings, local_base_url: Callable[[], str | None]
+    ) -> None:
         self._resolver = resolver
-        self._models = {
-            LLMProviderEnum.GROQ: settings.llm.GROQ_MODEL,
+        self._local_base_url = local_base_url
+        self._local_timeout_s = settings.llm.LLM_PROVIDERS["local"].check_timeout_s
+        # The pooled client a list call goes through (any model of the
+        # provider would do: listing uses no model).
+        self._list_with = {
+            LLMProviderEnum.GROQ: str(settings.llm.GROQ_MODEL),
             LLMProviderEnum.XAI: settings.llm.XAI_MODEL,
         }
 
-    async def probe(self, provider: LLMProviderEnum) -> None:
-        model = self._models.get(provider)
-        if model is None:
-            raise ClientConfigurationError(message=f"No key test for '{provider.value}'.")
-        client = self._resolver.client_for(provider, model)
+    async def list_models(self, provider: LLMProviderEnum) -> list[ListedModel]:
+        """The provider's models with its current key (the key test, and a sync)."""
+
+        if provider is LLMProviderEnum.LOCAL:
+            base_url = self._local_base_url()
+            if not base_url:
+                raise ClientConnectionError(message="No local model server is configured.")
+            names = await list_ollama_models(
+                base_url=base_url, timeout_seconds=self._local_timeout_s
+            )
+            # Ollama's dates are pull times: no "created" for local.
+            return [ListedModel(model=name) for name in names]
+        if provider not in self._list_with:
+            raise ClientConfigurationError(message=f"No model list for '{provider.value}'.")
+        client = self._resolver.client_for(provider, self._list_with[provider])
         if not isinstance(client, GroqClient | XAIClient):
-            raise ClientConfigurationError(message=f"No key test for '{provider.value}'.")
-        await client.probe()
+            raise ClientConfigurationError(message=f"No model list for '{provider.value}'.")
+        return await client.list_models()
+
+    async def check(self, provider: LLMProviderEnum, model: str) -> None:
+        names = {item.model for item in await self.list_models(provider)}
+        if model not in names and f"{model}:latest" not in names:
+            raise ModelNotListedError()
+        client = self._resolver.client_for(provider, model)
+        await client.generate_structured(
+            request=replace(
+                _CHECK_REQUEST, inference=replace(_CHECK_REQUEST.inference, model=model)
+            ),
+            response_model=_CheckDecision,
+        )
 
 
 def hosted_providers_in_use(settings: Settings, config: RuntimeConfig) -> set[LLMProviderEnum]:
     """
-    The providers that need an API key in this configuration: Groq (judges,
-    summarization), the planner's failover provider if set, and each LLM
-    role's provider unless local. Checked at startup
-    (EncryptedCredentialStore.verify_startup) for a warning.
+    The providers whose calls fail without an API key in this
+    configuration: the planner's failover provider if set, and each LLM
+    role's provider unless local. Not Groq for the internal calls (judges,
+    summarization, memory extraction): without its key they run on the local
+    model. Checked at startup (EncryptedCredentialStore.check_startup) for a
+    warning.
     """
 
-    providers = {LLMProviderEnum.GROQ}
+    providers: set[LLMProviderEnum] = set()
     names = [config.llm_routing.provider, config.llm_query.provider]
     if settings.llm.PLANNER_FAILOVER_PROVIDER:
         names.append(settings.llm.PLANNER_FAILOVER_PROVIDER)
@@ -164,28 +221,30 @@ def build_llm_resolver(
             )
         raise ClientConfigurationError(message=f"No hosted LLM client for '{provider.value}'.")
 
+    groq = GroqClient(
+        credentials=store,
+        model=settings.llm.GROQ_MODEL,
+        send_response_schema=settings.llm.GROQ_SEND_RESPONSE_SCHEMA,
+    )
+    local = LocalLLMClient(
+        base_url=settings.llm.LLM_LOCAL_BASE_URL,
+        model=settings.llm.LLM_LOCAL_MODEL,
+        keep_alive=settings.llm.LLM_LOCAL_KEEP_ALIVE,
+        connect_timeout_seconds=settings.llm.LLM_LOCAL_CONNECT_TIMEOUT_S,
+        # llm.local.* runtime settings, read on every call (and by
+        # the warm-up), so a change applies without a restart.
+        options=lambda: local_llm_options(
+            current_runtime_config(),
+            connect_timeout_s=settings.llm.LLM_LOCAL_CONNECT_TIMEOUT_S,
+        ),
+    )
     return LLMResolver(
-        clients={
-            LLMProviderEnum.GROQ: GroqClient(
-                credentials=store,
-                model=settings.llm.GROQ_MODEL,
-                send_response_schema=settings.llm.GROQ_SEND_RESPONSE_SCHEMA,
-            ),
-            LLMProviderEnum.LOCAL: LocalLLMClient(
-                base_url=settings.llm.LLM_LOCAL_BASE_URL,
-                model=settings.llm.LLM_LOCAL_MODEL,
-                keep_alive=settings.llm.LLM_LOCAL_KEEP_ALIVE,
-                connect_timeout_seconds=settings.llm.LLM_LOCAL_CONNECT_TIMEOUT_S,
-                # llm.local.* runtime settings, read on every call (and by
-                # the warm-up), so a change applies without a restart.
-                options=lambda: local_llm_options(
-                    current_runtime_config(),
-                    connect_timeout_s=settings.llm.LLM_LOCAL_CONNECT_TIMEOUT_S,
-                ),
-            ),
-        },
+        clients={LLMProviderEnum.GROQ: groq, LLMProviderEnum.LOCAL: local},
         default_provider=LLMProviderEnum.GROQ,
         client_factory=hosted_client,
+        # Judges, summarization, memory extraction: Groq with a usable key,
+        # else (or when Groq can't answer) the local model.
+        internal=InternalLLMClient(groq=groq, local=local, keys=store),
     )
 
 

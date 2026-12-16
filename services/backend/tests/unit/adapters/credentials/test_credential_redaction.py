@@ -13,12 +13,12 @@ from __future__ import annotations
 import base64
 import json
 import logging
-import os
 from collections.abc import AsyncIterator
 
 import httpx
 import pytest
 import pytest_asyncio
+from pydantic import SecretStr
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
@@ -27,7 +27,6 @@ from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.xai import XAIClient
 from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.persistence.sqlalchemy.models.llm_provider_setting import LLMProviderSetting
-from adapters.persistence.sqlalchemy.repositories.llm_provider_setting import credential_scope
 from adapters.security.credential_crypto import SealedCredential, StorageCipher
 from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientAuthenticationError
@@ -62,15 +61,14 @@ async def sealed_store(
     engine: AsyncEngine,
 ) -> AsyncIterator[tuple[EncryptedCredentialStore, list[SealedCredential]]]:
     factory = async_sessionmaker(engine, expire_on_commit=False)
-    cipher = StorageCipher(keys={1: os.urandom(32)}, current_version=1)
+    cipher = StorageCipher(app_secret=SecretStr("redaction-test-app-secret-0123"))
     providers = [LLMProviderEnum.GROQ.value, LLMProviderEnum.XAI.value]
-    sealed = [cipher.encrypt(credential_scope(None, p), PLAINTEXT.encode()) for p in providers]
+    sealed = [cipher.encrypt(p, PLAINTEXT.encode()) for p in providers]
     rows = [
         LLMProviderSetting(
             provider=provider,
             encrypted_api_key=item.ciphertext,
             api_key_nonce=item.nonce,
-            api_key_version=1,
             api_key_fingerprint=PLAINTEXT[-4:],
         )
         for provider, item in zip(providers, sealed, strict=True)
@@ -78,13 +76,14 @@ async def sealed_store(
     async with factory() as session:
         session.add_all(rows)
         await session.commit()
-    created = [row.id for row in rows]
     store = EncryptedCredentialStore(
         session_factory=factory, cipher=cipher, env_keys={}, ttl_seconds=30
     )
     yield store, sealed
     async with factory() as session:
-        await session.execute(delete(LLMProviderSetting).where(LLMProviderSetting.id.in_(created)))
+        await session.execute(
+            delete(LLMProviderSetting).where(LLMProviderSetting.provider.in_(providers))
+        )
         await session.commit()
 
 

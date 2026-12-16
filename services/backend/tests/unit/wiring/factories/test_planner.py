@@ -131,10 +131,12 @@ async def test_a_role_switched_to_another_local_model_is_warmed_again() -> None:
     async def warm(_clients, config):
         warmed.append(clients_factory.local_role_models(config))
 
-    hosted = RuntimeConfig(
-        llm_routing=LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b"),
+    groq = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
+    # Both roles default to the local model: the query role is hosted here.
+    hosted = RuntimeConfig(llm_routing=groq, llm_query=groq)
+    local_4b = RuntimeConfig(
+        llm_routing=LLMRoleConfig(provider="local", model="qwen3:4b"), llm_query=groq
     )
-    local_4b = RuntimeConfig(llm_routing=LLMRoleConfig(provider="local", model="qwen3:4b"))
 
     with patch.object(clients_factory, "warm_up_local_llm", warm):
         warmer = clients_factory.LocalModelWarmer(MagicMock())

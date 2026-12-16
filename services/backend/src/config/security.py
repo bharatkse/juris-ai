@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-import base64
-import binascii
-
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator
 
 from config.base import BaseAppSettings
 from core.constants import (
@@ -11,24 +8,6 @@ from core.constants import (
     DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
 )
 from core.enums import CacheBackendEnum, JWTAlgorithmEnum
-
-
-def _decode_master_key(value: SecretStr) -> bytes:
-    """32 bytes from base64, or ValueError (whose text never includes the key)."""
-
-    try:
-        raw = base64.b64decode(value.get_secret_value(), validate=True)
-    except (binascii.Error, ValueError):
-        raise ValueError("must be base64 (`openssl rand -base64 32`).") from None
-    if len(raw) != 32:
-        raise ValueError("must decode to exactly 32 bytes (AES-256).")
-    return raw
-
-
-def _pem(value: SecretStr) -> str:
-    """A PEM from env, where newlines are often written as \\n."""
-
-    return value.get_secret_value().replace("\\n", "\n").strip()
 
 
 class SecuritySettings(BaseAppSettings):
@@ -46,6 +25,13 @@ class SecuritySettings(BaseAppSettings):
         description="Refresh-token lifetime in seconds; each rotation starts a new one.",
     )
     JWT_SECRET_KEY: SecretStr
+
+    # TEMPORARY, until role-based settings UI exists: every signed-in user
+    # passes the manage_settings check (application/authorization/
+    # settings_access.py), so anyone can change shared settings and keys and
+    # see every user's usage. Set false once roles gate the settings UI.
+    # Refused with ENVIRONMENT=production (config/settings.py).
+    SETTINGS_OPEN_TO_ALL_USERS: bool = True
 
     # Cache
     CACHE_BACKEND: CacheBackendEnum = CacheBackendEnum.REDIS
@@ -92,109 +78,6 @@ class SecuritySettings(BaseAppSettings):
     # `--maxmemory 256mb --maxmemory-policy allkeys-lru`
     # (deploy/docker/docker-compose.yml) does the actual bounding.
     CACHE_TTL_SECONDS: int = 604_800
-
-    # Provider API keys stored from the admin UI (llm_provider_credentials)
-    # are sealed with AES-256-GCM under this master key: base64 of 32
-    # random bytes (`openssl rand -base64 32`). Unset: keys come from env
-    # only, and startup fails if the table already holds rows. Each row
-    # records the key version it was sealed with; to rotate, move the old
-    # key to the PREVIOUS_* pair, set a new one with a higher version, and
-    # run `make llm-credentials-rotate` (docs/configuration.md).
-    LLM_CREDENTIALS_MASTER_KEY: SecretStr | None = None
-    LLM_CREDENTIALS_KEY_VERSION: int = Field(default=1, ge=1)
-    LLM_CREDENTIALS_PREVIOUS_MASTER_KEY: SecretStr | None = None
-    LLM_CREDENTIALS_PREVIOUS_KEY_VERSION: int | None = Field(default=None, ge=1)
-
-    # The browser encrypts a provider API key to this RSA key (RSA-OAEP,
-    # SHA-256, 3072 bits or more) before sending it, on top of TLS: PEM
-    # (PKCS#8 or PKCS#1), newlines as real newlines or as \n. The public
-    # half is served with its kid (GET /admin/settings/llm/credential-key).
-    # Unset: keys can't be set from the admin UI. To rotate, move the old
-    # key and kid to the PREVIOUS_* pair: a browser holding the old public
-    # key can still send for a while. docs/configuration.md "Provider API keys".
-    CREDENTIAL_TRANSPORT_PRIVATE_KEY: SecretStr | None = None
-    CREDENTIAL_TRANSPORT_KID: str = Field(default="t1", pattern=r"^[A-Za-z0-9._-]{1,32}$")
-    CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY: SecretStr | None = None
-    CREDENTIAL_TRANSPORT_PREVIOUS_KID: str | None = Field(
-        default=None, pattern=r"^[A-Za-z0-9._-]{1,32}$"
-    )
-
-    @field_validator("LLM_CREDENTIALS_MASTER_KEY", "LLM_CREDENTIALS_PREVIOUS_MASTER_KEY")
-    @classmethod
-    def validate_master_key(cls, value: SecretStr | None) -> SecretStr | None:
-        if value is not None:
-            _decode_master_key(value)
-        return value
-
-    @model_validator(mode="after")
-    def validate_master_key_versions(self) -> SecuritySettings:
-        previous = self.LLM_CREDENTIALS_PREVIOUS_MASTER_KEY
-        if previous is not None and self.LLM_CREDENTIALS_MASTER_KEY is None:
-            raise ValueError(
-                "LLM_CREDENTIALS_PREVIOUS_MASTER_KEY needs LLM_CREDENTIALS_MASTER_KEY."
-            )
-        if (previous is None) != (self.LLM_CREDENTIALS_PREVIOUS_KEY_VERSION is None):
-            raise ValueError(
-                "LLM_CREDENTIALS_PREVIOUS_MASTER_KEY and LLM_CREDENTIALS_PREVIOUS_KEY_VERSION "
-                "are set together."
-            )
-        if self.LLM_CREDENTIALS_PREVIOUS_KEY_VERSION == self.LLM_CREDENTIALS_KEY_VERSION:
-            raise ValueError(
-                "LLM_CREDENTIALS_PREVIOUS_KEY_VERSION must differ from LLM_CREDENTIALS_KEY_VERSION."
-            )
-        return self
-
-    @model_validator(mode="after")
-    def validate_transport_keys(self) -> SecuritySettings:
-        previous = self.CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY
-        if previous is not None and self.CREDENTIAL_TRANSPORT_PRIVATE_KEY is None:
-            raise ValueError(
-                "CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY needs CREDENTIAL_TRANSPORT_PRIVATE_KEY."
-            )
-        if (previous is None) != (self.CREDENTIAL_TRANSPORT_PREVIOUS_KID is None):
-            raise ValueError(
-                "CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY and CREDENTIAL_TRANSPORT_PREVIOUS_KID "
-                "are set together."
-            )
-        if self.CREDENTIAL_TRANSPORT_PREVIOUS_KID == self.CREDENTIAL_TRANSPORT_KID:
-            raise ValueError(
-                "CREDENTIAL_TRANSPORT_PREVIOUS_KID must differ from CREDENTIAL_TRANSPORT_KID."
-            )
-        return self
-
-    @property
-    def credential_transport_keys(self) -> dict[str, str]:
-        """Transport private keys (PEM) by kid: the current one, and the previous if set."""
-
-        keys: dict[str, str] = {}
-        if self.CREDENTIAL_TRANSPORT_PRIVATE_KEY is not None:
-            keys[self.CREDENTIAL_TRANSPORT_KID] = _pem(self.CREDENTIAL_TRANSPORT_PRIVATE_KEY)
-        if (
-            self.CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY is not None
-            and self.CREDENTIAL_TRANSPORT_PREVIOUS_KID is not None
-        ):
-            keys[self.CREDENTIAL_TRANSPORT_PREVIOUS_KID] = _pem(
-                self.CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY
-            )
-        return keys
-
-    @property
-    def llm_credential_master_keys(self) -> dict[int, bytes]:
-        """Master key bytes by version: the current key, and the previous one if set."""
-
-        keys: dict[int, bytes] = {}
-        if self.LLM_CREDENTIALS_MASTER_KEY is not None:
-            keys[self.LLM_CREDENTIALS_KEY_VERSION] = _decode_master_key(
-                self.LLM_CREDENTIALS_MASTER_KEY
-            )
-        if (
-            self.LLM_CREDENTIALS_PREVIOUS_MASTER_KEY is not None
-            and self.LLM_CREDENTIALS_PREVIOUS_KEY_VERSION is not None
-        ):
-            keys[self.LLM_CREDENTIALS_PREVIOUS_KEY_VERSION] = _decode_master_key(
-                self.LLM_CREDENTIALS_PREVIOUS_MASTER_KEY
-            )
-        return keys
 
     @field_validator("REFRESH_TOKEN_TTL")
     @classmethod

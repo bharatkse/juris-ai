@@ -2,10 +2,12 @@
 User role permission resolution.
 
 A user's permissions are their role's, and both live in the database:
-users.role names the role, and its role_permissions rows link it to the
-permissions (action types) it grants. Changing
-what a role grants (or a user's role) is a data change, not a deploy --
-the same approach as agent_policies for agent tool access.
+users.role names the role, and its role_permission_grants rows name the
+permissions (ActionTypeEnum values) it grants. Changing what a role grants
+(or a user's role) is a data change, not a deploy -- the same approach as
+agent_policies for agent tool access. This provider is the only reader
+(RoleRepository.get_for_user): the settings check, /capabilities and the
+intent and action checks all get their answer here.
 
 RBAC is the coarse gate on what a user may ask for. It is not the safety
 boundary for side effects: every send is still a gated tool call that
@@ -42,7 +44,8 @@ class RolePermissionProvider(Protocol):
 
 class DatabaseRolePermissionProvider:
     """
-    RolePermissionProvider backed by users.role and the roles table.
+    RolePermissionProvider backed by users.role, roles and
+    role_permission_grants.
 
     Fails closed: an unknown user, a role with no row, a disabled role, or
     a permission name that isn't an ActionTypeEnum value grants nothing.

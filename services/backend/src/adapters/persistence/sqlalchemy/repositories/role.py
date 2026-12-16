@@ -4,22 +4,35 @@ User role repository.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from sqlalchemy import select
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from adapters.persistence.sqlalchemy.models.role import PermissionModel, RoleModel
+from adapters.persistence.sqlalchemy.models.role import RoleModel, RolePermissionGrant
 from adapters.persistence.sqlalchemy.models.user import User
+from core.enums import ActionTypeEnum
+from core.utils.datetime import utcnow
+
+
+def _checked(permissions: Iterable[str]) -> list[str]:
+    """
+    The permission names, sorted and de-duplicated; ValueError for a name
+    that isn't an ActionTypeEnum value (grants are checked on write).
+    """
+
+    return sorted({ActionTypeEnum(name).value for name in permissions})
 
 
 class RoleRepository:
     """
-    Repository for user roles and their permissions.
+    Repository for user roles and their grants (role_permission_grants).
 
-    Read on every RBAC check (DatabaseRolePermissionProvider), so
-    get_for_user() is the hot path: the user's role row, with its
-    permissions loaded alongside (RoleModel.permissions is selectin).
-    Writes (upsert, create_if_missing) take permission names and create
-    any PermissionModel row that doesn't exist yet.
+    get_for_user() is the one read path for permissions: every RBAC check
+    (DatabaseRolePermissionProvider) goes through it -- the settings check,
+    /capabilities, and the intent and action checks. The role's grants are
+    loaded with it (RoleModel.grants is selectin).
     """
 
     def __init__(
@@ -52,8 +65,8 @@ class RoleRepository:
         user_id: str,
     ) -> RoleModel | None:
         """
-        Return the role row for the user's users.role, or None when the
-        user doesn't exist or their role has no row.
+        Return the role row for the user's users.role, with its grants, or
+        None when the user doesn't exist or their role has no row.
         """
 
         result = await self._session.execute(
@@ -70,73 +83,65 @@ class RoleRepository:
         enabled: bool = True,
     ) -> RoleModel:
         """
-        Create or replace the role named ``name``. For admin changes and
-        tests; startup seeding uses create_if_missing() so it never
-        overwrites a change made in the database.
+        Create the role named ``name``, or replace its grants and enabled
+        flag. For admin changes and tests; startup seeding uses
+        ensure_grants(), which only adds.
         """
 
-        existing = await self.get_by_name(name=name)
+        wanted = _checked(permissions)
+        role = await self.get_by_name(name=name)
 
-        if existing is not None:
-            existing.permissions = await self._permissions(permissions)
-            existing.enabled = enabled
-            await self._session.flush()
-            return existing
-
-        return await self._add(name=name, permissions=permissions, enabled=enabled)
-
-    async def create_if_missing(
-        self,
-        *,
-        name: str,
-        permissions: list[str],
-    ) -> bool:
-        """
-        Create the role named ``name`` unless it already exists. Returns
-        whether it was created.
-        """
-
-        if await self.get_by_name(name=name) is not None:
-            return False
-
-        await self._add(name=name, permissions=permissions, enabled=True)
-        return True
-
-    async def _add(
-        self,
-        *,
-        name: str,
-        permissions: list[str],
-        enabled: bool,
-    ) -> RoleModel:
-        role = RoleModel(
-            name=name,
-            permissions=await self._permissions(permissions),
-            enabled=enabled,
-        )
-        self._session.add(role)
+        if role is None:
+            role = RoleModel(name=name, enabled=enabled)
+            self._session.add(role)
+        role.enabled = enabled
+        role.grants = [RolePermissionGrant(permission=permission) for permission in wanted]
         await self._session.flush()
         return role
 
-    async def _permissions(self, names: list[str]) -> list[PermissionModel]:
+    async def ensure_grants(
+        self,
+        *,
+        name: str,
+        permissions: list[str],
+    ) -> list[str]:
         """
-        The PermissionModel rows for ``names``, creating missing ones.
+        Make sure the role named ``name`` exists (enabled, if it is
+        created) and grants at least ``permissions``. Never removes a grant
+        or changes ``enabled``. Returns the permissions it added.
+
+        Safe to run from several workers at once: both inserts skip a row
+        another one already wrote.
         """
 
-        wanted = sorted(set(names))
-
-        if not wanted:
-            return []
-
-        result = await self._session.execute(
-            select(PermissionModel).where(PermissionModel.name.in_(wanted)),
+        wanted = _checked(permissions)
+        insert = (
+            postgresql.insert if self._session.bind.dialect.name == "postgresql" else sqlite.insert
         )
-        found = {permission.name: permission for permission in result.scalars()}
 
-        for name in wanted:
-            if name not in found:
-                found[name] = PermissionModel(name=name)
-                self._session.add(found[name])
+        await self._session.execute(
+            insert(RoleModel)
+            .values(name=name, enabled=True)
+            .on_conflict_do_nothing(index_elements=[RoleModel.name])
+        )
+        role_id = await self._session.scalar(select(RoleModel.id).where(RoleModel.name == name))
+        held = set(
+            await self._session.scalars(
+                select(RolePermissionGrant.permission).where(RolePermissionGrant.role_id == role_id)
+            )
+        )
+        missing = [permission for permission in wanted if permission not in held]
 
-        await self._session.flush()
-        return [found[name] for name in wanted]
+        if missing:
+            now = utcnow()
+            await self._session.execute(
+                insert(RolePermissionGrant)
+                .values(
+                    [
+                        {"role_id": role_id, "permission": permission, "created_at": now}
+                        for permission in missing
+                    ]
+                )
+                .on_conflict_do_nothing()
+            )
+        return missing

@@ -13,6 +13,7 @@ import {
   getMyUsage,
   getQuotaSettings,
   listUserUsage,
+  resetUserUsage,
   updateQuotaSettings,
   type UserUsageQuery,
 } from "@/features/usage/api";
@@ -152,6 +153,21 @@ export function useUpdateQuotaSettings() {
     onSuccess: (settings) => {
       queryClient.setQueryData(usageKeys.quotaSettings(), settings);
     },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: usageKeys.all });
+    },
+  });
+}
+
+/**
+ * Reset a user's usage. Every usage query refetches after, so the table
+ * shows the new count, and a composer locked by that quota (the admin's
+ * own at once, another user's on its next refetch) unlocks.
+ */
+export function useResetUserUsage() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: resetUserUsage,
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: usageKeys.all });
     },

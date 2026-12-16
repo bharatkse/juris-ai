@@ -1,8 +1,8 @@
 """
 Provider API credential errors (core/credentials.py).
 
-Neither error carries the key, its ciphertext or the decryption error's
-text: only the provider, and for a decrypt failure the key version.
+No error carries the key, its ciphertext or the decryption error's text:
+only the provider. The user model errors (core/llm_models.py) are here too.
 """
 
 from __future__ import annotations
@@ -11,19 +11,17 @@ from typing import Literal
 
 from core.constants import (
     ERROR_CREDENTIAL_TRANSPORT_KEY_INVALID,
-    ERROR_LLM_CREDENTIAL_IN_USE,
     ERROR_LLM_CREDENTIAL_INVALID,
     ERROR_LLM_CREDENTIAL_MISSING,
-    ERROR_LLM_CREDENTIAL_NOT_FOUND,
-    ERROR_LLM_CREDENTIAL_STORAGE_UNCONFIGURED,
-    ERROR_LLM_CREDENTIAL_VERSION_CONFLICT,
+    ERROR_LLM_MODEL_NOT_FOUND,
+    ERROR_LLM_MODEL_NOT_SELECTABLE,
     ERROR_LLM_PROVIDER_INVALID,
     HTTP_422_UNPROCESSABLE_ENTITY,
     HTTP_503_SERVICE_UNAVAILABLE,
 )
 from core.exceptions.base import AppError
 from core.exceptions.client import ClientConfigurationError
-from core.exceptions.httpx import ConflictError, NotFoundError
+from core.exceptions.httpx import NotFoundError
 
 # Why a key sent from the admin UI was refused (CredentialTransportKeyError).
 TransportRejectReason = Literal[
@@ -50,9 +48,7 @@ class LLMCredentialMissingError(ClientConfigurationError):
 
     status_code = HTTP_503_SERVICE_UNAVAILABLE
     error_code = ERROR_LLM_CREDENTIAL_MISSING
-    default_message = (
-        "The model provider has no API key configured. An administrator needs to set one."
-    )
+    default_message = "The model provider has no API key configured. Add one in Settings, Models."
     expose_message = True
 
     def __init__(self, *, provider: str, message: str | None = None) -> None:
@@ -62,31 +58,16 @@ class LLMCredentialMissingError(ClientConfigurationError):
 
 class CredentialDecryptError(LLMCredentialMissingError):
     """
-    The stored key couldn't be decrypted: tampered, written for another
-    provider, or encrypted under a master key version that isn't
-    configured. Same code and client-facing path as a missing key; the
-    store logs it at error level and counts it
-    (juris_ai_llm_credential_decrypt_failures_total).
-    """
-
-    def __init__(self, *, provider: str, key_version: int, own_key: bool = False) -> None:
-        self.key_version = key_version
-        # The user's own key (an internal call then retries on the global one).
-        self.own_key = own_key
-        super().__init__(provider=provider)
-
-
-class CredentialStorageConfigError(Exception):
-    """
-    Startup check failed: stored credentials can't be read with the
-    configured master keys. Not an AppError: it stops startup and never
-    reaches a request.
+    The stored key couldn't be opened: the app secret changed since it was
+    stored, or the row was tampered with or moved to another provider. Same
+    code and client-facing path as a missing key; the provider shows
+    key_invalid until the key is entered again.
     """
 
 
 class CredentialTransportKeyError(AppError):
     """
-    A key sent from the admin UI can't be accepted as sent: the transport
+    A key sent from the UI can't be accepted as sent: the transport
     key id is unknown or retired, the ciphertext doesn't decrypt, or the
     sealed payload is malformed, names another provider, or is older than
     its time limit (core.credentials.TRANSPORT_MAX_AGE_SECONDS). ``reason``
@@ -127,59 +108,18 @@ class LLMProviderInvalidError(AppError):
         )
 
 
-class LLMCredentialVersionConflictError(ConflictError):
-    """The write's expected version is stale: someone changed the key first."""
-
-    def __init__(self, *, provider: str, expected: int, current: int) -> None:
-        super().__init__(
-            message=(f"The {provider} key changed since it was read. Reload and try again."),
-            error_code=ERROR_LLM_CREDENTIAL_VERSION_CONFLICT,
-        )
-        self.details = {
-            "provider": provider,
-            "expected_version": expected,
-            "current_version": current,
-        }
-
-
-class LLMCredentialNotFoundError(NotFoundError):
-    """No stored key to revoke for that user and provider."""
-
-    def __init__(self, *, provider: str) -> None:
-        super().__init__(
-            message=f"No stored {provider} key for that user.",
-            error_code=ERROR_LLM_CREDENTIAL_NOT_FOUND,
-        )
-
-
-class LLMCredentialInUseError(ConflictError):
-    """
-    Removing the key would leave a provider in use (an LLM role, the
-    judges, the planner's failover) with no key at all: no env fallback.
-    """
-
-    def __init__(self, *, provider: str) -> None:
-        super().__init__(
-            message=(
-                f"The {provider} key is in use and there is no fallback key. "
-                "Move the models that use it to another provider first."
-            ),
-            error_code=ERROR_LLM_CREDENTIAL_IN_USE,
-        )
-        self.details = {"provider": provider}
-
-
-class LLMCredentialStorageUnconfiguredError(AppError):
-    """
-    Setting keys from the admin UI needs the storage master key and the
-    transport key; this deployment lacks one or both.
-    """
-
-    status_code = HTTP_503_SERVICE_UNAVAILABLE
-    error_code = ERROR_LLM_CREDENTIAL_STORAGE_UNCONFIGURED
-    expose_message = True
+class LLMModelNotFoundError(NotFoundError):
+    """No such global model (llm_provider_models)."""
 
     def __init__(self) -> None:
-        super().__init__(
-            "API keys can't be set here: this deployment has no key encryption configured."
-        )
+        super().__init__(message="There is no such model.", error_code=ERROR_LLM_MODEL_NOT_FOUND)
+
+
+class LLMModelNotSelectableError(AppError):
+    """A role can only use a ready model (its check passed)."""
+
+    status_code = HTTP_422_UNPROCESSABLE_ENTITY
+    error_code = ERROR_LLM_MODEL_NOT_SELECTABLE
+
+    def __init__(self, *, status: str) -> None:
+        super().__init__("That model isn't ready to use.", details={"status": status})

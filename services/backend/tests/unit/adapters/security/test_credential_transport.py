@@ -1,227 +1,219 @@
 """
-TransportKeyring and open_transport_credential()
-(adapters/security/credential_crypto.py): the key as the admin UI sends it,
-RSA-OAEP (SHA-256) over {"provider", "api_key", "iat"}.
+TransportKey and open_transport_credential()
+(adapters/security/credential_crypto.py): the key as the browser sends it,
+ECIES on P-256 (ECDH, HKDF-SHA256, AES-256-GCM with the kid as associated
+data) over {"provider", "api_key", "iat"}.
 
-The browser round trip runs Node's WebCrypto against the JWK the server
-serves, exactly as clients/web/src/lib/crypto/encrypt-credential.ts does;
-skipped where node isn't installed. No private key is committed: each run
-generates its own.
+The browser side is Node's WebCrypto (tests/unit/fixtures/crypto/
+ecies_encrypt.mjs, as clients/web/src/features/models/encrypt-credential.ts
+does): ecies_webcrypto.json is its committed output for a fixed test secret,
+and one test runs it live (skipped where node isn't installed). The
+rejections use the same scheme from Python.
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import os
 import shutil
 import subprocess
-import time
-from functools import cache
+from pathlib import Path
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from pydantic import SecretStr
 
 from adapters.security.credential_crypto import (
-    TransportKeyring,
+    TRANSPORT_CONTENT_INFO,
+    TRANSPORT_CONTENT_SALT,
+    TransportEnvelope,
+    TransportKey,
     open_transport_credential,
 )
 from core.credentials import TRANSPORT_MAX_AGE_SECONDS
 from core.exceptions.credentials import CredentialTransportKeyError, LLMCredentialValueError
 
+FIXTURES = Path(__file__).parents[2] / "fixtures" / "crypto"
+WEBCRYPTO = json.loads((FIXTURES / "ecies_webcrypto.json").read_text())
 API_KEY = "xai-0123456789abcdefWXYZ"
 NOW = 1_765_000_000.0
+KEY = TransportKey(app_secret=SecretStr("unit-test-app-secret-0123456789"))
 
 
-@cache
-def _pem(bits: int = 3072, name: str = "current") -> str:
-    """A fresh private key per (bits, name), generated once per run."""
-
-    key = rsa.generate_private_key(public_exponent=65537, key_size=bits)
-    return key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    ).decode()
+def _b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def _keyring() -> TransportKeyring:
-    return TransportKeyring(keys={"t2": _pem(), "t1": _pem(name="previous")}, current_kid="t2")
+def _seal(
+    key: TransportKey = KEY,
+    *,
+    payload: Any = None,
+    kid: str | None = None,
+    provider: str = "xai",
+    iat: float = NOW,
+) -> TransportEnvelope:
+    """What the browser sends, made here with the same scheme."""
 
-
-def _seal(keyring: TransportKeyring, payload: Any, *, kid: str = "t2") -> str:
-    """Encrypt as the browser does, with the public half of ``kid``."""
-
-    public = keyring._keys[kid].public_key()
-    data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
-    ciphertext = public.encrypt(
-        data,
-        padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None),
+    jwk = key.public_jwk()
+    server = ec.EllipticCurvePublicKey.from_encoded_point(
+        ec.SECP256R1(),
+        b"\x04"
+        + base64.urlsafe_b64decode(jwk["x"] + "==")
+        + base64.urlsafe_b64decode(jwk["y"] + "=="),
     )
-    return base64.b64encode(ciphertext).decode()
+    ephemeral = ec.generate_private_key(ec.SECP256R1())
+    shared = ephemeral.exchange(ec.ECDH(), server)
+    aes = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=TRANSPORT_CONTENT_SALT,
+        info=TRANSPORT_CONTENT_INFO,
+    ).derive(shared)
+    body = (
+        payload if payload is not None else {"provider": provider, "api_key": API_KEY, "iat": iat}
+    )
+    iv = os.urandom(12)
+    ciphertext = AESGCM(aes).encrypt(iv, json.dumps(body).encode(), (kid or key.kid).encode())
+    numbers = ephemeral.public_key().public_numbers()
+    return TransportEnvelope(
+        kid=kid or key.kid,
+        epk_jwk={
+            "kty": "EC",
+            "crv": "P-256",
+            "x": _b64url(numbers.x.to_bytes(32, "big")),
+            "y": _b64url(numbers.y.to_bytes(32, "big")),
+        },
+        iv=_b64url(iv),
+        ciphertext=_b64url(ciphertext),
+    )
 
 
-def _open(
-    keyring: TransportKeyring, ciphertext_b64: str, *, kid: str = "t2", provider: str = "xai"
-):
+def _open(envelope: TransportEnvelope, *, provider: str = "xai", now: float = NOW) -> str:
     return open_transport_credential(
-        keyring, kid=kid, ciphertext_b64=ciphertext_b64, provider=provider, now=NOW
+        KEY, envelope=envelope, provider=provider, now=now
+    ).get_secret_value()
+
+
+def _reason(envelope: TransportEnvelope, **kwargs: Any) -> str:
+    with pytest.raises(CredentialTransportKeyError) as raised:
+        _open(envelope, **kwargs)
+    return raised.value.reason
+
+
+def test_the_public_key_is_a_p256_jwk_with_its_kid() -> None:
+    jwk = KEY.public_jwk()
+
+    assert {k: jwk[k] for k in ("kty", "crv", "alg", "use")} == {
+        "kty": "EC",
+        "crv": "P-256",
+        "alg": "ECDH-ES+A256GCM",
+        "use": "enc",
+    }
+    assert jwk["kid"] == KEY.kid and len(KEY.kid) == 16
+    assert "d" not in jwk
+
+
+def test_the_same_secret_derives_the_same_key() -> None:
+    again = TransportKey(app_secret=SecretStr("unit-test-app-secret-0123456789"))
+    other = TransportKey(app_secret=SecretStr("another-app-secret-0123456789"))
+
+    assert again.public_jwk() == KEY.public_jwk()
+    assert other.kid != KEY.kid
+
+
+def test_the_committed_webcrypto_payload_decrypts() -> None:
+    key = TransportKey(app_secret=SecretStr(WEBCRYPTO["app_secret"]))
+
+    opened = open_transport_credential(
+        key,
+        envelope=TransportEnvelope(**WEBCRYPTO["body"]),
+        provider=WEBCRYPTO["provider"],
+        now=WEBCRYPTO["iat"] + 1,
     )
 
-
-def _payload(**overrides: Any) -> dict[str, Any]:
-    return {"provider": "xai", "api_key": API_KEY, "iat": int(NOW)} | overrides
+    assert opened.get_secret_value() == WEBCRYPTO["api_key"]
 
 
-def _reason(exc: pytest.ExceptionInfo[CredentialTransportKeyError]) -> str:
-    return exc.value.reason
-
-
-def test_a_sealed_payload_opens_to_the_key() -> None:
-    keyring = _keyring()
-    assert _open(keyring, _seal(keyring, _payload())).get_secret_value() == API_KEY
-
-
-def test_the_previous_kid_is_still_accepted() -> None:
-    keyring = _keyring()
-    sealed = _seal(keyring, _payload(), kid="t1")
-    assert _open(keyring, sealed, kid="t1").get_secret_value() == API_KEY
-
-
-def test_an_unknown_kid_is_refused() -> None:
-    keyring = _keyring()
-    with pytest.raises(CredentialTransportKeyError) as exc:
-        _open(keyring, _seal(keyring, _payload()), kid="t0")
-    assert _reason(exc) == "unknown_kid"
-
-
-def test_a_ciphertext_for_another_kid_does_not_decrypt() -> None:
-    keyring = _keyring()
-    with pytest.raises(CredentialTransportKeyError) as exc:
-        _open(keyring, _seal(keyring, _payload(), kid="t1"), kid="t2")
-    assert _reason(exc) == "undecryptable"
-
-
-def test_a_tampered_ciphertext_does_not_decrypt() -> None:
-    keyring = _keyring()
-    raw = bytearray(base64.b64decode(_seal(keyring, _payload())))
-    raw[10] ^= 0x01
-    with pytest.raises(CredentialTransportKeyError) as exc:
-        _open(keyring, base64.b64encode(bytes(raw)).decode())
-    assert _reason(exc) == "undecryptable"
-
-
-def test_a_payload_for_another_provider_is_refused() -> None:
-    keyring = _keyring()
-    sealed = _seal(keyring, _payload(provider="groq"))
-    with pytest.raises(CredentialTransportKeyError) as exc:
-        _open(keyring, sealed, provider="xai")
-    assert _reason(exc) == "wrong_provider"
-
-
-@pytest.mark.parametrize(
-    "iat", [NOW - TRANSPORT_MAX_AGE_SECONDS - 1, NOW + 3600], ids=["too-old", "future"]
-)
-def test_a_payload_outside_its_time_limit_is_refused(iat: float) -> None:
-    keyring = _keyring()
-    with pytest.raises(CredentialTransportKeyError) as exc:
-        _open(keyring, _seal(keyring, _payload(iat=int(iat))))
-    assert _reason(exc) == "expired"
-
-
-def test_a_payload_within_its_time_limit_opens() -> None:
-    keyring = _keyring()
-    sealed = _seal(keyring, _payload(iat=int(NOW - TRANSPORT_MAX_AGE_SECONDS + 5)))
-    assert _open(keyring, sealed).get_secret_value() == API_KEY
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        b"not json",
-        b'"a string"',
-        {"provider": "xai", "api_key": API_KEY},
-        {"provider": "xai", "api_key": API_KEY, "iat": "now"},
-        {"provider": "xai", "api_key": API_KEY, "iat": True},
-        {"provider": "xai", "api_key": API_KEY, "iat": int(NOW), "extra": 1},
-    ],
-    ids=["not-json", "not-object", "no-iat", "iat-text", "iat-bool", "extra-field"],
-)
-def test_a_malformed_payload_is_refused(payload: Any) -> None:
-    keyring = _keyring()
-    with pytest.raises(CredentialTransportKeyError) as exc:
-        _open(keyring, _seal(keyring, payload))
-    assert _reason(exc) == "malformed"
-
-
-def test_text_that_is_not_base64_is_refused() -> None:
-    with pytest.raises(CredentialTransportKeyError) as exc:
-        _open(_keyring(), "not base64!")
-    assert _reason(exc) == "malformed"
-
-
-@pytest.mark.parametrize(
-    "api_key", ["short", "has a space in it", "x" * 257, "tab\tkey-0123456789", 12345678]
-)
-def test_a_value_that_cannot_be_a_key_is_refused(api_key: Any) -> None:
-    keyring = _keyring()
-    with pytest.raises(LLMCredentialValueError):
-        _open(keyring, _seal(keyring, _payload(api_key=api_key)))
-
-
-def test_a_key_under_3072_bits_is_refused_at_load() -> None:
-    with pytest.raises(ValueError, match="at least 3072 bits"):
-        TransportKeyring(keys={"t1": _pem(2048)}, current_kid="t1")
-
-
-def test_a_key_that_is_not_pem_is_refused_without_echoing_it() -> None:
-    with pytest.raises(ValueError) as exc:
-        TransportKeyring(keys={"t1": "secret-not-a-pem"}, current_kid="t1")
-    assert "secret-not-a-pem" not in str(exc.value)
-
-
-def test_the_jwk_is_the_current_public_key_and_nothing_private() -> None:
-    keyring = _keyring()
-    jwk = keyring.public_jwk()
-    assert set(jwk) == {"kty", "kid", "alg", "use", "key_ops", "n", "e"}
-    assert jwk["kid"] == "t2"
-    assert jwk["alg"] == "RSA-OAEP-256"
-    numbers = keyring._keys["t2"].public_key().public_numbers()
-    n = int.from_bytes(base64.urlsafe_b64decode(jwk["n"] + "=" * (-len(jwk["n"]) % 4)), "big")
-    assert n == numbers.n
-    assert "PRIVATE" not in repr(keyring)
-
-
-_NODE_ENCRYPT = """
-const [jwk, payload] = [JSON.parse(process.argv[1]), process.argv[2]];
-const key = await crypto.subtle.importKey(
-  "jwk", jwk, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
-const sealed = await crypto.subtle.encrypt(
-  { name: "RSA-OAEP" }, key, new TextEncoder().encode(payload));
-process.stdout.write(Buffer.from(sealed).toString("base64"));
-"""
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs node (WebCrypto)")
-def test_a_payload_sealed_by_webcrypto_with_the_served_jwk_opens() -> None:
-    keyring = _keyring()
-    payload = json.dumps({"provider": "groq", "api_key": API_KEY, "iat": int(time.time())})
-    result = subprocess.run(
+@pytest.mark.skipif(shutil.which("node") is None, reason="node isn't installed")
+def test_a_live_webcrypto_payload_decrypts() -> None:
+    out = subprocess.run(
         [
             "node",
-            "--input-type=module",
-            "-e",
-            _NODE_ENCRYPT,
-            json.dumps(keyring.public_jwk()),
-            payload,
+            str(FIXTURES / "ecies_encrypt.mjs"),
+            json.dumps(KEY.public_jwk()),
+            KEY.kid,
+            "xai",
+            API_KEY,
+            str(int(NOW)),
         ],
         capture_output=True,
         text=True,
         check=True,
-        timeout=30,
+    ).stdout
+
+    assert _open(TransportEnvelope(**json.loads(out))) == API_KEY
+
+
+def test_a_python_sealed_payload_decrypts() -> None:
+    assert _open(_seal()) == API_KEY
+
+
+def test_a_tampered_ciphertext_is_refused() -> None:
+    envelope = _seal()
+    raw = bytearray(base64.urlsafe_b64decode(envelope.ciphertext + "=="))
+    raw[0] ^= 1
+    tampered = TransportEnvelope(
+        kid=envelope.kid, epk_jwk=envelope.epk_jwk, iv=envelope.iv, ciphertext=_b64url(bytes(raw))
     )
-    opened = open_transport_credential(
-        keyring, kid="t2", ciphertext_b64=result.stdout, provider="groq", now=time.time()
+
+    assert _reason(tampered) == "undecryptable"
+
+
+def test_a_key_for_another_provider_is_refused() -> None:
+    assert _reason(_seal(provider="groq"), provider="xai") == "wrong_provider"
+
+
+def test_an_old_or_future_iat_is_refused() -> None:
+    assert _reason(_seal(iat=NOW - TRANSPORT_MAX_AGE_SECONDS - 1)) == "expired"
+    assert _reason(_seal(iat=NOW + 3600)) == "expired"
+
+
+def test_an_unknown_kid_is_refused() -> None:
+    assert _reason(_seal(kid="0000000000000000")) == "unknown_kid"
+
+
+def test_a_key_sealed_to_another_server_secret_is_refused() -> None:
+    other = TransportKey(app_secret=SecretStr("another-app-secret-0123456789"))
+
+    assert _reason(_seal(other)) == "unknown_kid"
+    # Same kid claimed, other key: authentication fails.
+    assert _reason(_seal(other, kid=KEY.kid)) == "undecryptable"
+
+
+def test_a_point_not_on_the_curve_is_refused() -> None:
+    envelope = _seal()
+    bad = TransportEnvelope(
+        kid=envelope.kid,
+        epk_jwk={**envelope.epk_jwk, "y": _b64url(b"\x01" * 32)},
+        iv=envelope.iv,
+        ciphertext=envelope.ciphertext,
     )
-    assert opened.get_secret_value() == API_KEY
+
+    assert _reason(bad) == "malformed"
+
+
+def test_a_malformed_payload_is_refused() -> None:
+    assert _reason(_seal(payload={"provider": "xai", "api_key": API_KEY})) == "malformed"
+    assert (
+        _reason(_seal(payload={"provider": "xai", "api_key": API_KEY, "iat": True})) == "malformed"
+    )
+
+
+def test_a_value_that_cant_be_a_key_is_refused() -> None:
+    with pytest.raises(LLMCredentialValueError):
+        _open(_seal(payload={"provider": "xai", "api_key": "has space in it", "iat": NOW}))

@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from core.models.response import Page
 
 QuotaWindowName = Literal["daily", "weekly"]
+# Which windows POST /admin/usage/users/{user_id}/reset zeroes.
+QuotaResetWindow = Literal["daily", "weekly", "both"]
 
 
 class QuotaMeterResponse(BaseModel):
@@ -30,11 +32,7 @@ class QueryTokenUsageResponse(BaseModel):
     conversation_id: str | None
     total_tokens: int
     quota_tokens: int = Field(
-        description="The part that counts toward the quota: remote providers on the "
-        "deployment's keys."
-    )
-    own_key_tokens: int = Field(
-        description="The part made with the user's own API key: recorded, not counted."
+        description="The part that counts toward the quota: calls to remote providers."
     )
     by_model: dict[str, int]
     created_at: datetime
@@ -73,8 +71,10 @@ class LLMCallTokenUsageResponse(BaseModel):
     role: str
     provider: str
     model: str
-    key_source: Literal["user", "global", "env"] | None = Field(
-        default=None, description="Whose API key the call used; none for local calls."
+    key_source: Literal["global", "env"] | None = Field(
+        default=None,
+        description="Which key the call used: the stored shared key or the env var; "
+        "none for local calls.",
     )
     input_tokens: int | None
     output_tokens: int | None
@@ -183,3 +183,16 @@ class UserTokenTotalListResponse(Page[UserTokenTotalResponse]):
 
 class LLMCallTokenUsageListResponse(Page[LLMCallTokenUsageResponse]):
     """One query's LLM calls, in the order they were made."""
+
+
+class QuotaWindowResetResponse(BaseModel):
+    quota_window: QuotaWindowName
+    window_start: date
+    tokens_cleared: int = Field(description="Counted tokens the window held before the reset.")
+
+
+class QuotaResetResponse(BaseModel):
+    """The windows reset to 0; the per-call history is kept."""
+
+    user_id: str
+    windows: list[QuotaWindowResetResponse]
