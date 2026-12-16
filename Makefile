@@ -728,7 +728,7 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 # Testing
 # ============================================================================
 
-.PHONY: test test-root test-unit test-integration test-smoke test-e2e test-timing \
+.PHONY: test test-root test-unit test-smoke test-e2e test-timing \
         test-cov test-failed test-path test-watch test-rag-off rag-test rag-eval
 
 # Tests run on the host, but services/backend/.env names Postgres and Redis by their
@@ -801,15 +801,6 @@ test-unit: ## Run unit tests, backend and juris_rag [TARGET=<backend path>]
 		$(PYTEST) "$(TARGET)" -v -s; \
 	else \
 		$(PYTEST) "tests/unit/$(TARGET)" -v -s; \
-	fi
-
-test-integration: test-db ## Run integration tests [TARGET=<path>]
-	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/integration -v; \
-	elif [ -e "$(TARGET)" ]; then \
-		$(PYTEST) "$(TARGET)" -v; \
-	else \
-		$(PYTEST) "tests/integration/$(TARGET)" -v; \
 	fi
 
 # Without TARGET, the timing tests (wall-clock bounds, marker `timing`) are

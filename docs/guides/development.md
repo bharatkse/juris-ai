@@ -706,18 +706,6 @@ Run a single test:
 make test-path   TARGET="tests/unit/services/test_user.py::test_create_user"
 ```
 
-Run integration tests:
-
-```bash
-make test-integration
-```
-
-Run a specific integration target:
-
-```bash
-make test-integration TARGET=services/chat
-```
-
 Run end-to-end tests:
 
 ```bash
@@ -1295,7 +1283,6 @@ make infra-logs MODE=dev
 | Terraform     | `iac-destroy`       | Destroy managed infrastructure         |
 | Tests         | `test`              | Run all tests                          |
 | Tests         | `test-unit`         | Run unit tests                         |
-| Tests         | `test-integration`  | Run integration tests                  |
 | Tests         | `test-e2e`          | Run E2E tests (less `timing`)          |
 | Tests         | `test-timing`       | Run the timing E2E tests alone         |
 | Tests         | `test-cov`          | Run tests with coverage                |

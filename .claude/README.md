@@ -167,7 +167,7 @@ To let Claude commit on your machine only, add `allow` rules in
 `.claude/settings.local.json`.
 
 Allowed without a prompt: `grep`, `sed -n`, `git status/diff/log/show`,
-`make lint`, `make lint-imports`, `make type-check`, `make test-unit/-smoke/-e2e/-integration/-root`,
+`make lint`, `make lint-imports`, `make type-check`, `make test-unit/-smoke/-e2e/-root`,
 `make -s floci-env`, `report-staged-changes.py --report`, `make db-query`,
 `make alembic-current`, and read-only `gh` (`gh pr view/checks/list`,
 `gh run view/list`). Known looseness: prefix
