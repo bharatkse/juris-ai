@@ -89,3 +89,21 @@ export function measureLayout(allowed: {
     wrongStrokes: wrongStrokes.slice(0, 20),
   };
 }
+
+/**
+ * Every element that scrolls vertically: overflow-y auto/scroll with more
+ * content than height, plus the document itself ("DOCUMENT") when it does.
+ * Runs in the page.
+ */
+export function verticalScrollers(): string[] {
+  const found: string[] = [];
+  const root = document.scrollingElement ?? document.documentElement;
+  if (root.scrollHeight > root.clientHeight + 1) found.push("DOCUMENT");
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("body *"))) {
+    const overflowY = getComputedStyle(el).overflowY;
+    if ((overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight + 1) {
+      found.push(`${el.tagName}${el.id ? `#${el.id}` : `.${String(el.className).split(" ")[0]}`}`);
+    }
+  }
+  return found;
+}
