@@ -1,6 +1,8 @@
 import { apiFetch, jsonRequest } from "@/lib/api/client";
 import type {
   MyTokenUsage,
+  QuotaReset,
+  QuotaResetWindow,
   QuotaSettings,
   QuotaWindow,
   UpdateQuotaSettings,
@@ -49,5 +51,20 @@ export async function updateQuotaSettings(
   return apiFetch<QuotaSettings>(
     "/api/backend/admin/settings/quota",
     jsonRequest(body, { method: "PUT" }),
+  );
+}
+
+/** Zero a user's current window(s); their per-call history is kept. */
+export async function resetUserUsage({
+  userId,
+  window,
+}: {
+  userId: string;
+  window: QuotaResetWindow;
+}): Promise<QuotaReset> {
+  const params = new URLSearchParams({ quota_window: window });
+  return apiFetch<QuotaReset>(
+    `/api/backend/admin/usage/users/${encodeURIComponent(userId)}/reset?${params.toString()}`,
+    { method: "POST" },
   );
 }

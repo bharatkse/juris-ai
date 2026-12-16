@@ -1,19 +1,20 @@
 """
-A user's own LLM settings (application/services/user_llm_settings.py) and
-what their turns run with (wiring/llm_turn_config.py), over the unit
-database: role precedence (user, then global, then env), the flags (off:
-user rows ignored, not deleted), fallbacks that never fail a turn (no key,
-model no longer allowed), and the own-key routes.
+A user's own LLM settings (application/services/user_llm_settings.py), the
+users' role-pick cache (UserRolePicks) and what a turn runs with
+(wiring/llm_turn_config.py), over the unit database with a fixed model
+catalog: the global default for both roles, a pick of a ready model, picks
+refused when not ready, a stale pick falling back on read, per-user
+isolation, and the Redis cache (hit, miss, write-through, the no-pick
+value, Redis down, a failed write dropping the key).
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
-from types import SimpleNamespace
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
@@ -22,70 +23,99 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from adapters.persistence.sqlalchemy.models.user_llm_role_setting import UserLLMRoleSetting
 from application.services.system_settings import WriteRateLimiter
-from application.services.user_llm_settings import UserLLMSettingsService, UserRoleResolver
-from config.model_catalog import ModelCapabilities
-from core.credentials import UserKeyStatus
-from core.enums import LLMProviderEnum
-from core.exceptions.settings import (
-    LLMUserSettingsDisabledError,
-    SettingValidationError,
-    SettingVersionConflictError,
+from application.services.user_llm_settings import (
+    PICKS_TTL_S,
+    UserLLMSettingsService,
+    UserRolePicks,
+    UserRoleResolver,
+    picks_cache_key,
 )
-from core.llm_roles import LLMRoleConfig, LLMRoleEnum, RoleFallbackEnum, RoleSourceEnum
+from config.llm_providers import default_llm_providers
+from core.enums import LLMProviderEnum
+from core.exceptions.credentials import LLMModelNotFoundError, LLMModelNotSelectableError
+from core.exceptions.settings import LLMUserSettingsDisabledError, SettingValidationError
+from core.llm_models import LATEST_MODEL, CatalogModel, ModelCatalog, ModelStatusEnum
+from core.llm_roles import LLMRoleConfig, RoleFallbackEnum, RoleSourceEnum
 from core.request_context import bind_request_context
 from core.runtime_config import RuntimeConfig
+from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 from wiring.llm_turn_config import UserTurnConfig
 
-STRUCTURED = ModelCapabilities(supports_structured_output=True)
-CATALOG = {
-    "local": {"qwen3:8b": STRUCTURED},
-    "groq": {
-        "openai/gpt-oss-120b": STRUCTURED,
-        "llama-plain": ModelCapabilities(supports_structured_output=False),
-    },
-    "xai": {
-        "grok-4.7": ModelCapabilities(
-            supports_structured_output=True, reasoning=True, supports_reasoning_effort=True
-        ),
-        "grok-mini": STRUCTURED,
-    },
-}
-GLOBAL_ROUTING = LLMRoleConfig(provider="local", model="qwen3:8b")
-GLOBAL_QUERY = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
-GROK = {"provider": "xai", "model": "grok-4.7", "reasoning_effort": "low"}
+ROUTING = LLMRoleConfig(provider="local", model="qwen3:8b", reasoning_effort="low")
+QUERY = LLMRoleConfig(provider="local", model="qwen3:8b", temperature=0.1)
+GROQ_KEY = {LLMProviderEnum.GROQ: "gsk-test-key-1111"}
 
-
-@dataclass
-class _Keys:
-    """UserKeyPort: which users have their own key, which providers a global one."""
-
-    own: set[tuple[str, str]] = field(default_factory=set)
-    global_: set[str] = field(default_factory=lambda: {"groq"})
-
-    async def user_status(self, user_id: str, provider: LLMProviderEnum) -> UserKeyStatus:
-        has_own = (user_id, provider.value) in self.own
-        return UserKeyStatus(
-            provider=provider,
-            has_own_key=has_own,
-            global_available=provider.value in self.global_,
-            version=1 if has_own else 0,
-        )
+GPT = CatalogModel(
+    id="lpm_gpt", provider="groq", model="openai/gpt-oss-120b", status=ModelStatusEnum.READY
+)
+QWEN = CatalogModel(
+    id="lpm_qwen", provider="groq", model="qwen/qwen3-32b", status=ModelStatusEnum.READY
+)
+NEW = CatalogModel(
+    id="lpm_new", provider="groq", model="groq/new", status=ModelStatusEnum.NEEDS_CHECK
+)
+GROK = CatalogModel(id="lpm_grok", provider="xai", model="grok-4.7", status=ModelStatusEnum.READY)
+LOCAL = CatalogModel(
+    id="lpm_local", provider="local", model="qwen3:8b", status=ModelStatusEnum.READY
+)
 
 
 class _Runtime:
-    def __init__(self, **flags: Any) -> None:
-        self.flags = {"llm_user_overrides_enabled": True, "llm_user_api_keys_enabled": True}
-        self.flags.update(flags)
-        self.sources = {"llm.routing": "env", "llm.query": "db"}
+    def __init__(
+        self,
+        *,
+        overrides: bool = True,
+        routing: LLMRoleConfig = ROUTING,
+        query: LLMRoleConfig = QUERY,
+    ) -> None:
+        self.overrides = overrides
+        self.routing = routing
+        self.query = query
 
     def current(self) -> RuntimeConfig:
-        return RuntimeConfig(llm_routing=GLOBAL_ROUTING, llm_query=GLOBAL_QUERY, **self.flags)
+        return RuntimeConfig(
+            llm_routing=self.routing,
+            llm_query=self.query,
+            local_model="qwen3:8b",
+            llm_user_overrides_enabled=self.overrides,
+        )
 
     async def snapshot(self) -> RuntimeConfig:
         return self.current()
 
-    def effective(self) -> dict[str, Any]:
-        return {key: SimpleNamespace(source=source) for key, source in self.sources.items()}
+
+@dataclass
+class _Catalog:
+    models: list[CatalogModel] = field(default_factory=lambda: [GPT, QWEN, NEW, GROK, LOCAL])
+
+    async def catalog(self) -> ModelCatalog:
+        return ModelCatalog.of(self.models)
+
+
+@dataclass
+class _Cache:
+    """A Redis stand-in; ``down`` raises on every call, ``fail_set`` on writes."""
+
+    values: dict[str, Any] = field(default_factory=dict)
+    ttls: dict[str, int] = field(default_factory=dict)
+    down: bool = False
+    fail_set: bool = False
+
+    async def get(self, key: str) -> Any | None:
+        if self.down:
+            raise ConnectionError("redis down")
+        return self.values.get(key)
+
+    async def set(self, key: str, value: Any, ttl: int = 3600) -> None:
+        if self.down or self.fail_set:
+            raise ConnectionError("redis down")
+        self.values[key] = dict(value)
+        self.ttls[key] = ttl
+
+    async def delete(self, key: str) -> None:
+        if self.down:
+            raise ConnectionError("redis down")
+        self.values.pop(key, None)
 
 
 @pytest_asyncio.fixture
@@ -93,12 +123,7 @@ async def factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(engine, expire_on_commit=False)
 
 
-@pytest_asyncio.fixture
-async def user(factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[str]:
-    """A fresh user id; cleanup deletes only its role rows."""
-
-    user_id = f"user_{uuid.uuid4().hex}"
-    yield user_id
+async def _cleanup(factory: async_sessionmaker[AsyncSession], user_id: str) -> None:
     async with factory() as session:
         await session.execute(
             delete(UserLLMRoleSetting).where(UserLLMRoleSetting.user_id == user_id)
@@ -106,369 +131,337 @@ async def user(factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[str]:
         await session.commit()
 
 
+@pytest_asyncio.fixture
+async def user(factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[str]:
+    """A fresh user id; cleanup deletes only its rows."""
+
+    user_id = f"user_{uuid.uuid4().hex}"
+    yield user_id
+    await _cleanup(factory, user_id)
+
+
+@pytest_asyncio.fixture
+async def other(factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[str]:
+    user_id = f"user_{uuid.uuid4().hex}"
+    yield user_id
+    await _cleanup(factory, user_id)
+
+
+def _resolver(
+    keys: StaticCredentialStore | None = None, catalog: Any | None = None
+) -> UserRoleResolver:
+    return UserRoleResolver(
+        keys=keys if keys is not None else StaticCredentialStore(GROQ_KEY),
+        catalog=catalog or _Catalog(),
+        providers=default_llm_providers(),
+    )
+
+
 def _service(
     session: AsyncSession,
     *,
+    keys: StaticCredentialStore | None = None,
+    catalog: _Catalog | None = None,
     runtime: _Runtime | None = None,
-    keys: _Keys | None = None,
-    credentials: Any = None,
+    cache: _Cache | None = None,
 ) -> UserLLMSettingsService:
     return UserLLMSettingsService(
         session,
         runtime=runtime or _Runtime(),
-        resolver=UserRoleResolver(catalog=CATALOG, keys=keys or _Keys()),
-        credentials=credentials or MagicMock(),
-        limiter=WriteRateLimiter(limit=100, window_seconds=60),
+        resolver=_resolver(keys, catalog),
+        picks=UserRolePicks(cache=cache),
+        limiter=WriteRateLimiter(limit=1000, window_seconds=60),
     )
 
 
-async def _choose(factory, user: str, role: str = "query", value=None, **kwargs: Any):
+async def _turn(
+    factory: async_sessionmaker[AsyncSession],
+    user_id: str | None,
+    *,
+    keys: StaticCredentialStore | None = None,
+    catalog: Any | None = None,
+    runtime: _Runtime | None = None,
+    cache: _Cache | None = None,
+) -> RuntimeConfig:
+    turn = UserTurnConfig(
+        runtime=runtime or _Runtime(),  # type: ignore[arg-type]
+        resolver=_resolver(keys, catalog),
+        picks=UserRolePicks(cache=cache),
+        session_factory=factory,
+    )
+    with bind_request_context() as context:
+        context.user_id = user_id
+        return await turn()
+
+
+async def _pick(factory, user: str, role: str, model_id: str | None, **kwargs: Any) -> Any:
     async with factory() as session:
         return await _service(session, **kwargs).set_role(
-            user_id=user, role=role, value=value or GROK, expected_version=0
+            user_id=user, role=role, model_id=model_id
         )
 
 
-def _role(view, role: LLMRoleEnum):
-    return next(r for r in view.roles if r.role is role)
+# -- the default --------------------------------------------------------------------------
 
 
-# -- role choices ------------------------------------------------------------------
-
-
-async def test_a_users_choice_wins_when_its_provider_has_a_key_for_them(factory, user) -> None:
-    keys = _Keys(own={(user, "xai")})
-
-    view = await _choose(factory, user, keys=keys)
-
-    query = _role(view, LLMRoleEnum.QUERY)
-    assert query.effective.source is RoleSourceEnum.USER
-    assert query.effective.config.model == "grok-4.7"
-    assert query.effective.fallback_reason is None
-    assert query.version == 1
-    # The other role keeps the default, with where it came from.
-    routing = _role(view, LLMRoleEnum.ROUTING)
-    assert (routing.effective.source, routing.effective.config) == (
-        RoleSourceEnum.ENV,
-        GLOBAL_ROUTING,
-    )
-
-
-async def test_the_global_source_is_an_admins_value(factory, user) -> None:
+async def test_with_no_pick_both_roles_follow_the_global_default(factory, user) -> None:
     async with factory() as session:
         view = await _service(session).settings(user)
 
-    assert _role(view, LLMRoleEnum.QUERY).effective.source is RoleSourceEnum.GLOBAL
-    assert _role(view, LLMRoleEnum.ROUTING).effective.source is RoleSourceEnum.ENV
+    for role, tuning in ((view.planning, ROUTING), (view.answer, QUERY)):
+        effective = role.effective
+        assert (effective.config, effective.source) == (tuning, RoleSourceEnum.GLOBAL)
+        assert effective.picked_model_id is None and effective.fallback_reason is None
+        assert role.default.config == tuning
+        assert role.default_is_latest is False
+        assert role.picked is None
+    assert view.overrides_enabled is True
+    # Every provider, usable when local or its key works.
+    assert [(p.provider, p.label, p.usable) for p in view.providers] == [
+        ("local", "Local", True),
+        ("groq", "Groq", True),
+        ("xai", "Grok (xAI)", False),
+    ]
+    # Per provider, every ready model it can pick, newest first (no dates
+    # here: the model id descending); not the unchecked one, none for xai.
+    assert {
+        provider: [item.model.id for item in models]
+        for provider, models in view.models_by_provider.items()
+    } == {"local": ["lpm_local"], "groq": ["lpm_qwen", "lpm_gpt"], "xai": []}
 
 
-async def test_a_choice_needs_a_key_available_to_the_user(factory, user) -> None:
-    with pytest.raises(SettingValidationError, match="no API key"):
-        await _choose(factory, user)
+async def test_models_are_listed_newest_first_with_latest_marked(factory, user) -> None:
+    older = replace(GPT, provider_created_at=datetime(2025, 1, 1, tzinfo=UTC))
+    newer = replace(QWEN, id="lpm_newer", provider_created_at=datetime(2026, 1, 1, tzinfo=UTC))
+    catalog = _Catalog(models=[older, QWEN, newer, LOCAL])
+    async with factory() as session:
+        view = await _service(session, catalog=catalog).settings(user)
+
+    groq = view.models_by_provider["groq"]
+    # Dated before undated, newer first.
+    assert [item.model.id for item in groq] == ["lpm_newer", "lpm_gpt", "lpm_qwen"]
+    assert [item.is_latest for item in groq] == [True, False, False]
 
 
-async def test_a_choice_on_a_provider_with_a_global_key_needs_no_own_key(factory, user) -> None:
-    view = await _choose(factory, user, value={"provider": "groq", "model": "openai/gpt-oss-120b"})
+async def test_a_global_latest_default_is_shown_as_latest(factory, user) -> None:
+    runtime = _Runtime(query=LLMRoleConfig(provider="groq", model=LATEST_MODEL))
+    async with factory() as session:
+        view = await _service(session, runtime=runtime).settings(user)
 
-    assert _role(view, LLMRoleEnum.QUERY).effective.source is RoleSourceEnum.USER
+    assert view.answer.default_is_latest is True
+    # Neither has a date: the model id descending breaks the tie.
+    assert view.answer.default.model_id == "lpm_qwen"
+    assert {item.model.id: item.is_latest for item in view.models_by_provider["groq"]}["lpm_qwen"]
+
+
+async def test_a_turn_with_no_user_or_no_pick_runs_the_global_default(factory, user) -> None:
+    for user_id in (None, user):
+        config = await _turn(factory, user_id)
+        assert (config.llm_routing, config.llm_query) == (ROUTING, QUERY)
+
+
+# -- picking ------------------------------------------------------------------------------
+
+
+async def test_a_ready_pick_is_used_by_the_settings_and_the_turn(factory, user) -> None:
+    view = await _pick(factory, user, "query", "lpm_gpt")
+
+    answer = view.answer.effective
+    assert (answer.source, answer.model_id, answer.picked_model_id) == (
+        RoleSourceEnum.USER,
+        "lpm_gpt",
+        "lpm_gpt",
+    )
+    # The global role's tuning is kept.
+    assert answer.config == replace(QUERY, provider="groq", model="openai/gpt-oss-120b")
+    assert view.planning.effective.source is RoleSourceEnum.GLOBAL
+    assert view.answer.picked == GPT
+    assert view.planning.picked is None
+
+    config = await _turn(factory, user)
+    assert (config.llm_query.provider, config.llm_query.model) == ("groq", "openai/gpt-oss-120b")
+    assert config.llm_routing == ROUTING
+
+
+async def test_null_puts_the_role_back_on_the_default(factory, user) -> None:
+    await _pick(factory, user, "routing", "lpm_gpt")
+    view = await _pick(factory, user, "routing", None)
+
+    assert view.planning.effective.source is RoleSourceEnum.GLOBAL
+    assert view.planning.effective.picked_model_id is None
+    assert view.planning.picked is None
 
 
 @pytest.mark.parametrize(
-    "value",
-    [
-        {"provider": "xai", "model": "not-in-catalog"},
-        # Both roles call generate_structured(): a model without it can't be chosen.
-        {"provider": "groq", "model": "llama-plain"},
-    ],
+    ("model_id", "error"),
+    [("lpm_new", LLMModelNotSelectableError), ("lpm_missing", LLMModelNotFoundError)],
 )
-async def test_a_choice_must_be_an_allowed_structured_catalog_model(factory, user, value) -> None:
-    with pytest.raises(SettingValidationError, match="isn't available"):
-        await _choose(factory, user, value=value, keys=_Keys(own={(user, "xai")}))
-
-
-async def test_the_allowlist_limits_choices(factory, user) -> None:
-    runtime = _Runtime(llm_user_allowed_models={"xai": ("grok-mini",)})
-    keys = _Keys(own={(user, "xai")})
-
-    with pytest.raises(SettingValidationError):
-        await _choose(factory, user, runtime=runtime, keys=keys)
-    view = await _choose(
-        factory, user, value={"provider": "xai", "model": "grok-mini"}, runtime=runtime, keys=keys
-    )
-
-    assert _role(view, LLMRoleEnum.QUERY).effective.config.model == "grok-mini"
-    xai = next(p for p in view.providers if p.provider == "xai")
-    assert [m.id for m in xai.models] == ["grok-mini"]
-    # A provider the allowlist doesn't name offers nothing.
-    assert next(p for p in view.providers if p.provider == "groq").models == ()
-
-
-async def test_a_stale_version_is_a_conflict(factory, user) -> None:
-    await _choose(factory, user, keys=_Keys(own={(user, "xai")}))
-
-    with pytest.raises(SettingVersionConflictError) as caught:
-        await _choose(factory, user, keys=_Keys(own={(user, "xai")}))
-
-    assert caught.value.details["current_version"] == 1
-
-
-async def test_dropping_a_choice_restores_the_default(factory, user) -> None:
-    keys = _Keys(own={(user, "xai")})
-    await _choose(factory, user, keys=keys)
-
+async def test_only_a_ready_model_can_be_picked(factory, user, model_id, error) -> None:
+    with pytest.raises(error):
+        await _pick(factory, user, "query", model_id)
     async with factory() as session:
-        view = await _service(session, keys=keys).delete_role(
-            user_id=user, role="query", expected_version=1
-        )
-
-    query = _role(view, LLMRoleEnum.QUERY)
-    assert (query.effective.source, query.choice, query.version) == (RoleSourceEnum.GLOBAL, None, 0)
+        view = await _service(session).settings(user)
+    assert view.answer.effective.picked_model_id is None
 
 
 async def test_an_unknown_role_is_refused(factory, user) -> None:
-    with pytest.raises(SettingValidationError, match="Unknown LLM role"):
-        await _choose(factory, user, role="judge")
+    with pytest.raises(SettingValidationError):
+        await _pick(factory, user, "planner", "lpm_gpt")
 
 
-# -- fallbacks: never fail, say why ------------------------------------------------------
+async def test_picks_are_refused_while_overrides_are_off(factory, user) -> None:
+    with pytest.raises(LLMUserSettingsDisabledError):
+        await _pick(factory, user, "query", "lpm_gpt", runtime=_Runtime(overrides=False))
 
 
-async def test_a_choice_whose_key_went_away_falls_back_with_no_key(factory, user) -> None:
-    keys = _Keys(own={(user, "xai")})
-    await _choose(factory, user, keys=keys)
-    keys.own.clear()
+async def test_a_stored_pick_is_ignored_while_overrides_are_off(factory, user) -> None:
+    await _pick(factory, user, "query", "lpm_gpt")
+    config = await _turn(factory, user, runtime=_Runtime(overrides=False))
+    assert config.llm_query == QUERY
 
+
+async def test_while_overrides_are_off_the_settings_show_the_defaults_only(factory, user) -> None:
+    await _pick(factory, user, "query", "lpm_gpt")
     async with factory() as session:
-        view = await _service(session, keys=keys).settings(user)
+        view = await _service(session, runtime=_Runtime(overrides=False)).settings(user)
 
-    query = _role(view, LLMRoleEnum.QUERY)
-    assert query.effective.config == GLOBAL_QUERY
-    assert query.effective.source is RoleSourceEnum.GLOBAL
-    assert query.effective.fallback_reason is RoleFallbackEnum.NO_KEY
-    assert query.choice is not None and query.choice.model == "grok-4.7"
-
-
-async def test_an_own_key_ignored_by_the_flag_falls_back_with_no_key(factory, user) -> None:
-    keys = _Keys(own={(user, "xai")})
-    await _choose(factory, user, keys=keys)
-
-    async with factory() as session:
-        view = await _service(
-            session, keys=keys, runtime=_Runtime(llm_user_api_keys_enabled=False)
-        ).settings(user)
-
-    assert _role(view, LLMRoleEnum.QUERY).effective.fallback_reason is RoleFallbackEnum.NO_KEY
+    assert view.overrides_enabled is False
+    assert (view.answer.effective.source, view.answer.picked) == (RoleSourceEnum.GLOBAL, None)
+    assert view.answer.effective.config == QUERY
+    assert view.models_by_provider == {}
 
 
-async def test_a_model_no_longer_allowed_falls_back(factory, user) -> None:
-    keys = _Keys(own={(user, "xai")})
-    await _choose(factory, user, keys=keys)
-
-    async with factory() as session:
-        view = await _service(
-            session, keys=keys, runtime=_Runtime(llm_user_allowed_models={"xai": ("grok-mini",)})
-        ).settings(user)
-
-    query = _role(view, LLMRoleEnum.QUERY)
-    assert query.effective.config == GLOBAL_QUERY
-    assert query.effective.fallback_reason is RoleFallbackEnum.MODEL_NOT_ALLOWED
+# -- fallback on read ---------------------------------------------------------------------
 
 
-# -- flags -------------------------------------------------------------------------------
-
-
-async def test_role_routes_are_403_while_overrides_are_off(factory, user) -> None:
-    runtime = _Runtime(llm_user_overrides_enabled=False)
-    async with factory() as session:
-        service = _service(session, runtime=runtime)
-        with pytest.raises(LLMUserSettingsDisabledError) as caught:
-            await service.settings(user)
-        with pytest.raises(LLMUserSettingsDisabledError):
-            await service.set_role(user_id=user, role="query", value=GROK, expected_version=0)
-    assert caught.value.status_code == 403
-    assert caught.value.error_code == "LLM_USER_SETTINGS_DISABLED"
-
-
-async def test_key_routes_are_403_while_user_keys_are_off(factory, user) -> None:
-    async with factory() as session:
-        service = _service(session, runtime=_Runtime(llm_user_api_keys_enabled=False))
-        with pytest.raises(LLMUserSettingsDisabledError):
-            await service.providers(user)
-        with pytest.raises(LLMUserSettingsDisabledError):
-            service.transport_key()
-        with pytest.raises(LLMUserSettingsDisabledError):
-            await service.test_key(user_id=user, provider="xai")
-
-
-# -- own keys ------------------------------------------------------------------------------
-
-
-async def test_a_key_is_set_and_deleted_as_the_users_own(factory, user) -> None:
-    keys = _Keys(own={(user, "xai")})
-    await _choose(factory, user, keys=keys)
-    credentials = MagicMock()
-    credentials.user_providers = AsyncMock(
-        return_value=[await keys.user_status(user, LLMProviderEnum.XAI)]
-    )
-
-    async def deleted(**_kwargs: Any) -> None:
-        keys.own.clear()
-
-    credentials.set = AsyncMock(return_value=None)
-    credentials.delete = AsyncMock(side_effect=deleted)
-    async with factory() as session:
-        service = _service(session, keys=keys, credentials=credentials)
-        status = await service.set_key(
-            user_id=user,
-            provider="xai",
-            kid="t1",
-            ciphertext_b64="c2VhbGVk",
-            expected_version=0,
-            request_id="req-1",
-        )
-        view = await service.delete_key(
-            user_id=user, provider="xai", expected_version=1, request_id="req-2"
-        )
-
-    assert status.has_own_key is True
-    assert credentials.set.await_args.kwargs["owner_user_id"] == user
-    assert credentials.set.await_args.kwargs["actor_user_id"] == user
-    assert credentials.delete.await_args.kwargs["owner_user_id"] == user
-    # The resulting effective config: the choice on xai now falls back.
-    assert _role(view, LLMRoleEnum.QUERY).effective.fallback_reason is RoleFallbackEnum.NO_KEY
-
-
-async def test_a_users_key_test_uses_their_own_key(factory, user) -> None:
-    credentials = MagicMock()
-    credentials.test = AsyncMock()
-    async with factory() as session:
-        await _service(session, credentials=credentials).test_key(user_id=user, provider="xai")
-
-    credentials.test.assert_awaited_once_with(provider="xai", user_id=user, own_key=True)
-
-
-# -- the turn's config (wiring/llm_turn_config.py) ---------------------------------------------
-
-
-def _turn_config(factory, *, runtime: _Runtime, keys: _Keys) -> UserTurnConfig:
-    return UserTurnConfig(
-        runtime=runtime,  # type: ignore[arg-type]
-        resolver=UserRoleResolver(catalog=CATALOG, keys=keys),
-        session_factory=factory,
-    )
-
-
-async def _turn(config: UserTurnConfig, user_id: str | None) -> RuntimeConfig:
-    with bind_request_context() as context:
-        context.user_id = user_id
-        return await config()
-
-
-async def test_a_turn_runs_with_the_users_choice(factory, user) -> None:
-    keys = _Keys(own={(user, "xai")})
-    await _choose(factory, user, keys=keys)
-
-    config = await _turn(_turn_config(factory, runtime=_Runtime(), keys=keys), user)
-
-    assert config.llm_query == LLMRoleConfig(
-        provider="xai", model="grok-4.7", reasoning_effort="low"
-    )
-    assert config.llm_routing == GLOBAL_ROUTING
-
-
-async def test_another_users_turn_and_a_turn_with_no_user_use_the_global_roles(
+async def test_a_pick_whose_key_is_removed_falls_back_and_returns_with_the_key(
     factory, user
 ) -> None:
-    keys = _Keys(own={(user, "xai")})
-    await _choose(factory, user, keys=keys)
-    turn_config = _turn_config(factory, runtime=_Runtime(), keys=keys)
-
-    assert (await _turn(turn_config, f"user_{uuid.uuid4().hex}")).llm_query == GLOBAL_QUERY
-    assert (await _turn(turn_config, None)).llm_query == GLOBAL_QUERY
-
-
-async def test_a_turn_ignores_the_users_choice_while_overrides_are_off(factory, user) -> None:
-    keys = _Keys(own={(user, "xai")})
-    await _choose(factory, user, keys=keys)
-    runtime = _Runtime(llm_user_overrides_enabled=False)
-
-    config = await _turn(_turn_config(factory, runtime=runtime, keys=keys), user)
-
-    assert config.llm_query == GLOBAL_QUERY
-    # Not deleted: on again, it applies again.
-    runtime.flags["llm_user_overrides_enabled"] = True
-    config = await _turn(_turn_config(factory, runtime=runtime, keys=keys), user)
-    assert config.llm_query.model == "grok-4.7"
-
-
-async def test_a_turn_whose_choice_lost_its_key_runs_on_the_global_role(factory, user) -> None:
-    keys = _Keys(own={(user, "xai")})
-    await _choose(factory, user, keys=keys)
-    keys.own.clear()
-
-    config = await _turn(_turn_config(factory, runtime=_Runtime(), keys=keys), user)
-
-    assert config.llm_query == GLOBAL_QUERY
-
-
-async def test_a_turn_whose_choices_cannot_be_read_runs_on_the_global_roles(user, caplog) -> None:
-    def broken() -> AsyncSession:
-        raise ConnectionError("db down")
-
-    turn_config = UserTurnConfig(
-        runtime=_Runtime(),  # type: ignore[arg-type]
-        resolver=UserRoleResolver(catalog=CATALOG, keys=_Keys()),
-        session_factory=broken,
-    )
-
-    config = await _turn(turn_config, user)
-
-    assert config.llm_query == GLOBAL_QUERY
-    assert "could not be read" in caplog.text
-
-
-# -- a saved choice that no longer qualifies -----------------------------------------
-
-
-async def _store_choice(factory, user: str, provider: str, model: str) -> None:
-    """Written directly: a choice saved before the catalog changed."""
-
-    async with factory() as session:
-        session.add(UserLLMRoleSetting(user_id=user, role="query", provider=provider, model=model))
-        await session.commit()
-
-
-@pytest.mark.parametrize(
-    ("provider", "model"),
-    [
-        ("xai", "grok-retired"),  # no longer in the catalog
-        ("groq", "llama-plain"),  # in the catalog, without structured output
-    ],
-    ids=["left-the-catalog", "no-structured-output"],
-)
-async def test_a_saved_choice_that_no_longer_qualifies_falls_back(
-    factory, user, provider: str, model: str
-) -> None:
-    await _store_choice(factory, user, provider, model)
-    keys = _Keys(own={(user, "xai")}, global_={"groq", "xai"})
+    keys = StaticCredentialStore(GROQ_KEY)
+    await _pick(factory, user, "query", "lpm_gpt", keys=keys)
+    keys.keys.clear()
 
     async with factory() as session:
         view = await _service(session, keys=keys).settings(user)
-    config = await _turn(_turn_config(factory, runtime=_Runtime(), keys=keys), user)
+    answer = view.answer.effective
+    assert (answer.source, answer.fallback_reason, answer.picked_model_id) == (
+        RoleSourceEnum.GLOBAL,
+        RoleFallbackEnum.NO_KEY,
+        "lpm_gpt",
+    )
+    config = await _turn(factory, user, keys=keys)
+    assert config.llm_query == QUERY
 
-    query = _role(view, LLMRoleEnum.QUERY)
-    assert query.effective.config == GLOBAL_QUERY
-    assert query.effective.fallback_reason is RoleFallbackEnum.MODEL_NOT_ALLOWED
-    assert query.choice is not None and query.choice.model == model
-    assert config.llm_query == GLOBAL_QUERY
+    keys.keys.update(GROQ_KEY)
+    config = await _turn(factory, user, keys=keys)
+    assert config.llm_query.provider == "groq"
 
 
-async def test_the_choosable_models_have_structured_output_for_both_roles(factory, user) -> None:
-    """The web app fills both role selects from this list."""
+async def test_a_stale_pick_of_a_retired_model_falls_back_on_read(factory, user) -> None:
+    catalog = _Catalog()
+    await _pick(factory, user, "query", "lpm_gpt", catalog=catalog)
+    catalog.models = [replace(GPT, status=ModelStatusEnum.RETIRED), LOCAL]
 
     async with factory() as session:
-        view = await _service(session).settings(user)
+        view = await _service(session, catalog=catalog).settings(user)
+    assert view.answer.effective.fallback_reason is RoleFallbackEnum.MODEL_RETIRED
+    # Still shown as the pick (unavailable), never in the pickable models.
+    assert view.answer.picked is not None and view.answer.picked.id == "lpm_gpt"
+    assert view.models_by_provider["groq"] == ()
+    config = await _turn(factory, user, catalog=catalog)
+    assert config.llm_query == QUERY
 
-    offered = {(p.provider, m.id) for p in view.providers for m in p.models}
-    assert ("groq", "llama-plain") not in offered
-    assert ("groq", "openai/gpt-oss-120b") in offered
+
+async def test_a_turn_whose_roles_cannot_be_resolved_runs_latest_on_local(factory, user) -> None:
+    class _Broken:
+        async def catalog(self) -> ModelCatalog:
+            raise RuntimeError("db down")
+
+    runtime = _Runtime(query=LLMRoleConfig(provider="groq", model=LATEST_MODEL, temperature=0.3))
+    config = await _turn(factory, user, catalog=_Broken(), runtime=runtime)
+    assert config.llm_query == LLMRoleConfig(provider="local", model="qwen3:8b", temperature=0.3)
+    assert config.llm_routing == ROUTING
+
+
+# -- isolation ----------------------------------------------------------------------------
+
+
+async def test_one_users_pick_never_reaches_another(factory, user, other) -> None:
+    cache = _Cache()
+    await _pick(factory, user, "query", "lpm_gpt", cache=cache)
+    await _pick(factory, other, "query", "lpm_qwen", cache=cache)
+
+    mine = await _turn(factory, user, cache=cache)
+    theirs = await _turn(factory, other, cache=cache)
+    assert mine.llm_query.model == "openai/gpt-oss-120b"
+    assert theirs.llm_query.model == "qwen/qwen3-32b"
+    assert cache.values[picks_cache_key(user)]["query"] == "lpm_gpt"
+    assert cache.values[picks_cache_key(other)]["query"] == "lpm_qwen"
+
+
+# -- the pick cache -----------------------------------------------------------------------
+
+
+async def test_a_miss_reads_the_database_and_caches_even_no_picks(factory, user) -> None:
+    cache = _Cache()
+    async with factory() as session:
+        picks = await UserRolePicks(cache=cache).read(session, user)
+
+    assert picks == {"routing": None, "query": None}
+    assert cache.values[picks_cache_key(user)] == {"routing": None, "query": None}
+    assert cache.ttls[picks_cache_key(user)] == PICKS_TTL_S
+
+
+async def test_a_hit_does_not_read_the_database(user) -> None:
+    cache = _Cache(values={picks_cache_key(user): {"routing": "lpm_gpt", "query": None}})
+
+    class _NoDatabase:
+        async def execute(self, *args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("the database was read on a hit")
+
+    picks = await UserRolePicks(cache=cache).read(_NoDatabase(), user)  # type: ignore[arg-type]
+    assert picks == {"routing": "lpm_gpt", "query": None}
+
+
+async def test_a_malformed_cached_value_is_a_miss(factory, user) -> None:
+    cache = _Cache(values={picks_cache_key(user): {"query": 3}})
+    async with factory() as session:
+        picks = await UserRolePicks(cache=cache).read(session, user)
+    assert picks == {"routing": None, "query": None}
+
+
+async def test_a_pick_is_written_through_after_the_commit(factory, user) -> None:
+    cache = _Cache()
+    await _pick(factory, user, "routing", "lpm_gpt", cache=cache)
+    assert cache.values[picks_cache_key(user)] == {"routing": "lpm_gpt", "query": None}
+
+    await _pick(factory, user, "routing", None, cache=cache)
+    assert cache.values[picks_cache_key(user)] == {"routing": None, "query": None}
+
+
+async def test_with_redis_down_reads_and_writes_use_the_database(factory, user) -> None:
+    cache = _Cache(down=True)
+    view = await _pick(factory, user, "query", "lpm_gpt", cache=cache)
+    assert view.answer.effective.model_id == "lpm_gpt"
+
+    config = await _turn(factory, user, cache=cache)
+    assert config.llm_query.model == "openai/gpt-oss-120b"
+    assert cache.values == {}
+
+
+async def test_a_failed_write_through_drops_the_cached_value(factory, user) -> None:
+    cache = _Cache(values={picks_cache_key(user): {"routing": None, "query": None}})
+    cache.fail_set = True
+    await _pick(factory, user, "query", "lpm_gpt", cache=cache)
+
+    # Not left stale: the next read goes to the database.
+    assert picks_cache_key(user) not in cache.values
+    cache.fail_set = False
+    config = await _turn(factory, user, cache=cache)
+    assert config.llm_query.model == "openai/gpt-oss-120b"
+
+
+async def test_without_a_shared_cache_every_read_is_the_database(factory, user) -> None:
+    await _pick(factory, user, "query", "lpm_gpt", cache=None)
+    config = await _turn(factory, user, cache=None)
+    assert config.llm_query.model == "openai/gpt-oss-120b"

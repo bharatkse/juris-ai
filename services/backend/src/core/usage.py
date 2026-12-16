@@ -94,7 +94,7 @@ class UsageMeter:
         self.prompt_tokens += prompt_tokens
         self.completion_tokens += completion_tokens
         self.total_tokens += total_tokens
-        if quota_call(provider=provider, key_source=key_source):
+        if quota_call(provider=provider):
             self.quota_tokens += total_tokens
         self.calls += 1
         self.providers.add(provider)

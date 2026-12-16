@@ -1,0 +1,67 @@
+"""
+The LLM providers (LLM_PROVIDERS): fixed in config, the same for every user.
+
+Each provider's models are fetched from its own model list
+(llm_provider_models, LLMModelSyncService); a provider that needs a key uses
+its one shared key (llm_provider_settings, else its env var). ``models_url``
+is the provider's page of model ids, linked from Settings -> Models.
+
+Timeouts are per provider, taken from the provider a turn's role resolves
+to (after the user's own choice and any fallback):
+- ``planner_timeout_s``: the planner's call (PLANNER_TIMEOUT_S, when set
+  explicitly in env or runtime settings, overrides every provider);
+- ``agent_budget_s``: an agent's execution time budget (the answer role);
+- ``check_timeout_s``: a model check, a key test and a model-list fetch;
+- ``turn_deadline_s``: one chat turn, end to end. A turn's deadline is the
+  longest of the providers it uses: the routing and answer roles', and
+  local's when the internal calls (judges, prompt classifier) run locally.
+  turn.deadline_s, when set explicitly, overrides every provider; the
+  graph's 300 s timeout caps either.
+Local is slow without a GPU (qwen3:8b on CPU, measured 2026-12-15: planner
+28-56 s, an agent decision 66-117 s, a whole turn 99-176 s), so its
+defaults are far longer.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class LLMProviderInfo(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    label: str
+    base_url: str
+    needs_key: bool
+    models_url: str
+    planner_timeout_s: float = Field(default=8.0, gt=0)
+    agent_budget_s: float = Field(default=120.0, gt=0)
+    check_timeout_s: float = Field(default=10.0, gt=0)
+    turn_deadline_s: float = Field(default=60.0, ge=10, le=300)
+
+
+def default_llm_providers() -> dict[str, LLMProviderInfo]:
+    return {
+        "local": LLMProviderInfo(
+            label="Local",
+            base_url="http://localhost:11434",
+            needs_key=False,
+            models_url="https://ollama.com/library",
+            planner_timeout_s=120.0,
+            agent_budget_s=300.0,
+            check_timeout_s=60.0,
+            turn_deadline_s=300.0,
+        ),
+        "groq": LLMProviderInfo(
+            label="Groq",
+            base_url="https://api.groq.com/openai/v1",
+            needs_key=True,
+            models_url="https://console.groq.com/docs/models",
+        ),
+        "xai": LLMProviderInfo(
+            label="Grok (xAI)",
+            base_url="https://api.x.ai/v1",
+            needs_key=True,
+            models_url="https://docs.x.ai/docs/models",
+        ),
+    }

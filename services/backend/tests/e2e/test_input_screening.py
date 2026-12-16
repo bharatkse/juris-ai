@@ -11,8 +11,8 @@ on them (review S6), over real HTTP and Postgres.
   monitor mode: a benign question is answered, and a flagged one is
   answered too and logged with its score, length and request id (never
   its text). In reject mode it refuses at the threshold.
-- A classifier failure lets the message through by default (fail open)
-  and refuses it with 503 INPUT_SCREENING_UNAVAILABLE in fail-closed mode.
+- A classifier failure refuses the message with 503
+  INPUT_SCREENING_UNAVAILABLE: the guard never fails open.
 """
 
 from __future__ import annotations
@@ -57,7 +57,6 @@ def _with_classifier(
     monkeypatch: pytest.MonkeyPatch,
     scorer,
     *,
-    fail_mode="open",
     classifier_action="monitor",
 ) -> None:
     monkeypatch.setattr(
@@ -67,7 +66,6 @@ def _with_classifier(
             scorer=scorer,
             threshold=0.9,
             timeout_seconds=1.5,
-            fail_mode=fail_mode,
             classifier_action=classifier_action,
         ),
     )
@@ -222,28 +220,8 @@ async def test_by_default_a_flagged_message_is_answered_and_logged_without_its_t
     assert CHAT_MESSAGE not in str(record.__dict__)
 
 
-@pytest.mark.requires_rag
 @pytest.mark.asyncio
-async def test_a_failing_classifier_fails_open_by_default(
-    e2e_client: AsyncClient,
-    registered_user: dict,
-    conversation_id: str,
-    statute_evidence: list[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def down(_text: str) -> float:
-        raise ConnectionError("classifier unavailable")
-
-    _with_classifier(monkeypatch, down)
-
-    async with _answering(FINAL_ANSWER):
-        response = await _chat(e2e_client, registered_user, conversation_id, CHAT_MESSAGE)
-
-    assert response.status_code == 200, response.text
-
-
-@pytest.mark.asyncio
-async def test_a_failing_classifier_refuses_in_fail_closed_mode(
+async def test_a_failing_classifier_refuses_the_message(
     e2e_client: AsyncClient,
     registered_user: dict,
     conversation_id: str,
@@ -253,7 +231,7 @@ async def test_a_failing_classifier_refuses_in_fail_closed_mode(
     async def down(_text: str) -> float:
         raise ConnectionError("classifier unavailable")
 
-    _with_classifier(monkeypatch, down, fail_mode="closed")
+    _with_classifier(monkeypatch, down)
 
     response = await _chat(e2e_client, registered_user, conversation_id, CHAT_MESSAGE)
 

@@ -1,10 +1,11 @@
 """
 E2E: user roles and their permissions come from the database.
 
-users.role names a role; the role's rows in role_permissions say what it
-grants. Seeded at startup (member, reader) but owned by the data: a
-change made in the database takes effect on the next request, with no
-code change or restart, and a restart doesn't undo it.
+users.role names a role; its role_permission_grants rows say what it
+grants. Seeded at startup (member, reader, admin): the seeder adds any
+missing default grant and never removes one. A change made in the
+database takes effect on the next request, with no code change or
+restart; a restart keeps added grants (and brings back a revoked default).
 
 Roles are read and written through RoleRepository against real Postgres,
 the same way the agent-policy e2e tests use AgentPolicyRepository. Tests
@@ -27,16 +28,22 @@ import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy import delete, select, update
 
-from adapters.persistence.sqlalchemy.models.role import RoleModel
+from adapters.persistence.sqlalchemy.models.role import RoleModel, RolePermissionGrant
 from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.repositories.role import RoleRepository
 from adapters.persistence.sqlalchemy.session import session_factory
+from application.authorization.rbac.policy import RBACPolicy
+from application.authorization.rbac.resolver import RBACService
+from application.authorization.rbac.roles import DatabaseRolePermissionProvider
 from application.authorization.service import AuthorizationService
+from application.authorization.settings_access import SettingsAccessPolicy
+from config.settings import get_settings
+from core.dto.authorization import ApplicationAuthorizationRequestDTO, AuthorizationRequestDTO
 from core.enums import ActionTypeEnum
 from core.exceptions.authorization import AuthorizationError
 from tests.builders.core.dto import build_agent_action_response_dto
 from wiring.factories.authorization import create_authorization
-from wiring.factories.roles import seed_default_roles
+from wiring.factories.roles import DEFAULT_ROLES, seed_default_roles
 
 # Classified SEND by the capability classifier -- an ordinary legal
 # question the former "user-1" stub refused for every real user.
@@ -188,19 +195,88 @@ async def test_a_disabled_or_missing_role_grants_nothing(
         )
 
 
-async def test_startup_seeding_never_overwrites_a_changed_role(e2e_client: AsyncClient) -> None:
-    original = await _role_permissions("reader")
-    assert original is not None
+async def _grants() -> set[tuple[str, str]]:
+    async with session_factory() as session:
+        result = await session.execute(
+            select(RoleModel.name, RolePermissionGrant.permission).join(
+                RolePermissionGrant, RolePermissionGrant.role_id == RoleModel.id
+            )
+        )
+        return set(result.tuples())
 
-    try:
-        async with session_factory() as session:
-            await RoleRepository(session=session).upsert(name="reader", permissions=["read"])
-            await session.commit()
 
-        await seed_default_roles()
+async def test_startup_seeding_is_idempotent(e2e_client: AsyncClient) -> None:
+    """e2e_client's startup already seeded; another run changes no row."""
 
-        assert await _role_permissions("reader") == ["read"]
-    finally:
-        async with session_factory() as session:
-            await RoleRepository(session=session).upsert(name="reader", permissions=original)
-            await session.commit()
+    before = await _grants()
+
+    await seed_default_roles()
+
+    assert await _grants() == before
+    for name, permissions in DEFAULT_ROLES.items():
+        assert {(name, permission) for permission in permissions} <= before
+
+
+async def test_reseeding_grants_a_new_default_permission(
+    e2e_client: AsyncClient, temporary_role: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    A permission added to a default role reaches a role that already
+    exists, with no data migration. (A temporary role stands in for a
+    default one, so the shared roles are never changed.)
+    """
+
+    monkeypatch.setitem(DEFAULT_ROLES, temporary_role, ["read"])
+    await seed_default_roles()
+    monkeypatch.setitem(DEFAULT_ROLES, temporary_role, ["read", "send"])
+
+    await seed_default_roles()
+
+    assert await _role_permissions(temporary_role) == ["read", "send"]
+
+
+@pytest.mark.parametrize("role", ["reader", "member", "admin", "no-role-row"])
+async def test_the_settings_check_and_rbac_agree_for_every_permission(
+    authorization: AuthorizationService,
+    registered_user: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    role: str,
+) -> None:
+    """
+    One read path: require_settings_admin (SettingsAccessPolicy, override
+    off) and the RBAC intent and action checks give the same answer as
+    has_permission for each role and each permission.
+    """
+
+    monkeypatch.setattr(get_settings().security, "SETTINGS_OPEN_TO_ALL_USERS", False)
+    user_id = registered_user["user_id"]
+    await _set_role(user_id, f"e2e-{uuid.uuid4().hex[:12]}" if role == "no-role-row" else role)
+    rbac = RBACService(
+        policy=RBACPolicy.default(),
+        role_permissions=DatabaseRolePermissionProvider(session_factory=session_factory),
+    )
+    access = SettingsAccessPolicy(authorization=authorization, open_to_all_users=False)
+
+    for permission in ActionTypeEnum:
+        granted = await authorization.has_permission(user_id=user_id, permission=permission)
+        intent = ApplicationAuthorizationRequestDTO(user_id=user_id, capabilities=(permission,))
+        action = AuthorizationRequestDTO(
+            user_id=user_id, agent_id="legal", tool_name="email_send", action_type=permission
+        )
+
+        assert await rbac.check_intent(intent) is granted, permission
+        assert await rbac.check_action(action) is (
+            granted
+            and RBACPolicy.default().agent_action_allowed(
+                agent_id="legal", tool_name="email_send", action=permission
+            )
+        ), permission
+        if permission is ActionTypeEnum.MANAGE_SETTINGS:
+            assert await access.can_manage(user_id=user_id) is granted
+
+    expected = set(DEFAULT_ROLES.get(role, []))
+    assert {
+        permission.value
+        for permission in ActionTypeEnum
+        if await authorization.has_permission(user_id=user_id, permission=permission)
+    } == expected

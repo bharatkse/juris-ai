@@ -14,10 +14,7 @@ import { Label } from "@/components/ui/label";
 import { apiFetch, jsonRequest } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import type { AuthResult } from "@/types/api";
-import {
-  loginSchema,
-  type LoginValues,
-} from "@/features/auth/schemas";
+import { loginSchema, type LoginValues } from "@/features/auth/schemas";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 

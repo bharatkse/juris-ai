@@ -37,6 +37,7 @@ from agentic.agents.base import BaseAgent
 from agentic.agents.runtime.continuation import GENERAL_KNOWLEDGE_LABEL, LIBRARY_DISABLED_LABEL
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision
+from config.settings import get_settings
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO
 from core.enums import MessageRoleEnum
 from core.models.planning import ExecutionPlanResponseSchema
@@ -458,11 +459,13 @@ async def test_local_routing_with_a_wrong_ollama_url_is_a_typed_error(
 
 
 @pytest.mark.asyncio
-async def test_only_admins_can_use_the_settings_api(
+async def test_only_admins_can_use_the_settings_api_while_settings_are_closed(
+    monkeypatch: pytest.MonkeyPatch,
     e2e_client: AsyncClient,
     registered_user: dict,
     admin_user: dict,
 ) -> None:
+    monkeypatch.setattr(get_settings().security, "SETTINGS_OPEN_TO_ALL_USERS", False)
     reader = await _promote(registered_user, "reader")
     calls = [
         ("GET", SETTINGS, None),
@@ -485,6 +488,24 @@ async def test_only_admins_can_use_the_settings_api(
     caps = await _capabilities(e2e_client, admin_user)
     assert caps["can_manage_settings"] is True
     assert (await _capabilities(e2e_client, reader))["can_manage_settings"] is False
+
+
+@pytest.mark.asyncio
+async def test_open_settings_let_any_signed_in_user_use_the_settings_api(
+    monkeypatch: pytest.MonkeyPatch,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+) -> None:
+    # SETTINGS_OPEN_TO_ALL_USERS (temporary, on by default): a user whose
+    # role lacks manage_settings still passes, and /capabilities says so.
+    monkeypatch.setattr(get_settings().security, "SETTINGS_OPEN_TO_ALL_USERS", True)
+    reader = await _promote(registered_user, "reader")
+
+    for url in (SETTINGS, f"{SETTINGS}/rag.enabled", "/api/v1/admin/usage/users"):
+        response = await e2e_client.get(url, headers=reader["headers"])
+        assert response.status_code == 200, (url, response.text)
+        assert (await e2e_client.get(url)).status_code == 401, url
+    assert (await _capabilities(e2e_client, reader))["can_manage_settings"] is True
 
 
 @pytest.mark.asyncio

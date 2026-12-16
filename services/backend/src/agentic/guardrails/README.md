@@ -20,12 +20,13 @@ the defaults: `docs/configuration.md`, "Input screening".
 flowchart TD
     M["screen(message)"] --> H{"Heuristics<br/>SecuritySanitizer injection rules<br/>+ ROLE_REASSIGNMENT"}
     H -->|match| R["422 INPUT_REJECTED<br/>(always, whatever the action)"]
-    H -->|no match| C{"INPUT_GUARD_MODEL set?"}
-    C -->|no| A[allowed]
+    H -->|no match| C{"INPUT_GUARD_MODEL set and<br/>Groq key usable?"}
     C -->|yes| S["Prompt Guard 2 on Groq<br/>~1,200-char windows, max score"]
-    S -->|"error / timeout"| F{"INPUT_GUARD_FAIL_MODE"}
-    F -->|open| A
-    F -->|closed| U["503 INPUT_SCREENING_UNAVAILABLE"]
+    C -->|no| L["Local classifier (prompt_attack.py)<br/>attack = 1.0, benign = 0.0"]
+    S -->|"error / timeout / not a score"| L
+    L -->|"error / timeout"| U["503 INPUT_SCREENING_UNAVAILABLE<br/>(never fails open)"]
+    L -->|"score < threshold"| A
+    L -->|"score >= threshold"| X
     S -->|"score < threshold"| A
     S -->|"score >= threshold"| X{"INPUT_GUARD_CLASSIFIER_ACTION"}
     X -->|"monitor (default)"| AF["allowed, flagged<br/>(counted, logged)"]
@@ -35,7 +36,7 @@ flowchart TD
 | Layer | What it catches | On a hit |
 |---|---|---|
 | Heuristics | `SecuritySanitizer`'s prompt-injection rules (instruction override, role hijacking, framing/delimiter injection, prompt extraction; not its SQL or secret rules) plus `ROLE_REASSIGNMENT` ("new task:", "forget your role/instructions"), which lives in `input.py` only because the sanitizer also scans documents | always refused |
-| Classifier | Meta Prompt Guard 2 (86M), scored per window, highest score wins. Targets *instruction override*, not harmful requests (the output judge covers those). **Groq lists it as a preview model**: it may be withdrawn, so it is optional (`INPUT_GUARD_MODEL=` empty) and its failure follows `INPUT_GUARD_FAIL_MODE` | flagged; refused only with `INPUT_GUARD_CLASSIFIER_ACTION=reject` |
+| Classifier | Meta Prompt Guard 2 (86M) on Groq, scored per window, highest score wins; without a usable Groq key, or when it fails, the window goes to `LocalPromptAttackClassifier` (`prompt_attack.py`) on the local model. Targets *instruction override*, not harmful requests (the output judge covers those). **Groq lists Prompt Guard as a preview model**: it may be withdrawn (`INPUT_GUARD_MODEL=` empty: local only). Both failing refuses the message (503, never fails open) | flagged; refused only with `INPUT_GUARD_CLASSIFIER_ACTION=reject` |
 
 Monitor mode is the default because the classifier flags some real
 contract clauses about "new instructions" (`ex-04` in
@@ -79,7 +80,7 @@ and once in `resume()`.
 |---|---|---|
 | `input.py` | `InputGuardrailService` | Input screening (above); `text_windows()` splits a long message for the classifier |
 | `service.py` | `OutputGuardrailService` | Orchestrates the two checks, returns `GuardrailReviewResult` |
-| `harmful_content.py` | `HarmfulContentJudge` | LLM judge (cached, temperature 0.0, `JUDGE_MODEL`). The reviewed text is placed inside `<response_under_review>` tags (any such tag inside the text is escaped) and the judge is told to treat it only as data. Fails closed: if the judge call raises (provider error, timeout, connection error) or its verdict can't be parsed, the result is harmful with category `judge_unavailable` |
+| `harmful_content.py` | `HarmfulContentJudge` | LLM judge (cached, temperature 0.0, `JUDGE_MODEL`). The reviewed text is placed inside `<response_under_review>` tags (any such tag inside the text is escaped) and the judge is told to treat it only as data. Runs on Groq with a usable key, else (or when Groq fails) the local model (`LLMResolver.internal()`). If neither answers, it raises `OutputScreeningUnavailableError` (503 `OUTPUT_SCREENING_UNAVAILABLE`): the turn fails rather than send an unscreened answer. A verdict that can't be parsed is harmful (`judge_unavailable`) |
 | `pii.py` | `PresidioPIIDetector` | Presidio + spaCy (`GUARDRAIL_SPACY_MODEL`, default `en_core_web_sm`) with custom `IN_PAN`/`IN_AADHAAR` recognizers; structured IDs always REDACTED; contact/named-entity PII FLAGGED when it appears verbatim in the evidence, else REDACTED; on answers, person/organization/location detections inside a `GUARDRAIL_PII_ALLOWLIST` match (public legal and institutional names) are kept, and only ORGANIZATION/LOCATION can be dropped from `GUARDRAIL_PII_ENTITIES` |
 | `schemas.py` | `GuardrailActionEnum` (NONE/FLAGGED/REDACTED/BLOCKED), `PIIDetection`, `HarmfulContentResult`, `GuardrailReviewResult` | |
 

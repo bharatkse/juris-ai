@@ -4,12 +4,14 @@ Execution runtime factory.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.agents.runtime.delegation import DelegatedAgentRunner
+from agentic.agents.runtime.lifecycle.budget import AgentExecutionBudget
 from agentic.agents.runtime.retry import RetryClassifier
 from agentic.collaboration.bus import CollaborationBus
 from agentic.evaluation.answer import AnswerEvaluator, AnswerQualityPolicy
@@ -28,18 +30,63 @@ from agentic.policy.guard import AgentPolicyGuard
 from agentic.policy.tool_permission import ToolPermissionGuard
 from agentic.tools.library.parser import ParserTool
 from agentic.tools.runtime.invocation import ToolExecutionService
+from config.llm_providers import LLMProviderInfo
+from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientInvalidResponseError
-from core.runtime_config import current_runtime_config
+from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer, RegistryContainer
 from wiring.factories.evaluation import build_faithfulness_backend, build_llm_judge
 
 if TYPE_CHECKING:
+    from adapters.clients.llm.internal import InternalLLMClient
     from application.services.compliance_log import StandaloneComplianceLogWriter
     from config.settings import Settings
 
 
 def _library_available() -> bool:
     return current_runtime_config().rag_enabled
+
+
+def agent_budget_for(
+    providers: Mapping[str, LLMProviderInfo],
+) -> Callable[[], AgentExecutionBudget]:
+    """
+    An agent's budget this turn: the defaults, with the time limit of the
+    provider the turn's answer role (llm.query) resolved to, after the
+    user's own choice and any fallback to local (agent_budget_s: 120 s
+    hosted, 300 s local, where one decision took 66-117 s on CPU).
+    """
+
+    def budget() -> AgentExecutionBudget:
+        provider = current_runtime_config().llm_query.provider
+        return AgentExecutionBudget(max_execution_time_seconds=providers[provider].agent_budget_s)
+
+    return budget
+
+
+def turn_deadline_for(
+    providers: Mapping[str, LLMProviderInfo],
+    internal: InternalLLMClient,
+) -> Callable[[RuntimeConfig], Awaitable[float]]:
+    """
+    A chat turn's deadline: turn.deadline_s when set explicitly, else the
+    longest turn_deadline_s of the providers the turn uses (300 s local,
+    60 s hosted): the routing and answer roles' resolved providers, and
+    local when the internal calls (judges, prompt classifier,
+    summarization) run there because Groq has no usable key. A turn on
+    hosted models whose judges run locally needs the local model's time.
+    AIOrchestrator caps it with the graph's 300 s timeout.
+    """
+
+    async def deadline(config: RuntimeConfig) -> float:
+        if config.turn_deadline_s is not None:
+            return config.turn_deadline_s
+        used = {config.llm_routing.provider, config.llm_query.provider}
+        if (await internal.route()).provider == LLMProviderEnum.LOCAL:
+            used.add(LLMProviderEnum.LOCAL)
+        return max(providers[provider].turn_deadline_s for provider in used)
+
+    return deadline
 
 
 def build_retry_classifier() -> RetryClassifier:
@@ -128,6 +175,7 @@ def create_executor(
         checkpointer=checkpointer,
         compliance_log=compliance_log,
         no_evidence_tool_steps=settings.llm.NO_EVIDENCE_TOOL_STEPS,
+        agent_budget=agent_budget_for(settings.llm.LLM_PROVIDERS),
         # One judge-model call after the seed retrieval: retrieval
         # scores can't tell an off-corpus question from a covered one
         # on this corpus (see agentic/evaluation/evidence_coverage.py).

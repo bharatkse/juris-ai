@@ -1,15 +1,22 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { formatTokens, percentUsed } from "@/features/usage/format";
-import { useUserUsage } from "@/features/usage/queries";
-import type { QuotaWindow } from "@/features/usage/types";
+import { useResetUserUsage, useUserUsage } from "@/features/usage/queries";
+import type { QuotaWindow, UserTokenTotal } from "@/features/usage/types";
 
 const PAGE_SIZE = 20;
+
+const WINDOW_NAME: Record<QuotaWindow, string> = {
+  daily: "today",
+  weekly: "this week",
+};
 
 export function UserUsageTable() {
   const [quotaWindow, setQuotaWindow] = useState<QuotaWindow>("daily");
@@ -22,6 +29,25 @@ export function UserUsageTable() {
     limit: PAGE_SIZE,
   });
   const page = usage.data;
+  const reset = useResetUserUsage();
+  const [confirming, setConfirming] = useState<UserTokenTotal | null>(null);
+  // A reset zeroes the current window only, so it's offered there only.
+  const current = date === "";
+
+  const resetUsage = (row: UserTokenTotal) => {
+    const who = row.email ?? row.user_id;
+    reset.mutate(
+      { userId: row.user_id, window: quotaWindow },
+      {
+        onSuccess: () =>
+          toast.success(
+            `Usage for ${WINDOW_NAME[quotaWindow]} reset for ${who}.`,
+          ),
+        onError: () => toast.error(`Usage for ${who} could not be reset.`),
+        onSettled: () => setConfirming(null),
+      },
+    );
+  };
 
   return (
     <div className="space-y-3 py-4">
@@ -67,7 +93,7 @@ export function UserUsageTable() {
       ) : page ? (
         <div>
           <div
-            className="overflow-x-auto"
+            className="relative overflow-x-auto"
             role="region"
             aria-label="Usage by user"
             tabIndex={0}
@@ -85,9 +111,14 @@ export function UserUsageTable() {
                   <th scope="col" className="py-2 pr-4 font-medium">
                     Used
                   </th>
-                  <th scope="col" className="py-2 font-medium">
+                  <th scope="col" className="py-2 pr-4 font-medium">
                     Limit
                   </th>
+                  {current ? (
+                    <th scope="col" className="py-2 font-medium">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
@@ -118,11 +149,28 @@ export function UserUsageTable() {
                           </span>
                         ) : null}
                       </td>
-                      <td className="py-2">
+                      <td className="py-2 pr-4">
                         {row.limit === null || row.limit === undefined
                           ? "No limit"
                           : formatTokens(row.limit)}
                       </td>
+                      {current ? (
+                        <td className="py-2 text-right">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={
+                              reset.isPending &&
+                              reset.variables?.userId === row.user_id
+                            }
+                            aria-label={`Reset usage for ${row.email ?? row.user_id}`}
+                            onClick={() => setConfirming(row)}
+                          >
+                            Reset usage
+                          </Button>
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}
@@ -160,6 +208,19 @@ export function UserUsageTable() {
           </div>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={confirming !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null);
+        }}
+        title={`Reset usage for ${confirming?.email ?? confirming?.user_id ?? ""}?`}
+        description={`Their counted tokens for ${WINDOW_NAME[quotaWindow]} go back to 0, so they can ask questions again if the limit stopped them. Their usage history is kept.`}
+        confirmLabel="Reset usage"
+        loading={reset.isPending}
+        onConfirm={() => {
+          if (confirming) resetUsage(confirming);
+        }}
+      />
     </div>
   );
 }

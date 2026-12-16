@@ -5,6 +5,8 @@ export interface Capabilities {
   permissions: boolean;
   /** Runtime settings page; comes from GET /capabilities, never a client flag. */
   manageSettings?: boolean;
+  /** Users may choose their own models (GET /capabilities). */
+  llmUserOverrides?: boolean;
 }
 
 export function defaultCapabilities(): Capabilities {
@@ -12,5 +14,6 @@ export function defaultCapabilities(): Capabilities {
     admin: roleFlags.admin,
     permissions: roleFlags.permissions,
     manageSettings: false,
+    llmUserOverrides: false,
   };
 }

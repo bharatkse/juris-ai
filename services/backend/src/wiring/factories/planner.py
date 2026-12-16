@@ -16,7 +16,7 @@ No business logic belongs in this module.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from adapters.clients.llm.base import LLMClient
 from adapters.persistence.sqlalchemy.session import session_factory
@@ -27,19 +27,34 @@ from agentic.planning.prompts.planning import PlanningPromptBuilder
 from agentic.planning.templates import PlanTemplateRegistry
 from agentic.planning.validator import ExecutionPlanValidator
 from agentic.policy.agent_policy import DatabaseAgentPolicyProvider
+from config.llm_providers import LLMProviderInfo
 from config.settings import Settings, get_settings
 from core.enums import LLMProviderEnum
 from core.llm_roles import LLMRoleEnum
-from core.runtime_config import current_runtime_config
+from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer, RegistryContainer
 from wiring.factories.llm_resolver import RoleBoundLLMClient, RoleLLMResolver
+
+
+def planner_timeout_s(config: RuntimeConfig, providers: Mapping[str, LLMProviderInfo]) -> float:
+    """
+    The planner call's bound this turn: planner.timeout_s when set explicitly
+    (env PLANNER_TIMEOUT_S or the runtime setting), else the planner_timeout_s
+    of the provider the routing role resolved to (after the user's own
+    choice and any fallback to local).
+    """
+
+    if config.planner_timeout_s is not None:
+        return config.planner_timeout_s
+    return providers[config.llm_routing.provider].planner_timeout_s
 
 
 def _routing_for(settings: Settings) -> Callable[[], PlannerRouting]:
     """
     The planner's mode per request, from the turn's runtime settings
     (routing.provider, routing.local_fallback_to_remote, planner.timeout_s,
-    turn.answer_reserve_s, llm.local.*, llm.routing).
+    turn.answer_reserve_s, llm.local.*, llm.routing). The timeout is the
+    routing role's resolved provider's (planner_timeout_s()).
 
     llm.routing picks the primary model (the RoleBoundLLMClient below);
     routing.provider and the fallback flag decide only failover. Local-only
@@ -49,6 +64,7 @@ def _routing_for(settings: Settings) -> Callable[[], PlannerRouting]:
     """
 
     failover_provider = settings.llm.PLANNER_FAILOVER_PROVIDER
+    providers = settings.llm.LLM_PROVIDERS
     failover_model = (
         settings.llm.default_model_for(failover_provider) if failover_provider else None
     )
@@ -61,7 +77,7 @@ def _routing_for(settings: Settings) -> Callable[[], PlannerRouting]:
         return PlannerRouting(
             local_only=local_only,
             use_fallback=not local_only and not same_as_primary,
-            timeout_seconds=config.planner_timeout_s,
+            timeout_seconds=planner_timeout_s(config, providers),
             answer_reserve_seconds=config.turn_answer_reserve_s,
             budget_model=primary.model if config.local_routing else None,
             base_url=config.local_base_url,
@@ -103,7 +119,7 @@ def create_planner(
             # The llm.routing role's model (default: local first, so
             # planning costs no Groq quota, which the agents share; review
             # R18, measured 2026-09-30). Groq is the failover when it is
-            # down, slow past PLANNER_TIMEOUT_S, or errors;
+            # down, slow past its provider's planner timeout, or errors;
             # PLANNER_FAILOVER_PROVIDER="" turns that off.
             # routing.provider=local (runtime settings) keeps planning on the
             # local model alone unless routing.local_fallback_to_remote;
@@ -122,7 +138,6 @@ def create_planner(
                 history_assistant_chars=settings.llm.PLANNER_HISTORY_ASSISTANT_CHARS,
             ),
             capability_catalog=capability_catalog,
-            timeout_seconds=settings.llm.PLANNER_TIMEOUT_S,
             circuit_failures=settings.llm.PLANNER_CIRCUIT_FAILURES,
             circuit_open_seconds=settings.llm.PLANNER_CIRCUIT_OPEN_S,
             unavailable_retry_after_seconds=settings.llm.PLANNER_UNAVAILABLE_RETRY_AFTER_S,

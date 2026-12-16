@@ -23,8 +23,6 @@ class ClassifierStatusEnum(StrEnum):
     # layer already rejected the message.
     SKIPPED = "skipped"
     OK = "ok"
-    # It failed or timed out; INPUT_GUARD_FAIL_MODE decided the outcome.
-    ERROR = "error"
 
 
 @dataclass(frozen=True, slots=True)

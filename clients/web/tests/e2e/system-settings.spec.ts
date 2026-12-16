@@ -111,6 +111,7 @@ async function mockBackend(page: Page, { admin = true } = {}) {
       answer_provider: "groq",
       memory: state.rag === "enabled",
       can_manage_settings: admin,
+      llm_user_overrides: false,
     }),
   );
 

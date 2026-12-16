@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 
 import { expect, settle, test } from "./fixtures";
-import { measureLayout } from "./probe";
+import { measureLayout, verticalScrollers } from "./probe";
 import { ROUTES } from "./routes";
 import { FONT_SIZES, ICON_PX, STROKE } from "./scale";
 
@@ -30,6 +30,17 @@ for (const route of ROUTES) {
     expect.soft(m.offScaleFonts, "font sizes outside the type tokens").toEqual([]);
     expect.soft(m.offScaleIcons, "icon sizes outside ICON_SIZES").toEqual([]);
     expect.soft(m.wrongStrokes, "icon strokes other than ICON_STROKE").toEqual([]);
+
+    if (route.path.startsWith("/settings")) {
+      // One vertical scroller: the settings content area (<main>), never
+      // the document as well. An absolutely positioned element with no
+      // positioned ancestor (an sr-only table header, say) used to stretch
+      // the document past the h-dvh layout: two scrollbars on Usage.
+      const scrollers = await page.evaluate(verticalScrollers);
+      expect.soft(scrollers, "vertically scrollable elements").toEqual(
+        scrollers.length === 0 ? [] : ["MAIN#main-content"],
+      );
+    }
 
     const axe = await new AxeBuilder({ page }).analyze();
     const serious = axe.violations

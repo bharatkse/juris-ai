@@ -1,6 +1,6 @@
 """
 Every LLM client call records which key it used (llm_call_token_usage
-key_source): Groq and xAI the key's source (user | global | env), the
+key_source): Groq and xAI the key's source (global | env), the
 local provider "none"; on generate and stream, on success and failure,
 including a call that found no key or a key that wouldn't decrypt, and
 through the wrappers (RoleBoundLLMClient, FailoverLLMClient), which
@@ -84,8 +84,6 @@ def _answer(status: int) -> httpx.MockTransport:
 
 def _store(source: str) -> StaticCredentialStore:
     keys = {LLMProviderEnum.GROQ: "gsk-k", LLMProviderEnum.XAI: "xai-k"}
-    if source == "user":
-        return StaticCredentialStore(user_keys=keys)
     if source == "global":
         return StaticCredentialStore(keys)
     return StaticCredentialStore()  # no key anywhere
@@ -138,13 +136,12 @@ async def _call(client: LLMClient, mode: str) -> None:
 
 
 @pytest.mark.parametrize("mode", ["generate", "stream"])
-@pytest.mark.parametrize("source", ["user", "global"])
 @pytest.mark.parametrize(("name", "build"), HOSTED, ids=[n for n, _ in HOSTED])
-async def test_a_hosted_call_records_its_keys_source(events, name, build, source, mode) -> None:
-    await _call(build(source, 200), mode)
+async def test_a_hosted_call_records_its_keys_source(events, name, build, mode) -> None:
+    await _call(build("global", 200), mode)
 
     (event,) = events
-    assert (event.provider, event.status, event.key_source) == (name, "ok", source)
+    assert (event.provider, event.status, event.key_source) == (name, "ok", "global")
 
 
 @pytest.mark.parametrize("mode", ["generate", "stream"])
@@ -166,19 +163,18 @@ async def test_a_call_with_no_key_records_none(events, name, build, mode) -> Non
     assert (event.status, event.key_source) == ("error", "none")
 
 
-@pytest.mark.parametrize("own_key", [True, False])
 @pytest.mark.parametrize(("name", "build"), HOSTED, ids=[n for n, _ in HOSTED])
-async def test_a_key_that_wont_decrypt_records_its_owner(events, name, build, own_key) -> None:
+async def test_a_key_that_wont_open_records_global(events, name, build) -> None:
     client = build("global", 200)
     client._credentials.get_api_key = AsyncMock(  # type: ignore[attr-defined]
-        side_effect=CredentialDecryptError(provider=name, key_version=1, own_key=own_key)
+        side_effect=CredentialDecryptError(provider=name)
     )
 
     with pytest.raises(CredentialDecryptError):
         await client.generate(request=build_llm_request(metadata={"llm_role": "query"}))
 
     (event,) = events
-    assert event.key_source == ("user" if own_key else "global")
+    assert event.key_source == "global"
 
 
 @pytest.mark.parametrize("mode", ["generate", "stream"])
@@ -212,5 +208,11 @@ def test_every_concrete_client_is_covered() -> None:
             ):
                 concrete.add(obj.__name__)
 
-    # FailoverLLMClient delegates every call to two of these.
-    assert concrete == {"GroqClient", "XAIClient", "LocalLLMClient", "FailoverLLMClient"}
+    # FailoverLLMClient and InternalLLMClient delegate every call to two of these.
+    assert concrete == {
+        "GroqClient",
+        "XAIClient",
+        "LocalLLMClient",
+        "FailoverLLMClient",
+        "InternalLLMClient",
+    }

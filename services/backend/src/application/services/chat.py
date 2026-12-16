@@ -1134,8 +1134,8 @@ class ChatService(BaseService):
 
         Raises:
             InputRejectedError: The message looks like a prompt attack.
-            InputScreeningUnavailableError: The classifier failed and
-                INPUT_GUARD_FAIL_MODE is "closed".
+            InputScreeningUnavailableError: The classifier failed or
+                timed out.
         """
 
         screening = asyncio.create_task(self._screen_input(message, request_id=request_id))

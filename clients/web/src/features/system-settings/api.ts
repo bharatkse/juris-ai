@@ -7,6 +7,9 @@ export type SystemSetting = components["schemas"]["SystemSettingResponse"];
  * Local: the backend types it as `Any` (one field, several value types).
  */
 export type SystemSettingValue = boolean | number | string | null;
+/** A value to write: also an object, for the JSON settings (e.g. llm.user_allowed_models). */
+export type SystemSettingInput =
+  SystemSettingValue | { [key: string]: unknown };
 export type LocalLLMTestResult = components["schemas"]["TestLocalLLMResponse"];
 
 const ENDPOINT = "/api/backend/admin/settings";
@@ -19,7 +22,7 @@ export async function listSystemSettings(
 
 export async function updateSystemSetting(
   key: string,
-  value: SystemSettingValue,
+  value: SystemSettingInput,
   version: number,
 ): Promise<SystemSetting> {
   return apiFetch<SystemSetting>(

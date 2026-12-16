@@ -28,8 +28,11 @@ export function SettingsNav() {
   const items = visibleSettingsNav({
     ...defaultCapabilities(),
     manageSettings: server.data?.can_manage_settings ?? false,
+    llmUserOverrides: server.data?.llm_user_overrides ?? false,
   });
-  const active = items.find((item) => isSettingsPathActive(pathname, item.href));
+  const active = items.find((item) =>
+    isSettingsPathActive(pathname, item.href),
+  );
   // Read after mount: sessionStorage does not exist during server rendering.
   const [backHref, setBackHref] = useState(DEFAULT_WORKSPACE_ROUTE);
   useEffect(() => setBackHref(readWorkspaceRoute()), []);
@@ -49,7 +52,10 @@ export function SettingsNav() {
           Back to chat
         </Link>
       </div>
-      <nav aria-label="Settings" className="hidden flex-1 space-y-0.5 overflow-y-auto px-2 pb-4 md:block">
+      <nav
+        aria-label="Settings"
+        className="hidden flex-1 space-y-0.5 overflow-y-auto px-2 pb-4 md:block"
+      >
         {items.map((item) => (
           <NavItem
             key={item.id}

@@ -12,6 +12,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from agentic.agents.runtime.continuation import AgentContinuationService
 from agentic.agents.runtime.execution import AgentExecution
+from agentic.agents.runtime.lifecycle.budget import AgentExecutionBudget
 from agentic.agents.runtime.retry import RetryClassifier
 from agentic.collaboration.bus import CollaborationBus
 from agentic.decisions.validator import AgentDecisionValidator
@@ -63,6 +64,7 @@ class ExecutionGraphFactory:
         no_evidence_tool_steps: int = 2,
         evidence_coverage_judge: EvidenceCoverageJudge | None = None,
         library_available: bool | Callable[[], bool] = True,
+        agent_budget: Callable[[], AgentExecutionBudget] | None = None,
     ) -> None:
         self._builder = builder
         self._agent_registry = agent_registry
@@ -81,6 +83,10 @@ class ExecutionGraphFactory:
         self._no_evidence_tool_steps = no_evidence_tool_steps
         self._evidence_coverage_judge = evidence_coverage_judge
         self._library_available = library_available
+        # Read per graph, so per turn: the agents' time budget follows the
+        # provider the turn's answer role resolved to (wiring). None: the
+        # AgentExecutionBudget defaults.
+        self._agent_budget = agent_budget
 
     def create(
         self,
@@ -121,6 +127,7 @@ class ExecutionGraphFactory:
             agent_policy_provider=self._agent_policy_provider,
             agent_policy_guard=self._agent_policy_guard,
             tool_registry=self._tool_registry,
+            agent_budget=self._agent_budget() if self._agent_budget is not None else None,
         )
 
     def continuation_service(

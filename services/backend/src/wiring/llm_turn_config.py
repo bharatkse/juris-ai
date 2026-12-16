@@ -1,13 +1,16 @@
 """
 The runtime config a turn is pinned to (AIOrchestrator's ``runtime_config``):
-the global snapshot, with the user's own LLM role choices merged in while
-llm.user_overrides_enabled (application/services/user_llm_settings.py
-UserRoleResolver: a choice that can't be used falls back to the global role).
+the global snapshot, with both LLM roles resolved to the concrete models the
+turn runs with (application/services/user_llm_settings.py UserRoleResolver):
+the signed-in user's own pick while llm.user_overrides_enabled, else the
+global default (a model, or "latest": the provider's newest ready model),
+else the local default model.
 
 Read once at turn start, so a setting changed mid-turn applies from the next
 turn. Background work the turn starts (memory extraction) copies the turn's
 context, so it sees the same config and the same user. Never fails a turn:
-when the user's choices can't be read the global config applies.
+when the user's picks can't be read the global default applies, and when
+the roles can't be resolved at all a "latest" role runs on the local model.
 """
 
 from __future__ import annotations
@@ -17,15 +20,9 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from adapters.observability.logger import get_logger
-from adapters.persistence.sqlalchemy.repositories.user_llm_role_setting import (
-    UserLLMRoleSettingRepository,
-)
-from application.services.user_llm_settings import (
-    UserRoleResolver,
-    global_role_sources,
-    role_config,
-)
-from core.llm_roles import LLMRoleEnum
+from application.services.user_llm_settings import RolePicks, UserRolePicks, UserRoleResolver
+from core.llm_models import LATEST_MODEL, LOCAL_PROVIDER
+from core.llm_roles import LLMRoleConfig, LLMRoleEnum
 from core.request_context import current_request_context
 
 if TYPE_CHECKING:
@@ -37,43 +34,54 @@ if TYPE_CHECKING:
 log = get_logger(__name__)
 
 
+def _without_latest(role: LLMRoleConfig, local_model: str) -> LLMRoleConfig:
+    if role.model != LATEST_MODEL:
+        return role
+    return replace(role, provider=LOCAL_PROVIDER, model=local_model)
+
+
 class UserTurnConfig:
     def __init__(
         self,
         *,
         runtime: RuntimeSettingsService,
         resolver: UserRoleResolver,
+        picks: UserRolePicks,
         session_factory: Callable[[], AsyncSession],
     ) -> None:
         self._runtime = runtime
         self._resolver = resolver
+        self._picks = picks
         self._session_factory = session_factory
 
     async def __call__(self) -> RuntimeConfig:
         config = await self._runtime.snapshot()
         context = current_request_context()
         user_id = context.user_id if context is not None else None
-        if user_id is None or not config.llm_user_overrides_enabled:
-            return config
+        picks: RolePicks | None = None
+        if user_id is not None and config.llm_user_overrides_enabled:
+            try:
+                async with self._session_factory() as session:
+                    picks = await self._picks.read(session, user_id)
+            except Exception as exc:
+                log.warning(
+                    "A user's LLM picks could not be read; the turn uses the global defaults.",
+                    extra={"operation": "llm_turn_config", "error_type": type(exc).__name__},
+                )
         try:
-            async with self._session_factory() as session:
-                rows = await UserLLMRoleSettingRepository(session=session).for_user(user_id)
-            if not rows:
-                return config
-            roles = await self._resolver.resolve(
-                user_id=user_id,
-                config=config,
-                global_sources=global_role_sources(self._runtime.effective()),
-                choices={name: role_config(row) for name, row in rows.items()},
-            )
+            resolved = await self._resolver.resolve(config=config, picks=picks)
         except Exception as exc:
             log.warning(
-                "A user's LLM settings could not be read; the turn uses the global ones.",
+                "The LLM roles could not be resolved; the global roles apply as set.",
                 extra={"operation": "llm_turn_config", "error_type": type(exc).__name__},
             )
-            return config
+            return replace(
+                config,
+                llm_routing=_without_latest(config.llm_routing, config.local_model),
+                llm_query=_without_latest(config.llm_query, config.local_model),
+            )
         return replace(
             config,
-            llm_routing=roles[LLMRoleEnum.ROUTING].config,
-            llm_query=roles[LLMRoleEnum.QUERY].config,
+            llm_routing=resolved.roles[LLMRoleEnum.ROUTING].config,
+            llm_query=resolved.roles[LLMRoleEnum.QUERY].config,
         )

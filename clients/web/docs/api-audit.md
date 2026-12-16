@@ -58,11 +58,29 @@ Auth: JWT bearer (except register, login, health, root). Roles are DB-backed on 
 | GET | `/admin/settings/quota` | Usage limits per role and user | admin | — | QuotaSettingsResponse | no | yes | Usage page (admin) |
 | PUT | `/admin/settings/quota` | Replace the usage limits | admin | UpdateQuotaSettingsRequest (with both versions) | QuotaSettingsResponse | no | yes | Usage page (admin) |
 | GET | `/admin/usage/users` | Tokens per user in a window | admin | `quota_window`, `date?`, offset/limit | Page of UserTokenTotalResponse | no | yes | Usage page (admin) |
+| POST | `/admin/usage/users/{user_id}/reset` | Zero a user's current window(s), audited | admin | `quota_window` = `daily`\|`weekly`\|`both` | QuotaResetResponse | no | yes | Usage page (admin): Reset usage |
 | GET | `/admin/usage/queries/{request_id}` | One question's LLM calls | admin | offset/limit | Page of LLMCallTokenUsageResponse | no | no | — |
-| GET | `/capabilities` | What this deployment allows the user | user | — | `{rag, routing_provider, answer_provider, memory, can_manage_settings}` | no | yes | Navigation, feature gating |
+| GET | `/capabilities` | What this deployment allows the user | user | — | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides, llm_user_api_keys, llm_key_storage_configured}` | no | yes | Navigation, feature gating |
+| GET | `/me/settings/llm` | My models per role, why a choice isn't used | user (403 while off) | — | UserLLMSettingsResponse | no | yes | Models |
+| PUT | `/me/settings/llm/{role}` | Choose my model for a role | user | UpdateLLMRoleRequest | UserLLMSettingsResponse | no | yes | Models |
+| DELETE | `/me/settings/llm/{role}` | Back to the default | user | `?version=` | UserLLMSettingsResponse | no | yes | Models |
+| GET | `/me/settings/llm/providers` | My keys' status (last 4) | user (403 while off) | — | UserProviderKeyResponse[] | no | yes | Models |
+| GET | `/me/settings/llm/credential-key` | Transport public key | user | — | CredentialKeyResponse | no | yes | Models (key form) |
+| PUT | `/me/settings/llm/providers/{provider}/credential` | Set my key (encrypted) | user | `{kid, ciphertext_b64, version}` | UserProviderKeyResponse | no | yes | Models |
+| DELETE | `/me/settings/llm/providers/{provider}/credential` | Remove my key | user | `?version=` | UserLLMSettingsResponse | no | yes | Models |
+| POST | `/me/settings/llm/providers/{provider}/test` | Test the key my calls use | user | — | ProviderTestResponse | no | yes | Models |
+| GET | `/admin/settings/llm` | Default models and choosable models | admin | — | LLMSettingsResponse | no | yes | Models (admin) |
+| PUT | `/admin/settings/llm` | Change a default model | admin | `{routing?, query?}` with versions | LLMSettingsResponse | no | yes | Models (admin) |
+| GET | `/admin/settings/llm/providers` | Shared keys' status (last 4) | admin | — | ProviderCredentialResponse[] | no | yes | Models (admin) |
+| GET | `/admin/settings/llm/credential-key` | Transport public key | admin | — | CredentialKeyResponse | no | yes | Models (key form) |
+| PUT | `/admin/settings/llm/providers/{provider}/credential` | Set a shared key (encrypted) | admin | `{kid, ciphertext_b64, version}` | ProviderCredentialResponse | no | yes | Models (admin) |
+| DELETE | `/admin/settings/llm/providers/{provider}/credential` | Remove a shared key | admin | `?version=` | ProviderCredentialResponse | no | yes | Models (admin) |
+| POST | `/admin/settings/llm/providers/{provider}/test` | Test a shared key | admin | — | ProviderTestResponse | no | yes | Models (admin) |
+| GET | `/admin/settings/llm/user-keys` | Users' keys (whose, provider, last 4) | admin | offset/limit | UserProviderKeyPage | no | yes | Models (admin) |
+| DELETE | `/admin/settings/llm/user-keys/{user_id}/{provider}` | Revoke a user's key | admin | — | RevokedUserKeyResponse | no | yes | Models (admin) |
 | GET | `/admin/settings` | List runtime settings | admin (`manage_settings`) | — | SystemSettingResponse[] | no | yes | System settings |
 | GET | `/admin/settings/{key}` | One setting | admin | — | SystemSettingResponse | no | yes | System settings |
-| PATCH | `/admin/settings/{key}` | Change a setting | admin | `{value, version}` | SystemSettingResponse | no | yes | System settings |
+| PATCH | `/admin/settings/{key}` | Change a setting | admin | `{value, version}` | SystemSettingResponse | no | yes | System settings, Models (`llm.user_*`) |
 | DELETE | `/admin/settings/{key}` | Reset to env/default | admin | `?version=` | SystemSettingResponse | no | yes | System settings |
 | POST | `/admin/settings/test-local-llm` | Probe the local LLM | admin | TestLocalLLMRequest | TestLocalLLMResponse | no | yes | System settings |
 
@@ -110,5 +128,5 @@ Auth: JWT bearer (except register, login, health, root). Roles are DB-backed on 
 6. **No document library / ingestion job API.** Chat multipart is the only upload path.
 7. **Login tokens are unwrapped** (not `ApiResponse`) while other routes are enveloped.
 8. **Health `environment` / `APP_NAME`** are fine for ops; do not treat as a feature-flag API.
-9. **Role management is server-only.** `GET /capabilities` lets the UI hide what the user can't do (`can_manage_settings`, RAG, memory); roles can't be viewed or changed from the client.
+9. **Role management is server-only.** `GET /capabilities` lets the UI hide what the user can't do (`can_manage_settings`, RAG, memory, their own models and keys); roles can't be viewed or changed from the client.
 10. **Root GET `/` vs `/health` duplication.**

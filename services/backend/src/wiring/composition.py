@@ -22,7 +22,7 @@ from config.settings import get_settings
 from wiring.factories.agents import register_agents
 from wiring.factories.authorization import create_authorization
 from wiring.factories.clients import create_clients
-from wiring.factories.executor import create_executor
+from wiring.factories.executor import create_executor, turn_deadline_for
 from wiring.factories.guardrails import create_output_guardrail_service
 from wiring.factories.planner import create_planner
 from wiring.factories.registries import create_registries
@@ -103,9 +103,12 @@ def create_ai_orchestrator(
             llm_resolver=clients.llm_resolver,
         ),
         compliance_log=compliance_log,
-        # The whole request (planning included) gets turn.deadline_s
-        # (runtime settings), capped by the graph's time budget; the graph
-        # runs in what is left (review R18).
+        # The whole turn (planning included) gets turn.deadline_s, else the
+        # longest of its providers' turn_deadline_s (LLM_PROVIDERS), capped
+        # by the graph's time budget; the graph runs in what is left (R18).
         request_timeout_seconds=ExecutionTimeoutPolicy().timeout_seconds,
         runtime_config=runtime_config,
+        turn_deadline=turn_deadline_for(
+            settings.llm.LLM_PROVIDERS, clients.llm_resolver.internal()
+        ),
     )

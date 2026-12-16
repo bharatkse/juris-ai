@@ -784,7 +784,11 @@ async def _live_runner(
 def _planner_timeout_s() -> float:  # pragma: no cover - reads the live settings
     from config.settings import get_settings
 
-    return get_settings().llm.PLANNER_TIMEOUT_S
+    llm = get_settings().llm
+    # Explicit PLANNER_TIMEOUT_S, else the local provider's (the planner here is local).
+    if llm.PLANNER_TIMEOUT_S is not None:
+        return llm.PLANNER_TIMEOUT_S
+    return llm.LLM_PROVIDERS["local"].planner_timeout_s
 
 
 async def main(args: argparse.Namespace) -> int:

@@ -13,7 +13,6 @@
       "Bash(make test-unit:*)",
       "Bash(make test-smoke:*)",
       "Bash(make test-e2e:*)",
-      "Bash(make test-integration:*)",
       "Bash(make test-root:*)",
       "Bash(make -s floci-env)",
       "Bash(.claude/hooks/report-staged-changes.py --report)",

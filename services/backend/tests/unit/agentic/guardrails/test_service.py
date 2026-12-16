@@ -118,14 +118,15 @@ async def test_evidence_text_is_passed_through_to_the_pii_detector() -> None:
 
 
 @pytest.mark.asyncio
-async def test_failing_judge_call_blocks_the_response() -> None:
+async def test_a_judge_that_cannot_run_fails_the_review() -> None:
     """
-    End-to-end through the real judge: a judge LLM call that raises must
-    produce BLOCKED, and PII review is skipped (nothing to redact in a
-    response that won't be shown).
+    End-to-end through the real judge: a judge call that fails (on Groq and
+    the local model) fails the review with 503 OUTPUT_SCREENING_UNAVAILABLE,
+    and PII review never runs on the unchecked answer.
     """
 
     from agentic.guardrails.harmful_content import HarmfulContentJudge
+    from core.exceptions.input_screening import OutputScreeningUnavailableError
 
     async def failing_judge(prompt: str) -> str:
         raise TimeoutError("judge timed out")
@@ -136,10 +137,9 @@ async def test_failing_judge_call_blocks_the_response() -> None:
         harmful_content_judge=HarmfulContentJudge(judge=failing_judge),
     )
 
-    result = await service.review(content="An answer that was never checked.")
+    with pytest.raises(OutputScreeningUnavailableError):
+        await service.review(content="An answer that was never checked.")
 
-    assert result.action is GuardrailActionEnum.BLOCKED
-    assert result.harmful is not None and result.harmful.harmful is True
     pii_detector.review.assert_not_called()
 
 

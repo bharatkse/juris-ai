@@ -19,10 +19,9 @@ import json
 import re
 
 from adapters.observability.logger import get_logger
-from adapters.observability.metrics import metrics
 from agentic.evaluation.judging.evaluator import Judge
 from agentic.guardrails.schemas import HarmfulContentResult
-from core.usage import fallback_answered
+from core.exceptions.input_screening import OutputScreeningUnavailableError
 from core.utils.prompt_safety import escape_delimiter
 
 logger = get_logger(__name__)
@@ -116,32 +115,14 @@ class HarmfulContentJudge:
         try:
             raw = await self._judge(prompt)
         except Exception as exc:
-            # Same rule as an unparsable verdict (see _parse): if the
-            # check can't run -- provider error, timeout, rate limit --
-            # safety wasn't established, so fail closed. The orchestrator
-            # treats this like any BLOCKED verdict (regenerate, then the
-            # fixed refusal) instead of letting the response through or
-            # failing the whole request. CancelledError is a
-            # BaseException and still propagates.
+            # Neither Groq nor the local model answered the judge (the
+            # internal client tried both). Safety wasn't established, and a
+            # refusal would read as a verdict, so the turn fails with a clear
+            # 503 instead. CancelledError is a BaseException and propagates.
             logger.warning(
-                "Harmful-content judge call failed; failing closed (treating as harmful).",
+                "Harmful-content judge unavailable on Groq and the local model; failing the turn.",
                 extra={"operation": "harmful_content_judge", "error_type": type(exc).__name__},
             )
-            if fallback_answered():
-                # Groq is down and the answer came from the local failover
-                # model: the judge stays Groq-only (review R17), so that
-                # answer is thrown away. Say so, since failover looks like
-                # it worked but the user still gets the refusal.
-                logger.warning(
-                    "An answer produced by the local failover model was discarded: "
-                    "the harmful-content judge (Groq-only) is unavailable.",
-                    extra={"operation": "harmful_content_judge", "judge": "harmful_content"},
-                )
-                metrics.record_failover_answer_discarded(judge="harmful_content")
-            return HarmfulContentResult(
-                harmful=True,
-                category=JUDGE_UNAVAILABLE_CATEGORY,
-                reason="Harmful-content check could not be completed.",
-            )
+            raise OutputScreeningUnavailableError() from None
 
         return _parse(raw)

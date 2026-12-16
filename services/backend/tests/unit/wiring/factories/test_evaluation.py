@@ -23,6 +23,14 @@ from wiring.factories.evaluation import build_llm_judge
 pytestmark = pytest.mark.asyncio
 
 
+def _internal(client: MagicMock) -> MagicMock:
+    """client as the InternalLLMClient: it routes to itself, keeps the model."""
+
+    client.route = AsyncMock(return_value=client)
+    client.model_on = MagicMock(side_effect=lambda _client, model: model)
+    return client
+
+
 def _settings() -> MagicMock:
     settings = MagicMock()
     settings.llm.JUDGE_MODEL.value = "judge-model"
@@ -40,7 +48,7 @@ async def test_judge_records_a_cache_hit_and_never_calls_the_llm(
     client.generate = AsyncMock()
 
     resolver = MagicMock()
-    resolver.get.return_value = client
+    resolver.internal.return_value = _internal(client)
     mock_build_resolver.return_value = resolver
 
     cache = MagicMock()
@@ -70,7 +78,7 @@ async def test_judge_records_a_cache_miss_and_calls_the_llm(
     client.generate = AsyncMock(return_value=build_llm_response(content="fresh answer"))
 
     resolver = MagicMock()
-    resolver.get.return_value = client
+    resolver.internal.return_value = _internal(client)
     mock_build_resolver.return_value = resolver
 
     cache = MagicMock()
@@ -97,7 +105,7 @@ async def test_the_judge_builds_its_client_once_and_reuses_it() -> None:
     client.provider = "groq"
     client.generate = AsyncMock(return_value=build_llm_response(content="verdict"))
     resolver = MagicMock()
-    resolver.get.return_value = client
+    resolver.internal.return_value = _internal(client)
 
     cache = MagicMock()
     cache.get = AsyncMock(return_value=None)
@@ -117,7 +125,7 @@ async def test_the_judge_uses_the_apps_shared_resolver_when_given() -> None:
     client.provider = "groq"
     client.generate = AsyncMock(return_value=build_llm_response(content="verdict"))
     shared = MagicMock()
-    shared.get.return_value = client
+    shared.internal.return_value = _internal(client)
 
     cache = MagicMock()
     cache.get = AsyncMock(return_value=None)
@@ -138,10 +146,15 @@ async def test_the_judge_uses_the_apps_shared_resolver_when_given() -> None:
         ClientServiceUnavailableError("503"),
         ClientTimeoutError("timed out"),
         ClientRateLimitError("429"),
+        ClientAuthenticationError("bad key"),
     ],
 )
 async def test_a_judge_call_the_provider_couldnt_serve_is_recorded(error: Exception) -> None:
-    """R17: an unavailable judge provider is recorded, and the error still raised."""
+    """
+    R17: a judge neither Groq nor the local model could answer is recorded,
+    and the error still raised. A refused Groq key counts: the internal
+    client already tried the local model.
+    """
 
     judge = _judge_failing_with(error)
 
@@ -153,7 +166,7 @@ async def test_a_judge_call_the_provider_couldnt_serve_is_recorded(error: Except
 
 @pytest.mark.parametrize(
     "error",
-    [ClientAuthenticationError("bad key"), ClientInvalidResponseError("empty")],
+    [ClientInvalidResponseError("empty")],
 )
 async def test_other_judge_failures_are_not_an_outage(error: Exception) -> None:
     judge = _judge_failing_with(error)
@@ -169,7 +182,7 @@ def _judge_failing_with(error: Exception):
     client.provider = "groq"
     client.generate = AsyncMock(side_effect=error)
     resolver = MagicMock()
-    resolver.get.return_value = client
+    resolver.internal.return_value = _internal(client)
     cache = MagicMock()
     cache.get = AsyncMock(return_value=None)
     cache.set = AsyncMock()

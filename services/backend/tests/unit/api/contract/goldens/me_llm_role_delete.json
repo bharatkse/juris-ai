@@ -1,5 +1,0 @@
-{
-  "status": 200,
-  "content_type": "application/json",
-  "body": "{\"success\":true,\"data\":{\"overrides_enabled\":true,\"api_keys_enabled\":true,\"routing\":{\"effective\":{\"provider\":\"groq\",\"model\":\"openai/gpt-oss-120b\"},\"source\":\"global\",\"fallback_reason\":\"no_key\",\"choice\":{\"provider\":\"xai\",\"model\":\"grok-4.7\",\"reasoning_effort\":\"low\"},\"version\":1,\"updated_at\":\"2026-01-02T03:04:05.678901Z\"},\"query\":{\"effective\":{\"provider\":\"xai\",\"model\":\"grok-4.7\",\"reasoning_effort\":\"low\"},\"source\":\"user\",\"choice\":{\"provider\":\"xai\",\"model\":\"grok-4.7\",\"reasoning_effort\":\"low\"},\"version\":0,\"updated_at\":\"2026-01-02T03:04:05.678901Z\"},\"providers\":[{\"provider\":\"xai\",\"configured\":true,\"models\":[{\"id\":\"grok-4.7\",\"reasoning\":true,\"supports_reasoning_effort\":true}]}]},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
-}

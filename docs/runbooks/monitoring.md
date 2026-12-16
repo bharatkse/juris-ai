@@ -254,17 +254,16 @@ alerts show at http://localhost:9090/alerts and in Grafana's alerting view.
 ## InputGuardClassifierErrorRateHigh
 
 **What it means.** The prompt-attack classifier that screens every chat
-message (Meta Prompt Guard 2 on Groq, `INPUT_GUARD_MODEL`) failed or timed
-out for more than 10% of its calls over 10 minutes, with at least 20 calls
-in that window. The heuristic layer still runs either way.
+message failed or timed out for more than 10% of its calls over 10
+minutes, with at least 20 calls in that window. A call counts as failed
+only when both classifiers did: Meta Prompt Guard 2 on Groq
+(`INPUT_GUARD_MODEL`, when Groq has a usable key) and then the local
+model's classifier, which takes every window Groq can't score. The
+heuristic layer still runs either way.
 
-**Impact.** Depends on `INPUT_GUARD_FAIL_MODE`:
-
-- `open` (default): messages are answered, screened by the heuristic layer
-  alone. Nobody is refused; attack wording the heuristics miss reaches the
-  planner and agents unscored.
-- `closed`: those messages are refused with 503
-  `INPUT_SCREENING_UNAVAILABLE` (`Retry-After: 30`). Users see the failure.
+**Impact.** Those messages are refused with 503
+`INPUT_SCREENING_UNAVAILABLE` (`Retry-After: 30`); users see the failure.
+The guard never fails open, and no setting makes it.
 
 **Check, in order.**
 
@@ -273,38 +272,46 @@ in that window. The heuristic layer still runs either way.
    `timeout` points at latency (step 3); `error` at the provider or the
    model (step 2).
 2. The API log: `Prompt-attack classifier failed.` (with a traceback) for
-   errors, `Prompt-attack classifier unavailable; INPUT_GUARD_FAIL_MODE
-   decides.` (with `result`) for both. A 404 or "model not found" /
+   errors, `Prompt-attack classifier unavailable; the message is
+   refused.` (with `result`) for both. `Prompt-attack classifier failed on
+   Groq; asking the local model.` (warning, `error_type`) is Groq failing
+   while the local model still answers: not counted by this alert. When
+   the local model is failing too, check Ollama (`LLM_LOCAL_BASE_URL`,
+   `ollama ps`): it is down, or too slow for `INPUT_GUARD_LOCAL_TIMEOUT_S`
+   (default 60 s a window; about 10 s on CPU). A 404 or "model not found" /
    "decommissioned" from Groq means the model is gone: Groq lists Prompt
    Guard 2 as a **preview** model, which it may withdraw at short notice.
    A 429 means the Groq account's rate limit or daily cap; the classifier
    shares that account with the planner failover, the agents and the
    judges, so check those for errors too. Groq's status page covers
    outages.
-3. For timeouts: the budget is `INPUT_GUARD_TIMEOUT_S` (default 1.5 s) for
-   all of a message's windows. Long pasted messages need several windows
+3. For timeouts: the budget is `INPUT_GUARD_TIMEOUT_S` (default 1.5 s) a
+   window on Groq, then `INPUT_GUARD_LOCAL_TIMEOUT_S` locally; the guard
+   gives a message their sum. Long pasted messages need several windows
    (about 1,200 characters each, up to 10 scored at once), so a burst of
    long messages can time out where short ones don't.
 
 **Fix.**
 
-- Model withdrawn or failing for a long time: set `INPUT_GUARD_MODEL=`
-  (empty) and restart. The guard then runs the heuristic layer only and
-  makes no classifier calls, so the alert clears. Record it as an open
-  operational item: screening is weaker until a replacement is chosen and
-  rerun through `scripts/python/evaluate_input_guard.py`
-  (`docs/configuration.md`, "Input screening").
-- Provider outage or rate limit: nothing to change in fail-open mode; the
-  alert clears when Groq recovers. In fail-closed mode, decide whether
-  refusing every message is acceptable for the outage's length; if not,
-  set `INPUT_GUARD_FAIL_MODE=open` and restart.
+- Prompt Guard withdrawn or failing for a long time: set
+  `INPUT_GUARD_MODEL=` (empty) and restart. The guard then uses the local
+  classifier only, with no Groq calls. Its measured recall and false
+  positives are in `docs/configuration.md`, "Input screening"; rerun
+  `scripts/python/evaluate_input_guard.py --classifier local` after a
+  change of local model.
+- Local model down or too slow: fix Ollama (or raise
+  `INPUT_GUARD_LOCAL_TIMEOUT_S`). Until then, with Groq healthy, only the
+  windows Groq can't score fail.
+- Both down: messages are refused until one of them is back. Restoring
+  Ollama is usually the faster fix; there is deliberately no switch to let
+  messages through unscreened.
 - Timeouts only: raise `INPUT_GUARD_TIMEOUT_S` a little (it adds to a
   turn's latency only when the classifier is the slowest of the work it
   runs beside: memory retrieval and summarization).
 
 The input guard's other metrics, for context:
-`juris_ai_input_screens_total{outcome,layer}` (layer `fail_open` counts the
-messages let through during a failure),
+`juris_ai_input_screens_total{outcome,layer}` (layer `fail_closed` counts the
+messages refused during a failure),
 `juris_ai_guardrail_input_classifier_score` and
 `juris_ai_guardrail_input_flagged_total{action}`.
 

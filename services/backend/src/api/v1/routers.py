@@ -38,7 +38,6 @@ api_router.include_router(chat.router)
 api_router.include_router(memory.router)
 api_router.include_router(approval.router)
 api_router.include_router(capabilities.router)
-# Before system_settings: its /admin/settings/{key} would match /admin/settings/llm.
 api_router.include_router(llm_settings.router)
 api_router.include_router(system_settings.router)
 api_router.include_router(token_usage.router)

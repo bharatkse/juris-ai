@@ -36,7 +36,7 @@ from typing import Any
 import httpx
 from pydantic import SecretStr
 
-from adapters.clients.llm.base import LLMClient
+from adapters.clients.llm.base import LLMClient, listed_model
 from adapters.clients.llm.retry import retry_wait
 from adapters.observability.logger import get_logger
 from core.credentials import CredentialStore, read_api_key
@@ -61,6 +61,7 @@ from core.exceptions.client import (
     ClientTimeoutError,
     ProviderErrorDetail,
 )
+from core.llm_models import ListedModel
 
 log = get_logger(__name__)
 
@@ -271,11 +272,12 @@ class XAIClient(LLMClient):
         finally:
             await response.aclose()
 
-    async def probe(self) -> None:
+    async def list_models(self) -> list[ListedModel]:
         """
-        Check the current key: GET /models (no tokens used). Raises the same
-        sanitized ClientError as a call, or LLMCredentialMissingError. Not
-        retried; the caller bounds the time.
+        The models the current key can use, with each one's "created" date:
+        GET /models (no tokens used).
+        Raises the same sanitized ClientError as a call, or
+        LLMCredentialMissingError. Not retried; the caller bounds the time.
         """
 
         api_key = await self._api_key()
@@ -286,13 +288,19 @@ class XAIClient(LLMClient):
         )
         try:
             response = await self._http.send(request)
-            await response.aclose()
             if not response.is_success:
+                await response.aclose()
                 raise _XAIStatusError(
                     f"xAI returned {response.status_code}", request=request, response=response
                 )
+            body = response.json()
+            return [
+                listed_model(item["id"], item.get("created"))
+                for item in body.get("data", [])
+                if isinstance(item, dict) and isinstance(item.get("id"), str)
+            ]
         except Exception as exc:
-            raise self._failed(exc, model=self._model, operation="xai_probe") from None
+            raise self._failed(exc, model=self._model, operation="xai_list_models") from None
 
     # -- internals -----------------------------------------------------------
 

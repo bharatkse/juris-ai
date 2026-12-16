@@ -1,5 +1,6 @@
 """
-Input screening exceptions (core/input_screening.py, review S6).
+Input and output screening exceptions (core/input_screening.py, review S6;
+the output guardrail's harmful-content check).
 """
 
 from __future__ import annotations
@@ -26,13 +27,29 @@ class InputRejectedError(DomainError):
 
 class InputScreeningUnavailableError(InfrastructureError):
     """
-    The prompt-attack classifier failed or timed out and
-    INPUT_GUARD_FAIL_MODE is "closed", so the message is refused.
+    The prompt-attack classifier failed or timed out, so the message is
+    refused: the input guard never fails open.
     """
 
     status_code = HTTP_503_SERVICE_UNAVAILABLE
     error_code = "INPUT_SCREENING_UNAVAILABLE"
     default_message = "Messages can't be checked right now. Please try again shortly."
+    expose_message = True
+
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(message, headers={"Retry-After": "30"})
+
+
+class OutputScreeningUnavailableError(InfrastructureError):
+    """
+    The harmful-content check on the answer couldn't run: neither Groq nor
+    the local model answered the judge. The turn fails rather than return
+    an unchecked answer, or a refusal that looks like a verdict.
+    """
+
+    status_code = HTTP_503_SERVICE_UNAVAILABLE
+    error_code = "OUTPUT_SCREENING_UNAVAILABLE"
+    default_message = "Answers can't be checked right now. Please try again shortly."
     expose_message = True
 
     def __init__(self, message: str | None = None) -> None:

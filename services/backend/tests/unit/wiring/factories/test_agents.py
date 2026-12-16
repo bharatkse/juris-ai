@@ -47,8 +47,8 @@ def test_without_local_failover_agents_use_the_query_role() -> None:
 
     assert isinstance(client, RoleBoundLLMClient)
     assert client.role is LLMRoleEnum.QUERY
-    # The default query role is Groq's default model: the static client.
-    assert client._roles.get(LLMRoleEnum.QUERY) is resolver.get(LLMProviderEnum.GROQ)
+    # The default query role is the local model: the static local client.
+    assert client._roles.get(LLMRoleEnum.QUERY) is resolver.get(LLMProviderEnum.LOCAL)
 
 
 def test_with_local_failover_agents_use_the_query_role_then_the_local_model() -> None:
@@ -58,8 +58,8 @@ def test_with_local_failover_agents_use_the_query_role_then_the_local_model() ->
     assert isinstance(client._primary, RoleBoundLLMClient)
     assert client._primary.role is LLMRoleEnum.QUERY
     assert isinstance(client._fallback, LocalLLMClient)
-    # Prompts are still budgeted for Groq.
-    assert client.model == resolver.get(LLMProviderEnum.GROQ).model
+    # Prompts are budgeted for the query role's model.
+    assert client.model == client._primary.model
     assert client._min_fallback_seconds == 45.0
 
 

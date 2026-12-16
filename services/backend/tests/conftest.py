@@ -1,5 +1,6 @@
 """
-Global pytest configuration.
+Global pytest configuration. Settings isolation is in the top-level
+conftest (services/backend/conftest.py), which runs first.
 """
 
 from __future__ import annotations

@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field, SecretStr
 
 from config.base import BaseAppSettings
+from config.llm_providers import LLMProviderInfo, default_llm_providers
 from config.model_catalog import ModelCapabilities, default_model_catalog
 from core.dto.inference import ReasoningEffort
 from core.enums import GroqModelEnum, LLMMODELEnum
@@ -34,11 +35,12 @@ class LLMSettings(BaseAppSettings):
     # a CPU host, measured with scripts/python/bench_planner.py on 2026-09-30
     # (~20 s per plan, p95 38 s); a cold model load (~80 s) is what the
     # startup warm-up and LLM_LOCAL_KEEP_ALIVE avoid.
-    # 8 s, not 45 s. A warm CPU plan was ~20 s (p95 38 s, 2026-09-30),
-    # which sat outside the agent clock and left the turn with no time
-    # to answer. Groq returns a plan in about a second; a local call
-    # that has not connected or answered by 8 s fails over.
-    PLANNER_TIMEOUT_S: float = Field(default=8.0, gt=0)
+    # Unset (the default): each provider's own planner_timeout_s
+    # (LLM_PROVIDERS, config/llm_providers.py), taken from the provider the
+    # turn's routing role resolves to: 8 s for Groq/xAI, 120 s for local
+    # (qwen3:8b on CPU planned in 28-56 s, 2026-12-15). Set explicitly (env,
+    # or the planner.timeout_s runtime setting), it bounds every provider.
+    PLANNER_TIMEOUT_S: float | None = Field(default=None, gt=0)
     # How long to wait for the local model's TCP connection before the
     # call fails (so the planner fails over at once when Ollama is down).
     # Independent of PLANNER_TIMEOUT_S, which bounds the generate call.
@@ -200,9 +202,8 @@ class LLMSettings(BaseAppSettings):
     BRAVE_API_KEY: SecretStr | None = None
 
     # xAI (Grok), OpenAI-compatible (adapters/clients/llm/xai.py). The key
-    # is a bootstrap fallback: a key stored from the admin UI
-    # (llm_provider_credentials) wins over it, and xAI counts as configured
-    # when either exists. XAI_MODEL is only the default model of a role
+    # is a bootstrap fallback: the shared key stored from Settings, Models
+    # (llm_provider_settings) wins over it. XAI_MODEL is only the default model of a role
     # bootstrapped to provider xai with no LLM_*_MODEL; clients are built
     # per (provider, model) from the role settings.
     XAI_API_KEY: SecretStr | None = None
@@ -210,11 +211,36 @@ class LLMSettings(BaseAppSettings):
     XAI_MODEL: str = "grok-4.7"
     XAI_TIMEOUT_S: float = Field(default=60.0, gt=0)
 
-    # The models a role may name, per provider, with their capabilities
-    # (config/model_catalog.py has the defaults and their sources). JSON in
-    # env, {"provider": {"model": {"supports_structured_output": true,
-    # "reasoning": false, "supports_reasoning_effort": false}}}, so a new
-    # model id needs no code change. Replaces the default catalog whole.
+    # The providers, fixed: label, base URL, whether it needs a key, where
+    # its model ids are listed (config/llm_providers.py). Their models are
+    # pulled from each provider's list (llm_provider_models, LLMModelSyncService).
+    LLM_PROVIDERS: dict[str, LLMProviderInfo] = Field(default_factory=default_llm_providers)
+
+    # Models a provider lists that can't serve a chat role (image, speech,
+    # embedding, guard models): a model whose id contains one of these
+    # (case-insensitive) is left out of the model list. JSON list in env;
+    # replaces the default whole. Reviewed against the Groq and xAI lists
+    # (docs/configuration.md, "Model list").
+    LLM_MODEL_EXCLUDE_PATTERNS: list[str] = Field(
+        default_factory=lambda: [
+            "imagine",
+            "whisper",
+            "tts",
+            "orpheus",
+            "voice",
+            "embed",
+            "guard",
+            "multi-agent",
+            "vision-only",
+        ]
+    )
+
+    # What known models can do (config/model_catalog.py): only whether a
+    # role's reasoning_effort is sent. Not a restriction: a model's check
+    # decides whether it can serve a role. JSON
+    # in env, {"provider": {"model": {"supports_structured_output": true,
+    # "reasoning": false, "supports_reasoning_effort": false}}}. Replaces the
+    # default catalog whole.
     LLM_MODEL_CATALOG: dict[str, dict[str, ModelCapabilities]] = Field(
         default_factory=default_model_catalog
     )
@@ -222,28 +248,22 @@ class LLMSettings(BaseAppSettings):
     # Bootstrap values of the two LLM roles (core/llm_roles.py), used until
     # an admin stores llm.routing / llm.query. A role's model defaults to
     # its provider's default (GROQ_MODEL, XAI_MODEL, LLM_LOCAL_MODEL).
-    # Defaults: today's behaviour, planning on the local model and answers
-    # on Groq.
+    # Defaults: both on the local model, so a fresh deployment needs no key.
     LLM_ROUTING_PROVIDER: Literal["local", "groq", "xai"] = "local"
     LLM_ROUTING_MODEL: str | None = None
     # Sent only to a model that takes it (catalog supports_reasoning_effort).
     # Planning is a short structured decision: low by default.
     LLM_ROUTING_REASONING_EFFORT: ReasoningEffort | None = "low"
-    LLM_QUERY_PROVIDER: Literal["local", "groq", "xai"] = "groq"
+    LLM_QUERY_PROVIDER: Literal["local", "groq", "xai"] = "local"
     LLM_QUERY_MODEL: str | None = None
     # None: the provider's default for the model.
     LLM_QUERY_REASONING_EFFORT: ReasoningEffort | None = None
 
-    # Per-user LLM settings (user_llm_role_settings, llm_provider_settings
-    # rows with an owner). Off: user rows are ignored, not deleted, and
-    # every turn uses the global roles and keys. Runtime settings
-    # llm.user_overrides_enabled / llm.user_api_keys_enabled /
-    # llm.user_allowed_models; these are their bootstrap values.
-    LLM_USER_OVERRIDES_ENABLED: bool = False
-    LLM_USER_API_KEYS_ENABLED: bool = False
-    # {"provider": ["model", ...]}: the catalog models users may pick. None:
-    # every catalog model (routing still needs structured output).
-    LLM_USER_ALLOWED_MODELS: dict[str, list[str]] | None = None
+    # Per-user model picks (user_llm_role_settings), from the global model
+    # list (llm_provider_models). Off: picks are ignored, not deleted, and
+    # every turn uses the global defaults. Runtime setting llm.user_overrides_enabled; this is its
+    # bootstrap value (a value saved in system_settings still wins).
+    LLM_USER_OVERRIDES_ENABLED: bool = True
 
     # LangSmith Observability
     LANGSMITH_TRACING: bool = False

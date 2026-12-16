@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from adapters.observability.logger import get_logger
 from agentic.execution.aggregation.base import BaseAggregator
 from agentic.execution.aggregation.schemas import (
+    ANSWERED_TERMINATION_REASONS,
     AggregatedResponse,
     AggregationMetadata,
     AggregationResult,
@@ -110,14 +111,17 @@ class ResponseAggregator(BaseAggregator):
 
         agents = [response.agent_name for response in responses]
 
-        # First non-None value wins across responses.
+        # A step that ended without an answer (a timeout, a budget, the
+        # gate) speaks for the turn: a finished step ahead of it must not
+        # mark the whole turn answered. Else the first reason set.
+        reasons = [
+            reason
+            for response in responses
+            if (reason := response.metadata.get("termination_reason")) is not None
+        ]
         termination_reason = next(
-            (
-                response.metadata.get("termination_reason")
-                for response in responses
-                if response.metadata.get("termination_reason") is not None
-            ),
-            None,
+            (reason for reason in reasons if reason not in ANSWERED_TERMINATION_REASONS),
+            reasons[0] if reasons else None,
         )
         groundedness = next(
             (

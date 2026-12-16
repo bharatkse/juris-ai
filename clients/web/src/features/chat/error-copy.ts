@@ -20,6 +20,8 @@ export const CHAT_ERROR_COPY: Readonly<Record<string, string>> = {
     "This message looked like an attempt to change the assistant's instructions, so it wasn't processed. Please rephrase your question.",
   INPUT_SCREENING_UNAVAILABLE:
     "Messages couldn't be checked right now. Please try again shortly.",
+  OUTPUT_SCREENING_UNAVAILABLE:
+    "The answer couldn't be checked before sending, so it wasn't shown. Please try again shortly.",
   RAG_UNAVAILABLE: "The document library can't be searched right now. Please try again shortly.",
   // Limits
   REQUEST_TOKEN_QUOTA_EXCEEDED: "This request needed more tokens than allowed.",

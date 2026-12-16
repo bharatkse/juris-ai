@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  profileSchema,
-  profileUpdatePayload,
-} from "@/features/auth/profile";
+import { profileSchema, profileUpdatePayload } from "@/features/auth/profile";
 
 describe("profile form logic", () => {
   it("turns cleared optional fields into null", () => {

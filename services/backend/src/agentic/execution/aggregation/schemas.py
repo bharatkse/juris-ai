@@ -9,6 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from agentic.orchestration.schemas.response import Citation, Source
 from core.enums import AnswerBasisEnum
 
+# Termination reasons a step ends with an answer. A turn is answered when
+# its aggregated reason is one of these, or None (a step that never set one).
+ANSWERED_TERMINATION_REASONS = frozenset({"completed", "user_input_required"})
+
 
 class AggregationMetadata(BaseModel):
     """
@@ -26,8 +30,9 @@ class AggregationMetadata(BaseModel):
 
     merged_responses: int = 0
 
-    # First-non-None-wins across responses: these are per-
-    # response values in AgentResponseDTO.metadata (a free-form dict
+    # The first reason a step ended without an answer (not in
+    # ANSWERED_TERMINATION_REASONS), else the first one set. The rest are
+    # first-non-None-wins across responses: these are per-response values in AgentResponseDTO.metadata (a free-form dict
     # AgentResponseMapper.map() builds), not summable. Previously dropped entirely by
     # ResponseAggregator._aggregate_metadata(), so a NEED_INPUT
     # turn's "user_input_required" reason (and a FINAL turn's

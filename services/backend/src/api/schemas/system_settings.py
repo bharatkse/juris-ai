@@ -71,4 +71,13 @@ class CapabilitiesResponse(BaseModel):
         description="The provider of the llm.query role, which writes the answers."
     )
     memory: bool
-    can_manage_settings: bool
+    can_manage_settings: bool = Field(
+        description=(
+            "The user may manage settings, keys and usage: the one field the web client "
+            "gates every admin section on. Temporarily true for every signed-in user "
+            "(SETTINGS_OPEN_TO_ALL_USERS)."
+        )
+    )
+    llm_user_overrides: bool = Field(
+        description="Users may add their own models and pick them per LLM role (GET /me/settings/llm)."
+    )

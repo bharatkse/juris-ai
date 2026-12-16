@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -19,6 +20,7 @@ from core.credentials import KeySourceEnum, ResolvedApiKey
 from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientAuthenticationError
 from core.exceptions.credentials import LLMCredentialMissingError
+from core.llm_models import ListedModel
 from tests.builders.adapters.clients.llm import build_llm_request
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 
@@ -201,28 +203,48 @@ async def test_the_key_is_gone_from_the_context_after_the_call() -> None:
     assert groq_module._request_api_key.get() is None
 
 
-# -- key test (probe) ------------------------------------------------------------
+# -- model list (key test, model check) ------------------------------------------------------------
 
 
-async def test_a_probe_lists_the_models_with_the_stores_key() -> None:
+async def test_listing_gets_the_models_and_their_dates_with_the_stores_key() -> None:
     seen: list[httpx.Request] = []
 
     def server(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return httpx.Response(200, json={"object": "list", "data": []})
+        return httpx.Response(
+            200,
+            json={
+                "object": "list",
+                "data": [
+                    {
+                        "id": "openai/gpt-oss-120b",
+                        "object": "model",
+                        "created": 1_754_000_000,
+                        "owned_by": "x",
+                    },
+                    {"id": "qwen/qwen3-32b", "object": "model", "created": 0, "owned_by": "x"},
+                ],
+            },
+        )
 
     store = StaticCredentialStore({LLMProviderEnum.GROQ: KEY_1})
     client = GroqClient(credentials=store, model="m")
     client._client._client._transport = httpx.MockTransport(server)
 
-    await client.probe()
+    assert await client.list_models() == [
+        ListedModel(
+            model="openai/gpt-oss-120b", created_at=datetime.fromtimestamp(1_754_000_000, tz=UTC)
+        ),
+        # No usable date: none (sorted last by "latest").
+        ListedModel(model="qwen/qwen3-32b"),
+    ]
 
     (request,) = seen
     assert (request.method, request.url.path) == ("GET", "/openai/v1/models")
     assert request.headers["Authorization"] == f"Bearer {KEY_1}"
 
 
-async def test_a_rejected_probe_is_an_authentication_error_without_the_body(caplog) -> None:
+async def test_a_rejected_listing_is_an_authentication_error_without_the_body(caplog) -> None:
     caplog.set_level(logging.DEBUG)
     store = StaticCredentialStore({LLMProviderEnum.GROQ: KEY_1})
     client = GroqClient(credentials=store, model="m")
@@ -231,7 +253,7 @@ async def test_a_rejected_probe_is_an_authentication_error_without_the_body(capl
     )
 
     with pytest.raises(ClientAuthenticationError) as exc:
-        await client.probe()
+        await client.list_models()
 
     assert exc.value.__cause__ is None
     assert KEY_1 not in caplog.text

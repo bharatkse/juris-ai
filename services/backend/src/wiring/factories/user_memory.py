@@ -109,7 +109,7 @@ def create_memory_extraction_scheduler(
         extractor=UserMemoryExtractor(
             session_factory=session_factory,
             embedding_provider=clients.embedding_provider,
-            llm_client_factory=clients.llm_resolver.get,
+            llm_client_factory=clients.llm_resolver.internal,
             rag_available=rag_enabled,
             guard=guard or create_memory_content_guard(settings=settings),
         ),

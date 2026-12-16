@@ -3,13 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { capabilitiesKeys } from "@/features/capabilities/queries";
+import { modelsKeys } from "@/features/models/queries";
 
 import {
   listSystemSettings,
   resetSystemSetting,
   testLocalLLM,
   updateSystemSetting,
-  type SystemSettingValue,
+  type SystemSettingInput,
 } from "./api";
 
 export const systemSettingsKeys = {
@@ -30,6 +31,8 @@ function useRefreshAfterWrite() {
     void queryClient.invalidateQueries({ queryKey: systemSettingsKeys.all });
     // RAG or routing may have changed what the rest of the app can show.
     void queryClient.invalidateQueries({ queryKey: capabilitiesKeys.all });
+    // Users' model settings follow llm.user_* (what they may choose).
+    void queryClient.invalidateQueries({ queryKey: modelsKeys.all });
   };
 }
 
@@ -38,7 +41,7 @@ export function useUpdateSystemSetting() {
   return useMutation({
     mutationFn: (input: {
       key: string;
-      value: SystemSettingValue;
+      value: SystemSettingInput;
       version: number;
     }) => updateSystemSetting(input.key, input.value, input.version),
     onSettled: refresh,

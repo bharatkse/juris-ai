@@ -497,7 +497,9 @@ test("general-information answers show a badge, not the old sentence", async ({
   await expect(streamed.getByText("General information")).toBeVisible();
 
   // The tip is reachable by keyboard and explains the badge.
-  const tip = streamed.getByRole("button", { name: "About general information" });
+  const tip = streamed.getByRole("button", {
+    name: "About general information",
+  });
   await tip.focus();
   await expect(tip).toBeFocused();
   await expect(page.getByRole("tooltip")).toContainText(
@@ -510,6 +512,112 @@ test("general-information answers show a badge, not the old sentence", async ({
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     storedBody,
   );
+});
+
+test("an answer cut short by the time limit says so, streamed and stored", async ({
+  page,
+}) => {
+  await authenticate(page);
+  const partial = "Under Article 21, the right to life";
+  const ranOut =
+    "This question ran out of time before the answer was finished, so it isn't a full answer. Try again, or ask a narrower question.";
+  const row = (
+    id: string,
+    role: "user" | "assistant",
+    content: string,
+    extra: Partial<MessageResponse> = {},
+  ) =>
+    ({
+      id,
+      conversation_id: conversation.id,
+      parent_message_id: null,
+      role,
+      status: "complete",
+      content,
+      metadata: {},
+      citations: [],
+      sources: [],
+      created_at: "2026-09-15T10:00:00Z",
+      ...extra,
+    }) satisfies MessageResponse;
+  let history: MessageResponse[] = [];
+
+  await page.route("**/api/backend/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace("/api/backend", "");
+    if (path === "/conversations") {
+      await fulfillJson(route, conversationPage([conversation]));
+      return;
+    }
+    if (path === `/conversations/${conversation.id}`) {
+      await fulfillJson(route, conversation);
+      return;
+    }
+    if (path === `/conversations/${conversation.id}/messages`) {
+      await fulfillJson(route, messagePage(history));
+      return;
+    }
+    if (path === "/chat/stream" && request.method() === "POST") {
+      const metadata = {
+        agents: ["legal"],
+        termination_reason: "partial_timeout",
+        answered: false,
+      };
+      history = [
+        row("u_new", "user", "Explain Article 21"),
+        row("a_new", "assistant", partial, {
+          parent_message_id: "u_new",
+          metadata,
+          created_at: "2026-09-15T10:00:01Z",
+        }),
+      ];
+      const completion = {
+        content: partial,
+        is_final: true,
+        metadata: {
+          status: "complete",
+          citations: [],
+          sources: [],
+          usage: { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 },
+          response_metadata: metadata,
+          approval: null,
+          conversation_id: conversation.id,
+          user_message_id: "u_new",
+          assistant_message_id: "a_new",
+          user_event_id: "u_new",
+          assistant_event_id: "a_new",
+          usage_warning: null,
+        },
+      } satisfies ChatStreamComplete;
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: `event: complete\ndata: ${JSON.stringify(completion)}\n\n`,
+      });
+      return;
+    }
+    await route.fulfill({ status: 404, body: "Unhandled mock route" });
+  });
+
+  await page.goto(`/app/c/${conversation.id}`);
+  await page.getByLabel("Legal question").fill("Explain Article 21");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  const answer = page.getByRole("article", { name: "Juris AI response" });
+  await expect(answer.getByText(partial)).toBeVisible({ timeout: 30_000 });
+  const notice = answer.getByRole("status").filter({
+    hasText: "Incomplete answer",
+  });
+  await expect(notice).toContainText(ranOut);
+
+  // The stored message says the same after a reload.
+  await page.reload();
+  await expect(
+    page
+      .getByRole("article", { name: "Juris AI response" })
+      .getByRole("status")
+      .filter({ hasText: "Incomplete answer" }),
+  ).toContainText(ranOut);
 });
 
 test("a minute rate limit offers a retry; a used-up allowance locks the composer", async ({
@@ -549,7 +657,12 @@ test("a minute rate limit offers a retry; a used-up allowance locks the composer
           : {
               code: "USAGE_LIMIT_REACHED",
               message: "Server copy that must not be shown.",
-              details: { quota_window: "daily", limit: 1000, used: 1000, resets_at: resetsAt },
+              details: {
+                quota_window: "daily",
+                limit: 1000,
+                used: 1000,
+                resets_at: resetsAt,
+              },
             };
       await route.fulfill({
         status: 429,
@@ -579,9 +692,13 @@ test("a minute rate limit offers a retry; a used-up allowance locks the composer
   await expect(notice.getByText("Daily usage limit reached")).toBeVisible();
   await expect(notice.getByText(/You can send again/u)).toBeVisible();
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
-  await expect(page.getByText("Server copy that must not be shown.")).toHaveCount(0);
+  await expect(
+    page.getByText("Server copy that must not be shown."),
+  ).toHaveCount(0);
   // The draft stays, and no second banner repeats the limit.
-  await expect(page.getByLabel("Legal question")).toHaveValue("Explain Article 21");
+  await expect(page.getByLabel("Legal question")).toHaveValue(
+    "Explain Article 21",
+  );
   await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
 });
 
@@ -624,7 +741,11 @@ test("chat errors show copy for the code, never the server's message", async ({
       // First an HTTP error, then an error event inside the stream.
       await route.fulfill(
         chatCalls === 1
-          ? { status: 503, contentType: "application/json", body: JSON.stringify(error) }
+          ? {
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify(error),
+            }
           : {
               status: 200,
               contentType: "text/event-stream",
@@ -661,7 +782,9 @@ test("chat errors show copy for the code, never the server's message", async ({
     ).toBeVisible();
     expect(await pageText()).not.toMatch(leak);
   }
-  expect(consoleErrors.some((text) => text.includes("[chat] request failed"))).toBe(true);
+  expect(
+    consoleErrors.some((text) => text.includes("[chat] request failed")),
+  ).toBe(true);
 });
 
 test("shows permission denied for another user's conversation", async ({

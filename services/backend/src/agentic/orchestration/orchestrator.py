@@ -17,7 +17,10 @@ from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from adapters.observability.tracing import span
 from agentic.agents.prompts.token_budget import estimate_tokens
-from agentic.execution.aggregation.schemas import AggregationMetadata
+from agentic.execution.aggregation.schemas import (
+    ANSWERED_TERMINATION_REASONS,
+    AggregationMetadata,
+)
 from agentic.guardrails.schemas import GuardrailActionEnum, GuardrailReviewResult
 from agentic.orchestration.provisional import (
     ProvisionalStream,
@@ -274,13 +277,6 @@ def _build_guardrail_info(
     )
 
 
-# Termination reasons whose response is a real reply the model may see
-# again in history. Every other reason's text is a fixed stop or failure
-# sentence (TERMINATION_MESSAGES, the quality-gate replacements); None is
-# a step that never set one (older paths), treated as answered.
-_ANSWERED_REASONS = frozenset({None, "completed", "user_input_required"})
-
-
 def _to_response_metadata(
     metadata: AggregationMetadata,
 ) -> ResponseMetadata:
@@ -301,7 +297,14 @@ def _to_response_metadata(
         groundedness=metadata.groundedness,
         relevance=metadata.relevance,
         answer_basis=metadata.answer_basis,
-        answered=metadata.termination_reason in _ANSWERED_REASONS,
+        # A real reply the model may see again in history. Every other
+        # reason's text is a fixed stop or failure sentence
+        # (TERMINATION_MESSAGES, the quality-gate replacements); None is a
+        # step that never set one (older paths), treated as answered.
+        answered=(
+            metadata.termination_reason is None
+            or metadata.termination_reason in ANSWERED_TERMINATION_REASONS
+        ),
     )
 
 
@@ -401,6 +404,7 @@ class AIOrchestrator:
         guardrail_max_regenerate_attempts: int = 1,
         request_timeout_seconds: float | None = None,
         runtime_config: Callable[[], Awaitable[RuntimeConfig]] | None = None,
+        turn_deadline: Callable[[RuntimeConfig], Awaitable[float]] | None = None,
     ) -> None:
         self._planner = planner
         # Where each turn's runtime settings snapshot comes from
@@ -421,6 +425,10 @@ class AIOrchestrator:
         # (review R18). The graph gets what is left (ExecutionSession).
         # None: no request deadline, only the graph's own timeout.
         self._request_timeout_seconds = request_timeout_seconds
+        # A turn's deadline from its pinned config: turn.deadline_s when set,
+        # else per its providers (wiring/factories/executor.py
+        # turn_deadline_for). None: turn.deadline_s, else the graph timeout.
+        self._turn_deadline = turn_deadline
 
     async def _turn_config(self) -> RuntimeConfig:
         if self._runtime_config is not None:
@@ -429,28 +437,44 @@ class AIOrchestrator:
 
     def request_deadline(self) -> AbstractContextManager[None]:
         """
-        The request's deadline, or no deadline if none is configured.
+        The request's outer deadline, or none if none is configured.
 
-        handle() and stream() open it themselves; a caller that does
-        request work before them (ChatService's conversation
-        summarization, review G1) opens it first, so that work counts
-        against the same deadline (the earlier deadline wins, see
-        core.deadline).
+        handle() and stream() open the turn's own deadline themselves; a
+        caller that does request work before them (ChatService's
+        conversation summarization, review G1) opens this first, so that
+        work is bounded too (the earlier deadline wins, see core.deadline).
+        The turn's providers aren't known yet (the user's models are read
+        in handle()), so this is turn.deadline_s when set, else the graph
+        timeout.
         """
 
-        return self._request_deadline(current_runtime_config())
+        explicit = current_runtime_config().turn_deadline_s
+        return self._deadline_within(
+            self._request_timeout_seconds if explicit is None else explicit
+        )
 
-    def _request_deadline(self, config: RuntimeConfig) -> AbstractContextManager[None]:
+    async def _request_deadline(self, config: RuntimeConfig) -> AbstractContextManager[None]:
         """
-        The turn's deadline: turn.deadline_s (runtime settings), capped by
-        request_timeout_seconds (the graph timeout); no deadline when
+        The turn's deadline (turn.deadline_s, else per its providers), capped
+        by request_timeout_seconds (the graph timeout); no deadline when
         request_timeout_seconds is None.
         """
 
+        seconds: float | None
+        if self._turn_deadline is not None:
+            seconds = await self._turn_deadline(config)
+        elif config.turn_deadline_s is not None:
+            seconds = config.turn_deadline_s
+        else:
+            seconds = self._request_timeout_seconds
+        return self._deadline_within(seconds)
+
+    def _deadline_within(self, seconds: float | None) -> AbstractContextManager[None]:
         if self._request_timeout_seconds is None:
             return nullcontext()
-
-        return deadline_within(min(self._request_timeout_seconds, config.turn_deadline_s))
+        if seconds is None:
+            seconds = self._request_timeout_seconds
+        return deadline_within(min(self._request_timeout_seconds, seconds))
 
     async def run_approved_tool(
         self,
@@ -526,9 +550,10 @@ class AIOrchestrator:
         """
 
         config = await self._turn_config()
+        deadline = await self._request_deadline(config)
         with (
             usage_scope(estimate_tokens=estimate_tokens) as meter,
-            self._request_deadline(config),
+            deadline,
             runtime_config_scope(config),
         ):
             try:
@@ -558,9 +583,10 @@ class AIOrchestrator:
         """
 
         config = await self._turn_config()
+        deadline = await self._request_deadline(config)
         with (
             usage_scope(estimate_tokens=estimate_tokens) as meter,
-            self._request_deadline(config),
+            deadline,
             runtime_config_scope(config),
         ):
             try:

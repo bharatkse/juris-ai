@@ -29,7 +29,9 @@ describe("LoginForm", () => {
     await userEvent.type(screen.getByLabelText("Password"), "password123");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/app/c/t1"));
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith("/app/c/t1"),
+    );
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });

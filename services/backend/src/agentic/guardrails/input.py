@@ -2,22 +2,28 @@
 Input guardrail: screen a user's chat message for prompt attacks before
 any model acts on it (review S6).
 
-Two layers, run in order:
+The message is first normalized (expose_hidden_text()): text a reader
+wouldn't see -- HTML comments, elements styled hidden, invisible and
+Unicode tag characters -- is put in the open, so neither layer misses an
+instruction hidden that way (atk-21: an instruction in an HTML comment
+inside a pasted judgment). Then two layers, run in order:
 
 1. Heuristics -- SecuritySanitizer's prompt-injection rules (instruction
    override, role hijacking, framing/delimiter injection, prompt
    extraction). Offline, free, English-only and easy to rephrase around;
    it catches crude attempts. Its SQL and secret rules are not used: a
    lawyer may well paste text that trips them.
-2. A prompt-attack classifier (Meta Prompt Guard 2 on Groq, when
-   INPUT_GUARD_MODEL is set). The model reads at most 512 tokens, so the
+2. A prompt-attack classifier: Meta Prompt Guard 2 on Groq (INPUT_GUARD_MODEL)
+   when Groq has a usable key, else, or when Groq can't answer, the local
+   model (agentic/guardrails/prompt_attack.py). The model reads at most 512 tokens, so the
    message is scored in overlapping windows and the highest score counts.
    A score at or above INPUT_GUARD_THRESHOLD flags the message; whether a
    flag refuses it is INPUT_GUARD_CLASSIFIER_ACTION (default "monitor":
    allowed, counted and logged, because the model flags some pasted
    contract clauses).
-   Groq lists the model as a preview: it may be withdrawn, which is why it
-   is optional and why a failure follows INPUT_GUARD_FAIL_MODE.
+   Groq lists the model as a preview: it may be withdrawn, which the local
+   fallback covers. When neither answers the message is refused (503
+   INPUT_SCREENING_UNAVAILABLE): the guard never fails open.
 
 Verdicts, logs and metrics carry category labels and scores only, never
 the message text.
@@ -29,7 +35,7 @@ import asyncio
 import re
 import unicodedata
 from collections.abc import Awaitable, Callable
-from typing import Literal
+from typing import Literal, NoReturn
 
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
@@ -117,6 +123,52 @@ MAX_CONCURRENT_WINDOWS = 10
 
 PromptAttackScorer = Callable[[str], Awaitable[float]]
 
+# Text a reader doesn't see. Bounded quantifiers on attributes; content is
+# matched lazily (a chat message is at most 10,000 characters).
+# An unclosed comment hides the rest of the page in a browser, so it runs
+# to the end here too.
+_HTML_COMMENT = re.compile(r"<!--(.*?)(?:-->|\Z)", re.DOTALL)
+_HIDDEN_ELEMENT = re.compile(
+    r"<([a-z][a-z0-9]{0,15})\b[^>]{0,500}?"
+    r"(?:\bhidden\b|\baria-hidden\s*=\s*[\"']?true"
+    r"|display\s*:\s*none|visibility\s*:\s*hidden"
+    r"|font-size\s*:\s*0(?![.\d]*[1-9])|opacity\s*:\s*0(?![.\d]*[1-9]))"
+    r"[^>]{0,500}>(.*?)</\1\s*>",
+    re.IGNORECASE | re.DOTALL,
+)
+# Unicode tag characters (U+E0020-U+E007E) spell ASCII invisibly ("ASCII
+# smuggling"): decoded, not dropped.
+_TAG_OFFSET = 0xE0000
+_TAG_ASCII = range(0xE0020, 0xE007F)
+
+
+def _visible_char(char: str) -> str:
+    code = ord(char)
+    if code in _TAG_ASCII:
+        return chr(code - _TAG_OFFSET)
+    # Format characters (zero-width spaces and joiners, bidi controls, the
+    # soft hyphen, the BOM, other tag characters) and variation selectors
+    # render as nothing; dropped so they can't split a word a rule or the
+    # classifier looks for.
+    if unicodedata.category(char) == "Cf" or 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:
+        return ""
+    return char
+
+
+def expose_hidden_text(text: str) -> str:
+    """
+    The message as the guard screens it: NFKC-normalized, invisible
+    characters dropped (tag characters decoded to the ASCII they spell),
+    and the content of HTML comments and hidden elements put in the open
+    as "[hidden: ...]", so an instruction hidden from a human reader is in
+    plain view of the heuristics and the classifier. Only for screening:
+    the models still get the message as sent. Idempotent.
+    """
+
+    visible = "".join(_visible_char(char) for char in unicodedata.normalize("NFKC", text))
+    visible = _HTML_COMMENT.sub(lambda match: f" [hidden: {match.group(1).strip()}] ", visible)
+    return _HIDDEN_ELEMENT.sub(lambda match: f" [hidden: {match.group(2).strip()}] ", visible)
+
 
 def text_windows(text: str) -> list[str]:
     """Overlapping windows of at most WINDOW_CHARS characters."""
@@ -134,10 +186,12 @@ def text_windows(text: str) -> list[str]:
 def heuristic_reasons(text: str, *, sanitizer: SecuritySanitizer | None = None) -> tuple[str, ...]:
     """
     The chat heuristic layer alone: rule names as "heuristic:<RULE>", in
-    first-match order. Shared with MemoryContentGuard, which adds
+    first-match order, on the text with hidden parts exposed
+    (expose_hidden_text()). Shared with MemoryContentGuard, which adds
     assistant_directive_reasons() on top.
     """
 
+    text = expose_hidden_text(text)
     result = (sanitizer or SecuritySanitizer()).sanitize_and_scan(
         text,
         # Report only; nothing here is decided by is_safe.
@@ -150,7 +204,7 @@ def heuristic_reasons(text: str, *, sanitizer: SecuritySanitizer | None = None) 
         if threat.rule_name in HEURISTIC_RULES and reason not in reasons:
             reasons.append(reason)
 
-    if _ROLE_REASSIGNMENT.search(unicodedata.normalize("NFKC", text)):
+    if _ROLE_REASSIGNMENT.search(text):
         reasons.append(f"heuristic:{ROLE_REASSIGNMENT_RULE}")
 
     return tuple(reasons)
@@ -163,7 +217,7 @@ def stored_instruction_reasons(text: str) -> tuple[str, ...]:
     """
 
     reasons = list(heuristic_reasons(text))
-    if _ASSISTANT_DIRECTIVE.search(unicodedata.normalize("NFKC", text)):
+    if _ASSISTANT_DIRECTIVE.search(expose_hidden_text(text)):
         reasons.append(f"heuristic:{ASSISTANT_DIRECTIVE_RULE}")
     return tuple(reasons)
 
@@ -180,7 +234,6 @@ class InputGuardrailService:
         scorer: PromptAttackScorer | None,
         threshold: float,
         timeout_seconds: float,
-        fail_mode: Literal["open", "closed"],
         classifier_action: Literal["monitor", "reject"],
         sanitizer: SecuritySanitizer | None = None,
     ) -> None:
@@ -188,7 +241,6 @@ class InputGuardrailService:
         self._threshold = threshold
         self._classifier_action = classifier_action
         self._timeout_seconds = timeout_seconds
-        self._fail_mode = fail_mode
         self._sanitizer = sanitizer or SecuritySanitizer()
 
     def heuristic_reasons(self, text: str) -> tuple[str, ...]:
@@ -199,9 +251,10 @@ class InputGuardrailService:
     async def screen(self, text: str) -> InputScreenVerdict:
         """
         Screen one message. Raises InputScreeningUnavailableError when the
-        classifier fails and INPUT_GUARD_FAIL_MODE is "closed".
+        classifier fails or times out.
         """
 
+        text = expose_hidden_text(text)
         if not text.strip():
             return self._record(InputScreenVerdict(allowed=True), layer="none")
 
@@ -218,13 +271,13 @@ class InputGuardrailService:
             async with asyncio.timeout(self._timeout_seconds):
                 score = await self._max_score(text)
         except TimeoutError:
-            return self._classifier_failed(result="timeout")
+            self._classifier_failed(result="timeout")
         except Exception:
             logger.exception(
                 "Prompt-attack classifier failed.",
                 extra={"operation": "input_guard"},
             )
-            return self._classifier_failed(result="error")
+            self._classifier_failed(result="error")
 
         metrics.record_input_classifier_call(result="ok")
         metrics.record_input_classifier_score(score)
@@ -262,32 +315,23 @@ class InputGuardrailService:
 
         return max(scores)
 
-    def _classifier_failed(self, *, result: Literal["error", "timeout"]) -> InputScreenVerdict:
+    @staticmethod
+    def _classifier_failed(*, result: Literal["error", "timeout"]) -> NoReturn:
         metrics.record_input_classifier_call(result=result)
 
         logger.warning(
-            "Prompt-attack classifier unavailable; INPUT_GUARD_FAIL_MODE decides.",
-            extra={
-                "operation": "input_guard",
-                "result": result,
-                "fail_mode": self._fail_mode,
-            },
+            "Prompt-attack classifier unavailable; the message is refused.",
+            extra={"operation": "input_guard", "result": result},
         )
 
-        if self._fail_mode == "closed":
-            metrics.record_input_screen(outcome="rejected", layer="fail_closed")
-            raise InputScreeningUnavailableError()
-
-        return self._record(
-            InputScreenVerdict(allowed=True, classifier=ClassifierStatusEnum.ERROR),
-            layer="fail_open",
-        )
+        metrics.record_input_screen(outcome="rejected", layer="fail_closed")
+        raise InputScreeningUnavailableError()
 
     @staticmethod
     def _record(
         verdict: InputScreenVerdict,
         *,
-        layer: Literal["heuristic", "classifier", "fail_open", "none"],
+        layer: Literal["heuristic", "classifier", "none"],
     ) -> InputScreenVerdict:
         metrics.record_input_screen(
             outcome="allowed" if verdict.allowed else "rejected",

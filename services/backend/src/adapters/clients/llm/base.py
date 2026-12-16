@@ -19,12 +19,7 @@ from pydantic import BaseModel, ValidationError
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from adapters.observability.tracing import set_span_attributes, span
-from core.credentials import (
-    KeySourceEnum,
-    KeyUse,
-    record_key_use,
-    without_user_keys,
-)
+from core.credentials import KeyUse, record_key_use
 from core.deadline import remaining_seconds
 from core.dto.clients.llm import (
     LLMRequestDTO,
@@ -33,13 +28,10 @@ from core.dto.clients.llm import (
     LLMTokenUsageDTO,
 )
 from core.exceptions.client import (
-    ClientAuthenticationError,
-    ClientAuthorizationError,
     ClientInvalidResponseError,
-    ClientRateLimitError,
     ClientTimeoutError,
 )
-from core.exceptions.credentials import CredentialDecryptError
+from core.llm_models import ListedModel
 from core.request_context import current_request_context
 from core.token_usage import (
     LLM_CALL_ROLES,
@@ -57,29 +49,21 @@ log = get_logger(__name__)
 # the call's span as juris.llm.role.
 LLM_ROLE_METADATA_KEY = "llm_role"
 
-# Failures an internal call retries on the global key when they came from
-# the user's own key (_retries_on_global_key).
-_OWN_KEY_FAILURES = (
-    ClientAuthenticationError,
-    ClientAuthorizationError,
-    ClientRateLimitError,
-    CredentialDecryptError,
-)
-_ROLE_CALLS = frozenset({"routing", "query"})
-
-
-def _retries_on_global_key(request: LLMRequestDTO, key_use: KeyUse, exc: Exception) -> bool:
-    if request.metadata.get(LLM_ROLE_METADATA_KEY) in _ROLE_CALLS:
-        return False
-    if isinstance(exc, CredentialDecryptError):
-        return exc.own_key
-    return key_use.source is KeySourceEnum.USER
-
-
 T = TypeVar(
     "T",
     bound=BaseModel,
 )
+
+
+def listed_model(model_id: str, created: object) -> ListedModel:
+    """One entry of a provider's model list; ``created`` is Unix seconds, if given."""
+
+    at = (
+        datetime.fromtimestamp(created, tz=UTC)
+        if isinstance(created, int | float) and not isinstance(created, bool) and created > 0
+        else None
+    )
+    return ListedModel(model=model_id, created_at=at)
 
 
 def _record_call(
@@ -222,7 +206,8 @@ class LLMClient(ABC):
                 "juris.llm.role": request.metadata.get(LLM_ROLE_METADATA_KEY),
             },
         ) as current_span:
-            response = await self._generate_with_key_fallback(request=request)
+            with record_key_use() as key_use:
+                response = await self._generate_instrumented(request=request, key_use=key_use)
             set_span_attributes(
                 current_span,
                 {
@@ -237,34 +222,6 @@ class LLMClient(ABC):
                 },
             )
             return response
-
-    async def _generate_with_key_fallback(self, *, request: LLMRequestDTO) -> LLMResponseDTO:
-        """
-        One call, recorded per attempt with whose key it used. An internal
-        call (judges, guardrails, summarization: no LLM role) that fails on
-        the user's own key (refused, rate-limited, or undecryptable) is made
-        once more on the global key (then env), counted toward the quota as
-        usual: a bad user key never skips a guardrail or makes it fail open.
-        A role call on the user's key fails as itself: they chose the key.
-        """
-
-        with record_key_use() as key_use:
-            try:
-                return await self._generate_instrumented(request=request, key_use=key_use)
-            except _OWN_KEY_FAILURES as exc:
-                if not _retries_on_global_key(request, key_use, exc):
-                    raise
-                log.warning(
-                    "An internal LLM call failed on the user's own API key; "
-                    "retrying once on the global key.",
-                    extra={
-                        "operation": "llm_own_key_fallback",
-                        "provider": self.provider,
-                        "error_type": type(exc).__name__,
-                    },
-                )
-        with without_user_keys(), record_key_use() as retry_key_use:
-            return await self._generate_instrumented(request=request, key_use=retry_key_use)
 
     async def _generate_instrumented(
         self,

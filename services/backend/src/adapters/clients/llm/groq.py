@@ -25,7 +25,7 @@ from groq import (
 )
 from pydantic import SecretStr
 
-from adapters.clients.llm.base import LLMClient
+from adapters.clients.llm.base import LLMClient, listed_model
 from adapters.clients.llm.retry import retry_wait
 from adapters.observability.logger import get_logger
 from core.credentials import CredentialStore, read_api_key
@@ -50,6 +50,7 @@ from core.exceptions.client import (
     ClientTimeoutError,
     ProviderErrorDetail,
 )
+from core.llm_models import ListedModel
 
 log = get_logger(__name__)
 
@@ -303,9 +304,10 @@ class GroqClient(LLMClient):
         finally:
             _request_api_key.reset(token)
 
-    async def probe(self) -> None:
+    async def list_models(self) -> list[ListedModel]:
         """
-        Check the current key: list the models (no tokens used). Raises the
+        The models the current key can use, with each one's "created" date
+        (no tokens used). Raises the
         same sanitized ClientError as a call (ClientAuthenticationError for
         a rejected key), or LLMCredentialMissingError. Not retried; the
         caller bounds the time.
@@ -314,12 +316,13 @@ class GroqClient(LLMClient):
         api_key = await self._api_key()
         token = _request_api_key.set(api_key)
         try:
-            await self._client.models.list()
+            page = await self._client.models.list()
+            return [listed_model(model.id, getattr(model, "created", None)) for model in page.data]
         except Exception as exc:
             error, detail = _failure(exc, model=self._model)
             log.warning(
                 "LLM provider key check failed.",
-                extra={"operation": "groq_probe", **detail.log_fields()},
+                extra={"operation": "groq_list_models", **detail.log_fields()},
             )
             raise error from None
         finally:
@@ -332,7 +335,7 @@ class GroqClient(LLMClient):
         (LLMCredentialMissingError, 503) and is never retried.
         """
 
-        # Notes whose key (user | global | env) for this call's usage record.
+        # Notes which key (global | env) for this call's usage record.
         return await read_api_key(self._credentials, LLMProviderEnum.GROQ)
 
     @property

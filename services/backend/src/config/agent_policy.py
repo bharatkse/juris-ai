@@ -38,11 +38,12 @@ class AgentPolicySettings(BaseAppSettings):
 
     # Wall-clock limit for one chat turn, end to end: summarization,
     # planning, execution, validation, guardrails (core.deadline, opened
-    # by AIOrchestrator.request_deadline()). Runtime setting
-    # turn.deadline_s. The graph's own 300 s timeout
-    # (ExecutionTimeoutPolicy) still bounds a HITL resume, which runs
-    # outside a chat turn.
-    TURN_DEADLINE_S: float = Field(default=60.0, ge=10, le=300)
+    # by AIOrchestrator). Runtime setting turn.deadline_s. Unset (the
+    # default): the longest turn_deadline_s of the providers the turn uses
+    # (LLM_PROVIDERS: local 300 s, hosted 60 s); set, it overrides every
+    # provider. The graph's own 300 s timeout (ExecutionTimeoutPolicy) caps
+    # either, and still bounds a HITL resume, which runs outside a chat turn.
+    TURN_DEADLINE_S: float | None = Field(default=None, ge=10, le=300)
 
     # Seconds of the turn deadline planning may not use: the local
     # planner call is cut off early enough to leave this much for the

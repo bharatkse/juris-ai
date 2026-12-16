@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 
 import pytest
@@ -353,6 +353,16 @@ async def second_registered_user(e2e_client: AsyncClient) -> dict:
     """
 
     return await _register_and_login(e2e_client)
+
+
+@pytest_asyncio.fixture
+async def register_user(e2e_client: AsyncClient) -> Callable[[], Awaitable[dict]]:
+    """
+    Registers and logs in a new user per call, for tests that need
+    several (one per role, say). Same shape as ``registered_user``.
+    """
+
+    return lambda: _register_and_login(e2e_client)
 
 
 async def _register_and_login(e2e_client: AsyncClient) -> dict:
