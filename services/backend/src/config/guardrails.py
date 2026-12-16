@@ -93,10 +93,10 @@ class GuardrailSettings(BaseAppSettings):
 
     # Prompt-attack classifier on Groq: Meta Prompt Guard 2 86M. Groq lists
     # it as a *preview* model: not for production per Groq, and it may be
-    # withdrawn at short notice (INPUT_GUARD_FAIL_MODE covers that). It
+    # withdrawn at short notice (the local classifier covers that). It
     # targets instruction overrides, not harmful requests; the output
-    # guardrail's harmful-content judge covers those. Empty: the heuristic
-    # layer only.
+    # guardrail's harmful-content judge covers those. Empty: the local
+    # model's classifier only (no Groq call).
     INPUT_GUARD_MODEL: str = "meta-llama/llama-prompt-guard-2-86m"
 
     # A message is flagged when any window's classifier score is at least
@@ -112,10 +112,10 @@ class GuardrailSettings(BaseAppSettings):
     # INPUT_REJECTED. The heuristic layer rejects either way.
     INPUT_GUARD_CLASSIFIER_ACTION: Literal["monitor", "reject"] = "monitor"
 
-    # Wall-clock budget for the classifier on one message (all windows).
+    # Wall-clock budget for the Groq classifier on one window.
     INPUT_GUARD_TIMEOUT_S: float = Field(default=1.5, gt=0.0)
 
-    # When the classifier fails or times out: "open" lets the message
-    # through (logged and counted), "closed" refuses it (503
-    # INPUT_SCREENING_UNAVAILABLE).
-    INPUT_GUARD_FAIL_MODE: Literal["open", "closed"] = "open"
+    # With no usable Groq key, or when Groq can't answer, the local model
+    # classifies instead (agentic/guardrails/prompt_attack.py), within this
+    # many seconds per window (qwen3:8b on CPU: see docs/configuration.md).
+    INPUT_GUARD_LOCAL_TIMEOUT_S: float = Field(default=60.0, gt=0.0)

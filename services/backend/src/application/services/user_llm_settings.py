@@ -1,223 +1,273 @@
 """
-A user's own LLM settings (/me/settings/llm): their choice per LLM role
-(user_llm_role_settings) and their own provider API keys
-(llm_provider_settings rows they own), each behind an admin flag:
-llm.user_overrides_enabled, llm.user_api_keys_enabled (403 while off).
+A user's own LLM settings (/me/settings/llm) and the role resolution every
+turn runs: which model plans and which answers.
 
-- UserRoleResolver decides what a user's turn runs with, here (the
-  effective config this API shows) and at turn start (wiring/llm_turn_config.py):
-  their choice while overrides are on, its model is still allowed and a key
-  for its provider is available to them; otherwise the global role, with
-  the reason (core.llm_roles.resolve_user_role). It never fails a turn.
-- Choices must name a catalog model with structured output (the planner and
-  the agents only call generate_structured()) and, when set,
-  llm.user_allowed_models, and a provider they have a key for.
-- Keys go through LLMCredentialService with the user as owner and actor;
-  deleting one returns the resulting effective config.
-- Owns its transaction for role choices; the credential service owns its own.
+- The models are global (llm_provider_models, kept in step with each
+  provider by LLMModelSyncService). A user may pick any ready one for
+  either role, or follow the global default (llm.routing / llm.query: a
+  model, or "latest"). Behind llm.user_overrides_enabled (403 while off;
+  their picks are kept but ignored).
+- UserRoleResolver decides what a turn runs with, here (the GET view) and
+  at turn start (wiring/llm_turn_config.py): the user's pick, else the
+  global default, else the local default model, with the first link's
+  fallback_reason (core.llm_roles.resolve_role). Database and key state
+  only, from the in-process caches (ModelCatalogCache, the credential
+  store): never a provider call, and the reason is computed on every read,
+  never stored.
+- UserRolePicks keeps each user's raw picks in Redis (juris:llm:user_roles:
+  {user_id}, 1 h), users without a pick too, so a turn start doesn't read
+  the database. Write-through after the database commit; a failed Redis
+  write deletes the key (best effort) and the TTL bounds staleness. Redis
+  down: the database, never a failed turn. Only the picks are cached: never
+  a resolved model, a status or anything about a key. A pick whose model
+  was retired or stopped being usable falls back at resolution, so a
+  stale cached pick needs no invalidation (models are retired, never
+  deleted).
+- Owns its transaction.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
-from typing import TYPE_CHECKING, Any, NoReturn, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
+from adapters.observability.logger import get_logger
+from adapters.observability.metrics import metrics
 from adapters.persistence.sqlalchemy.repositories.user_llm_role_setting import (
     UserLLMRoleSettingRepository,
 )
 from application.services.base import BaseService
-from application.services.llm_credentials import LLMCredentialService, TransportKeyView
-from application.services.system_settings import (
-    LLMModelView,
-    LLMProviderModelsView,
-    WriteRateLimiter,
-    write_limiter,
-)
-from config.model_catalog import ModelCapabilities, capabilities_for
-from config.runtime_settings import spec_for
-from core.credentials import ProviderProbeResult, UserKeyStatus
+from application.services.system_settings import WriteRateLimiter, write_limiter
+from config.llm_providers import LLMProviderInfo
+from core.credentials import ProviderKeyStatus
 from core.enums import LLMProviderEnum
-from core.exceptions.settings import (
-    LLMUserSettingsDisabledError,
-    SettingValidationError,
-    SettingVersionConflictError,
+from core.exceptions.credentials import LLMModelNotFoundError, LLMModelNotSelectableError
+from core.exceptions.settings import LLMUserSettingsDisabledError, SettingValidationError
+from core.llm_models import (
+    LATEST_MODEL,
+    LOCAL_PROVIDER,
+    CatalogModel,
+    KeyStatusEnum,
+    ModelCatalog,
+    ModelStatusEnum,
 )
-from core.llm_roles import (
-    EffectiveRole,
-    LLMRoleConfig,
-    LLMRoleEnum,
-    RoleSourceEnum,
-    resolve_user_role,
-    user_model_allowed,
-)
+from core.llm_roles import EffectiveRole, LLMRoleEnum, resolve_role
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from adapters.persistence.sqlalchemy.models.user_llm_role_setting import UserLLMRoleSetting
-    from config.runtime_settings import EffectiveSetting
     from core.runtime_config import RuntimeConfig
 
+logger = get_logger(__name__)
+
 OVERRIDES_SETTING = "llm.user_overrides_enabled"
-API_KEYS_SETTING = "llm.user_api_keys_enabled"
 
-Catalog = dict[str, dict[str, ModelCapabilities]]
+PICKS_TTL_S = 3600
+_ROLES = tuple(role.value for role in LLMRoleEnum)
 
-
-class UserKeyPort(Protocol):
-    """Whether a user has their own key, and a global/env one backs it."""
-
-    async def user_status(self, user_id: str, provider: LLMProviderEnum) -> UserKeyStatus: ...
+RolePicks = dict[str, str | None]
 
 
-class GlobalRolesPort(Protocol):
-    """The global roles and where they came from (RuntimeSettingsService)."""
+def picks_cache_key(user_id: str) -> str:
+    return f"juris:llm:user_roles:{user_id}"
 
+
+class KeyStatusPort(Protocol):
+    """A provider's shared key state, from the database and env only."""
+
+    async def key_status(self, provider: LLMProviderEnum) -> ProviderKeyStatus: ...
+
+
+class CatalogPort(Protocol):
+    async def catalog(self) -> ModelCatalog: ...
+
+
+class PicksCachePort(Protocol):
+    """The raw cache backend (Redis): errors propagate, UserRolePicks handles them."""
+
+    async def get(self, key: str) -> Any | None: ...
+
+    async def set(self, key: str, value: Any, ttl: int = ...) -> None: ...
+
+    async def delete(self, key: str) -> None: ...
+
+
+class RuntimeConfigPort(Protocol):
     def current(self) -> RuntimeConfig: ...
 
-    def effective(self) -> dict[str, EffectiveSetting]: ...
+
+def _no_picks() -> RolePicks:
+    return dict.fromkeys(_ROLES)
 
 
-def role_config(row: UserLLMRoleSetting) -> LLMRoleConfig:
-    return LLMRoleConfig.from_value(
-        {
-            "provider": row.provider,
-            "model": row.model,
-            "temperature": row.temperature,
-            "max_tokens": row.max_tokens,
-            "reasoning_effort": row.reasoning_effort,
-        }
-    )
+def _valid_picks(value: Any) -> RolePicks | None:
+    if not isinstance(value, dict) or set(value) != set(_ROLES):
+        return None
+    if not all(pick is None or isinstance(pick, str) for pick in value.values()):
+        return None
+    return {role: value[role] for role in _ROLES}
 
 
-def global_role_sources(
-    effective: Mapping[str, EffectiveSetting],
-) -> dict[LLMRoleEnum, RoleSourceEnum]:
-    """global: an admin's system_settings value; env: the env or code default."""
+class UserRolePicks:
+    """A user's raw role picks: Redis first, the database on a miss or an error."""
+
+    def __init__(self, *, cache: PicksCachePort | None, ttl_s: int = PICKS_TTL_S) -> None:
+        # None: no shared cache (CACHE_BACKEND=memory): an in-process copy
+        # couldn't be invalidated across workers, so every read is the database.
+        self._cache = cache
+        self._ttl_s = ttl_s
+
+    async def read(self, session: AsyncSession, user_id: str) -> RolePicks:
+        cache_ok = self._cache is not None
+        if self._cache is not None:
+            try:
+                cached = await self._cache.get(picks_cache_key(user_id))
+            except Exception as exc:
+                cache_ok = False
+                self._failed("get", exc)
+            else:
+                picks = _valid_picks(cached)
+                if picks is not None:
+                    metrics.record_llm_user_roles_cache(result="hit")
+                    return picks
+                metrics.record_llm_user_roles_cache(result="miss")
+        stored = await UserLLMRoleSettingRepository(session=session).picks(user_id)
+        picks = _no_picks() | {role: stored.get(role) for role in _ROLES}
+        if self._cache is not None and cache_ok:
+            try:
+                await self._cache.set(picks_cache_key(user_id), picks, ttl=self._ttl_s)
+            except Exception as exc:
+                self._failed("set", exc)
+        return picks
+
+    async def written(self, user_id: str, picks: RolePicks) -> None:
+        """After the database commit: the new full value, or no key at all."""
+
+        if self._cache is None:
+            return
+        key = picks_cache_key(user_id)
+        try:
+            await self._cache.set(key, picks, ttl=self._ttl_s)
+        except Exception as exc:
+            self._failed("set", exc)
+            try:
+                await self._cache.delete(key)
+            except Exception:
+                logger.warning(
+                    "A user's cached LLM role picks could not be dropped; they expire within "
+                    "the TTL.",
+                    extra={"operation": "llm_user_roles_cache", "ttl_s": self._ttl_s},
+                )
+
+    @staticmethod
+    def _failed(operation: str, exc: Exception) -> None:
+        metrics.record_llm_user_roles_cache(result="error")
+        logger.warning(
+            "LLM role pick cache unavailable; reading the database.",
+            extra={
+                "operation": "llm_user_roles_cache",
+                "cache_operation": operation,
+                "error_type": type(exc).__name__,
+            },
+        )
+
+
+async def key_statuses(
+    keys: KeyStatusPort, providers: Mapping[str, LLMProviderInfo]
+) -> dict[str, KeyStatusEnum]:
+    """Every hosted provider's key state (from the credential store's cache)."""
 
     return {
-        role: RoleSourceEnum.GLOBAL
-        if effective[f"llm.{role.value}"].source == "db"
-        else RoleSourceEnum.ENV
-        for role in LLMRoleEnum
+        name: (await keys.key_status(LLMProviderEnum(name))).key_status
+        for name, info in providers.items()
+        if info.needs_key
     }
 
 
+@dataclass(frozen=True, slots=True)
+class ResolvedRoles:
+    roles: dict[LLMRoleEnum, EffectiveRole]
+    # The global default alone (the user's pick ignored), per role.
+    defaults: dict[LLMRoleEnum, EffectiveRole]
+    catalog: ModelCatalog
+    keys: dict[str, KeyStatusEnum]
+
+
 class UserRoleResolver:
-    """What a user's turn runs with: shared by the turn config and this API."""
+    """What a turn runs with: shared by the turn config and the settings API."""
 
-    def __init__(self, *, catalog: Catalog, keys: UserKeyPort) -> None:
-        self._catalog = catalog
+    def __init__(
+        self,
+        *,
+        keys: KeyStatusPort,
+        catalog: CatalogPort,
+        providers: Mapping[str, LLMProviderInfo],
+    ) -> None:
         self._keys = keys
+        self._catalog = catalog
+        self._providers = providers
 
-    def model_allowed(self, config: RuntimeConfig, provider: str, model: str) -> bool:
-        return user_model_allowed(
-            config.llm_user_allowed_models,
-            provider,
-            model,
-            in_catalog=lambda p, m: capabilities_for(self._catalog, p, m) is not None,
-            structured_output=self._structured_output,
-        )
+    async def resolve(self, *, config: RuntimeConfig, picks: RolePicks | None) -> ResolvedRoles:
+        """``picks``: the user's, or None (no user, or picks are off)."""
 
-    async def key_available(
-        self,
-        config: RuntimeConfig,
-        user_id: str,
-        provider: str,
-        *,
-        without_own_key: LLMProviderEnum | None = None,
-    ) -> bool:
-        """
-        Whether the user's calls to ``provider`` find a key: their own while
-        llm.user_api_keys_enabled (``without_own_key``: as if that one were
-        deleted), else global, else env. Local needs none.
-        """
-
-        if provider == LLMProviderEnum.LOCAL.value:
-            return True
-        target = LLMProviderEnum(provider)
-        status = await self._keys.user_status(user_id, target)
-        own = (
-            status.has_own_key
-            and config.llm_user_api_keys_enabled
-            and target is not without_own_key
-        )
-        return own or status.global_available
-
-    async def resolve(
-        self,
-        *,
-        user_id: str,
-        config: RuntimeConfig,
-        global_sources: Mapping[LLMRoleEnum, RoleSourceEnum],
-        choices: Mapping[str, LLMRoleConfig],
-        without_own_key: LLMProviderEnum | None = None,
-    ) -> dict[LLMRoleEnum, EffectiveRole]:
-        resolved = {}
+        catalog = await self._catalog.catalog()
+        keys = await key_statuses(self._keys, self._providers)
+        if not config.llm_user_overrides_enabled:
+            picks = None
+        roles: dict[LLMRoleEnum, EffectiveRole] = {}
+        defaults: dict[LLMRoleEnum, EffectiveRole] = {}
         for role in LLMRoleEnum:
-            global_role = EffectiveRole(
-                config=config.llm_routing if role is LLMRoleEnum.ROUTING else config.llm_query,
-                source=global_sources[role],
+            global_role = config.llm_routing if role is LLMRoleEnum.ROUTING else config.llm_query
+            defaults[role] = resolve_role(
+                role=global_role,
+                local_model=config.local_model,
+                pick_id=None,
+                catalog=catalog,
+                keys=keys,
             )
-            choice = choices.get(role.value)
-            available = True
-            if choice is not None and config.llm_user_overrides_enabled:
-                available = await self.key_available(
-                    config, user_id, choice.provider, without_own_key=without_own_key
+            pick = picks.get(role.value) if picks is not None else None
+            roles[role] = (
+                defaults[role]
+                if pick is None
+                else resolve_role(
+                    role=global_role,
+                    local_model=config.local_model,
+                    pick_id=pick,
+                    catalog=catalog,
+                    keys=keys,
                 )
-            resolved[role] = resolve_user_role(
-                global_role=global_role,
-                user_config=choice,
-                overrides_enabled=config.llm_user_overrides_enabled,
-                model_allowed=lambda p, m: self.model_allowed(config, p, m),
-                key_available=_constant(available),
             )
-        return resolved
+        return ResolvedRoles(roles=roles, defaults=defaults, catalog=catalog, keys=keys)
 
-    def models_for(self, config: RuntimeConfig) -> tuple[tuple[str, tuple[LLMModelView, ...]], ...]:
-        """Per provider, the models a user may pick."""
 
-        return tuple(
-            (
-                provider,
-                tuple(
-                    LLMModelView(
-                        id=model,
-                        reasoning=capabilities.reasoning,
-                        supports_reasoning_effort=capabilities.supports_reasoning_effort,
-                    )
-                    for model, capabilities in models.items()
-                    if self.model_allowed(config, provider, model)
-                ),
-            )
-            for provider, models in self._catalog.items()
-        )
-
-    def _structured_output(self, provider: str, model: str) -> bool:
-        capabilities = capabilities_for(self._catalog, provider, model)
-        return capabilities is not None and capabilities.supports_structured_output
+@dataclass(frozen=True, slots=True)
+class PickableModel:
+    model: CatalogModel
+    is_latest: bool
 
 
 @dataclass(frozen=True, slots=True)
 class UserRoleView:
-    role: LLMRoleEnum
     effective: EffectiveRole
-    # The user's saved choice (shown even while unused), and its version.
-    choice: LLMRoleConfig | None
-    version: int
-    updated_at: datetime | None
+    default: EffectiveRole
+    # The global default's setting is "latest".
+    default_is_latest: bool
 
 
 @dataclass(frozen=True, slots=True)
 class UserLLMSettingsView:
-    overrides_enabled: bool
-    api_keys_enabled: bool
-    roles: tuple[UserRoleView, ...]
-    # Providers and the models the user may pick; configured: a key is
-    # available to them (their own, global or env).
-    providers: tuple[LLMProviderModelsView, ...]
+    planning: UserRoleView
+    answer: UserRoleView
+    models: tuple[PickableModel, ...]
+
+
+def pickable(model: CatalogModel, keys: Mapping[str, KeyStatusEnum]) -> bool:
+    """Ready, and (hosted) its provider's key works."""
+
+    if model.status is not ModelStatusEnum.READY:
+        return False
+    return model.provider == LOCAL_PROVIDER or keys.get(model.provider) is KeyStatusEnum.READY
 
 
 class UserLLMSettingsService(BaseService):
@@ -225,183 +275,73 @@ class UserLLMSettingsService(BaseService):
         self,
         session: AsyncSession,
         *,
-        runtime: GlobalRolesPort,
+        runtime: RuntimeConfigPort,
         resolver: UserRoleResolver,
-        credentials: LLMCredentialService,
+        picks: UserRolePicks,
         limiter: WriteRateLimiter = write_limiter,
     ) -> None:
         super().__init__(session)
         self._runtime = runtime
         self._resolver = resolver
-        self._credentials = credentials
+        self._picks = picks
         self._limiter = limiter
         self._roles = UserLLMRoleSettingRepository(session=session)
 
-    # -- roles ----------------------------------------------------------------
-
     async def settings(self, user_id: str) -> UserLLMSettingsView:
-        self._require(OVERRIDES_SETTING)
-        return await self._view(user_id)
+        self._require()
+        return await self._view(await self._picks.read(self.session, user_id))
 
     async def set_role(
-        self, *, user_id: str, role: str, value: Mapping[str, Any], expected_version: int
+        self, *, user_id: str, role: str, model_id: str | None
     ) -> UserLLMSettingsView:
-        config = self._require(OVERRIDES_SETTING)
-        target = _role(role)
-        key = f"llm.{target.value}"
-        self._limiter.check(user_id)
-        choice = LLMRoleConfig.from_value(spec_for(key).validate(dict(value)))
-        if not self._resolver.model_allowed(config, choice.provider, choice.model):
-            raise SettingValidationError(
-                key=key, message=f"{key}: {choice.model!r} isn't available to choose."
-            )
-        if not await self._resolver.key_available(config, user_id, choice.provider):
-            raise SettingValidationError(
-                key=key,
-                message=f"{key}: provider {choice.provider!r} has no API key available to you.",
-            )
-        stored = choice.to_value()
-        version = await self._roles.write(
-            user_id=user_id, role=target.value, values=stored, expected_version=expected_version
-        )
-        if version is None:
-            await self._conflict(user_id, target, expected_version)
-        await self.session.commit()
-        return await self._view(user_id)
+        """Pick a ready model for a role, or None: follow the global default."""
 
-    async def delete_role(
-        self, *, user_id: str, role: str, expected_version: int
-    ) -> UserLLMSettingsView:
-        """Drop the user's choice: the global role applies again."""
-
-        self._require(OVERRIDES_SETTING)
+        config = self._require()
         target = _role(role)
         self._limiter.check(user_id)
-        if not await self._roles.remove(
-            user_id=user_id, role=target.value, expected_version=expected_version
-        ):
-            await self._conflict(user_id, target, expected_version)
+        if model_id is not None:
+            resolved = await self._resolver.resolve(config=config, picks=None)
+            model = resolved.catalog.get(model_id)
+            if model is None:
+                raise LLMModelNotFoundError()
+            if model.status is not ModelStatusEnum.READY:
+                raise LLMModelNotSelectableError(status=model.status.value)
+        picks = await self._picks.read(self.session, user_id)
+        await self._roles.put(user_id=user_id, role=target.value, model_id=model_id)
         await self.session.commit()
-        return await self._view(user_id)
+        picks = picks | {target.value: model_id}
+        await self._picks.written(user_id, picks)
+        return await self._view(picks)
 
-    # -- own keys ---------------------------------------------------------------
-
-    def transport_key(self) -> TransportKeyView:
-        self._require(API_KEYS_SETTING)
-        return self._credentials.transport_key()
-
-    async def providers(self, user_id: str) -> list[UserKeyStatus]:
-        self._require(API_KEYS_SETTING)
-        return await self._credentials.user_providers(user_id)
-
-    async def set_key(
-        self,
-        *,
-        user_id: str,
-        provider: str,
-        kid: str,
-        ciphertext_b64: str,
-        expected_version: int,
-        request_id: str | None,
-    ) -> UserKeyStatus:
-        self._require(API_KEYS_SETTING)
-        await self._credentials.set(
-            provider=provider,
-            kid=kid,
-            ciphertext_b64=ciphertext_b64,
-            expected_version=expected_version,
-            owner_user_id=user_id,
-            actor_user_id=user_id,
-            request_id=request_id,
-        )
-        return await self._key_status(user_id, provider)
-
-    async def delete_key(
-        self, *, user_id: str, provider: str, expected_version: int, request_id: str | None
-    ) -> UserLLMSettingsView:
-        """
-        Drop the user's own key; returns their effective config after it
-        (a role that used the key may now fall back to the global one).
-        """
-
-        self._require(API_KEYS_SETTING)
-        await self._credentials.delete(
-            provider=provider,
-            expected_version=expected_version,
-            owner_user_id=user_id,
-            actor_user_id=user_id,
-            request_id=request_id,
-        )
-        return await self._view(user_id)
-
-    async def test_key(self, *, user_id: str, provider: str) -> ProviderProbeResult:
-        """Check the key the user's calls use (their own, else global or env)."""
-
-        self._require(API_KEYS_SETTING)
-        return await self._credentials.test(provider=provider, user_id=user_id, own_key=True)
-
-    # -- internals -------------------------------------------------------------
-
-    def _require(self, setting: str) -> RuntimeConfig:
+    def _require(self) -> RuntimeConfig:
         config = self._runtime.current()
-        enabled = (
-            config.llm_user_overrides_enabled
-            if setting == OVERRIDES_SETTING
-            else config.llm_user_api_keys_enabled
-        )
-        if not enabled:
-            raise LLMUserSettingsDisabledError(setting=setting)
+        if not config.llm_user_overrides_enabled:
+            raise LLMUserSettingsDisabledError(setting=OVERRIDES_SETTING)
         return config
 
-    async def _key_status(self, user_id: str, provider: str) -> UserKeyStatus:
-        statuses = await self._credentials.user_providers(user_id)
-        return next(status for status in statuses if status.provider.value == provider)
-
-    async def _view(self, user_id: str) -> UserLLMSettingsView:
+    async def _view(self, picks: RolePicks) -> UserLLMSettingsView:
         config = self._runtime.current()
-        rows = await self._roles.for_user(user_id)
-        resolved = await self._resolver.resolve(
-            user_id=user_id,
-            config=config,
-            global_sources=global_role_sources(self._runtime.effective()),
-            choices={name: role_config(row) for name, row in rows.items()},
-        )
-        providers = []
-        for provider, models in self._resolver.models_for(config):
-            providers.append(
-                LLMProviderModelsView(
-                    provider=provider,
-                    configured=await self._resolver.key_available(config, user_id, provider),
-                    models=models,
-                )
+        resolved = await self._resolver.resolve(config=config, picks=picks)
+
+        def role_view(role: LLMRoleEnum) -> UserRoleView:
+            global_role = config.llm_routing if role is LLMRoleEnum.ROUTING else config.llm_query
+            return UserRoleView(
+                effective=resolved.roles[role],
+                default=resolved.defaults[role],
+                default_is_latest=global_role.model == LATEST_MODEL,
             )
+
         return UserLLMSettingsView(
-            overrides_enabled=config.llm_user_overrides_enabled,
-            api_keys_enabled=config.llm_user_api_keys_enabled,
-            roles=tuple(
-                UserRoleView(
-                    role=role,
-                    effective=resolved[role],
-                    choice=role_config(rows[role.value]) if role.value in rows else None,
-                    version=rows[role.value].version if role.value in rows else 0,
-                    updated_at=rows[role.value].updated_at if role.value in rows else None,
+            planning=role_view(LLMRoleEnum.ROUTING),
+            answer=role_view(LLMRoleEnum.QUERY),
+            models=tuple(
+                PickableModel(model=model, is_latest=resolved.catalog.is_latest(model))
+                for model in sorted(
+                    resolved.catalog.ready(), key=lambda model: (model.provider, model.model)
                 )
-                for role in LLMRoleEnum
+                if pickable(model, resolved.keys)
             ),
-            providers=tuple(providers),
         )
-
-    async def _conflict(self, user_id: str, role: LLMRoleEnum, expected_version: int) -> NoReturn:
-        await self.session.rollback()
-        rows = await self._roles.for_user(user_id)
-        current = rows[role.value].version if role.value in rows else 0
-        raise SettingVersionConflictError(
-            key=f"llm.{role.value}", expected=expected_version, current=current
-        )
-
-
-def _constant(available: bool) -> Callable[[str], bool]:
-    return lambda _provider: available
 
 
 def _role(name: str) -> LLMRoleEnum:

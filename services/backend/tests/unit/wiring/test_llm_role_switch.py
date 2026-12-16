@@ -26,8 +26,8 @@ from config import AppSettings, LLMSettings, Settings
 from config.features import FeatureSettings
 from core.enums import EnvironmentEnum, LLMProviderEnum
 from core.exceptions.client import ClientProviderError
-from core.llm_roles import LLMRoleEnum
-from core.runtime_config import runtime_config_scope
+from core.llm_roles import LLMRoleConfig, LLMRoleEnum
+from core.runtime_config import RuntimeConfig, runtime_config_scope
 from tests.builders.adapters.clients.llm import build_llm_message, build_llm_request
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 from wiring.factories.llm_resolver import RoleBoundLLMClient, RoleLLMResolver, build_llm_resolver
@@ -35,6 +35,8 @@ from wiring.runtime_settings import RuntimeSettingsService
 
 GROQ_KEY = "gsk_span-test-key-1234"
 XAI_KEY = "xai-span-test-key-5678"
+GROQ_MODEL = "openai/gpt-oss-120b"
+GROQ_QUERY = RuntimeConfig(llm_query=LLMRoleConfig(provider="groq", model=GROQ_MODEL))
 PROMPT = "Draft a notice to the tenant at 14 MG Road about clause 9"
 
 
@@ -78,6 +80,21 @@ async def factory(engine: AsyncEngine) -> AsyncIterator[async_sessionmaker[Async
     async with maker() as session:
         await session.execute(delete(SystemSettingAudit))
         await session.execute(delete(SystemSetting))
+        await session.commit()
+
+
+async def _write_query_role(
+    factory: async_sessionmaker[AsyncSession], value: dict[str, str], *, version: int
+) -> None:
+    async with factory() as session:
+        row = await session.get(SystemSetting, "llm.query")
+        if row is None:
+            session.add(
+                SystemSetting(key="llm.query", value=value, value_type="llm_role", version=version)
+            )
+        else:
+            row.value = value
+            row.version = version
         await session.commit()
 
 
@@ -142,20 +159,14 @@ async def test_a_role_written_to_the_database_applies_to_the_next_turn(
     await service.start()
     try:
         client = _query_client(settings, _answering())
+        # The query role defaults to the local model: start from Groq.
+        await _write_query_role(factory, {"provider": "groq", "model": GROQ_MODEL}, version=1)
+        service.invalidate()
 
         with runtime_config_scope(await service.snapshot()):
             await client.generate(request=build_llm_request())
 
-        async with factory() as session:
-            session.add(
-                SystemSetting(
-                    key="llm.query",
-                    value={"provider": "xai", "model": "grok-4.7"},
-                    value_type="llm_role",
-                    version=1,
-                )
-            )
-            await session.commit()
+        await _write_query_role(factory, {"provider": "xai", "model": "grok-4.7"}, version=2)
         service.invalidate()  # what the NOTIFY does
 
         with runtime_config_scope(await service.snapshot()):
@@ -167,7 +178,7 @@ async def test_a_role_written_to_the_database_applies_to_the_next_turn(
     before, after = (dict(s.attributes or {}) for s in spans.get_finished_spans())
     assert (before["gen_ai.system"], before["gen_ai.request.model"]) == (
         "groq",
-        "openai/gpt-oss-120b",
+        GROQ_MODEL,
     )
     assert (after["gen_ai.system"], after["gen_ai.request.model"]) == ("xai", "grok-4.7")
     assert after["juris.llm.role"] == "query"
@@ -185,11 +196,12 @@ async def test_spans_carry_neither_the_prompt_nor_the_key(
     client = _query_client(_settings(), _answering(status))
     request = build_llm_request(messages=(build_llm_message(content=PROMPT),))
 
-    if status == 200:
-        await client.generate(request=request)
-    else:
-        with pytest.raises(ClientProviderError):
+    with runtime_config_scope(GROQ_QUERY):
+        if status == 200:
             await client.generate(request=request)
+        else:
+            with pytest.raises(ClientProviderError):
+                await client.generate(request=request)
 
     (span,) = spans.get_finished_spans()
     dumped = _dump(span)

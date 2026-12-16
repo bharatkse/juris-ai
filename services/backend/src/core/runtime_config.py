@@ -48,23 +48,22 @@ class RuntimeConfig:
     local_num_ctx: int = 32_768
     local_keep_alive: str | None = "30m"
     local_think: bool = False
-    planner_timeout_s: float = 8.0
-    turn_deadline_s: float = 60.0
+    # None: the routing provider's own (LLM_PROVIDERS planner_timeout_s).
+    planner_timeout_s: float | None = None
+    # None: the longest turn_deadline_s of the turn's providers
+    # (LLM_PROVIDERS, resolved in wiring/factories/executor.py).
+    turn_deadline_s: float | None = None
     turn_answer_reserve_s: float = 15.0
     chat_provisional_stream: bool = False
     chat_turn_lifecycle: bool = False
     # LLM roles (core/llm_roles.py): the planner's primary model and the
-    # agents' model. Defaults: the behaviour before roles existed.
+    # agents' model. Defaults: both on the local model (no key needed).
     llm_routing: LLMRoleConfig = LLMRoleConfig(
         provider="local", model="qwen3:8b", reasoning_effort="low"
     )
-    llm_query: LLMRoleConfig = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
-    # Per-user LLM settings (core/llm_roles.py resolve_user_role): whether
-    # users may pick their own role models and bring their own keys, and
-    # which models they may pick ({provider: (model, ...)}; None: all).
+    llm_query: LLMRoleConfig = LLMRoleConfig(provider="local", model="qwen3:8b")
+    # Whether users' own model picks apply (core/llm_roles.py resolve_role).
     llm_user_overrides_enabled: bool = True
-    llm_user_api_keys_enabled: bool = True
-    llm_user_allowed_models: dict[str, tuple[str, ...]] | None = None
     # Token quotas (core/quota.py): per role, and per user over the role's.
     quota_limits: dict[str, QuotaLimit] = field(default_factory=lambda: dict(_DEFAULT_QUOTA_LIMITS))
     quota_user_overrides: dict[str, dict[str, int | None]] = field(default_factory=dict)

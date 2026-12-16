@@ -79,14 +79,5 @@ class CapabilitiesResponse(BaseModel):
         )
     )
     llm_user_overrides: bool = Field(
-        description="Users may choose their own model per LLM role (GET /me/settings/llm)."
-    )
-    llm_user_api_keys: bool = Field(
-        description="Users may store their own provider API keys (/me/settings/llm/providers)."
-    )
-    llm_key_storage_configured: bool = Field(
-        description=(
-            "API keys can be saved on this deployment (the storage master key and the "
-            "transport key are configured)."
-        )
+        description="Users may add their own models and pick them per LLM role (GET /me/settings/llm)."
     )

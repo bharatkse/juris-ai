@@ -903,15 +903,17 @@ async def test_stream_terminal_chunk_matches_handle_for_the_same_inputs() -> Non
 
 
 @pytest.mark.asyncio
-async def test_handle_refuses_when_harmful_content_check_cannot_run() -> None:
+async def test_handle_fails_the_turn_when_the_harmful_content_check_cannot_run() -> None:
     """
-    With the real guardrail service and judge, a judge LLM call that
-    fails on every attempt must yield the fixed refusal -- never the
-    unchecked answer, and never an exception (500).
+    With the real guardrail service and judge, a judge call that fails (on
+    Groq and the local model) fails the turn with 503
+    OUTPUT_SCREENING_UNAVAILABLE: never the unchecked answer, and no
+    regeneration the same judge couldn't check either.
     """
 
     from agentic.guardrails.harmful_content import HarmfulContentJudge
     from agentic.guardrails.service import OutputGuardrailService
+    from core.exceptions.input_screening import OutputScreeningUnavailableError
 
     async def failing_judge(prompt: str) -> str:
         raise RuntimeError("judge provider unavailable")
@@ -928,16 +930,13 @@ async def test_handle_refuses_when_harmful_content_check_cannot_run() -> None:
         harmful_content_judge=HarmfulContentJudge(judge=failing_judge),
     )
 
-    response = await orchestrator.handle(
-        request=build_orchestrator_request(),
-        action_workflow_service=MagicMock(),
-    )
+    with pytest.raises(OutputScreeningUnavailableError):
+        await orchestrator.handle(
+            request=build_orchestrator_request(),
+            action_workflow_service=MagicMock(),
+        )
 
-    assert "not able to provide a response" in response.content
-    assert "Unchecked answer" not in response.content
-    assert response.guardrail is not None
-    assert response.guardrail.action == GuardrailActionEnum.BLOCKED
-    assert orchestrator._executor.execute.await_count == 2
+    assert orchestrator._executor.execute.await_count == 1
 
 
 # ---------------------------------------------------------------------------
@@ -1517,6 +1516,44 @@ async def test_the_turn_deadline_is_the_runtime_setting_not_the_graph_timeout() 
     )
 
     assert seen["planning"] is not None and seen["planning"] <= 2.0
+
+
+@pytest.mark.asyncio
+async def test_the_turn_deadline_comes_from_the_turn_s_providers() -> None:
+    """Unset turn.deadline_s: the wiring's per-provider deadline bounds the turn."""
+
+    from core.runtime_config import RuntimeConfig
+
+    seen: dict[str, float | None] = {}
+    orchestrator = _orchestrator_with_deadline_probes(seen)
+    orchestrator._request_timeout_seconds = 300.0
+    config = RuntimeConfig()
+    orchestrator._runtime_config = AsyncMock(return_value=config)
+    orchestrator._turn_deadline = AsyncMock(return_value=3.0)
+
+    await orchestrator.handle(
+        request=build_orchestrator_request(),
+        action_workflow_service=MagicMock(),
+    )
+
+    orchestrator._turn_deadline.assert_awaited_once_with(config)
+    assert seen["planning"] is not None and seen["planning"] <= 3.0
+
+
+@pytest.mark.asyncio
+async def test_without_a_turn_setting_the_callers_deadline_is_the_graph_timeout() -> None:
+    """The turn's providers aren't known yet, so summarization gets the cap."""
+
+    from core.deadline import remaining_seconds
+    from core.runtime_config import RuntimeConfig, runtime_config_scope
+
+    orchestrator = _orchestrator_with_deadline_probes({})
+    orchestrator._request_timeout_seconds = 300.0
+
+    with runtime_config_scope(RuntimeConfig()), orchestrator.request_deadline():
+        left = remaining_seconds()
+
+    assert left is not None and 299.0 < left <= 300.0
 
 
 @pytest.mark.asyncio

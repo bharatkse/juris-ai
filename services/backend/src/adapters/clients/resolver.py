@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from adapters.clients.llm.base import LLMClient
+from adapters.clients.llm.internal import InternalLLMClient
 from adapters.observability.logger import get_logger
 from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientConfigurationError
@@ -31,8 +32,13 @@ class LLMResolver:
         clients: dict[LLMProviderEnum, LLMClient],
         default_provider: LLMProviderEnum,
         client_factory: Callable[[LLMProviderEnum, str], LLMClient] | None = None,
+        internal: InternalLLMClient | None = None,
     ) -> None:
         self._clients = clients
+        # The client for internal calls (judges, summarization, memory
+        # extraction): Groq with a usable key, else local
+        # (adapters/clients/llm/internal.py).
+        self._internal = internal
         self._default_provider = default_provider
         # Builds a hosted client for a (provider, model) no static client
         # serves (the LLM roles, core/llm_roles.py). Built clients are kept
@@ -92,6 +98,13 @@ class LLMResolver:
             raise ClientConfigurationError(
                 message=(f"LLM provider '{provider.value}' " "is not configured."),
             ) from exc
+
+    def internal(self) -> InternalLLMClient:
+        """The client internal calls use (judges, summarization, memory extraction)."""
+
+        if self._internal is None:
+            raise ClientConfigurationError(message="No client for internal LLM calls.")
+        return self._internal
 
     def client_for(self, provider: LLMProviderEnum, model: str) -> LLMClient:
         """

@@ -306,7 +306,18 @@ def test_the_planner_reads_its_routing_per_request(
         use_fallback,
         budget_model,
     )
-    assert routing.timeout_seconds == config.planner_timeout_s
+    # No explicit planner.timeout_s: the routing role's provider's bound.
+    expected = {"local": 120.0, "groq": 8.0}[config.llm_routing.provider]
+    assert routing.timeout_seconds == expected
+
+
+def test_an_explicit_planner_timeout_overrides_every_provider() -> None:
+    planner = _planner()
+
+    with runtime_config_scope(RuntimeConfig(planner_timeout_s=30.0)):
+        routing = planner._routing()
+
+    assert routing.timeout_seconds == 30.0
 
 
 # --- Local LLM options ----------------------------------------------------------

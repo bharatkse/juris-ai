@@ -70,7 +70,6 @@ async def my_token_usage(
                     conversation_id=query.conversation_id,
                     total_tokens=query.total_tokens,
                     quota_tokens=query.quota_tokens,
-                    own_key_tokens=query.own_key_tokens,
                     by_model=query.by_model,
                     created_at=query.created_at,
                 )

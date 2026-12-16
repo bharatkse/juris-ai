@@ -516,3 +516,28 @@ async def probe_ollama(*, base_url: str, model: str, timeout_seconds: float) -> 
         latency_ms=latency,
         error=None if available else f"Model {model!r} is not pulled on this server.",
     )
+
+
+async def list_ollama_models(*, base_url: str, timeout_seconds: float) -> list[str]:
+    """
+    The models pulled on an Ollama server: one GET /api/tags (no model
+    loaded). Raises ClientConnectionError (no server text) when it can't
+    be read.
+    """
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            response = await client.get(f"{base_url.rstrip('/')}/api/tags")
+            response.raise_for_status()
+            items = response.json().get("models", [])
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        raise ClientConnectionError(
+            message=f"The local model server's model list could not be read ({type(exc).__name__})."
+        ) from None
+    return sorted(
+        {
+            item["name"]
+            for item in items
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        }
+    )

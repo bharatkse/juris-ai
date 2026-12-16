@@ -34,14 +34,9 @@ class Capabilities:
     # The web client shows every admin section on this one field, never on
     # a role name (SettingsAccessPolicy; temporarily true for every user).
     can_manage_settings: bool
-    # Whether users may choose their own model per LLM role
-    # (llm.user_overrides_enabled) and bring their own provider API keys
-    # (llm.user_api_keys_enabled): the web client shows those settings only then.
+    # Whether users may choose their own models (llm.user_overrides_enabled):
+    # the web client shows Settings, Models only then.
     llm_user_overrides: bool
-    llm_user_api_keys: bool
-    # API keys can be saved here: the storage master key and the browser
-    # transport key are both configured.
-    llm_key_storage_configured: bool
 
 
 class CapabilitiesService:
@@ -51,12 +46,10 @@ class CapabilitiesService:
         runtime: RuntimeSettingsPort,
         rag: RagStatusPort,
         settings_access: SettingsAccessPolicy,
-        key_storage_configured: bool,
     ) -> None:
         self._runtime = runtime
         self._rag = rag
         self._settings_access = settings_access
-        self._key_storage_configured = key_storage_configured
 
     async def for_user(self, *, user_id: str) -> Capabilities:
         config = self._runtime.current()
@@ -67,6 +60,4 @@ class CapabilitiesService:
             memory=config.rag_enabled,
             can_manage_settings=await self._settings_access.can_manage(user_id=user_id),
             llm_user_overrides=config.llm_user_overrides_enabled,
-            llm_user_api_keys=config.llm_user_api_keys_enabled,
-            llm_key_storage_configured=self._key_storage_configured,
         )

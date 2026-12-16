@@ -34,6 +34,14 @@ class ApplicationMetrics:
             unit="1",
         )
 
+        self.llm_user_roles_cache: Counter = meter.create_counter(
+            name="juris_ai_llm_user_roles_cache_total",
+            description=(
+                "Reads of a user's LLM role picks from the Redis cache "
+                "(application/services/user_llm_settings.py UserRolePicks), by result "
+                "(hit|miss|error); a miss or an error reads the database."
+            ),
+        )
         self.cache_unavailable: Counter = meter.create_counter(
             name="juris_ai_cache_unavailable_total",
             description=(
@@ -156,7 +164,7 @@ class ApplicationMetrics:
             description=(
                 "Chat messages screened for prompt attacks (review S6), labeled "
                 "by outcome (allowed|rejected) and the layer that decided "
-                "(heuristic|classifier|fail_open|fail_closed|none)."
+                "(heuristic|classifier|fail_closed|none)."
             ),
             unit="1",
         )
@@ -289,6 +297,11 @@ class ApplicationMetrics:
                 "cache": cache,
             },
         )
+
+    def record_llm_user_roles_cache(self, *, result: Literal["hit", "miss", "error"]) -> None:
+        """One read (or a failed write) of a user's cached LLM role picks."""
+
+        self.llm_user_roles_cache.add(1, attributes={"result": result})
 
     def record_cache_unavailable(
         self,
@@ -471,7 +484,7 @@ class ApplicationMetrics:
         self,
         *,
         outcome: Literal["allowed", "rejected"],
-        layer: Literal["heuristic", "classifier", "fail_open", "fail_closed", "none"],
+        layer: Literal["heuristic", "classifier", "fail_closed", "none"],
     ) -> None:
         """Record one screened chat message (review S6)."""
 

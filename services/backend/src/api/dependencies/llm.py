@@ -24,9 +24,10 @@ from wiring.factories.llm_resolver import build_llm_resolver
 
 def get_llm_client() -> LLMClient:
     """
-    Return the default-provider LLM client for one-off, non-agent use.
+    The client for one-off, non-agent calls (conversation summarization):
+    Groq with a usable key, else (or when Groq can't answer) the local model.
     """
 
     settings = get_settings()
 
-    return build_llm_resolver(settings=settings).get()
+    return build_llm_resolver(settings=settings).internal()

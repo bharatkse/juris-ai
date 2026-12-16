@@ -17,6 +17,7 @@ Requires the real Postgres/Redis services with migrations applied. Run via
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 from httpx import AsyncClient
@@ -31,8 +32,11 @@ from application.services.token_quota import TokenQuotaService
 from config.settings import get_settings
 from core.constants import ERROR_USAGE_LIMIT_REACHED
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMTokenUsageDTO
+from core.llm_roles import LLMRoleConfig
 from core.quota import QUOTA_PROVIDERS, QuotaLimit
+from core.runtime_config import RuntimeConfig
 from tests.e2e.token_usage_helpers import call_count, call_rows, eventually, quota_used
+from wiring.llm_turn_config import UserTurnConfig
 
 # Captured at import, before the hermetic_llm fixture replaces it.
 REAL_GENERATE = LLMClient.generate
@@ -115,6 +119,23 @@ def _limit(monkeypatch: pytest.MonkeyPatch, *, daily: int | None, weekly: int | 
         "limit_for",
         lambda self, *, user_id, roles: QuotaLimit(daily_tokens=daily, weekly_tokens=weekly),
     )
+
+
+@pytest.fixture(autouse=True)
+def _turns_on_groq(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Both roles on Groq, so the turn's calls count toward the quota (the
+    default is the local model, whose calls never count). The calls stay
+    stubbed by ``provider``: no key is used.
+    """
+
+    resolve = UserTurnConfig.__call__
+    role = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
+
+    async def on_groq(self: UserTurnConfig) -> RuntimeConfig:
+        return replace(await resolve(self), llm_routing=role, llm_query=role)
+
+    monkeypatch.setattr(UserTurnConfig, "__call__", on_groq)
 
 
 @pytest.fixture(autouse=True)

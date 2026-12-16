@@ -1,5 +1,5 @@
 """
-Byte-for-byte response goldens: one case per /api/v1 route (43).
+Byte-for-byte response goldens: one case per /api/v1 route (50).
 
 Each case calls the real app (router, dependencies, middleware, exception
 handlers) with its services replaced by fixed fixtures and every volatile
@@ -24,6 +24,7 @@ that publishes no schema for its status fails, except a body-less 204.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -41,7 +42,6 @@ from jsonschema import Draft202012Validator
 
 from adapters.clients.llm.local import OllamaProbeResult
 from adapters.persistence.sqlalchemy.repositories.llm_call_token_usage import QueryTokenUsage
-from adapters.persistence.sqlalchemy.repositories.llm_provider_setting import UserKeyRow
 from agentic.orchestration.schemas.response import (
     Citation,
     OrchestratorStreamChunk,
@@ -58,7 +58,7 @@ from api.dependencies.hitl_resume import get_hitl_resume_service
 from api.dependencies.rate_limit import enforce_usage_limits
 from api.dependencies.system_settings import (
     get_capabilities_service,
-    get_llm_credential_service,
+    get_llm_models_service,
     get_system_settings_service,
     get_user_llm_settings_service,
     require_settings_admin,
@@ -72,24 +72,24 @@ from api.dependencies.user_memory import get_user_memory_service
 from application.services.auth import TokenPair
 from application.services.capabilities import Capabilities
 from application.services.hitl_resume import HitlResumeResult
-from application.services.llm_credentials import TransportKeyView
-from application.services.system_settings import (
-    LLMModelView,
-    LLMProviderModelsView,
-    LLMSettingsView,
-    SettingView,
+from application.services.llm_credentials import KeyTestResult, ProviderView, TransportKeyView
+from application.services.llm_models import (
+    DefaultsView,
+    DefaultView,
+    ProviderModelsView,
+    ProviderModelView,
 )
+from application.services.system_settings import SettingView
 from application.services.token_quota_reset import QuotaWindowReset
 from application.services.token_usage_report import MyTokenUsage, UserTokenTotal
-from application.services.user_llm_settings import UserLLMSettingsView, UserRoleView
-from config.settings import get_settings
-from core.credentials import (
-    CredentialSourceEnum,
-    CredentialStatus,
-    ProviderProbeErrorEnum,
-    ProviderProbeResult,
-    UserKeyStatus,
+from application.services.user_llm_settings import (
+    PickableModel,
+    UserLLMSettingsView,
+    UserRoleView,
 )
+from config.llm_providers import default_llm_providers
+from config.settings import get_settings
+from core.credentials import ProviderKeyStatus
 from core.enums import (
     ApprovalStatusEnum,
     HitlResumeStatusEnum,
@@ -98,10 +98,16 @@ from core.enums import (
     UserMemoryKindEnum,
     UserMemoryStatusEnum,
 )
+from core.llm_models import (
+    LATEST_MODEL,
+    CatalogModel,
+    KeyStatusEnum,
+    ModelCheckErrorEnum,
+    ModelStatusEnum,
+)
 from core.llm_roles import (
     EffectiveRole,
     LLMRoleConfig,
-    LLMRoleEnum,
     RoleFallbackEnum,
     RoleSourceEnum,
 )
@@ -121,19 +127,11 @@ INTENDED_CHANGES: dict[str, str] = {
     "conversations_archive": "204 must carry no body",
     # feature/JA-121: answer_provider reports the llm.query role's provider
     # (local | groq | xai) instead of the constant "default".
-    # feature/JA-122: llm_user_overrides and llm_user_api_keys added
-    # (additive), so the web client shows a user's model and key settings
-    # only while an admin allows them.
-    # feature/JA-122: llm_key_storage_configured added (additive), so the
-    # web client shows key settings disabled with a reason, not hidden.
-    "capabilities": (
-        "answer_provider is the query role's provider; llm_user_* flags and "
-        "llm_key_storage_configured added"
-    ),
-    # feature/JA-121: a user's own API key. Calls made with it are recorded
-    # but not counted toward the quota: each query reports the tokens they
-    # used, and each call which key it used (user | global | env).
-    "me_usage": "today_queries[].own_key_tokens added",
+    # feature/JA-122: llm_user_overrides added (additive), so the web client
+    # shows a user's model settings only while an admin allows them. Keys are
+    # one shared key per provider (no user keys), so there is no key flag.
+    "capabilities": "answer_provider is the query role's provider; llm_user_overrides added",
+    # feature/JA-121: each call records which key it used (global | env).
     "admin_usage_query": "calls[].key_source added",
 }
 
@@ -518,194 +516,182 @@ def _llm_role(key: str, value: dict[str, Any], version: int) -> SettingView:
     )
 
 
-def _llm_settings(version: int) -> LLMSettingsView:
-    return LLMSettingsView(
-        routing=_llm_role(
-            "llm.routing",
-            {
-                "provider": "local",
-                "model": "qwen3:8b",
-                "temperature": None,
-                "max_tokens": None,
-                "reasoning_effort": None,
-            },
-            version,
+def _role_value(provider: str, model: str, **tuning: Any) -> dict[str, Any]:
+    return {
+        "provider": provider,
+        "model": model,
+        "temperature": None,
+        "max_tokens": None,
+        "reasoning_effort": None,
+        **tuning,
+    }
+
+
+LOCAL_ROLE = LLMRoleConfig(provider="local", model="qwen3:8b", reasoning_effort="low")
+GROK_MODEL_ID = "lpm_" + "8" * 32
+GROK_FAST_ID = "lpm_" + "9" * 32
+LOCAL_MODEL_ID = "lpm_" + "7" * 32
+GROK = CatalogModel(
+    id=GROK_MODEL_ID,
+    provider="xai",
+    model="grok-4.7",
+    status=ModelStatusEnum.READY,
+    provider_created_at=FROZEN,
+)
+GROK_FAST = CatalogModel(
+    id=GROK_FAST_ID,
+    provider="xai",
+    model="grok-4.20-0309-non-reasoning",
+    status=ModelStatusEnum.FAILED,
+)
+LOCAL_MODEL = CatalogModel(
+    id=LOCAL_MODEL_ID, provider="local", model="qwen3:8b", status=ModelStatusEnum.READY
+)
+
+
+def _effective(model: CatalogModel, tuning: LLMRoleConfig, **extra: Any) -> EffectiveRole:
+    return EffectiveRole(
+        config=dataclasses.replace(tuning, provider=model.provider, model=model.model),
+        source=extra.pop("source", RoleSourceEnum.GLOBAL),
+        model_id=model.id,
+        **extra,
+    )
+
+
+def _defaults(version: int) -> DefaultsView:
+    query_tuning = LLMRoleConfig(
+        provider="xai", model=LATEST_MODEL, temperature=0.2, max_tokens=4096
+    )
+    return DefaultsView(
+        routing=DefaultView(
+            setting=_llm_role("llm.routing", _role_value("local", "qwen3:8b"), version),
+            effective=_effective(LOCAL_MODEL, LOCAL_ROLE),
         ),
-        query=_llm_role(
-            "llm.query",
-            {
-                "provider": "xai",
-                "model": "grok-4.7",
-                "temperature": 0.2,
-                "max_tokens": 4096,
-                "reasoning_effort": "low",
-            },
-            version,
-        ),
-        providers=(
-            LLMProviderModelsView(
-                provider="local",
-                configured=True,
-                models=(LLMModelView("qwen3:8b", False, False),),
+        query=DefaultView(
+            setting=_llm_role(
+                "llm.query",
+                _role_value("xai", LATEST_MODEL, temperature=0.2, max_tokens=4096),
+                version,
             ),
-            LLMProviderModelsView(
-                provider="xai",
-                configured=True,
-                models=(
-                    LLMModelView("grok-4.7", True, True),
-                    LLMModelView("grok-4.20-0309-non-reasoning", False, False),
-                ),
-            ),
+            effective=_effective(GROK, query_tuning),
         ),
     )
 
 
-def _credential_status(version: int) -> CredentialStatus:
-    return CredentialStatus(
-        provider=LLMProviderEnum.XAI,
-        source=CredentialSourceEnum.DB,
-        fingerprint="9xQz",
-        updated_at=FROZEN,
-        version=version,
+GOLDEN_JWK = {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "golden-x",
+    "y": "golden-y",
+    "kid": "0123456789abcdef",
+    "alg": "ECDH-ES+A256GCM",
+    "use": "enc",
+}
+
+
+def _provider_view(name: str, key: ProviderKeyStatus | None) -> ProviderView:
+    return ProviderView(provider=name, info=default_llm_providers()[name], key=key)
+
+
+def _xai_key(status: KeyStatusEnum = KeyStatusEnum.READY) -> ProviderKeyStatus:
+    return ProviderKeyStatus(
+        provider=LLMProviderEnum.XAI, key_status=status, fingerprint="9xQz", updated_at=FROZEN
+    )
+
+
+def _provider_models(name: str, key: ProviderKeyStatus | None) -> ProviderModelsView:
+    models = {
+        "local": (ProviderModelView(LOCAL_MODEL, None, FROZEN, False),),
+        "groq": (),
+        "xai": (
+            ProviderModelView(GROK, None, FROZEN, True),
+            ProviderModelView(
+                GROK_FAST, ModelCheckErrorEnum.STRUCTURED_OUTPUT_UNSUPPORTED.value, FROZEN, False
+            ),
+        ),
+    }[name]
+    return ProviderModelsView(
+        provider=_provider_view(name, key),
+        models=models,
+        last_synced_at=FROZEN if name != "groq" else LATER,
+        last_sync_error=ModelCheckErrorEnum.RATE_LIMITED.value if name == "groq" else None,
     )
 
 
 def _llm_admin() -> dict[Callable[..., Any], Any]:
-    settings = _settings_service()
-    settings.llm = AsyncMock(return_value=_llm_settings(2))
-    settings.update_llm = AsyncMock(return_value=_llm_settings(3))
-    credentials = MagicMock()
-    credentials.providers = AsyncMock(
+    service = MagicMock()
+    service.providers = AsyncMock(
         return_value=[
-            CredentialStatus(provider=LLMProviderEnum.GROQ, source=CredentialSourceEnum.ENV),
-            _credential_status(2),
+            _provider_models("local", None),
+            _provider_models(
+                "groq",
+                ProviderKeyStatus(
+                    provider=LLMProviderEnum.GROQ, key_status=KeyStatusEnum.READY, from_env=True
+                ),
+            ),
+            _provider_models("xai", _xai_key(KeyStatusEnum.INVALID)),
         ]
     )
-    credentials.transport_key = MagicMock(
+    service.refresh_models = AsyncMock(return_value=_provider_models("xai", _xai_key()))
+    service.recheck = AsyncMock(return_value=_provider_models("xai", _xai_key()))
+    service.transport_key = MagicMock(
         return_value=TransportKeyView(
-            kid="t1",
-            alg="RSA-OAEP-256",
-            public_key_jwk={
-                "kty": "RSA",
-                "kid": "t1",
-                "alg": "RSA-OAEP-256",
-                "use": "enc",
-                "key_ops": ["encrypt"],
-                "n": "golden-modulus",
-                "e": "AQAB",
-            },
+            kid="0123456789abcdef", alg="ECDH-ES+A256GCM", public_key_jwk=GOLDEN_JWK
         )
     )
-    credentials.set = AsyncMock(return_value=None)
-    credentials.delete = AsyncMock(return_value=None)
-    credentials.revoke = AsyncMock(return_value=None)
-    # After a set, the stored key; after a delete, none.
-    credentials.global_status = AsyncMock(
-        side_effect=lambda _provider: (
-            CredentialStatus(provider=LLMProviderEnum.XAI, source=CredentialSourceEnum.NONE)
-            if credentials.delete.await_count
-            else _credential_status(3)
+    service.set_key = AsyncMock(return_value=_provider_models("xai", _xai_key()))
+    service.remove_key = AsyncMock(
+        return_value=_provider_models(
+            "xai", ProviderKeyStatus(provider=LLMProviderEnum.XAI, key_status=KeyStatusEnum.NONE)
         )
     )
-    credentials.user_keys = AsyncMock(
-        return_value=(
-            [
-                UserKeyRow(
-                    user_id=USER_ID,
-                    email="golden@example.com",
-                    provider="xai",
-                    api_key_fingerprint="9xQz",
-                    updated_at=FROZEN,
-                )
-            ],
-            41,
+    service.test_key = AsyncMock(
+        return_value=KeyTestResult(
+            ok=False, latency_ms=812, error_code=ModelCheckErrorEnum.AUTH_FAILED
         )
     )
-    credentials.test = AsyncMock(
-        return_value=ProviderProbeResult(
-            ok=False, latency_ms=812, error_code=ProviderProbeErrorEnum.AUTH_FAILED
-        )
-    )
+    service.defaults = AsyncMock(return_value=_defaults(2))
+    service.set_default = AsyncMock(return_value=_defaults(3))
     return {
         require_settings_admin: lambda: _user(),
-        get_system_settings_service: lambda: settings,
-        get_llm_credential_service: lambda: credentials,
+        get_llm_models_service: lambda: service,
     }
 
 
-def _user_llm_settings_view(version: int) -> UserLLMSettingsView:
-    own = LLMRoleConfig(provider="xai", model="grok-4.7", reasoning_effort="low")
-    default = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
+def _user_llm_settings_view(*, picked: bool) -> UserLLMSettingsView:
+    answer_tuning = LLMRoleConfig(provider="local", model="qwen3:8b", temperature=0.2)
+    default = _effective(GROK, answer_tuning)
+    planning = _effective(LOCAL_MODEL, LOCAL_ROLE)
     return UserLLMSettingsView(
-        overrides_enabled=True,
-        api_keys_enabled=True,
-        roles=(
-            UserRoleView(
-                role=LLMRoleEnum.ROUTING,
-                effective=EffectiveRole(
-                    config=default,
-                    source=RoleSourceEnum.GLOBAL,
-                    fallback_reason=RoleFallbackEnum.NO_KEY,
-                ),
-                choice=own,
-                version=1,
-                updated_at=FROZEN,
+        planning=UserRoleView(effective=planning, default=planning, default_is_latest=False),
+        answer=UserRoleView(
+            effective=(
+                _effective(
+                    LOCAL_MODEL,
+                    answer_tuning,
+                    source=RoleSourceEnum.USER,
+                    picked_model_id=LOCAL_MODEL_ID,
+                )
+                if picked
+                else _effective(
+                    LOCAL_MODEL,
+                    answer_tuning,
+                    source=RoleSourceEnum.FALLBACK,
+                    picked_model_id=GROK_FAST_ID,
+                    fallback_reason=RoleFallbackEnum.MODEL_NOT_READY,
+                )
             ),
-            UserRoleView(
-                role=LLMRoleEnum.QUERY,
-                effective=EffectiveRole(config=own, source=RoleSourceEnum.USER),
-                choice=own,
-                version=version,
-                updated_at=FROZEN,
-            ),
+            default=default,
+            default_is_latest=True,
         ),
-        providers=(
-            LLMProviderModelsView(
-                provider="xai",
-                configured=True,
-                models=(LLMModelView("grok-4.7", True, True),),
-            ),
-        ),
-    )
-
-
-def _user_key_status() -> UserKeyStatus:
-    return UserKeyStatus(
-        provider=LLMProviderEnum.XAI,
-        has_own_key=True,
-        global_available=False,
-        fingerprint="9xQz",
-        updated_at=FROZEN,
-        version=2,
+        models=(PickableModel(LOCAL_MODEL, False), PickableModel(GROK, True)),
     )
 
 
 def _llm_me() -> dict[Callable[..., Any], Any]:
     service = MagicMock()
-    service.settings = AsyncMock(return_value=_user_llm_settings_view(2))
-    service.set_role = AsyncMock(return_value=_user_llm_settings_view(3))
-    service.delete_role = AsyncMock(return_value=_user_llm_settings_view(0))
-    service.providers = AsyncMock(return_value=[_user_key_status()])
-    service.transport_key = MagicMock(
-        return_value=TransportKeyView(
-            kid="t1",
-            alg="RSA-OAEP-256",
-            public_key_jwk={
-                "kty": "RSA",
-                "kid": "t1",
-                "alg": "RSA-OAEP-256",
-                "use": "enc",
-                "key_ops": ["encrypt"],
-                "n": "golden-modulus",
-                "e": "AQAB",
-            },
-        )
-    )
-    service.set_key = AsyncMock(return_value=_user_key_status())
-    service.delete_key = AsyncMock(return_value=_user_llm_settings_view(2))
-    service.test_key = AsyncMock(
-        return_value=ProviderProbeResult(ok=True, latency_ms=233, error_code=None)
-    )
+    service.settings = AsyncMock(return_value=_user_llm_settings_view(picked=False))
+    service.set_role = AsyncMock(return_value=_user_llm_settings_view(picked=True))
     return _signed_in()() | {get_user_llm_settings_service: lambda: service}
 
 
@@ -729,7 +715,6 @@ def _token_usage_service() -> MagicMock:
                     quota_tokens=1_200,
                     created_at=FROZEN,
                     by_model={"groq/golden-model": 1_200, "local/qwen3:8b": 300},
-                    own_key_tokens=0,
                 ),
             ],
             today_query_count=1,
@@ -806,8 +791,6 @@ def _capabilities_service() -> MagicMock:
             memory=True,
             can_manage_settings=False,
             llm_user_overrides=True,
-            llm_user_api_keys=False,
-            llm_key_storage_configured=True,
         ),
     )
     return service
@@ -1068,139 +1051,85 @@ CASES: list[Case] = [
         {"json": {"base_url": "http://ollama:11434", "model": "qwen3:8b"}},
     ),
     Case(
-        "admin_llm_get",
+        "llm_providers",
         "GET",
-        "/api/v1/admin/settings/llm",
-        "/api/v1/admin/settings/llm",
+        "/api/v1/settings/llm/providers",
+        "/api/v1/settings/llm/providers",
         _llm_admin,
     ),
     Case(
-        "admin_llm_put",
+        "llm_provider_sync",
+        "POST",
+        "/api/v1/settings/llm/providers/xai/sync",
+        "/api/v1/settings/llm/providers/{provider}/sync",
+        _llm_admin,
+    ),
+    Case(
+        "llm_model_check",
+        "POST",
+        f"/api/v1/settings/llm/models/{GROK_FAST_ID}/check",
+        "/api/v1/settings/llm/models/{model_id}/check",
+        _llm_admin,
+    ),
+    Case(
+        "llm_defaults_get",
+        "GET",
+        "/api/v1/settings/llm/defaults",
+        "/api/v1/settings/llm/defaults",
+        _llm_admin,
+    ),
+    Case(
+        "llm_default_put",
         "PUT",
-        "/api/v1/admin/settings/llm",
-        "/api/v1/admin/settings/llm",
+        "/api/v1/settings/llm/defaults/query",
+        "/api/v1/settings/llm/defaults/{role}",
+        _llm_admin,
+        {"json": {"provider": "xai", "model": "latest"}},
+    ),
+    Case(
+        "llm_key_encryption",
+        "GET",
+        "/api/v1/settings/llm/key-encryption",
+        "/api/v1/settings/llm/key-encryption",
+        _llm_admin,
+    ),
+    Case(
+        "llm_key_put",
+        "PUT",
+        "/api/v1/settings/llm/keys/xai",
+        "/api/v1/settings/llm/keys/{provider}",
         _llm_admin,
         {
             "json": {
-                "query": {
-                    "provider": "xai",
-                    "model": "grok-4.7",
-                    "temperature": 0.2,
-                    "max_tokens": 4096,
-                    "reasoning_effort": "low",
-                    "version": 2,
-                }
+                "kid": "0123456789abcdef",
+                "epk_jwk": {"kty": "EC", "crv": "P-256", "x": "ZXBr", "y": "ZXBr"},
+                "iv": "aXZpdml2aXZpdml2",
+                "ciphertext": "Y2lwaGVydGV4dA",
             }
         },
     ),
     Case(
-        "admin_llm_providers",
-        "GET",
-        "/api/v1/admin/settings/llm/providers",
-        "/api/v1/admin/settings/llm/providers",
-        _llm_admin,
-    ),
-    Case(
-        "admin_llm_credential_key",
-        "GET",
-        "/api/v1/admin/settings/llm/credential-key",
-        "/api/v1/admin/settings/llm/credential-key",
-        _llm_admin,
-    ),
-    Case(
-        "admin_llm_credential_put",
-        "PUT",
-        "/api/v1/admin/settings/llm/providers/xai/credential",
-        "/api/v1/admin/settings/llm/providers/{provider}/credential",
-        _llm_admin,
-        {"json": {"kid": "t1", "ciphertext_b64": "c2VhbGVk", "version": 2}},
-    ),
-    Case(
-        "admin_llm_credential_delete",
+        "llm_key_delete",
         "DELETE",
-        "/api/v1/admin/settings/llm/providers/xai/credential?version=3",
-        "/api/v1/admin/settings/llm/providers/{provider}/credential",
+        "/api/v1/settings/llm/keys/xai",
+        "/api/v1/settings/llm/keys/{provider}",
         _llm_admin,
     ),
     Case(
-        "admin_llm_credential_test",
+        "llm_key_test",
         "POST",
-        "/api/v1/admin/settings/llm/providers/xai/test",
-        "/api/v1/admin/settings/llm/providers/{provider}/test",
-        _llm_admin,
-    ),
-    Case(
-        "admin_llm_user_keys",
-        "GET",
-        "/api/v1/admin/settings/llm/user-keys?offset=0&limit=20",
-        "/api/v1/admin/settings/llm/user-keys",
-        _llm_admin,
-    ),
-    Case(
-        "admin_llm_user_key_revoke",
-        "DELETE",
-        f"/api/v1/admin/settings/llm/user-keys/{USER_ID}/xai",
-        "/api/v1/admin/settings/llm/user-keys/{user_id}/{provider}",
+        "/api/v1/settings/llm/keys/xai/test",
+        "/api/v1/settings/llm/keys/{provider}/test",
         _llm_admin,
     ),
     Case("me_llm_get", "GET", "/api/v1/me/settings/llm", "/api/v1/me/settings/llm", _llm_me),
     Case(
         "me_llm_role_put",
         "PUT",
-        "/api/v1/me/settings/llm/query",
-        "/api/v1/me/settings/llm/{role}",
+        "/api/v1/me/settings/llm/roles/query",
+        "/api/v1/me/settings/llm/roles/{role}",
         _llm_me,
-        {
-            "json": {
-                "provider": "xai",
-                "model": "grok-4.7",
-                "reasoning_effort": "low",
-                "version": 2,
-            }
-        },
-    ),
-    Case(
-        "me_llm_role_delete",
-        "DELETE",
-        "/api/v1/me/settings/llm/query?version=3",
-        "/api/v1/me/settings/llm/{role}",
-        _llm_me,
-    ),
-    Case(
-        "me_llm_providers",
-        "GET",
-        "/api/v1/me/settings/llm/providers",
-        "/api/v1/me/settings/llm/providers",
-        _llm_me,
-    ),
-    Case(
-        "me_llm_credential_key",
-        "GET",
-        "/api/v1/me/settings/llm/credential-key",
-        "/api/v1/me/settings/llm/credential-key",
-        _llm_me,
-    ),
-    Case(
-        "me_llm_credential_put",
-        "PUT",
-        "/api/v1/me/settings/llm/providers/xai/credential",
-        "/api/v1/me/settings/llm/providers/{provider}/credential",
-        _llm_me,
-        {"json": {"kid": "t1", "ciphertext_b64": "c2VhbGVk", "version": 1}},
-    ),
-    Case(
-        "me_llm_credential_delete",
-        "DELETE",
-        "/api/v1/me/settings/llm/providers/xai/credential?version=2",
-        "/api/v1/me/settings/llm/providers/{provider}/credential",
-        _llm_me,
-    ),
-    Case(
-        "me_llm_credential_test",
-        "POST",
-        "/api/v1/me/settings/llm/providers/xai/test",
-        "/api/v1/me/settings/llm/providers/{provider}/test",
-        _llm_me,
+        {"json": {"model_id": LOCAL_MODEL_ID}},
     ),
     Case(
         "admin_settings_quota_get",
@@ -1328,7 +1257,7 @@ def _api_routes() -> dict[tuple[str, str], APIRoute]:
 def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
-    assert len(CASES) == 54
+    assert len(CASES) == 48
     assert covered == set(_api_routes())
 
 

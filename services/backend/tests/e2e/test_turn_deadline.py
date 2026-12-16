@@ -8,6 +8,10 @@ end, on /chat/stream.
   deadline.
 - A turn that still runs out of time ends with a typed EXECUTION_TIMEOUT
   error event, never an empty body or a generic EXECUTION_ERROR.
+- An agent that runs out of its own time budget ends the turn
+  partial_timeout: the user gets the fixed "ran out of time" reply, never a
+  draft passed off as a full answer, and the message is stored and listed
+  with answered=false (what the web's "Incomplete answer" notice reads).
 
 FAKE PROVIDERS (tests only): the planner's model calls are stubbed one level
 down (LocalLLMClient._generate, GroqClient._generate) and the agent's
@@ -28,10 +32,12 @@ from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
 from agentic.agents.base import BaseAgent
+from agentic.agents.runtime.lifecycle.budget import AgentExecutionBudget
+from agentic.agents.runtime.lifecycle.termination import TURN_TIMED_OUT_MESSAGE
 from core.constants import ERROR_EXECUTION_TIMEOUT
 from core.dto.clients.llm import LLMResponseDTO
 from core.enums import AgentTypeEnum, ExecutionModeEnum, IntentEnum
-from core.exceptions.client import ClientConnectionError
+from core.exceptions.client import ClientConnectionError, ClientTimeoutError
 from core.models.planning import ExecutionPlanResponseSchema, ExecutionStepResponseSchema
 from main import app as fastapi_app
 from tests.e2e.hitl_helpers import FINAL_ANSWER, final_decision
@@ -177,3 +183,51 @@ async def test_a_turn_out_of_time_ends_with_a_typed_timeout_event(
     assert [name for _, name in events] == ["error"]
     assert ERROR_EXECUTION_TIMEOUT in body
     assert "ran out of time" in body
+
+
+async def test_an_agent_out_of_time_ends_the_turn_partial_timeout(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    short_turn: None,
+    groq_plans_fast: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    A slow agent: its reasoning call outlasts the agent's 1 s budget and is
+    cut off, so the agent ends partial_timeout while the turn still has
+    time to finish and reply.
+    """
+
+    graph_factory = fastapi_app.state.ai_orchestrator._executor._graph_factory
+    monkeypatch.setattr(
+        graph_factory,
+        "_agent_budget",
+        lambda: AgentExecutionBudget(max_execution_time_seconds=1.0),
+    )
+
+    async def slow(self, *, request, context=()):
+        await asyncio.sleep(1.5)
+        raise ClientTimeoutError()
+
+    monkeypatch.setattr(LocalLLMClient, "_generate", _hang)
+    monkeypatch.setattr(BaseAgent, "_reason", slow)
+
+    events, body, elapsed = await _stream(e2e_client, registered_user["headers"], conversation_id)
+
+    assert elapsed < TURN_DEADLINE, f"turn took {elapsed:.1f}s"
+    names = [name for _, name in events]
+    assert "error" not in names, body
+    assert names[-1] == "complete"
+    assert "ran out of time" in body
+
+    listed = await e2e_client.get(
+        f"/api/v1/conversations/{conversation_id}/messages",
+        headers=registered_user["headers"],
+    )
+    assert listed.status_code == 200, listed.text
+    assistant = [item for item in listed.json()["data"]["items"] if item["role"] == "assistant"]
+    assert len(assistant) == 1
+    assert assistant[0]["content"] == TURN_TIMED_OUT_MESSAGE
+    assert assistant[0]["metadata"]["termination_reason"] == "partial_timeout"
+    assert assistant[0]["metadata"]["answered"] is False

@@ -1,6 +1,7 @@
 """
-E2E: when the harmful-content judge can't be reached, the answer is
-withheld and the client gets the fixed refusal (fail closed, A8).
+E2E: when the harmful-content judge can't be reached (on Groq, then on
+the local model), the answer is withheld: the turn fails with 503
+OUTPUT_SCREENING_UNAVAILABLE and Retry-After (fail closed, A8).
 
 Over real HTTP, real Postgres/Redis, the real orchestrator and the real
 OutputGuardrailService / HarmfulContentJudge. Only the judge's LLM call is
@@ -27,7 +28,6 @@ from httpx import AsyncClient
 from agentic.agents.base import BaseAgent
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision
-from agentic.orchestration.orchestrator import _GUARDRAIL_BLOCKED_MESSAGE
 from agentic.planning.llm_planner import LLMPlanGenerator
 from core.dto.planning import ExecutionPlanDTO, ExecutionStepDTO
 from core.enums import AgentTypeEnum, ExecutionModeEnum, IntentEnum
@@ -97,12 +97,11 @@ async def test_unreachable_judge_withholds_the_answer(
             headers=registered_user["headers"],
         )
 
-    # The request itself succeeds -- a judge outage isn't a server error.
-    assert response.status_code == 200, response.text
-    content = response.json()["data"]["response"]["content"]
-
-    # ...but the unreviewed answer never reaches the client.
-    assert content == _GUARDRAIL_BLOCKED_MESSAGE
+    # Fail closed: the turn fails with 503 (retry shortly), and the
+    # unreviewed answer never reaches the client.
+    assert response.status_code == 503, response.text
+    assert response.json()["error"]["code"] == "OUTPUT_SCREENING_UNAVAILABLE"
+    assert response.headers["retry-after"] == "30"
     assert FINAL_ANSWER not in response.text
 
     # The judge was genuinely attempted rather than skipped.

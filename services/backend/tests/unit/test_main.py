@@ -201,7 +201,7 @@ async def test_lifespan(
     runtime_settings.current.return_value = RuntimeConfig()
 
     credential_store = MagicMock()
-    credential_store.verify_startup = AsyncMock()
+    credential_store.check_startup = AsyncMock()
 
     with (
         patch.object(main, "LocalModelWarmer") as warmer_cls,
@@ -211,7 +211,10 @@ async def test_lifespan(
         patch.object(main, "RuntimeSettingsService", return_value=runtime_settings) as settings_cls,
         patch.object(main, "log_feature_configuration") as log_features,
         patch.object(main, "build_credential_store", return_value=credential_store),
+        patch.object(main, "ModelCatalogCache") as catalog_cls,
+        patch.object(main, "build_llm_model_objects") as build_llm_models,
     ):
+        build_llm_models.return_value.sync.aclose = AsyncMock()
         warmer_cls.return_value.stop = AsyncMock()
         recorder_cls.return_value.stop = AsyncMock()
         async with main.lifespan(app):
@@ -282,11 +285,33 @@ async def test_lifespan(
         credentials=credential_store,
     )
     # Provider API keys: the store's cache follows credential writes on
-    # every worker, and stored keys the master keys can't open stop startup.
-    runtime_settings.on_notify.assert_called_once_with(
-        "llm_credentials_changed", credential_store.invalidate
+    # every worker, and a stored key that can't be opened is only a warning.
+    # The model catalog too, on model-list changes. Both registered before
+    # start(), which opens the LISTEN connection.
+    model_catalog = catalog_cls.return_value
+    assert [c.args for c in runtime_settings.on_notify.call_args_list] == [
+        ("llm_credentials_changed", credential_store.invalidate),
+        ("llm_models_changed", model_catalog.invalidate),
+    ]
+    # The global model list: one runner per provider across workers, started
+    # in the background at startup (also re-checking what a stopped worker
+    # left unchecked), and stopped at shutdown.
+    llm_models = build_llm_models.return_value
+    build_llm_models.assert_called_once_with(
+        settings=main.settings,
+        engine=main.engine,
+        session_factory=main.session_factory,
+        catalog=model_catalog,
+        keys=credential_store,
+        cache=mock_create_clients.return_value.cache,
+        lister=app.state.model_checker,
+        checker=app.state.model_checker,
     )
-    credential_store.verify_startup.assert_awaited_once_with(
+    llm_models.sync.start_all.assert_called_once_with()
+    llm_models.sync.aclose.assert_awaited_once_with()
+    assert app.state.llm_model_sync is llm_models.sync
+    assert app.state.user_role_picks is llm_models.picks
+    credential_store.check_startup.assert_awaited_once_with(
         expected_providers=main.hosted_providers_in_use(
             main.settings, runtime_settings.current.return_value
         )
@@ -302,7 +327,8 @@ async def test_lifespan(
     turn_config = orchestrator_kwargs["runtime_config"]
     assert isinstance(turn_config, UserTurnConfig)
     assert turn_config._runtime is runtime_settings
-    assert turn_config._resolver is app.state.user_role_resolver
+    assert turn_config._resolver is app.state.user_role_resolver is llm_models.resolver
+    assert turn_config._picks is llm_models.picks
     runtime_settings.stop.assert_awaited_once_with()
 
     assert app.state.ai_orchestrator is mock_create_ai_orchestrator.return_value

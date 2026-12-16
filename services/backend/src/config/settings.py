@@ -108,11 +108,8 @@ class Settings(BaseAppSettings):
                 "APP_DB_USER": self.database.APP_DB_USER,
                 "APP_DB_PASSWORD": self.database.APP_DB_PASSWORD,
             }
-            # With a master key, the Groq key can be stored from the admin
-            # UI instead (llm_provider_settings); without one, env is
-            # the only place it can come from.
-            if self.security.LLM_CREDENTIALS_MASTER_KEY is None:
-                required["GROQ_API_KEY"] = self.llm.GROQ_API_KEY
+            # GROQ_API_KEY isn't required: the roles default to the local
+            # model, and a key can be stored from Settings, Models.
             self._check_missing(required)
 
         elif env is EnvironmentEnum.STAGING:

@@ -18,17 +18,18 @@ from redis.exceptions import RedisError
 
 from adapters.observability.logger import get_logger, setup_logging
 from adapters.observability.telemetry import configure_telemetry, shutdown_telemetry
+from adapters.persistence.llm_model_catalog import ModelCatalogCache
+from adapters.persistence.sqlalchemy.repositories.llm_provider_model import LLM_MODELS_CHANNEL
 from adapters.persistence.sqlalchemy.repositories.llm_provider_setting import (
     LLM_CREDENTIALS_CHANNEL,
 )
-from adapters.persistence.sqlalchemy.session import session_factory
+from adapters.persistence.sqlalchemy.session import engine, session_factory
 from adapters.persistence.token_usage_recorder import TokenUsageRecorder
 from api.exception_handlers import register_exception_handlers
 from api.middleware.request_context import RequestContextMiddleware
 from api.openapi import build_openapi
 from api.utilities.api_response import ApiResponse
 from api.v1.routers import api_router
-from application.services.user_llm_settings import UserRoleResolver
 from config.settings import get_settings
 from core.constants import API_DESCRIPTION, API_TITLE
 from core.enums import CacheBackendEnum
@@ -44,10 +45,11 @@ from wiring.factories.clients import (
     warm_up_token_counter,
 )
 from wiring.factories.guardrails import create_input_guardrail_service
+from wiring.factories.llm_models import build_llm_model_objects
 from wiring.factories.llm_resolver import (
-    ResolverProviderProber,
+    ResolverModelChecker,
     build_credential_store,
-    build_transport_keyring,
+    build_transport_key,
     hosted_providers_in_use,
 )
 from wiring.factories.roles import seed_default_roles
@@ -295,16 +297,20 @@ async def lifespan(
                 ttl_seconds=settings.features.RUNTIME_SETTINGS_TTL_S,
                 listen_dsn=listen_dsn_for(settings),
             )
-            # Provider API keys (llm_provider_settings: a user's own, the
-            # global one, then env). Its cached sealed rows are dropped when a write is notified.
+            # Provider API keys (llm_provider_settings: the shared stored key,
+            # then env). Its cached sealed rows are dropped when a write is notified.
             credential_store = build_credential_store(settings=settings)
             runtime_settings.on_notify(LLM_CREDENTIALS_CHANNEL, credential_store.invalidate)
+            # The global model list (llm_provider_models), cached per process
+            # and dropped when any worker changes it.
+            model_catalog = ModelCatalogCache(session_factory=session_factory)
+            runtime_settings.on_notify(LLM_MODELS_CHANNEL, model_catalog.invalidate)
             await runtime_settings.start()
             app.state.runtime_settings = runtime_settings
             log_feature_configuration(runtime_settings.current())
-            # Refuses to start with stored keys the configured master keys
-            # can't open; warns for a provider in use with no key at all.
-            await credential_store.verify_startup(
+            # Never refuses to start on a key: warns once per stored key that
+            # can't be opened (re-enter it) and per provider in use with none.
+            await credential_store.check_startup(
                 expected_providers=hosted_providers_in_use(settings, runtime_settings.current()),
             )
 
@@ -316,19 +322,34 @@ async def lifespan(
                 runtime_config=runtime_settings.current(),
                 credentials=credential_store,
             )
-            # The admin API's provider keys: the store it writes through,
-            # the RSA key the browser encrypts a key to (None: keys can't
-            # be set from the UI; a bad key stops startup), and the key test.
+            # Provider keys and user models: the store keys are written
+            # through, the P-256 key the browser encrypts a key to (derived
+            # from JWT_SECRET_KEY), and the model checker (also key tests).
             app.state.credential_store = credential_store
-            app.state.credential_transport = build_transport_keyring(settings=settings)
-            app.state.provider_prober = ResolverProviderProber(
-                resolver=clients.llm_resolver, settings=settings
+            app.state.credential_transport = build_transport_key(settings=settings)
+            app.state.model_checker = ResolverModelChecker(
+                resolver=clients.llm_resolver,
+                settings=settings,
+                local_base_url=lambda: runtime_settings.current().local_base_url,
             )
-            # What a user's turn runs with (their own LLM roles, else the
-            # global ones): the turn config below and /me/settings/llm.
-            app.state.user_role_resolver = UserRoleResolver(
-                catalog=settings.llm.LLM_MODEL_CATALOG, keys=credential_store
+            # The global model list, the users' role picks (cached in Redis)
+            # and the resolver a turn and the settings APIs share (pick,
+            # global default, local default); the sync keeps the list in
+            # step with each provider's, one runner per provider across
+            # workers.
+            llm_models = build_llm_model_objects(
+                settings=settings,
+                engine=engine,
+                session_factory=session_factory,
+                catalog=model_catalog,
+                keys=credential_store,
+                cache=clients.cache,
+                lister=app.state.model_checker,
+                checker=app.state.model_checker,
             )
+            app.state.user_role_resolver = llm_models.resolver
+            app.state.user_role_picks = llm_models.picks
+            app.state.llm_model_sync = llm_models.sync
             runtime_settings.on_change(clients.rag_runtime.on_settings_change)
             app.state.rag_runtime = clients.rag_runtime
 
@@ -341,6 +362,11 @@ async def lifespan(
             )
             install_token_usage_sink(token_usage_recorder.record)
             token_usage_recorder.start()
+
+            # Each provider's model list, then its unchecked models (also
+            # those a worker that stopped mid-check left), in the background
+            # with no user: after the usage sink, so the checks are recorded.
+            llm_models.sync.start_all()
 
             # In the background: startup doesn't wait for a model load
             # (~80 s cold on a CPU host), and a failure only logs. The
@@ -368,7 +394,8 @@ async def lifespan(
                 # The global snapshot with the user's own LLM roles merged in.
                 runtime_config=UserTurnConfig(
                     runtime=runtime_settings,
-                    resolver=app.state.user_role_resolver,
+                    resolver=llm_models.resolver,
+                    picks=llm_models.picks,
                     session_factory=session_factory,
                 ),
             )
@@ -401,6 +428,7 @@ async def lifespan(
                     timeout_seconds=MEMORY_EXTRACTION_SHUTDOWN_TIMEOUT_SECONDS,
                 )
                 await local_model_warmer.stop()
+                await llm_models.sync.aclose()
                 for warm_up in (rag_warm_up, token_counter_warm_up):
                     warm_up.cancel()
                     with suppress(asyncio.CancelledError):

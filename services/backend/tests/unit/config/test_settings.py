@@ -414,34 +414,36 @@ def test_validate_configuration_requires_database_configuration(
         )
 
 
-def test_validate_configuration_requires_groq_api_key(
+def test_development_starts_without_a_groq_api_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    It should require a Groq API key in the development environment.
+    No provider key is required: both roles default to the local model, the
+    internal calls fall back to it, and a key can be set in Settings, Models.
     """
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
 
-    with pytest.raises(ValidationError, match="GROQ_API_KEY"):
-        Settings(
-            app=AppSettings(ENVIRONMENT=EnvironmentEnum.DEVELOPMENT),
-            security=SecuritySettings(
-                SECRET_KEY="secret",
-                JWT_SECRET_KEY=SecretStr("jwt-secret"),
-            ),
-            database=DatabaseSettings(
-                DB_HOST="localhost",
-                DB_NAME="legal_ai",
-                DB_USER="postgres",
-                DB_PASSWORD="password",
-                APP_DB_USER="app_role",
-                APP_DB_PASSWORD="app_password",
-            ),
-            llm=LLMSettings(
-                SEARXNG_BASE_URL="http://localhost:8080",
-                GROQ_API_KEY=None,
-            ),
-        )
+    settings = Settings(
+        app=AppSettings(ENVIRONMENT=EnvironmentEnum.DEVELOPMENT),
+        security=SecuritySettings(
+            SECRET_KEY="secret",
+            JWT_SECRET_KEY=SecretStr("jwt-secret"),
+        ),
+        database=DatabaseSettings(
+            DB_HOST="localhost",
+            DB_NAME="legal_ai",
+            DB_USER="postgres",
+            DB_PASSWORD="password",
+            APP_DB_USER="app_role",
+            APP_DB_PASSWORD="app_password",
+        ),
+        llm=LLMSettings(
+            SEARXNG_BASE_URL="http://localhost:8080",
+            GROQ_API_KEY=None,
+        ),
+    )
+
+    assert settings.llm.GROQ_API_KEY is None
 
 
 def test_validate_required_fields_raises() -> None:

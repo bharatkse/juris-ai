@@ -395,9 +395,14 @@ removed in a later release.
   nothing is stored. A second, model-based check scores each message; by
   default (`INPUT_GUARD_CLASSIFIER_ACTION=monitor`) a high score is only
   recorded and the message is answered, and with `reject` it is refused
-  the same way. If that check is unavailable the message goes on by
-  default; with `INPUT_GUARD_FAIL_MODE=closed` it is refused with `503`
-  `INPUT_SCREENING_UNAVAILABLE` and `Retry-After: 30`. On `/chat/stream`
+  the same way. That check runs on Groq, or on the local model when Groq
+  has no key or fails. If neither can score the message it is refused
+  with `503`
+  `INPUT_SCREENING_UNAVAILABLE` and `Retry-After: 30`.
+- **Output screening:** every answer is checked for harmful content before
+  it is sent. If that check can't run (neither Groq nor the local model
+  answers), the turn fails with `503` `OUTPUT_SCREENING_UNAVAILABLE` and
+  `Retry-After: 30` rather than send an unchecked answer. On `/chat/stream`
   either refusal is a final `error` event with no answer text (see
   below). Settings: [`configuration.md`](configuration.md), "Input screening".
 - **Requests and tokens:** `429` `RATE_LIMIT_EXCEEDED` past
@@ -451,8 +456,10 @@ removed in a later release.
   failover provider. The count is kept per routing mode, so failures
   under `routing.provider=local` don't affect default routing.
 - **Turn time limit:** one chat turn (planning, the agent's work, answer
-  checks and guardrails) has `turn.deadline_s` seconds (runtime setting,
-  default 60). The local planning call stops early enough to leave
+  checks and guardrails) has the longest turn deadline of the providers it
+  uses: 300 s when either role, or the internal checks, run on the local
+  model, else 60 s (`LLM_PROVIDERS` `turn_deadline_s`; the runtime setting
+  `turn.deadline_s`, when set, applies to every turn instead). The local planning call stops early enough to leave
   `turn.answer_reserve_s` (default 15 s) for the failover plan and the
   answer, and a search stops reranking with that much left. A turn that
   still runs out of time ends with `504` `EXECUTION_TIMEOUT` (on
@@ -481,7 +488,10 @@ removed in a later release.
   or limit, a timeout, a step limit) gets a sentence naming the cause
   instead of a generic failure, and is stored with
   `metadata.answered=false`. Those turns are not sent back to the model
-  as conversation history.
+  as conversation history. In a plan with several steps, a step that ended
+  without an answer sets the turn's `termination_reason` even when another
+  step answered. A turn that ran out of time is `termination_reason`
+  `partial_timeout`: its text says so, and clients mark it as incomplete.
 - **Long conversations:** once a conversation has more than 20 messages
   not yet summarized, older ones are folded into a summary by an LLM call
   before the request is planned. Its tokens count toward both token
@@ -870,23 +880,19 @@ secrets.
 
 | Method | Endpoint        | Description |
 | :----: | --------------- | ----------- |
-| `GET`  | `/capabilities` | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides, llm_user_api_keys, llm_key_storage_configured}` |
+| `GET`  | `/capabilities` | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides}` |
 
 `rag` is `enabled`, `initializing` (switched on, models still loading),
 `unavailable` (switched on, models failed to load) or `disabled`.
 `answer_provider` is the provider of the global `llm.query` role
 (`local`, `groq` or `xai`); a user's own choice is in
 [`GET /me/settings/llm`](#llm-settings).
-`llm_user_overrides` and `llm_user_api_keys` say whether users may choose
-their own models (`llm.user_overrides_enabled`) and store their own keys
-(`llm.user_api_keys_enabled`); while one is off, its `/me/settings/llm`
+`llm_user_overrides` says whether users may add and pick their own models
+(`llm.user_overrides_enabled`); while it is off, the `/me/settings/llm`
 routes return `403` `LLM_USER_SETTINGS_DISABLED`.
 `can_manage_settings` is whether the caller passes the `manage_settings`
 check (below); clients gate every admin feature on it, never on a role
-name. `llm_key_storage_configured` is whether API keys can be saved on this
-deployment (the storage master key and the transport key are both set);
-while it is `false`, saving a key returns `503`
-`LLM_CREDENTIAL_STORAGE_UNCONFIGURED`.
+name.
 
 ### Admin settings
 
@@ -942,58 +948,71 @@ changes. Both keys are audited.
 
 ### LLM settings
 
-Provider API keys are never returned, to an admin or to their owner: a
-key's status is its last 4 characters (`fingerprint` /
-`api_key_fingerprint`) and its `version`. A key is sent encrypted in the
-browser to the transport public key (`GET .../credential-key`: an
-RSA-OAEP-256 JWK and its `kid`) as the JSON
-`{"provider", "api_key", "iat"}`; the server decrypts it only to seal it
-for storage. Without the transport and master keys configured, setting a
-key is `503` `LLM_CREDENTIAL_STORAGE_UNCONFIGURED`.
+Provider API keys are never returned: a key's state is `key_status`
+(`none`, `ready`, or `invalid`: stored but can't be opened, so enter it
+again) and its last 4 characters (`api_key_fingerprint`). A key is sent
+encrypted in the browser to the transport key (`GET /settings/llm/key-encryption`)
+with ECIES (`ECDH-ES+A256GCM`) as the JSON `{"provider", "api_key", "iat"}`;
+the server decrypts it only to seal it for storage. There is one shared key
+per provider; users don't store their own.
 
-**Admin** (`manage_settings`; the global roles and keys):
-
-| Method | Endpoint | Description |
-| :----: | -------- | ----------- |
-|  `GET`   | `/admin/settings/llm` | Both roles (`routing`, `query`: `{provider, model, temperature?, max_tokens?, reasoning_effort?, source, locked, version, updated_at?}`) and `providers` (`{provider, configured, models: [{id, reasoning, supports_reasoning_effort}]}`) |
-|  `PUT`   | `/admin/settings/llm` | Body `{routing?, query?}`, each a role plus its `version`; one transaction. Moving a role to a hosted provider with no key is `422` |
-|  `GET`   | `/admin/settings/llm/providers` | Each keyed provider's global key: `{provider, configured, source: db\|env\|none, fingerprint?, updated_at?, version}` |
-|  `GET`   | `/admin/settings/llm/credential-key` | The transport key: `{kid, alg, public_key_jwk}` |
-|  `PUT`   | `/admin/settings/llm/providers/{provider}/credential` | Body `{kid, ciphertext_b64, version}`: set the global key |
-| `DELETE` | `/admin/settings/llm/providers/{provider}/credential?version=<n>` | Remove the global key (the env key applies again). `409` `LLM_CREDENTIAL_IN_USE` when the provider is in use and has no env key |
-|  `POST`  | `/admin/settings/llm/providers/{provider}/test` | Check the global key (else env) with a call that uses no tokens: `{ok, latency_ms, error_code?}` |
-|  `GET`   | `/admin/settings/llm/user-keys?offset&limit` | Users' own keys, paginated: `{user_id, email?, provider, api_key_fingerprint, updated_at}` |
-| `DELETE` | `/admin/settings/llm/user-keys/{user_id}/{provider}` | Revoke a user's own key, whatever its version; never refused as in use. Audited with the admin as actor. `404` `LLM_CREDENTIAL_NOT_FOUND` when there is none |
-
-**The caller's own** (any signed-in user; role routes `403`
-`LLM_USER_SETTINGS_DISABLED` while `llm.user_overrides_enabled` is off, key
-routes while `llm.user_api_keys_enabled` is off):
+**Providers, models and global defaults** (`manage_settings`):
 
 | Method | Endpoint | Description |
 | :----: | -------- | ----------- |
-|  `GET`   | `/me/settings/llm` | `overrides_enabled`, `api_keys_enabled`, `routing` and `query`, and `providers` (the models the caller may choose; `configured`: a key is available to them) |
-|  `PUT`   | `/me/settings/llm/{role}` | `role` is `routing` or `query`. Body `{provider, model, temperature?, max_tokens?, reasoning_effort?, version}`. `422` when the model can't be chosen or no key for its provider is available to the caller |
-| `DELETE` | `/me/settings/llm/{role}?version=<n>` | Drop the choice: the default applies again |
-|  `GET`   | `/me/settings/llm/providers` | Per keyed provider: `{provider, has_own_key, global_available, api_key_fingerprint?, updated_at?, version}` |
-|  `GET`   | `/me/settings/llm/credential-key` | The transport key, as for the admin |
-|  `PUT`   | `/me/settings/llm/providers/{provider}/credential` | Body `{kid, ciphertext_b64, version}`: set the caller's own key |
-| `DELETE` | `/me/settings/llm/providers/{provider}/credential?version=<n>` | Remove it; returns the caller's settings as `GET /me/settings/llm` does, after the change. `409` `LLM_CREDENTIAL_IN_USE` only when the provider is in use and no global or env key is left |
-|  `POST`  | `/me/settings/llm/providers/{provider}/test` | Check the key the caller's calls use (their own, else global, else env) |
+|  `GET`   | `/settings/llm/providers` | Every provider: `{provider, label, needs_key, models_url, key_status?, api_key_fingerprint?, from_env, updated_at?, last_synced_at?, last_sync_error?, models}` (`key_status` null for local) |
+|  `POST`  | `/settings/llm/providers/{provider}/sync` | "Refresh models": fetch the provider's model list now. Returns the provider once the list is applied (or the fetch failed: see `last_sync_error`); new models are checked after, in the background |
+|  `POST`  | `/settings/llm/models/{model_id}/check` | "Re-check": check a model again, in the background. Returns its provider. `404` `LLM_MODEL_NOT_FOUND` for an unknown or retired model |
+|  `GET`   | `/settings/llm/defaults` | Both role defaults (`routing`, `query`): `{provider, model, source, locked, version, updated_at?, effective, fallback_reason?}`. `model` is a model id or `"latest"`; `effective` (`{provider, model, model_id?}`) is what it resolves to now |
+|  `PUT`   | `/settings/llm/defaults/{role}` | `role` is `routing` or `query`. Body `{provider, model}`: a `ready` model, `"latest"` (not for local) or the local default model. `422` `LLM_MODEL_NOT_SELECTABLE` for a model that isn't ready, `422` `SETTINGS_INVALID_VALUE` for `"latest"` on local or a provider with no usable key. Returns both defaults |
+|  `GET`   | `/settings/llm/key-encryption` | The transport key: `{kid, alg: "ECDH-ES+A256GCM", public_key_jwk}` (a P-256 JWK) |
+|  `PUT`   | `/settings/llm/keys/{provider}` | Body `{kid, epk_jwk, iv, ciphertext}` (the browser's ephemeral P-256 public key, the 12-byte IV and the AES-GCM ciphertext, base64url): set the provider's key, then fetch its model list in the background. Returns the provider as in the list. `422` `CREDENTIAL_TRANSPORT_KEY_INVALID` (with a `reason`) for a payload that doesn't open, names another provider, is stale or holds an unusable key; `422` `LLM_PROVIDER_INVALID` for local or an unknown provider |
+| `DELETE` | `/settings/llm/keys/{provider}` | Remove the stored key (the env key applies again, if set). The provider's models stay listed; a role on them falls back (`no_key`) until a key is back. Returns the provider |
+|  `POST`  | `/settings/llm/keys/{provider}/test` | Check the key in use (stored, else env) by listing the provider's models: `{ok, latency_ms, error_code?}` |
 
-Each role in `GET /me/settings/llm` is `{effective, source, fallback_reason?,
-choice?, version, updated_at?}`. `effective` is what the caller's turns run
-with; `source` is `user` (their choice), `global` (an admin's) or `env` (the
-deployment default). `choice` is their saved choice, shown even when not
-used; then `fallback_reason` says why: `no_key` (no key for its provider is
-available to them) or `model_not_allowed` (no longer in
-`llm.user_allowed_models`). A choice that can't be used never fails a turn.
+A provider's model is `{id, model, status, status_detail?, checked_at?,
+provider_created_at?, is_latest}`. The list comes from the provider itself
+(Groq and xAI `GET /models` with the shared key, Ollama's `/api/tags` for
+local), fetched when a key is set, on "Refresh models", at startup and with
+`make llm-models-sync`; non-chat models are left out
+(`LLM_MODEL_EXCLUDE_PATTERNS`). A new model is `needs_check`, then `ready` or
+`failed` once checked (listed, then one tiny structured call, bounded by the
+provider's `check_timeout_s`; at most 5 checks a minute per provider, one at
+a time across every API worker); a model the provider no longer lists is
+`retired`. A failed check's `status_detail`, and a failed fetch's
+`last_sync_error`, is `model_not_found`, `structured_output_unsupported`,
+`auth_failed`, `rate_limited`, `timeout` or `provider_error`, never the
+provider's text; a failed fetch changes no model. `is_latest` marks the
+provider's newest ready model (by the provider's release date, then model id
+descending), what `"latest"` runs; local has none. These calls belong to no
+user: recorded as internal, they count toward no one's quota.
 
 Writes share the settings limit (`429` `SETTINGS_RATE_LIMITED`); key tests
-have their own (10 a minute) and stop after 10 seconds. A stale `version`
-is `409` (`LLM_CREDENTIAL_VERSION_CONFLICT`, `SETTINGS_VERSION_CONFLICT`
-for a role). Every key write and revocation is audited
-(`llm_provider_settings_audit_log`: owner, actor, provider, action, last 4,
-request id; never the key).
+have their own (10 a minute) and are bounded by the provider's
+`check_timeout_s`. Every key write and removal is audited
+(`llm_provider_settings_audit_log`: actor, provider, action, last 4, request
+id; never the key); default changes are audited like every setting.
+
+**The caller's own model picks** (any signed-in user; `403`
+`LLM_USER_SETTINGS_DISABLED` while `llm.user_overrides_enabled` is off).
+Both routes return the caller's settings, as `GET` does:
+
+| Method | Endpoint | Description |
+| :----: | -------- | ----------- |
+|  `GET`   | `/me/settings/llm` | `planning` and `answer` (the roles), and `models`: every model the caller can pick (`{id, provider, model, is_latest}`: `ready`, its provider's key usable). Never calls a provider |
+|  `PUT`   | `/me/settings/llm/roles/{role}` | `role` is `routing` or `query`. Body `{model_id}`: a `ready` model, or `null` to follow the global default. `404` `LLM_MODEL_NOT_FOUND` for an unknown id, `422` `LLM_MODEL_NOT_SELECTABLE` for a model that isn't ready |
+
+A role is `{effective, source, picked_model_id?, fallback_reason?, default,
+default_is_latest}`. `effective` (`{provider, model, model_id?}`) is what
+the caller's turns run with: their pick (`source` `user`), else the global
+default (`global`; `default` is what it resolves to, `default_is_latest`
+whether it is set to `"latest"`), else the local default model
+(`fallback`). `picked_model_id` is kept while it can't be used, and
+`fallback_reason` says why the first link was skipped: `no_key`,
+`key_invalid` (the stored key can't be opened), `model_retired`,
+`model_not_ready` or `no_ready_model` (`"latest"` with no ready model). It is
+computed on every read and every turn; a pick that can't be used never fails
+a turn.
 
 ### Token usage
 
@@ -1001,7 +1020,7 @@ Counts only: no prompt or answer text is stored or returned.
 
 | Method | Endpoint | Description |
 | :----: | -------- | ----------- |
-| `GET` | `/me/usage` | The caller's `daily` and `weekly` meters (`{used, limit?, resets_at}`; no `limit`: unlimited), `today_queries` (today's queries in the quota time zone, newest first, at most 50: `{request_id, conversation_id?, total_tokens, quota_tokens, own_key_tokens, by_model, created_at}`) and `today_query_count` |
+| `GET` | `/me/usage` | The caller's `daily` and `weekly` meters (`{used, limit?, resets_at}`; no `limit`: unlimited), `today_queries` (today's queries in the quota time zone, newest first, at most 50: `{request_id, conversation_id?, total_tokens, quota_tokens, by_model, created_at}`) and `today_query_count` |
 | `GET` | `/admin/usage/users?quota_window=daily\|weekly&date=YYYY-MM-DD&offset&limit` | `manage_settings`. Per-user counted tokens in the window containing `date` (default today), most used first: `{user_id, email?, role?, quota_window, window_start, tokens_used, limit?}`, paginated |
 | `GET` | `/admin/usage/queries/{request_id}?offset&limit` | `manage_settings`. One query's LLM calls in order: `{id, user_id?, conversation_id?, request_id, role, provider, model, key_source?, input_tokens?, output_tokens?, reasoning_tokens?, total_tokens?, status, latency_ms, created_at}`, paginated; `404` `TOKEN_USAGE_QUERY_NOT_FOUND` when it has none |
 | `POST` | `/admin/usage/users/{user_id}/reset?quota_window=daily\|weekly\|both` | `manage_settings`. Sets the user's current window(s) to 0 tokens and audits each (who, when, tokens cleared); per-call history is kept. `{user_id, windows: [{quota_window, window_start, tokens_cleared}]}`; `404` `USER_NOT_FOUND` |
@@ -1010,9 +1029,8 @@ A query is one chat turn, identified by its request id (`X-Request-ID`);
 a turn resumed after an approval keeps the original turn's id, so its
 calls add to that query. `total_tokens` counts every call;
 `quota_tokens` only the ones that count toward the quota (remote
-providers, on a deployment key); `own_key_tokens` the ones made with the
-user's own API key, which never count. A call's `key_source` is `user`,
-`global`, `env`, or `none` (a local call, or a call that found no key). `role` is `routing` (planner), `query` (agents) or
+providers). A call's `key_source` is `global` (the stored key), `env`, or
+none (a local call, or a call that found no key). `role` is `routing` (planner), `query` (agents) or
 `internal` (judges, guardrails, summarization). A failed call has
 `status` `error` and no token counts.
 
@@ -1156,7 +1174,7 @@ validation, uses the standard envelope (`ErrorResponse` in OpenAPI):
 | `429`  | Request rate limit (`RATE_LIMIT_EXCEEDED`) or daily/weekly token limit (`USAGE_LIMIT_REACHED`) reached; see `Retry-After` |
 | `500`  | Internal server error (generic message; quote `error.request_id`) |
 | `502`  | LLM provider error             |
-| `503`  | Planning unavailable: every planner provider failed (`PLANNING_UNAVAILABLE`), or, with `routing.provider=local`, the local planning model did (`PLANNING_LOCAL_MODEL_UNAVAILABLE`); retry after the `Retry-After` header. `RAG_UNAVAILABLE`: RAG is on but its models failed to load. `INPUT_SCREENING_UNAVAILABLE`: the input check failed and `INPUT_GUARD_FAIL_MODE=closed` (`Retry-After: 30`) |
+| `503`  | Planning unavailable: every planner provider failed (`PLANNING_UNAVAILABLE`), or, with `routing.provider=local`, the local planning model did (`PLANNING_LOCAL_MODEL_UNAVAILABLE`); retry after the `Retry-After` header. `RAG_UNAVAILABLE`: RAG is on but its models failed to load. `INPUT_SCREENING_UNAVAILABLE`: the input check failed (`Retry-After: 30`). `OUTPUT_SCREENING_UNAVAILABLE`: the harmful-content check couldn't run (`Retry-After: 30`) |
 | `504`  | LLM provider timeout, planning didn't finish in time (`PLANNING_TIMEOUT`), or the turn ran out of its time limit (`EXECUTION_TIMEOUT`) |
 
 ---

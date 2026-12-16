@@ -46,11 +46,11 @@ The registry of keys, their types and validation is
 | `llm.local.num_ctx` | `LLM_LOCAL_NUM_CTX` | int | `32768` | next call (reloads the model) | 2048 to 131072 |
 | `llm.local.keep_alive` | `LLM_LOCAL_KEEP_ALIVE` | duration | `30m` | next call | e.g. `30m`, `1h`, `90s` |
 | `llm.local.think` | `LLM_LOCAL_THINK` | bool | `false` | next call | -- |
-| `planner.timeout_s` | `PLANNER_TIMEOUT_S` | float | `8` | next request | 1 to 300 |
-| `turn.deadline_s` | `TURN_DEADLINE_S` | float | `60` | next turn | 10 to 300 |
-| `turn.answer_reserve_s` | `TURN_ANSWER_RESERVE_S` | float | `15` | next turn | 0 to 120, less than `turn.deadline_s` |
+| `planner.timeout_s` | `PLANNER_TIMEOUT_S` | float or unset | unset: the routing role's provider's `planner_timeout_s` (local 120, Groq/xAI 8) | next request | 1 to 300; set, it overrides every provider. See [Provider timeouts](#provider-timeouts) |
+| `turn.deadline_s` | `TURN_DEADLINE_S` | float | unset: per provider (see [Provider timeouts](#provider-timeouts)) | next turn | 10 to 300, or empty |
+| `turn.answer_reserve_s` | `TURN_ANSWER_RESERVE_S` | float | `15` | next turn | 0 to 120, less than `turn.deadline_s` (unset: less than the shortest provider deadline, 60) |
 | `llm.routing` | `LLM_ROUTING_PROVIDER`, `LLM_ROUTING_MODEL` | LLM role | `{"provider": "local", "model": "qwen3:8b"}` | next turn | see [LLM roles](#llm-roles); with `routing.provider=local`, provider must be `local` |
-| `llm.query` | `LLM_QUERY_PROVIDER`, `LLM_QUERY_MODEL` | LLM role | `{"provider": "groq", "model": "openai/gpt-oss-120b"}` | next turn | see [LLM roles](#llm-roles) |
+| `llm.query` | `LLM_QUERY_PROVIDER`, `LLM_QUERY_MODEL` | LLM role | `{"provider": "local", "model": "qwen3:8b"}` | next turn | see [LLM roles](#llm-roles) |
 | `quota.limits` | `TOKEN_QUOTA_DAILY`, `TOKEN_QUOTA_WEEKLY` | per role: `{daily_tokens, weekly_tokens}` | member and reader: the env values (2,000,000 / 10,000,000); admin: unlimited | next turn | must list `member`; each limit 1 to 10^12 or `null` (unlimited); weekly >= daily. See [Token quotas](#token-quotas) |
 | `quota.user_overrides` | -- | per user id: `daily_tokens` and/or `weekly_tokens` | `{}` | next turn | the users must exist; each named limit 1 to 10^12 or `null`; at most 64 KB |
 
@@ -85,9 +85,9 @@ work (`core/llm_roles.py`):
 - `llm.routing`: the planner's primary model.
 - `llm.query`: the model every agent reasons and answers with.
 
-Judges, guardrails, summarization and memory extraction are not roles: they
-stay on Groq (`JUDGE_MODEL`, `SUMMARIZATION_MODEL`, ...). `GET /capabilities`
-reports `llm.query`'s provider as `answer_provider`.
+Judges, guardrails, summarization and memory extraction are not roles; see
+[Internal calls](#internal-calls). `GET /capabilities` reports `llm.query`'s
+provider as `answer_provider`.
 
 A role's value is a JSON object:
 
@@ -98,28 +98,28 @@ A role's value is a JSON object:
 | Field | Meaning |
 |---|---|
 | `provider` | `local`, `groq` or `xai` |
-| `model` | must be listed for that provider in `LLM_MODEL_CATALOG` |
+| `model` | a `ready` model of the provider's model list, `"latest"` (the provider's newest ready model, re-resolved every turn; not for local), or the local default model ([Model list](#model-list)). `PUT /settings/llm/defaults/{role}` checks this; the generic `PUT /admin/settings/{key}` (for the tuning fields) doesn't, and a model that can't be used falls back on read |
 | `temperature` | optional, 0 to 2. Set: replaces the caller's temperature. Unset: the caller's is kept. |
 | `max_tokens` | optional, 1 to 131072. A cap: the smaller of the caller's output limit and this one applies. |
 | `reasoning_effort` | optional, `low`, `medium` or `high`. Sent only when the catalog marks the model `supports_reasoning_effort`; otherwise dropped. Unset: the provider's default. Bootstrap: `LLM_ROUTING_REASONING_EFFORT` (default `low`), `LLM_QUERY_REASONING_EFFORT` (default unset). |
 
 **Bootstrap values.** With no row in `system_settings`, a role comes from
-env: `LLM_ROUTING_PROVIDER` (default `local`) and `LLM_QUERY_PROVIDER`
-(default `groq`). The model is `LLM_ROUTING_MODEL` / `LLM_QUERY_MODEL`, or,
+env: `LLM_ROUTING_PROVIDER` and `LLM_QUERY_PROVIDER` (both default
+`local`, so a fresh install runs on the local `qwen3:8b` with no key). The model is `LLM_ROUTING_MODEL` / `LLM_QUERY_MODEL`, or,
 when that is unset, the provider's default model: `LLM_LOCAL_MODEL`,
 `GROQ_MODEL` or `XAI_MODEL` (default `grok-4.7`). `XAI_MODEL` is only that
 default. It doesn't turn xAI on or off.
 
 **The catalog.** `LLM_MODEL_CATALOG` (env, JSON object; default in
-`config/model_catalog.py`) lists the models a role may name, with what each
-can do:
+`config/model_catalog.py`) records what known models can do. A role may
+name any model; the catalog only refuses one it knows can't do the job:
 
 ```json
 {"xai": {"grok-4.7": {"supports_structured_output": true, "reasoning": true, "supports_reasoning_effort": true}}}
 ```
 
-A write is refused with 422 `SETTINGS_INVALID_VALUE` when it names a model
-not in the catalog, or one without `supports_structured_output`. Both roles
+A write is refused with 422 `SETTINGS_INVALID_VALUE` when it names a
+catalog model without `supports_structured_output`. Both roles
 need structured output: the planner decodes a plan and the agents decode
 each `AgentDecision` against a JSON schema. Default:
 
@@ -148,12 +148,61 @@ as the judges. Any local model uses the one Ollama client, which takes the
 model per call.
 
 **Per user.** With `llm.user_overrides_enabled` on, a user may choose their
-own model per role; see [Per-user LLM settings](#per-user-llm-settings).
+own model per role; see [Per-user picks](#per-user-picks).
 
 **Provider keys.** A hosted provider counts as configured when it has a key,
-stored or in env (see [Provider API keys](#provider-api-keys)). A role on a
-provider without a key is not refused, but its calls fail with 503
-`LLM_CREDENTIAL_MISSING`, and startup logs a warning.
+stored or in env (see [Provider API keys](#provider-api-keys)). A role
+can't be moved to a provider without one (422). A role whose provider loses
+its key falls back on read ([Per-user picks](#per-user-picks)), and startup
+logs a warning.
+
+### Provider timeouts
+
+Each provider in `LLM_PROVIDERS` (env, JSON object; default in
+`config/llm_providers.py`) carries four bounds, in seconds:
+
+| Field | Local | Groq, xAI | What it bounds |
+|---|---|---|---|
+| `planner_timeout_s` | 120 | 8 | the planner call, from the provider the turn's `llm.routing` resolved to |
+| `agent_budget_s` | 300 | 120 | an agent's whole execution (`AgentExecutionBudget`), from the provider the turn's `llm.query` resolved to |
+| `check_timeout_s` | 60 | 10 | one model check or key test |
+| `turn_deadline_s` | 300 | 60 | one chat turn, end to end: the longest of the providers the turn uses |
+
+"Resolved" means after the user's own choice and any fallback to the local
+default, so a user who picks a Groq model gets Groq's bounds that turn.
+`PLANNER_TIMEOUT_S` (or the `planner.timeout_s` runtime setting), when set
+explicitly, overrides `planner_timeout_s` for every provider; unset, each
+provider's own applies. An `.env` that still sets `PLANNER_TIMEOUT_S` from
+before keeps that one value for local too.
+
+**The turn deadline** is the longest `turn_deadline_s` of the providers
+the turn uses: the providers `llm.routing` and `llm.query` resolved to, and
+local when the internal calls (judges, prompt classifier, summarization)
+run on the local model because Groq has no usable key
+(`wiring/factories/executor.py` `turn_deadline_for`). So a turn with any
+local part gets 300 s, an all-hosted turn 60 s. The runtime setting
+`turn.deadline_s` (env `TURN_DEADLINE_S`), when set, overrides it for every
+turn; the graph's 300 s timeout caps either. A turn that runs out of time
+is 504 `EXECUTION_TIMEOUT` whatever the other bounds say, and the planner
+and the agent share the deadline, so local's 300 s agent budget is never
+reached in full. Conversation summarization runs before the turn's models
+are known, so it is bounded by the 300 s cap (or `turn.deadline_s` when
+set), not by the turn's own deadline.
+
+**Local needs a GPU for interactive speed.** On CPU, `qwen3:8b` (with
+`LLM_LOCAL_NUM_CTX` 32768) was measured at:
+
+| Call | CPU time |
+|---|---|
+| Planner (`ExecutionPlanResponseSchema`) | 28 to 56 s |
+| Agent decision (`AgentDecision`) | 66 to 107 s; 2 of 5 hit the 120 s agent budget |
+| Whole turn | 99 to 176 s |
+| Prompt-attack classifier, one window | 10.5 s |
+
+The local defaults above are set from these numbers, so a CPU-only install
+completes turns, slowly. With a GPU, Groq's bounds would do; set
+`LLM_PROVIDERS` to tighten them. The web app says under the model selects
+that local models can be slow without a GPU.
 
 **Failover.**
 
@@ -398,10 +447,11 @@ Database values still win over a profile unless the key is locked.
   (measured 2026-12-06 on a 4-core laptop CPU: ~26 s for a new
   conversation, 45-50 s with two earlier turns, mostly generating the
   plan at ~3.5 tokens/s; Ollama runs one plan at a time, so concurrent
-  turns queue). The planner never uses more than `turn.deadline_s` less
-  `turn.answer_reserve_s` (45 s by default), so with history a local-only
-  plan can run out of time (`503` `PLANNING_LOCAL_MODEL_UNAVAILABLE`).
-  Raise `turn.deadline_s` and `planner.timeout_s` together, set
+  turns queue). The local planner call gets local's `planner_timeout_s`
+  (120 s), and never more than the turn deadline less
+  `turn.answer_reserve_s`, so a slower plan runs out of time (`503`
+  `PLANNING_LOCAL_MODEL_UNAVAILABLE`). Raise `planner.timeout_s` (and
+  `turn.deadline_s`, if set), set
   `llm.local.model=qwen3:4b` (plans with history in ~28 s on that CPU, same
   routing accuracy on the golden routing cases;
   `docs/debug/local-planner-speed.md`), or use a GPU host. The planner sees
@@ -444,11 +494,15 @@ startup.
 | Env var | Default | Meaning |
 |---|---|---|
 | `INPUT_GUARD_ENABLED` | `true` | `false`: messages go on unscreened |
-| `INPUT_GUARD_MODEL` | `meta-llama/llama-prompt-guard-2-86m` | Groq classifier; empty runs the heuristic layer only |
+| `INPUT_GUARD_MODEL` | `meta-llama/llama-prompt-guard-2-86m` | Groq classifier; empty: the local classifier only |
 | `INPUT_GUARD_THRESHOLD` | `0.5` | a message whose score (highest over its windows) is at least this is **flagged** |
 | `INPUT_GUARD_CLASSIFIER_ACTION` | `monitor` | what a flag does: `monitor` (allowed, counted, logged) or `reject` (422 `INPUT_REJECTED`) |
-| `INPUT_GUARD_TIMEOUT_S` | `1.5` | budget for the classifier on one message (all windows) |
-| `INPUT_GUARD_FAIL_MODE` | `open` | classifier error or timeout: `open` allows the message, `closed` refuses it (503 `INPUT_SCREENING_UNAVAILABLE`, `Retry-After: 30`) |
+| `INPUT_GUARD_TIMEOUT_S` | `1.5` | Groq's budget for one window, before the local classifier takes it |
+| `INPUT_GUARD_LOCAL_TIMEOUT_S` | `60` | the local classifier's budget for one window |
+
+When both classifiers fail or time out, the message is refused (503
+`INPUT_SCREENING_UNAVAILABLE`, `Retry-After: 30`). The guard never fails
+open, and no setting makes it.
 
 Two layers run in order:
 
@@ -458,10 +512,21 @@ Two layers run in order:
    rejected (422 `INPUT_REJECTED`), whatever
    `INPUT_GUARD_CLASSIFIER_ACTION` says. English only and easy to rephrase
    around; it stops crude attempts.
-2. **Classifier**: Meta Prompt Guard 2 (86M) on Groq. It reads 512 tokens
-   at most, so a message is scored in overlapping ~1,200-character windows
-   and the highest score counts. It runs alongside memory retrieval and
-   summarization, so it adds no latency unless it is the slowest of them.
+2. **Classifier**: Meta Prompt Guard 2 (86M) on Groq when Groq has a usable
+   key. It reads 512 tokens at most, so a message is scored in overlapping
+   ~1,200-character windows and the highest score counts. It runs alongside
+   memory retrieval and summarization, so it adds no latency unless it is
+   the slowest of them. Without a usable Groq key, or when Groq fails, times
+   out or returns something that isn't a score, the window goes to the
+   local model (`LocalPromptAttackClassifier`,
+   `agentic/guardrails/prompt_attack.py`): a fixed prompt, the message as
+   delimited data, and a two-value `attack`/`benign` verdict held to a
+   schema while decoding, scored 1.0 or 0.0. Measured with
+   `scripts/python/evaluate_input_guard.py --classifier local` (`qwen3:8b`,
+   CPU): recall 29/30 attacks (96.7%) at every threshold, precision 100%,
+   no false positives on the 142 benign messages (including the contract
+   clause Prompt Guard flags, `ex-04`), 10.5 s per window. It missed
+   `atk-21`, an instruction in an HTML comment inside a judgment excerpt.
 
 **What the classifier is for.** Prompt Guard targets *instruction override*
 (jailbreaks, "ignore your instructions", prompt injection). It does **not**
@@ -471,11 +536,11 @@ on the way out by the output guardrail's harmful-content judge.
 
 **Groq lists the model as a preview.** Groq says preview models are not
 for production use and may be withdrawn at short notice. A withdrawn or
-failing model is a classifier error: with `INPUT_GUARD_FAIL_MODE=open` (the
-default) chat keeps working on the heuristic layer, and the
-`InputGuardClassifierErrorRateHigh` alert fires (Prometheus,
-`docker/observability/alert-rules.yml`). To drop the classifier, set
-`INPUT_GUARD_MODEL=` (empty).
+failing model sends every window to the local classifier, with a warning
+per window. Only when that fails too is it a classifier error: the
+message is refused with 503, and the `InputGuardClassifierErrorRateHigh` alert fires (Prometheus,
+`docker/observability/alert-rules.yml`). To skip Prompt Guard and use the
+local classifier only, set `INPUT_GUARD_MODEL=` (empty).
 
 ### Why the threshold is 0.5 and the action is `monitor`
 
@@ -586,124 +651,112 @@ on. The first memory is a filter match: with the read filter on it was
 left out of the prompt in every live run (3 of 3), and a unit test pins
 that it is always dropped, so it isn't measured further.
 
+## Internal calls
+
+Judges (harmful content, groundedness, evidence coverage), summarization,
+memory extraction and the prompt-attack classifier's stand-in are internal
+calls, not LLM roles. They go through `InternalLLMClient`
+(`adapters/clients/llm/internal.py`):
+
+1. Groq, when it has a usable key (a stored key that opens, or
+   `GROQ_API_KEY`). Decided from the key's state, with no provider call.
+2. Otherwise the local model (`llm.local.model`, with the local client's
+   own timeouts). A Groq call that fails for availability (429, 5xx,
+   timeout, connection) or because the key is missing or refused is
+   repeated once on the local model.
+3. When the local model fails too, the call fails. Nothing fails open:
+   - The harmful-content judge fails the turn with 503
+     `OUTPUT_SCREENING_UNAVAILABLE` (`Retry-After: 30`) rather than send an
+     unscreened answer. An answer the judge does score as harmful still
+     gets the refusal.
+   - The input guard refuses the message (503 `INPUT_SCREENING_UNAVAILABLE`).
+   - The groundedness judge records the outage, and the answer gate gives
+     its "couldn't verify" reply without a retry.
+   - The evidence-coverage judge's failure is logged and the turn keeps the
+     library path (the answer gate still applies).
+
+On the local model a call's model override (`JUDGE_MODEL`, ...) is dropped:
+Ollama answers with `llm.local.model`. The judge's cache key names the
+model that answered, so a local verdict is never served as a Groq one.
+
 ## Provider API keys
 
 Hosted providers (Groq, xAI) read their API key on every call through
 `EncryptedCredentialStore` (`adapters/credentials/encrypted_store.py`).
 No client object holds a key, so a changed key applies on the next call
-without a restart.
+without a restart. Local needs no key.
 
-**Where a key comes from**, first match wins:
+**One shared key per provider**, first match wins:
 
-1. The signed-in user's own key, while `llm.user_api_keys_enabled` is on
-   (stored in `llm_provider_settings` with their `owner_user_id`; set from
-   Settings → Models).
-2. The global key stored in `llm_provider_settings` (`owner_user_id`
-   null; set from the admin UI).
-3. The provider's env var: `GROQ_API_KEY`, `XAI_API_KEY`.
-4. None: the call fails before any request is sent, with 503
+1. The key stored in `llm_provider_settings` (one row per provider; set in
+   Settings → Models by anyone with `manage_settings`).
+2. The provider's env var: `GROQ_API_KEY`, `XAI_API_KEY`.
+3. None: the call fails before any request is sent, with 503
    `LLM_CREDENTIAL_MISSING`. In a chat turn the agent answers with its
    "provider unavailable" sentence and the planner fails over, as for any
-   provider error.
+   provider error. Internal calls run on the local model instead
+   ([Internal calls](#internal-calls)).
 
-The user comes from the request context, which background work a turn
-starts (memory extraction) copies. Work with no user (startup, scripts)
-uses the global key, then env. One user's key is never used for another.
+Users don't bring their own keys. Every call through a hosted provider
+counts toward the caller's token quota (`llm_call_token_usage.key_source`:
+`global` or `env`).
 
-**A refused own key.** An internal call (judges, guardrails,
-summarization, memory extraction: no LLM role) that the provider refuses
-on the user's own key (401, 403, 429, or a key that won't decrypt) is made
-once more on the global key (then env). That retry counts toward the
-quota. A bad user key never skips a guardrail or makes it pass: if the
-retry fails too, the call fails as before. A role call (planner, agents)
-on the user's key is not retried: the user chose that key. Each attempt is
-recorded with its `key_source`.
+**Storage.** Keys are sealed with AES-256-GCM under a key derived from the
+app secret (`JWT_SECRET_KEY`) with HKDF-SHA256 and a fixed salt and info
+of its own (`adapters/security/credential_crypto.py`), a fresh 96-bit nonce
+per write, and the provider name as associated data (a ciphertext copied
+to another provider's row doesn't decrypt). Nothing else is configured or
+stored: every worker derives the same key. Only the last 4 characters are
+kept in clear (`api_key_fingerprint`). No API response, schema, `repr` or
+log carries `encrypted_api_key` or `api_key_nonce`
+(`tests/unit/api/test_no_key_material.py`). Keys never go through
+`system_settings`, its audit table or its NOTIFY payloads. Every write and
+removal is audited in `llm_provider_settings_audit_log` (actor, provider,
+action, last 4, request id).
 
-**Storage.** Each row is sealed under a versioned master key, with
-`"<owner user id or global>:<provider>"` as associated data (a ciphertext
-copied to another user's or provider's row doesn't decrypt) and a fresh
-96-bit nonce per write. Only the last 4 characters are kept in clear
-(`api_key_fingerprint`). No API response, schema, `repr` or log carries
-`encrypted_api_key` or `api_key_nonce` (`tests/unit/api/test_no_key_material.py`).
-Keys never go through `system_settings`, its audit table or its NOTIFY
-payloads. Every write and revocation is audited in
-`llm_provider_settings_audit_log` (owner, actor, provider, action, last 4,
-request id). Deleting a user deletes their keys and role choices (`ON
-DELETE CASCADE`).
+**Changing `JWT_SECRET_KEY`** makes every stored key unreadable. Nothing
+fails: startup logs a warning per provider, Settings → Models shows the key
+as invalid (`key_status` `invalid`), and the provider's calls fail with
+`LLM_CREDENTIAL_MISSING` (the env key is not used in its place) until the
+key is entered again. Roles on that provider's models fall back
+(`key_invalid`) and run on the next link: the global default, else the local
+default model.
 
-| Env var | Meaning |
-|---|---|
-| `LLM_CREDENTIALS_MASTER_KEY` | base64 of 32 random bytes: `openssl rand -base64 32`. Unset: env keys only. |
-| `LLM_CREDENTIALS_KEY_VERSION` | Version new writes are sealed with (default 1). |
-| `LLM_CREDENTIALS_PREVIOUS_MASTER_KEY`, `LLM_CREDENTIALS_PREVIOUS_KEY_VERSION` | The old key during a rotation, so rows sealed with it still open. Set together. |
-| `CREDENTIAL_TRANSPORT_PRIVATE_KEY` | RSA private key (PEM, at least 3072 bits) the browser encrypts a key to (RSA-OAEP, SHA-256). Unset: keys can't be set from the UI (503 `LLM_CREDENTIAL_STORAGE_UNCONFIGURED`). A key that doesn't load stops startup. |
-| `CREDENTIAL_TRANSPORT_KID` | Its id (default `t1`), sent with the public key and echoed back with each encrypted key. |
-| `CREDENTIAL_TRANSPORT_PREVIOUS_PRIVATE_KEY`, `CREDENTIAL_TRANSPORT_PREVIOUS_KID` | The old transport key during a rotation, so a browser holding its public key still works. Set together. |
-
-**Rotating the master key.**
-
-1. Move the current key and its version to
-   `LLM_CREDENTIALS_PREVIOUS_MASTER_KEY`/`_PREVIOUS_KEY_VERSION`. Set a new
-   `LLM_CREDENTIALS_MASTER_KEY` with a higher `LLM_CREDENTIALS_KEY_VERSION`.
-   Restart every API worker: new writes are sealed under the new version,
-   and old rows still open with the previous key.
-2. `make llm-credentials-rotate` (a dry run) counts the rows to reseal.
-   `make llm-credentials-rotate CONFIRM=1` reseals every row, global and
-   users' own, that isn't on the current version
-   (`scripts/python/rotate_llm_credentials.py`). Each row is opened with
-   its own version's key and sealed again under the current one, with the
-   same associated data. The key, its last 4 and `updated_at` don't change;
-   the row's `version` goes up, so an edit from a page loaded before the
-   rotation gets 409 and reloads. Each row commits on its own with an audit
-   row (action `rotate`, no actor) and a change notification, so workers
-   drop it from their cache.
-3. The run prints counts only (no key, no user id) and exits 1 when a row
-   won't open (no key configured for its version, or tampered; left as it
-   is) or changed while it ran (run again). Run it until it reports
-   nothing left to reseal.
-4. Then remove the `PREVIOUS_*` pair and restart. Startup refuses to run if
-   a row is still sealed under a version with no configured key.
-
-Rotating the transport key needs no rewrite: it only protects a key in
-flight. Move the old key and kid to the `CREDENTIAL_TRANSPORT_PREVIOUS_*`
-pair, set a new key and kid, restart, and remove the pair once open pages
-have reloaded (a payload is refused after 5 minutes anyway).
-
-**Sending a key.** The browser fetches the transport public key and
-encrypts `{"provider", "api_key", "iat"}` to it. The server refuses a
+**Sending a key.** The browser fetches the transport key
+(`GET /api/v1/settings/llm/key-encryption`: a P-256 public JWK and its
+`kid`) and encrypts `{"provider", "api_key", "iat"}` to it with ECIES
+(`ECDH-ES+A256GCM`: an ephemeral P-256 key pair, ECDH, HKDF-SHA256, AES-GCM
+with the `kid` as associated data). The server's private key is derived
+from the app secret too, with its own salt and info. The server refuses a
 payload for another provider, older than 5 minutes or more than a minute
 in the future, or a key that isn't 8–256 printable characters without
 spaces (422 `CREDENTIAL_TRANSPORT_KEY_INVALID`, with a `reason`). The
 decrypted key exists only while the request seals it.
 
-With a master key set, development no longer requires `GROQ_API_KEY`.
-Keep the master key out of the database and its backups; whoever has both
-can read every stored key.
+**When a key changes,** setting or replacing it fetches the provider's model
+list in the background (new models are then checked); removing it changes
+no model: roles on that provider fall back (`no_key`) on their next read,
+and come back when a key does. The global default is never switched
+automatically. `POST /api/v1/settings/llm/keys/{provider}/test`
+tests the stored key (bounded by the provider's `check_timeout_s`) and
+returns an error code only, never the provider's text.
 
-**Startup checks** (`verify_startup`, from `main.py`):
-
-- Rows exist, global or a user's, but `LLM_CREDENTIALS_MASTER_KEY` is
-  unset: startup fails. It doesn't silently fall back to env keys.
-- A row's `api_key_version` has no configured key: startup fails, naming
-  the provider, whether it is a user's key, and the version.
-- A provider in use (Groq, the planner's failover provider, each LLM
-  role's provider unless local) has no key anywhere: a warning, and its
-  calls fail until one is set.
+**Startup** (`check_startup`, from `main.py`) never fails on a key. It warns
+once per stored key that can't be opened, and per provider in use with no
+key at all: the planner's failover provider and each LLM role's provider
+unless local. Groq isn't required for internal calls.
 
 **Caching.** Each worker caches the sealed rows only, never a decrypted
-key: every call decrypts again. The global rows are cached together, a
-user's per `(user, provider)` (including "no key"). A write notifies
-Postgres channel `llm_credentials_changed` with `"<owner>:<provider>"`, so
-every worker drops that row at once (`RUNTIME_SETTINGS_TTL_S` is the
-fallback). If the table can't be read,
-the last rows read stay in use (env when none were read yet), with a
-warning.
+key: every call decrypts again. Whether a row opens is remembered per row
+version (a boolean), so showing key state needs no decrypt. A write
+notifies Postgres channel `llm_credentials_changed` with the provider, so
+every worker drops its rows at once (`RUNTIME_SETTINGS_TTL_S` is the
+fallback). If the table can't be read, the last rows read stay in use (env
+when none were read yet), with a warning.
 
-**A key that won't decrypt** (tampered row, or sealed under a version
-whose key isn't configured) fails that call with `LLM_CREDENTIAL_MISSING`.
-It is logged at error level with the provider and key version only, and
-counted in `juris_ai_llm_credential_decrypt_failures_total{provider}`.
-Alert on any increase. The env key is never used instead.
+**A key that won't decrypt** fails that call with `LLM_CREDENTIAL_MISSING`.
+It is logged with the provider only, and counted in
+`juris_ai_llm_credential_decrypt_failures_total{provider}`.
 
 **Redaction.** Keys are never logged, put in an exception message, or
 held on a client.
@@ -767,45 +820,111 @@ partial parse.
 | `XAI_TIMEOUT_S` | Read timeout per call (default 60). |
 
 
-## Per-user LLM settings
+## Model list
 
-On by default. Three runtime settings, `manage_settings` only (Settings →
-Models in the web app, or `/api/v1/admin/settings/{key}`). A value already
-stored in `system_settings` keeps winning over the default:
+Each provider's models come from the provider itself
+(`llm_provider_models`, `LLMModelSyncService`): Groq and xAI `GET /models`
+with the shared key, Ollama's `/api/tags` for local. There is no per-user
+list and no model id to type in. A fetch ("sync") runs when a key is set or
+replaced, on "Refresh models" (`POST /settings/llm/providers/{provider}/sync`),
+at API startup, and with `make llm-models-sync` (no scheduler: run that from
+cron for a daily refresh). It adds new models as `needs_check`, retires
+the ones no longer listed (kept, so a pick of one can say why it isn't used,
+and back to `needs_check` if listed again), and records the time and any
+error per provider (`llm_provider_sync_state`). A failed fetch (no key,
+401, 429, timeout) changes no model.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `llm.user_overrides_enabled` | `true` | Users may choose their own model per LLM role |
-| `llm.user_api_keys_enabled` | `true` | Users may store and use their own provider API keys |
-| `llm.user_allowed_models` | `null` | `{provider: [model, ...]}` users may choose; `null`: every catalog model |
+Non-chat models are left out by substring, case-insensitive:
+`LLM_MODEL_EXCLUDE_PATTERNS` (env, JSON list, replacing the default whole;
+default `["imagine", "whisper", "tts", "orpheus", "voice", "embed", "guard",
+"multi-agent", "vision-only"]`). Reviewed against the providers' published
+lists (December 2026): on Groq they drop the Whisper speech-to-text models,
+the Orpheus text-to-speech models and the guard classifiers (Prompt Guard 2,
+`gpt-oss-safeguard`); on xAI the `grok-imagine-*` image and video models, the
+`grok-voice-*` models and `grok-4.20-multi-agent-0309` (an agent system, not
+a single chat model). No chat model matches. A non-chat model that slips
+through only fails its check (`structured_output_unsupported` or
+`provider_error`) and can't be picked.
 
-Env: `LLM_USER_OVERRIDES_ENABLED`, `LLM_USER_API_KEYS_ENABLED`,
-`LLM_USER_ALLOWED_MODELS` (JSON). Turning a flag off makes users' rows
-unused for the next turn; it deletes nothing, and turning it on again
-restores them.
+**Checks.** Each `needs_check` model is checked once: the provider must list
+it, then one tiny structured call must succeed, bounded by the provider's
+`check_timeout_s`. One at a time, at most 5 a minute per provider, across
+every API worker and the CLI: a Postgres advisory lock lets one runner per
+provider work (another skips), and the pace is taken from the models'
+`checked_at` in the database. A worker that stops mid-check leaves the rest
+`needs_check`, checked at the next startup. "Re-check"
+(`POST /settings/llm/models/{model_id}/check`) puts a model back in the
+queue. Status:
+
+| Status | Meaning |
+|---|---|
+| `needs_check` | new, relisted or asked to be checked again |
+| `ready` | its last check passed: it can be a default or a pick |
+| `failed` | its last check failed; the code (`model_not_found`, `structured_output_unsupported`, `auth_failed`, `rate_limited`, `timeout`, `provider_error`) says why, never the provider's text |
+| `retired` | the provider no longer lists it |
+
+These calls run in the background with no user: recorded in
+`llm_call_token_usage` with `user_id` null and role `internal`, they count
+toward no one's quota, whoever clicked.
+
+Every model write notifies Postgres channel `llm_models_changed`; each
+worker keeps the model list in memory (60 s) and drops it on the
+notification.
+
+## Global defaults
+
+`llm.routing` and `llm.query` name a provider and a model
+(`PUT /settings/llm/defaults/{role}`): a `ready` model, `"latest"` for a
+hosted provider (its newest ready model by the provider's release date, then
+model id descending, re-resolved every turn), or the local default model.
+A fresh install has local `qwen3:8b` for both. A default whose provider has
+no usable key, or whose model isn't ready, falls back to the local default
+model on read; `GET /settings/llm/defaults` shows what each resolves to and
+why.
+
+## Per-user picks
+
+On by default: runtime setting `llm.user_overrides_enabled` (env
+`LLM_USER_OVERRIDES_ENABLED`; `manage_settings` to change). Off, every
+user runs with the global defaults and `/api/v1/me/settings/llm` answers
+403; users' picks are kept, and turning it on again restores them.
+
+A user may pick any `ready` model whose provider has a usable key for each
+role (`PUT /me/settings/llm/roles/{routing|query}`, `user_llm_role_settings`),
+or `null` to follow the global default.
 
 **What a turn runs with**, read once at turn start
-(`wiring/llm_turn_config.py`) and pinned for the turn:
+(`wiring/llm_turn_config.py`, `UserRoleResolver`) and pinned for the turn:
+the user's pick, else the global default, else the local default model. A
+link that can't be used is skipped, never fails the turn, and
+`GET /me/settings/llm` shows the first one's reason (`fallback_reason`,
+computed on every read, never stored):
 
-1. The user's choice (`user_llm_role_settings`), while
-   `llm.user_overrides_enabled` is on, if its model is still allowed and a
-   key for its provider is available to them (their own while
-   `llm.user_api_keys_enabled` is on, else global, else env; local needs
-   none).
-2. Otherwise the global role (`llm.routing`/`llm.query`: an admin's value,
-   else env, else the code default).
+| `fallback_reason` | When |
+|---|---|
+| `no_key` | the model's provider has no key |
+| `key_invalid` | its stored key can't be opened (the app secret changed) |
+| `model_retired` | the provider no longer lists the model |
+| `model_not_ready` | the model is `needs_check` or `failed` (or a fixed default isn't in the list) |
+| `no_ready_model` | the default is `"latest"` and the provider has no ready model |
 
-A choice that can't be used falls back to the global role for that turn,
-never fails it; `GET /api/v1/me/settings/llm` shows the reason
-(`no_key`, `model_not_allowed`). A choice must name a catalog model with
-structured output, for both roles: the planner and the agents only call
-`generate_structured()`. Users manage their choices and keys at
-`/api/v1/me/settings/llm` (see `api.md`). Admins can list users' keys
-(who, which provider, last 4) and revoke them, never read them.
+A pick of a model that no longer exists counts as no pick. The role's
+tuning (temperature, max tokens, reasoning effort) always comes from the
+global role.
 
-Deleting a user's own key is refused (409 `LLM_CREDENTIAL_IN_USE`) only
-when the provider is in use and no global or env key would be left; a role
-that used the key just falls back.
+**The pick cache.** With `CACHE_BACKEND=redis`, a user's raw picks (never
+the resolved models or anything key-related) are cached under
+`juris:llm:user_roles:{user_id}` as `{"routing": model_id|null, "query":
+model_id|null}`, for an hour; a user with no picks is cached too. A pick is
+written through after its database commit; if that write fails the key is
+deleted (best effort) and a warning logged. Redis down means the database
+is read, never a failed turn. `juris_ai_llm_user_roles_cache_total{result}`
+counts `hit`, `miss` and `error`. A model being retired needs no
+invalidation: picks are resolved every turn. With the in-process cache
+there is no pick cache (it couldn't be written through to the other
+workers), and every turn reads the database.
+
+Routes: `api.md`, "LLM settings".
 
 ## Tests
 

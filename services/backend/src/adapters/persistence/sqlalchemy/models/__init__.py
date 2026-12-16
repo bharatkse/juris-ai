@@ -12,7 +12,9 @@ from .knowledge_embedding import KnowledgeEmbedding
 from .knowledge_sources import KnowledgeSource
 from .library import Library
 from .llm_call_token_usage import LLMCallTokenUsage
+from .llm_provider_model import LLMProviderModel
 from .llm_provider_setting import LLMProviderSetting, LLMProviderSettingsAuditLog
+from .llm_provider_sync_state import LLMProviderSyncState
 from .message import Message
 from .refresh_token import RefreshToken
 from .role import PermissionModel, RoleModel
@@ -44,8 +46,10 @@ __all__ = [
     "ComplianceLog",
     "UserMemory",
     "SystemSetting",
+    "LLMProviderModel",
     "LLMProviderSetting",
     "LLMProviderSettingsAuditLog",
+    "LLMProviderSyncState",
     "UserLLMRoleSetting",
     "SystemSettingAudit",
     "RefreshToken",

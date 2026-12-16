@@ -1,17 +1,22 @@
 """
-Provider API key cryptography.
+Provider API key cryptography. Both keys are derived from the app secret
+(JWT_SECRET_KEY) with HKDF-SHA256, each with its own fixed salt and info, so
+nothing else derived from or signed with that secret can coincide with them,
+and every worker derives the same keys with nothing stored.
 
-- StorageCipher: encryption at rest (llm_provider_settings). AES-256-GCM
-  under a versioned master key (LLM_CREDENTIALS_MASTER_KEY,
-  config/security.py), a fresh random 96-bit nonce per write, and the
-  row's scope "<owner or global>:<provider>" as associated data: a
-  ciphertext copied to another user, to the global row or to another
-  provider fails authentication instead of decrypting.
-- TransportKeyring and open_transport_credential(): the key as the admin UI
-  sends it, encrypted in the browser with RSA-OAEP (SHA-256) to the
-  transport key (CREDENTIAL_TRANSPORT_PRIVATE_KEY, by kid), as the JSON
-  {"provider", "api_key", "iat"}. Decrypted only to be sealed again for
-  storage, within one request.
+- StorageCipher: encryption at rest (llm_provider_settings). AES-256-GCM, a
+  fresh random 96-bit nonce per write, the provider name as associated data:
+  a ciphertext copied to another provider's row fails authentication.
+  A changed app secret makes every stored key unreadable
+  (CredentialCipherError): the provider shows key_invalid until the key is
+  entered again.
+- TransportKey and open_transport_credential(): the key as the browser sends
+  it, ECIES on P-256 ("ECDH-ES+A256GCM"): the browser makes an ephemeral P-256
+  key pair, runs ECDH with the server's static public key, derives an AES-256
+  key with HKDF-SHA256 (TRANSPORT_CONTENT_SALT / _INFO) and encrypts the JSON
+  {"provider", "api_key", "iat"} with AES-GCM, the kid as associated data.
+  The server's static private scalar is derived from the app secret.
+  Decrypted only to be sealed again for storage, within one request.
 
 Nothing here logs, and no error carries key material or plaintext.
 """
@@ -20,23 +25,56 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import os
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from pydantic import SecretStr
 
 from core.credentials import TRANSPORT_MAX_AGE_SECONDS, TRANSPORT_MAX_SKEW_SECONDS
 from core.exceptions.credentials import CredentialTransportKeyError, LLMCredentialValueError
 
 NONCE_BYTES = 12
-MASTER_KEY_BYTES = 32
+AES_KEY_BYTES = 32
+
+# Derivations from the app secret: a fixed salt and info per purpose.
+STORAGE_SALT = b"juris-ai/llm-api-key"
+STORAGE_INFO = b"juris-ai/llm-api-key/v1"
+TRANSPORT_SALT = b"juris-ai/llm-api-key-transport"
+TRANSPORT_INFO = b"juris-ai/llm-api-key-transport/v1"
+# The browser's content key: HKDF over the ECDH shared secret.
+TRANSPORT_CONTENT_SALT = b"juris-ai/llm-api-key-transport/content"
+TRANSPORT_CONTENT_INFO = b"juris-ai/llm-api-key-transport/v1/a256gcm"
+
+TRANSPORT_ALGORITHM = "ECDH-ES+A256GCM"
+API_KEY_MIN_CHARS = 8
+API_KEY_MAX_CHARS = 256
+_P256_ORDER = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+_COORDINATE_BYTES = 32
+
+
+def _hkdf(secret: bytes, *, salt: bytes, info: bytes, length: int) -> bytes:
+    return HKDF(algorithm=hashes.SHA256(), length=length, salt=salt, info=info).derive(secret)
+
+
+def _b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(value: Any) -> bytes:
+    if not isinstance(value, str):
+        raise CredentialTransportKeyError(reason="malformed")
+    try:
+        return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    except (binascii.Error, ValueError):
+        raise CredentialTransportKeyError(reason="malformed") from None
 
 
 class CredentialCipherError(Exception):
@@ -47,134 +85,123 @@ class CredentialCipherError(Exception):
 class SealedCredential:
     ciphertext: bytes
     nonce: bytes
-    key_version: int
 
     def __repr__(self) -> str:
-        return f"SealedCredential(key_version={self.key_version})"
+        return "SealedCredential()"
 
 
 class StorageCipher:
-    def __init__(self, *, keys: Mapping[int, bytes], current_version: int) -> None:
-        if current_version not in keys:
-            raise ValueError("The current master key version has no key.")
-        if any(len(key) != MASTER_KEY_BYTES for key in keys.values()):
-            raise ValueError("Master keys must be 32 bytes.")
-        self._ciphers = {version: AESGCM(key) for version, key in keys.items()}
-        self._current_version = current_version
-
-    @property
-    def current_version(self) -> int:
-        return self._current_version
-
-    @property
-    def versions(self) -> frozenset[int]:
-        return frozenset(self._ciphers)
-
-    def encrypt(self, scope: str, plaintext: bytes) -> SealedCredential:
-        """Seal for one row; ``scope`` is its credential_scope(owner, provider)."""
-
-        nonce = os.urandom(NONCE_BYTES)
-        ciphertext = self._ciphers[self._current_version].encrypt(nonce, plaintext, scope.encode())
-        return SealedCredential(
-            ciphertext=ciphertext, nonce=nonce, key_version=self._current_version
+    def __init__(self, *, app_secret: SecretStr) -> None:
+        self._cipher = AESGCM(
+            _hkdf(
+                app_secret.get_secret_value().encode("utf-8"),
+                salt=STORAGE_SALT,
+                info=STORAGE_INFO,
+                length=AES_KEY_BYTES,
+            )
         )
 
-    def decrypt(self, scope: str, sealed: SealedCredential) -> bytes:
-        """
-        The plaintext, or CredentialCipherError when the key version isn't
-        configured or authentication fails (tampered, another row's scope).
-        """
+    def encrypt(self, provider: str, plaintext: bytes) -> SealedCredential:
+        nonce = os.urandom(NONCE_BYTES)
+        return SealedCredential(
+            ciphertext=self._cipher.encrypt(nonce, plaintext, provider.encode()), nonce=nonce
+        )
 
-        cipher = self._ciphers.get(sealed.key_version)
-        if cipher is None or len(sealed.nonce) != NONCE_BYTES:
+    def decrypt(self, provider: str, sealed: SealedCredential) -> bytes:
+        """The plaintext, or CredentialCipherError (another secret, tampered, another provider)."""
+
+        if len(sealed.nonce) != NONCE_BYTES:
             raise CredentialCipherError()
         try:
-            return cipher.decrypt(sealed.nonce, sealed.ciphertext, scope.encode())
+            return self._cipher.decrypt(sealed.nonce, sealed.ciphertext, provider.encode())
         except InvalidTag:
             raise CredentialCipherError() from None
 
     def __repr__(self) -> str:
-        return f"StorageCipher(current_version={self._current_version}, versions={sorted(self._ciphers)})"
+        return "StorageCipher()"
 
 
 # -- transport (browser -> server) --------------------------------------------
 
-TRANSPORT_ALGORITHM = "RSA-OAEP-256"
-MIN_TRANSPORT_KEY_BITS = 3072
-API_KEY_MIN_CHARS = 8
-API_KEY_MAX_CHARS = 256
-_OAEP = padding.OAEP(
-    mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None
-)
+
+@dataclass(frozen=True, slots=True)
+class TransportEnvelope:
+    """What the browser sends: all binary fields base64url."""
+
+    kid: str
+    epk_jwk: dict[str, Any]
+    iv: str
+    ciphertext: str
 
 
-def _b64url_uint(value: int) -> str:
-    raw = value.to_bytes((value.bit_length() + 7) // 8, "big")
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+class TransportKey:
+    """The server's static P-256 key, derived from the app secret."""
 
-
-def _load_private_key(pem: str) -> rsa.RSAPrivateKey:
-    """An RSA private key of at least MIN_TRANSPORT_KEY_BITS, or ValueError (no key text)."""
-
-    try:
-        key = serialization.load_pem_private_key(pem.encode("utf-8"), password=None)
-    except (ValueError, TypeError):
-        raise ValueError("is not an unencrypted PEM private key.") from None
-    if not isinstance(key, rsa.RSAPrivateKey):
-        raise ValueError("must be an RSA key.")
-    if key.key_size < MIN_TRANSPORT_KEY_BITS:
-        raise ValueError(f"must be at least {MIN_TRANSPORT_KEY_BITS} bits.")
-    return key
-
-
-class TransportKeyring:
-    """
-    The transport private keys by kid: the current one, whose public half
-    the browser is given, and a previous one still accepted after a
-    rotation. Any other kid is refused.
-    """
-
-    def __init__(self, *, keys: Mapping[str, str], current_kid: str) -> None:
-        if current_kid not in keys:
-            raise ValueError("The current transport kid has no key.")
-        loaded: dict[str, rsa.RSAPrivateKey] = {}
-        for kid, pem in keys.items():
-            try:
-                loaded[kid] = _load_private_key(pem)
-            except ValueError as exc:
-                raise ValueError(f"Credential transport key {kid!r} {exc}") from None
-        self._keys = loaded
-        self._current_kid = current_kid
+    def __init__(self, *, app_secret: SecretStr) -> None:
+        okm = _hkdf(
+            app_secret.get_secret_value().encode("utf-8"),
+            salt=TRANSPORT_SALT,
+            info=TRANSPORT_INFO,
+            length=48,  # 128 bits over the order: the reduction's bias is negligible
+        )
+        scalar = int.from_bytes(okm, "big") % (_P256_ORDER - 1) + 1
+        self._private = ec.derive_private_key(scalar, ec.SECP256R1())
+        numbers = self._private.public_key().public_numbers()
+        self._x = numbers.x.to_bytes(_COORDINATE_BYTES, "big")
+        self._y = numbers.y.to_bytes(_COORDINATE_BYTES, "big")
+        self._kid = hashlib.sha256(b"\x04" + self._x + self._y).hexdigest()[:16]
 
     @property
-    def current_kid(self) -> str:
-        return self._current_kid
+    def kid(self) -> str:
+        return self._kid
 
     def public_jwk(self) -> dict[str, Any]:
-        """The current key's public half as a JWK, for crypto.subtle.importKey."""
+        """The public key as a JWK, for crypto.subtle.importKey("jwk", ..., ECDH)."""
 
-        numbers = self._keys[self._current_kid].public_key().public_numbers()
         return {
-            "kty": "RSA",
-            "kid": self._current_kid,
+            "kty": "EC",
+            "crv": "P-256",
+            "x": _b64url(self._x),
+            "y": _b64url(self._y),
+            "kid": self._kid,
             "alg": TRANSPORT_ALGORITHM,
             "use": "enc",
-            "key_ops": ["encrypt"],
-            "n": _b64url_uint(numbers.n),
-            "e": _b64url_uint(numbers.e),
         }
 
-    def decrypt(self, kid: str, ciphertext: bytes) -> bytes:
-        key = self._keys.get(kid)
-        if key is None:
+    def decrypt(self, envelope: TransportEnvelope) -> bytes:
+        if envelope.kid != self._kid:
             raise CredentialTransportKeyError(reason="unknown_kid")
+        epk = _ephemeral_key(envelope.epk_jwk)
+        iv = _b64url_decode(envelope.iv)
+        ciphertext = _b64url_decode(envelope.ciphertext)
+        if len(iv) != NONCE_BYTES:
+            raise CredentialTransportKeyError(reason="malformed")
+        shared = self._private.exchange(ec.ECDH(), epk)
+        key = _hkdf(
+            shared, salt=TRANSPORT_CONTENT_SALT, info=TRANSPORT_CONTENT_INFO, length=AES_KEY_BYTES
+        )
         try:
-            return key.decrypt(ciphertext, _OAEP)
-        except ValueError:
+            return AESGCM(key).decrypt(iv, ciphertext, self._kid.encode())
+        except InvalidTag:
             raise CredentialTransportKeyError(reason="undecryptable") from None
 
     def __repr__(self) -> str:
-        return f"TransportKeyring(current_kid={self._current_kid!r}, kids={sorted(self._keys)})"
+        return f"TransportKey(kid={self._kid!r})"
+
+
+def _ephemeral_key(jwk: Any) -> ec.EllipticCurvePublicKey:
+    """The browser's ephemeral public key; a point not on P-256 is refused."""
+
+    if not isinstance(jwk, dict) or jwk.get("kty") != "EC" or jwk.get("crv") != "P-256":
+        raise CredentialTransportKeyError(reason="malformed")
+    x = _b64url_decode(jwk.get("x"))
+    y = _b64url_decode(jwk.get("y"))
+    if len(x) != _COORDINATE_BYTES or len(y) != _COORDINATE_BYTES:
+        raise CredentialTransportKeyError(reason="malformed")
+    try:
+        return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), b"\x04" + x + y)
+    except ValueError:
+        raise CredentialTransportKeyError(reason="malformed") from None
 
 
 def _valid_api_key(value: Any) -> bool:
@@ -186,10 +213,9 @@ def _valid_api_key(value: Any) -> bool:
 
 
 def open_transport_credential(
-    keyring: TransportKeyring,
+    key: TransportKey,
     *,
-    kid: str,
-    ciphertext_b64: str,
+    envelope: TransportEnvelope,
     provider: str,
     now: float,
 ) -> SecretStr:
@@ -202,11 +228,7 @@ def open_transport_credential(
     seals the result for storage at once and keeps it nowhere.
     """
 
-    try:
-        ciphertext = base64.b64decode(ciphertext_b64, validate=True)
-    except (binascii.Error, ValueError):
-        raise CredentialTransportKeyError(reason="malformed") from None
-    plaintext = keyring.decrypt(kid, ciphertext)
+    plaintext = key.decrypt(envelope)
     try:
         payload = json.loads(plaintext)
     except (UnicodeDecodeError, ValueError):

@@ -63,7 +63,7 @@ flowchart TD
     ORCH[AIOrchestrator] --> EXEC["Executor.execute() /<br/>resume()"]
     EXEC --> SESSION["ExecutionSession<br/>(session.py, request-scoped)"]
     SESSION --> ASSEMBLE["ExecutionStateAssembler<br/>builds initial ExecutionGraphState"]
-    SESSION --> FACTORY["ExecutionGraphFactory.create()<br/>(graph/factory.py)<br/>run under wait_for + deadline_within(what is left<br/>of turn.deadline_s, at most 300 s);<br/>out of time: EXECUTION_TIMEOUT (504)"]
+    SESSION --> FACTORY["ExecutionGraphFactory.create()<br/>(graph/factory.py)<br/>run under wait_for + deadline_within(what is left<br/>of the turn's deadline, at most 300 s);<br/>out of time: EXECUTION_TIMEOUT (504)"]
     FACTORY --> BUILDER["ExecutionGraphBuilder.build()+compile()<br/>(graph/builder.py)<br/>topology = plan.steps[*].depends_on"]
     BUILDER --> GRAPH["Compiled LangGraph<br/>(Postgres checkpointer attached)"]
     GRAPH -->|per step, once dependencies COMPLETED| NODE["AgentExecutionNode.__call__()<br/>(graph/nodes.py)"]

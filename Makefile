@@ -395,10 +395,14 @@ infra-ps: ## Show observability infrastructure containers
 # Start/stop/reinstall: ./setup.sh --install|--reinstall --bundle development
 # (starts Ollama and SearXNG). setup.sh does NOT pull the model -- run
 # `make llm-pull` after it (also part of `make dev` / `make restart-hard`).
-.PHONY: llm-pull llm-logs llm-ps
+.PHONY: llm-pull llm-logs llm-ps llm-models-sync
 
 llm-pull: ## Pull the configured local LLM model into Ollama (idempotent, skips if already present)
 	@$(IN_SERVER) scripts/bash/pull_ollama_models.sh
+
+
+llm-models-sync: ## Fetch each provider's model list and check its new models now (the API also does at startup)
+	@$(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) REDIS_HOST=$(TEST_SERVICES_HOST) LLM_LOCAL_BASE_URL=http://$(TEST_SERVICES_HOST):11434 PYTHONPATH=src $(POETRY) run python -m wiring.cli.sync_llm_models
 
 
 llm-logs: ## Follow Ollama LLM infrastructure logs
@@ -583,7 +587,7 @@ endif
 # Local dev DB role separation
 # ============================================================================
 
-.PHONY: db-setup-role db-query token-usage-prune llm-credentials-rotate
+.PHONY: db-setup-role db-query token-usage-prune
 
 db-setup-role: ## Create/sync the restricted local-dev runtime role (APP_DB_USER) -- safe to re-run, needed once per Postgres volume
 	@chmod +x $(SERVER_DIR)/scripts/bash/setup_app_role.sh
@@ -604,9 +608,6 @@ db-query: ## Run one read-only SQL query as the app role [SQL="select ..."]
 # cron. Dry run by default.
 token-usage-prune: ## Prune old token usage rows (dry run; CONFIRM=1 deletes)
 	@$(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) PYTHONPATH=src $(POETRY) run python scripts/python/prune_token_usage.py $(if $(filter 1,$(CONFIRM)),--yes,)
-
-llm-credentials-rotate: ## Reseal stored provider keys under the current master key (dry run; CONFIRM=1 writes)
-	@$(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) PYTHONPATH=src $(POETRY) run python scripts/python/rotate_llm_credentials.py $(if $(filter 1,$(CONFIRM)),--yes,)
 
 # ============================================================================
 # Floci Resource Inspection
@@ -754,6 +755,11 @@ TEST_ENV := DB_HOST=$(TEST_SERVICES_HOST) \
 # name doesn't end in _test.
 TEST_DB_NAME ?= $(shell grep -E '^DB_NAME=' $(SERVER_DIR)/.env 2>/dev/null | tail -n1 | cut -d= -f2)_test
 PYTEST := $(TEST_ENV) DB_NAME=$(TEST_DB_NAME) $(POETRY) run pytest
+# Suites with a real database (smoke, e2e) still read
+# services/backend/.env for the DB credentials (TEST_READS_DOTENV=1); the unit
+# suite never does (services/backend/conftest.py gives it dummy values). In CI every
+# DB setting is an explicit env var (services/backend/docs/testing.md).
+PYTEST_DB := TEST_READS_DOTENV=1 $(PYTEST)
 
 # Optional path/module selector
 TARGET ?=
@@ -764,7 +770,7 @@ test-db: ## Create/migrate the disposable test database (<DB_NAME>_test) -- idem
 	@$(IN_SERVER) $(TEST_ENV) DB_NAME=$(TEST_DB_NAME) $(POETRY) run alembic upgrade head
 
 test: test-db ## Run all tests, backend and juris_rag [TARGET=<backend path>]
-	@$(IN_SERVER) $(PYTEST) $(TARGET) -v -s
+	@$(IN_SERVER) $(PYTEST_DB) $(TARGET) -v -s
 	@if [ -z "$(TARGET)" ]; then $(MAKE) --no-print-directory rag-test; fi
 
 # packages/rag's tests (unit tests: no DB, no models downloaded),
@@ -807,29 +813,29 @@ test-unit: ## Run unit tests, backend and juris_rag [TARGET=<backend path>]
 # left out: they flake under load. Run them alone with `make test-timing`.
 test-e2e: test-db ## Run e2e tests, less the timing tests [TARGET=<path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/e2e -m "not timing" -v; \
+		$(PYTEST_DB) tests/e2e -m "not timing" -v; \
 	elif [ -e "$(TARGET)" ]; then \
-		$(PYTEST) "$(TARGET)" -v; \
+		$(PYTEST_DB) "$(TARGET)" -v; \
 	else \
-		$(PYTEST) "tests/e2e/$(TARGET)" -v; \
+		$(PYTEST_DB) "tests/e2e/$(TARGET)" -v; \
 	fi
 
 test-timing: test-db ## Run the timing e2e tests alone (wall-clock bounds; keep the machine idle)
-	@$(IN_SERVER) $(PYTEST) tests/e2e -m timing -v
+	@$(IN_SERVER) $(PYTEST_DB) tests/e2e -m timing -v
 
 test-live-messaging: test-db ## Live email/Slack send tests (sandbox up first; services/backend/docs/testing/messaging-live-test.md) [TARGET=<path>]
-	@$(IN_SERVER) RUN_LIVE_MESSAGING=1 $(PYTEST) $(if $(TARGET),"$(TARGET)",tests/e2e/live_messaging) -m live_messaging -v
+	@$(IN_SERVER) RUN_LIVE_MESSAGING=1 $(PYTEST_DB) $(if $(TARGET),"$(TARGET)",tests/e2e/live_messaging) -m live_messaging -v
 
 slack-test-check: ## Check the Slack test bot, token and channel (services/backend/docs/testing/slack-test-workspace-setup.md)
 	@$(IN_SERVER) $(POETRY) run python scripts/python/slack_test_check.py
 
 test-smoke: test-db ## Run smoke tests [TARGET=<path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/smoke -v -s; \
+		$(PYTEST_DB) tests/smoke -v -s; \
 	elif [ -e "$(TARGET)" ]; then \
-		$(PYTEST) "$(TARGET)" -v -s; \
+		$(PYTEST_DB) "$(TARGET)" -v -s; \
 	else \
-		$(PYTEST) "tests/smoke/$(TARGET)" -v -s; \
+		$(PYTEST_DB) "tests/smoke/$(TARGET)" -v -s; \
 	fi
 
 test-cov: ## Run unit tests with coverage [TARGET=<path>]
@@ -847,14 +853,14 @@ test-failed: test-db ## Re-run previously failed tests
 # marked requires_rag are skipped with "requires RAG_ENABLED=true"; any other
 # test that reaches retrieval, embeddings or the reranker fails.
 test-rag-off: test-db ## Unit, e2e and smoke tests with RAG_ENABLED=false, plus juris_rag's [TARGET=<backend path>]
-	@$(IN_SERVER) RAG_ENABLED=false $(PYTEST) $(if $(TARGET),$(TARGET),tests/unit tests/e2e tests/smoke) -v
+	@$(IN_SERVER) RAG_ENABLED=false $(PYTEST_DB) $(if $(TARGET),$(TARGET),tests/unit tests/e2e tests/smoke) -v
 	@if [ -z "$(TARGET)" ]; then RAG_ENABLED=false $(MAKE) --no-print-directory rag-test; fi
 
 test-path: test-db ## Run any test path [TARGET=<path>]
 ifndef TARGET
 	$(error Usage: make test-path TARGET=<path>)
 endif
-	@$(IN_SERVER) $(PYTEST) "$(TARGET)" -v
+	@$(IN_SERVER) $(PYTEST_DB) "$(TARGET)" -v
 
 test-watch: ## Watch unit tests [TARGET=<path>]
 	@$(IN_SERVER) $(POETRY) run ptw \

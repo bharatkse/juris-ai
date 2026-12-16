@@ -20,7 +20,7 @@ def test_a_missing_key_reads_as_the_provider_being_unavailable() -> None:
 
 
 def test_an_undecryptable_key_takes_the_same_path() -> None:
-    error = CredentialDecryptError(provider="xai", key_version=3)
+    error = CredentialDecryptError(provider="xai")
 
     assert llm_failure_message(error) == PROVIDER_UNAVAILABLE_MESSAGE
     assert (error.status_code, error.error_code) == (503, "LLM_CREDENTIAL_MISSING")

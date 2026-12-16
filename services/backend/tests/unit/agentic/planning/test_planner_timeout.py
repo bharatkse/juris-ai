@@ -83,8 +83,10 @@ async def test_the_planner_call_sees_its_deadline(
     assert seen[0] is not None and 0 < seen[0] <= 30
 
 
-def test_the_planner_timeout_setting_is_positive() -> None:
-    assert LLMSettings().PLANNER_TIMEOUT_S > 0
+def test_the_planner_timeout_setting_is_unset_or_positive() -> None:
+    # Unset: each provider's own planner_timeout_s (config/llm_providers.py).
+    assert LLMSettings().PLANNER_TIMEOUT_S is None
+    assert LLMSettings(PLANNER_TIMEOUT_S=45).PLANNER_TIMEOUT_S == 45
 
     with pytest.raises(ValueError):
         LLMSettings(PLANNER_TIMEOUT_S=0)

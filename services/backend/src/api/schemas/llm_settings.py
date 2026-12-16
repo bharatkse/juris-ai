@@ -1,216 +1,186 @@
 """
-Request/response models for the LLM settings APIs: the admin's
-(/admin/settings/llm: the global roles and keys, users' keys listed and
-revoked) and a user's own (/me/settings/llm: their role choices and keys).
+Request/response models for the LLM settings APIs: the providers, their
+shared keys and models, and the global role defaults (/settings/llm), and a
+user's own role picks (/me/settings/llm).
 
 No response carries an API key or its ciphertext (encrypted_api_key,
 api_key_nonce; tests/unit/api/test_no_key_material.py): a key's status is
-its last 4 characters and its version.
+its last 4 characters.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from core.dto.inference import ReasoningEffort
-from core.models.response import Page
-
 RoleProvider = Literal["local", "groq", "xai"]
-KeyedProvider = Literal["groq", "xai"]
-ProbeErrorCode = Literal[
-    "LLM_CREDENTIAL_MISSING",
-    "PROVIDER_AUTH_FAILED",
-    "PROVIDER_RATE_LIMITED",
-    "PROVIDER_TIMEOUT",
-    "PROVIDER_UNREACHABLE",
-    "PROVIDER_ERROR",
+ModelCheckErrorCode = Literal[
+    "model_not_found",
+    "structured_output_unsupported",
+    "auth_failed",
+    "rate_limited",
+    "timeout",
+    "provider_error",
+]
+ModelStatus = Literal["needs_check", "ready", "failed", "retired"]
+FallbackReason = Literal[
+    "no_key", "key_invalid", "model_retired", "model_not_ready", "no_ready_model"
 ]
 
 
-class LLMRoleResponse(BaseModel):
+class ProviderModelResponse(BaseModel):
+    id: str
+    model: str = Field(description="The provider's model id.")
+    status: ModelStatus = Field(
+        description="needs_check (being checked), ready (pickable), failed (see status_detail), "
+        "retired (the provider no longer lists it)."
+    )
+    status_detail: ModelCheckErrorCode | None = None
+    checked_at: datetime | None = None
+    provider_created_at: datetime | None = Field(
+        default=None, description="The provider's release date for it; null for local."
+    )
+    is_latest: bool = Field(description='The provider\'s newest ready model ("latest").')
+
+
+class LLMProviderResponse(BaseModel):
+    provider: RoleProvider
+    label: str
+    needs_key: bool
+    models_url: str = Field(description="Where the provider lists its model ids.")
+    key_status: Literal["none", "ready", "invalid"] | None = Field(
+        default=None,
+        description="The shared key (null for a provider that takes none): none, ready "
+        "(stored, or the env var), or invalid (stored but can't be opened: re-enter it).",
+    )
+    api_key_fingerprint: str | None = Field(
+        default=None, description="The stored key's last 4 characters."
+    )
+    from_env: bool = Field(default=False, description="Backed by the server's env var.")
+    updated_at: datetime | None = None
+    last_synced_at: datetime | None = Field(
+        default=None, description="When its model list was last fetched (or tried)."
+    )
+    last_sync_error: ModelCheckErrorCode | None = Field(
+        default=None, description="Why the last fetch failed (the models were left as they were)."
+    )
+    models: list[ProviderModelResponse]
+
+
+class EffectiveModelResponse(BaseModel):
     provider: RoleProvider
     model: str
-    temperature: float | None = Field(
-        default=None, description="Replaces the caller's temperature; null: the caller's."
+    model_id: str | None = Field(
+        default=None, description="The global model's id (null: not in the model list)."
     )
-    max_tokens: int | None = Field(
-        default=None, description="Caps the caller's output tokens; null: no cap."
-    )
-    reasoning_effort: ReasoningEffort | None = Field(
-        default=None,
-        description="Sent only to a model that takes it; null: the provider's default.",
-    )
+
+
+class LLMDefaultResponse(BaseModel):
+    provider: RoleProvider
+    model: str = Field(description='A model id, or "latest" (the provider\'s newest ready model).')
     source: Literal["db", "env", "default"]
     locked: bool = Field(description="Pinned by RUNTIME_SETTINGS_LOCKED; can't be changed here.")
-    version: int = Field(description="Send back on PUT (optimistic locking); 0: not stored.")
+    version: int = Field(description="0: not stored.")
     updated_at: datetime | None = None
-
-
-class LLMModelResponse(BaseModel):
-    id: str
-    reasoning: bool
-    supports_reasoning_effort: bool
-
-
-class LLMProviderModelsResponse(BaseModel):
-    provider: RoleProvider
-    configured: bool = Field(
-        description="Has an API key (stored or env); local needs none. A role can only move "
-        "to a configured provider."
+    effective: EffectiveModelResponse = Field(description="What it resolves to now.")
+    fallback_reason: FallbackReason | None = Field(
+        default=None, description="Why it falls back to the local model now: computed on read."
     )
-    models: list[LLMModelResponse] = Field(description="The models a role may name.")
 
 
-class LLMSettingsResponse(BaseModel):
-    routing: LLMRoleResponse
-    query: LLMRoleResponse
-    providers: list[LLMProviderModelsResponse]
+class LLMDefaultsResponse(BaseModel):
+    routing: LLMDefaultResponse
+    query: LLMDefaultResponse
 
 
-class UpdateLLMRoleRequest(BaseModel):
+class SetLLMDefaultRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider: RoleProvider
-    model: str = Field(min_length=1, max_length=128)
-    temperature: float | None = Field(default=None, ge=0, le=2)
-    max_tokens: int | None = Field(default=None, ge=1)
-    reasoning_effort: ReasoningEffort | None = None
-    version: int = Field(ge=0, description="The version last read; 0 when not stored.")
-
-    def value(self) -> dict[str, Any]:
-        return self.model_dump(exclude={"version"})
-
-
-class UpdateLLMSettingsRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    routing: UpdateLLMRoleRequest | None = None
-    query: UpdateLLMRoleRequest | None = None
+    model: str = Field(
+        min_length=1,
+        max_length=128,
+        description='A ready model id, or "latest" (not for local).',
+    )
 
 
 class PublicKeyJwk(BaseModel):
-    kty: Literal["RSA"]
+    kty: Literal["EC"]
+    crv: Literal["P-256"]
+    x: str
+    y: str
     kid: str
-    alg: Literal["RSA-OAEP-256"]
+    alg: Literal["ECDH-ES+A256GCM"]
     use: Literal["enc"]
-    key_ops: list[Literal["encrypt"]]
-    n: str
-    e: str
 
 
-class CredentialKeyResponse(BaseModel):
-    kid: str
-    alg: Literal["RSA-OAEP-256"]
+class KeyEncryptionResponse(BaseModel):
+    kid: str = Field(description="sha256 of the public key, first 16 hex characters.")
+    alg: Literal["ECDH-ES+A256GCM"]
     public_key_jwk: PublicKeyJwk
 
 
-class ProviderCredentialResponse(BaseModel):
-    provider: KeyedProvider
-    configured: bool
-    source: Literal["db", "env", "none"] = Field(
-        description="db: set here; env: the deployment's env var; none: no key."
-    )
-    fingerprint: str | None = Field(
-        default=None, description="The stored key's last 4 characters (db only)."
-    )
-    updated_at: datetime | None = None
-    version: int = Field(
-        description="Send back on PUT/DELETE (optimistic locking); 0: no stored key."
-    )
+class EphemeralKeyJwk(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kty: Literal["EC"]
+    crv: Literal["P-256"]
+    x: str = Field(max_length=64)
+    y: str = Field(max_length=64)
 
 
-class SetProviderCredentialRequest(BaseModel):
-    """
-    The key, encrypted in the browser to the transport key (RSA-OAEP,
-    SHA-256) as the JSON {"provider", "api_key", "iat"}.
-    """
+class SetProviderKeyRequest(BaseModel):
+    """The key, ECIES-encrypted in the browser: never the key itself."""
 
     model_config = ConfigDict(extra="forbid")
 
-    kid: str = Field(min_length=1, max_length=32, description="The transport key id used.")
-    ciphertext_b64: str = Field(min_length=1, max_length=4096)
-    version: int = Field(ge=0, description="The version last read; 0 when no key is stored.")
-
-
-class ProviderTestResponse(BaseModel):
-    ok: bool
-    latency_ms: int
-    error_code: ProbeErrorCode | None = Field(
-        default=None, description="Why the test failed; never the provider's own message."
+    kid: str = Field(max_length=64)
+    epk_jwk: EphemeralKeyJwk
+    iv: str = Field(max_length=32, description="base64url, 12 bytes.")
+    ciphertext: str = Field(
+        max_length=2048,
+        description='base64url of AES-GCM({"provider", "api_key", "iat"}), associated data the kid.',
     )
 
 
-# -- users' own keys, as an admin sees them -------------------------------------
-
-
-class UserProviderKeyItem(BaseModel):
-    """A user's own key: whose, which provider, its last 4 characters."""
-
-    user_id: str
-    email: str | None = None
-    provider: KeyedProvider
-    api_key_fingerprint: str
-    updated_at: datetime
-
-
-class UserProviderKeyPage(Page[UserProviderKeyItem]):
-    pass
-
-
-class RevokedUserKeyResponse(BaseModel):
-    user_id: str
-    provider: KeyedProvider
-
-
-# -- a user's own settings (/me/settings/llm) -----------------------------------
-
-
-class LLMRoleChoice(BaseModel):
-    provider: RoleProvider
-    model: str
-    temperature: float | None = None
-    max_tokens: int | None = None
-    reasoning_effort: ReasoningEffort | None = None
+class ProviderKeyTestResponse(BaseModel):
+    ok: bool
+    latency_ms: int
+    error_code: ModelCheckErrorCode | None = None
 
 
 class UserLLMRoleResponse(BaseModel):
-    effective: LLMRoleChoice = Field(description="What the user's turns run with.")
-    source: Literal["user", "global", "env"] = Field(
-        description="user: their own choice; global: an admin's; env: the deployment default."
+    effective: EffectiveModelResponse = Field(description="The model this role runs with now.")
+    source: Literal["user", "global", "fallback"] = Field(
+        description="user: your pick; global: the default; fallback: the local default model."
     )
-    fallback_reason: Literal["no_key", "model_not_allowed"] | None = Field(
+    picked_model_id: str | None = Field(
+        default=None, description="Your pick, in use or not (see fallback_reason); null: none."
+    )
+    fallback_reason: FallbackReason | None = Field(
         default=None,
-        description="Why their own choice isn't used (the global role is): no API key for its "
-        "provider is available to them, or its model can no longer be chosen.",
+        description="Why your pick (or else the default) isn't used: computed on read.",
     )
-    choice: LLMRoleChoice | None = Field(
-        default=None, description="Their saved choice, shown even while not used."
-    )
-    version: int = Field(description="Send back on PUT/DELETE; 0: no saved choice.")
-    updated_at: datetime | None = None
+    default: EffectiveModelResponse = Field(description="What the global default resolves to.")
+    default_is_latest: bool = Field(description='The global default is set to "latest".')
+
+
+class UserLLMModelResponse(BaseModel):
+    id: str
+    provider: RoleProvider
+    model: str
+    is_latest: bool = Field(description='The provider\'s newest ready model ("latest").')
 
 
 class UserLLMSettingsResponse(BaseModel):
-    overrides_enabled: bool
-    api_keys_enabled: bool
-    routing: UserLLMRoleResponse
-    query: UserLLMRoleResponse
-    providers: list[LLMProviderModelsResponse] = Field(
-        description="The models the user may choose; configured: a key is available to them."
-    )
+    planning: UserLLMRoleResponse
+    answer: UserLLMRoleResponse
+    models: list[UserLLMModelResponse] = Field(description="Every model you can pick (ready).")
 
 
-class UserProviderKeyResponse(BaseModel):
-    provider: KeyedProvider
-    has_own_key: bool
-    global_available: bool = Field(
-        description="A global or deployment key is used when they have none."
-    )
-    api_key_fingerprint: str | None = Field(
-        default=None, description="Their key's last 4 characters."
-    )
-    updated_at: datetime | None = None
-    version: int = Field(description="Send back on PUT/DELETE; 0: no key of their own.")
+class SetUserLLMRoleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model_id: str | None = Field(description="A ready model; null: follow the global default.")

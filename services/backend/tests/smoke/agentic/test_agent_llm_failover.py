@@ -16,6 +16,7 @@ Run (host):
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -38,9 +39,24 @@ from core.dto.message import MessageDTO
 from core.dto.tool import ToolSpecDTO
 from core.enums import LLMProviderEnum, MessageRoleEnum
 from core.exceptions.client import ClientRateLimitError
+from core.llm_roles import LLMRoleConfig
+from core.runtime_config import RuntimeConfig, runtime_config_scope
 from wiring.factories.agents import build_agent_llm_client
 
 settings = get_settings()
+
+
+@pytest.fixture(autouse=True)
+def answers_on_groq() -> Iterator[None]:
+    """
+    The agents' role (llm.query) on Groq: the failover under test is
+    Groq -> Ollama. The default role is local, which would never call Groq.
+    """
+
+    config = RuntimeConfig(llm_query=LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b"))
+    with runtime_config_scope(config):
+        yield
+
 
 RETRIEVER = ToolSpecDTO(
     name="retriever",
