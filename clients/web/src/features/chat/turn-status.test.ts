@@ -48,6 +48,21 @@ describe("turnStatusCopy", () => {
     );
     expect(turnStatusCopy({ status: "complete" })).toBeNull();
   });
+
+  it("says a turn that ran out of time isn't a full answer", () => {
+    const copy = turnStatusCopy({
+      status: "complete",
+      metadata: { termination_reason: "partial_timeout", answered: false },
+    });
+    expect(copy).toMatchObject({ tone: "muted", title: "Incomplete answer" });
+    expect(copy?.message).toMatch(/isn't a full answer/u);
+    expect(
+      turnStatusCopy({
+        status: "complete",
+        metadata: { termination_reason: "completed", answered: true },
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("retryableTurn", () => {

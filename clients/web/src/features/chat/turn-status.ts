@@ -1,7 +1,10 @@
 import { CHAT_ERROR_COPY } from "@/features/chat/error-copy";
 import type { Message } from "@/types/api";
 
-/** How an assistant row that did not complete reads (design decision 3). */
+/**
+ * How an assistant row that did not complete reads (design decision 3),
+ * and one that completed without a full answer: the turn ran out of time.
+ */
 export interface TurnStatusCopy {
   tone: "error" | "muted";
   title: string;
@@ -9,7 +12,8 @@ export interface TurnStatusCopy {
 }
 
 export function turnStatusCopy(
-  message: Pick<Message, "status" | "error_code">,
+  message: Pick<Message, "status" | "error_code"> &
+    Partial<Pick<Message, "metadata">>,
 ): TurnStatusCopy | null {
   if (message.status === "failed") {
     return {
@@ -32,6 +36,14 @@ export function turnStatusCopy(
       tone: "muted",
       title: "Still working",
       message: "This answer is still being written. Refresh to see it.",
+    };
+  }
+  if (message.metadata?.termination_reason === "partial_timeout") {
+    return {
+      tone: "muted",
+      title: "Incomplete answer",
+      message:
+        "This question ran out of time before the answer was finished, so it isn't a full answer. Try again, or ask a narrower question.",
     };
   }
   return null;

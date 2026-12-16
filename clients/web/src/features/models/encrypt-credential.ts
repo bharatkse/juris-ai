@@ -1,13 +1,13 @@
-import type {
-  CredentialKey,
-  KeyedProvider,
-  SetProviderCredential,
-} from "./api";
+import type { KeyEncryption, ProviderName, SetProviderKey } from "./api";
 
 /** The server's limits on a key: 8–256 printable characters, no spaces. */
 export const API_KEY_MIN_CHARS = 8;
 export const API_KEY_MAX_CHARS = 256;
 const PRINTABLE_NO_SPACE = /^[!-~]+$/;
+
+/** Kept in step with TRANSPORT_CONTENT_SALT / _INFO in credential_crypto.py. */
+const CONTENT_SALT = "juris-ai/llm-api-key-transport/content";
+const CONTENT_INFO = "juris-ai/llm-api-key-transport/v1/a256gcm";
 
 /** Why a typed key can't be one, or null. Checked before anything is encrypted. */
 export function apiKeyProblem(value: string): string | null {
@@ -20,46 +20,89 @@ export function apiKeyProblem(value: string): string | null {
   return null;
 }
 
-function toBase64(bytes: ArrayBuffer): string {
+function base64url(bytes: ArrayBuffer | Uint8Array): string {
   let binary = "";
   for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
-  return btoa(binary);
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 /**
- * Encrypt a provider API key to the server's transport key (RSA-OAEP,
- * SHA-256) as `{provider, api_key, iat}`, `iat` in Unix seconds: the server
- * refuses it for another provider or after 5 minutes.
+ * Encrypt a provider API key to the server's transport key as
+ * `{provider, api_key, iat}` (`iat` in Unix seconds: the server refuses it
+ * for another provider or after 5 minutes), with ECIES on P-256
+ * (ECDH-ES+A256GCM): a fresh ephemeral key pair, ECDH with the server's
+ * public key, HKDF-SHA256 to an AES-256 key, AES-GCM with the kid as
+ * associated data.
  *
- * The plaintext lives only in this call: the result carries the ciphertext
- * and the key id, nothing else. Callers read the key from the input, clear
- * the input, call this, and only then hand the result to a mutation, so the
- * key never reaches component state, the query cache or a request body.
+ * The plaintext lives only in this call: the result carries the ephemeral
+ * public key, the IV and the ciphertext, nothing else. Callers read the key
+ * from the input, clear the input, call this, and only then hand the result
+ * to a mutation, so the key never reaches component state, the query cache
+ * or a request body.
  */
 export async function encryptCredential(
-  transport: CredentialKey,
-  provider: KeyedProvider,
+  transport: KeyEncryption,
+  provider: ProviderName,
   apiKey: string,
-  version: number,
   now: () => number = Date.now,
   subtle: SubtleCrypto = globalThis.crypto.subtle,
-): Promise<SetProviderCredential> {
-  const { n, e } = transport.public_key_jwk;
-  const key = await subtle.importKey(
+): Promise<SetProviderKey> {
+  const { x, y } = transport.public_key_jwk;
+  const server = await subtle.importKey(
     "jwk",
-    { kty: "RSA", n, e, alg: "RSA-OAEP-256", ext: true },
-    { name: "RSA-OAEP", hash: "SHA-256" },
+    { kty: "EC", crv: "P-256", x, y, ext: true },
+    { name: "ECDH", namedCurve: "P-256" },
+    false,
+    [],
+  );
+  const ephemeral = await subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" },
+    true,
+    ["deriveBits"],
+  );
+  const shared = await subtle.deriveBits(
+    { name: "ECDH", public: server },
+    ephemeral.privateKey,
+    256,
+  );
+  const hkdf = await subtle.importKey("raw", shared, "HKDF", false, [
+    "deriveKey",
+  ]);
+  const encoder = new TextEncoder();
+  const contentKey = await subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: encoder.encode(CONTENT_SALT),
+      info: encoder.encode(CONTENT_INFO),
+    },
+    hkdf,
+    { name: "AES-GCM", length: 256 },
     false,
     ["encrypt"],
   );
-  const payload = new TextEncoder().encode(
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const payload = encoder.encode(
     JSON.stringify({
       provider,
       api_key: apiKey,
       iat: Math.floor(now() / 1000),
     }),
   );
-  const ciphertext = await subtle.encrypt({ name: "RSA-OAEP" }, key, payload);
+  const ciphertext = await subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: encoder.encode(transport.kid) },
+    contentKey,
+    payload,
+  );
   payload.fill(0);
-  return { kid: transport.kid, ciphertext_b64: toBase64(ciphertext), version };
+  const epk = await subtle.exportKey("jwk", ephemeral.publicKey);
+  return {
+    kid: transport.kid,
+    epk_jwk: { kty: "EC", crv: "P-256", x: epk.x ?? "", y: epk.y ?? "" },
+    iv: base64url(iv),
+    ciphertext: base64url(ciphertext),
+  };
 }

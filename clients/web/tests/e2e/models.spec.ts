@@ -1,4 +1,4 @@
-import { constants, generateKeyPairSync, privateDecrypt } from "node:crypto";
+import { createDecipheriv, createECDH, hkdfSync } from "node:crypto";
 
 import type { Page, Route } from "@playwright/test";
 
@@ -6,39 +6,63 @@ import { expect, test } from "../support/api-guard";
 
 /**
  * Settings → Models against an in-memory backend. The transport key is a
- * real RSA pair: the page encrypts with the public half, and the mock opens
- * what it receives with the private half, so the tests see exactly what
- * would reach the server (and that nothing else carries the key).
+ * real P-256 pair: the page encrypts to the public half (ECIES, as the
+ * server expects), and the mock opens what it receives the way
+ * credential_crypto.TransportKey does, so the tests see exactly what would
+ * reach the server (and that nothing else carries the key).
  */
 
-const { publicKey, privateKey } = generateKeyPairSync("rsa", {
-  modulusLength: 3072,
-});
-const jwk = publicKey.export({ format: "jwk" });
-const CREDENTIAL_KEY = {
-  kid: "t1",
-  alg: "RSA-OAEP-256",
+const server = createECDH("prime256v1");
+server.generateKeys();
+const point = server.getPublicKey();
+const KID = "0123456789abcdef";
+const KEY_ENCRYPTION = {
+  kid: KID,
+  alg: "ECDH-ES+A256GCM",
   public_key_jwk: {
-    kty: "RSA",
-    kid: "t1",
-    alg: "RSA-OAEP-256",
+    kty: "EC",
+    crv: "P-256",
+    x: point.subarray(1, 33).toString("base64url"),
+    y: point.subarray(33, 65).toString("base64url"),
+    kid: KID,
+    alg: "ECDH-ES+A256GCM",
     use: "enc",
-    key_ops: ["encrypt"],
-    n: jwk.n,
-    e: jwk.e,
   },
 };
 
-function openTransport(ciphertextB64: string): unknown {
-  const plaintext = privateDecrypt(
-    {
-      key: privateKey,
-      padding: constants.RSA_PKCS1_OAEP_PADDING,
-      oaepHash: "sha256",
-    },
-    Buffer.from(ciphertextB64, "base64"),
+type Json = Record<string, unknown>;
+
+function openTransport(body: Json): Json {
+  const epk = body.epk_jwk as { x: string; y: string };
+  const shared = server.computeSecret(
+    Buffer.concat([
+      Buffer.from([4]),
+      Buffer.from(epk.x, "base64url"),
+      Buffer.from(epk.y, "base64url"),
+    ]),
   );
-  return JSON.parse(plaintext.toString("utf8"));
+  const key = Buffer.from(
+    hkdfSync(
+      "sha256",
+      shared,
+      "juris-ai/llm-api-key-transport/content",
+      "juris-ai/llm-api-key-transport/v1/a256gcm",
+      32,
+    ),
+  );
+  const sealed = Buffer.from(String(body.ciphertext), "base64url");
+  const decipher = createDecipheriv(
+    "aes-256-gcm",
+    key,
+    Buffer.from(String(body.iv), "base64url"),
+  );
+  decipher.setAAD(Buffer.from(String(body.kid)));
+  decipher.setAuthTag(sealed.subarray(sealed.length - 16));
+  const plaintext = Buffer.concat([
+    decipher.update(sealed.subarray(0, sealed.length - 16)),
+    decipher.final(),
+  ]);
+  return JSON.parse(plaintext.toString("utf8")) as Json;
 }
 
 const user = {
@@ -53,40 +77,8 @@ const user = {
   updated_at: "2026-12-01T10:00:00Z",
 };
 
-const PROVIDERS = [
-  {
-    provider: "local",
-    configured: true,
-    models: [
-      { id: "qwen3:8b", reasoning: true, supports_reasoning_effort: false },
-    ],
-  },
-  {
-    provider: "groq",
-    configured: true,
-    models: [
-      {
-        id: "llama-3.3-70b-versatile",
-        reasoning: false,
-        supports_reasoning_effort: false,
-      },
-      {
-        id: "openai/gpt-oss-120b",
-        reasoning: true,
-        supports_reasoning_effort: true,
-      },
-    ],
-  },
-  {
-    provider: "xai",
-    configured: false,
-    models: [
-      { id: "grok-4.7", reasoning: true, supports_reasoning_effort: false },
-    ],
-  },
-];
-
-type Json = Record<string, unknown>;
+const LOCAL_HINT =
+  "Local models run on your machine and can be slow without a GPU.";
 
 function envelope(data: unknown) {
   return JSON.stringify({ success: true, data, metadata: {} });
@@ -100,20 +92,6 @@ async function fulfillJson(route: Route, data: unknown, status = 200) {
   });
 }
 
-function role(provider: string, model: string, version = 0) {
-  return {
-    provider,
-    model,
-    temperature: null,
-    max_tokens: null,
-    reasoning_effort: null,
-    source: version ? "db" : "env",
-    locked: false,
-    version,
-    updated_at: null,
-  };
-}
-
 /** Every request body the page sent, to check none carries the key. */
 function recordBodies(page: Page): string[] {
   const bodies: string[] = [];
@@ -124,9 +102,21 @@ function recordBodies(page: Page): string[] {
   return bodies;
 }
 
+function model(
+  id: string,
+  name: string,
+  status = "ready",
+  extra: Json = {},
+): Json {
+  return { id, model: name, status, is_latest: false, ...extra };
+}
+
 async function mockBackend(
   page: Page,
-  { admin = false, overrides = true, apiKeys = true, storage = true } = {},
+  {
+    manager = true,
+    overrides = true,
+  }: { manager?: boolean; overrides?: boolean } = {},
 ) {
   await page.context().addCookies([
     {
@@ -149,208 +139,224 @@ async function mockBackend(
     fulfillJson(route, {
       rag: "enabled",
       routing_provider: "default",
-      answer_provider: "groq",
+      answer_provider: "local",
       memory: true,
-      can_manage_settings: admin,
+      can_manage_settings: manager,
       llm_user_overrides: overrides,
-      llm_user_api_keys: apiKeys,
-      llm_key_storage_configured: storage,
     }),
   );
 
   const state = {
-    defaults: {
-      routing: role("local", "qwen3:8b"),
-      query: role("groq", "llama-3.3-70b-versatile"),
-    } as Record<string, Json>,
-    globalKeys: [
+    providers: [
+      {
+        provider: "local",
+        label: "Local",
+        needs_key: false,
+        models_url: "https://ollama.com/library",
+        from_env: false,
+        last_synced_at: "2026-12-15T09:00:00Z",
+        models: [model("lpm_local", "qwen3:8b")],
+      },
       {
         provider: "groq",
-        configured: true,
-        source: "env",
-        fingerprint: null,
-        updated_at: null,
-        version: 0,
+        label: "Groq",
+        needs_key: true,
+        models_url: "https://console.groq.com/docs/models",
+        key_status: "none",
+        from_env: false,
+        models: [],
       },
       {
         provider: "xai",
-        configured: false,
-        source: "none",
-        fingerprint: null,
-        updated_at: null,
-        version: 0,
-      },
-    ] as Json[],
-    flags: {
-      "llm.user_overrides_enabled": { value: overrides, version: 0 },
-      "llm.user_api_keys_enabled": { value: apiKeys, version: 0 },
-      "llm.user_allowed_models": { value: null as unknown, version: 0 },
-    } as Record<string, { value: unknown; version: number }>,
-    userKeys: [
-      {
-        user_id: "user_bob",
-        email: "bob@example.com",
-        provider: "xai",
+        label: "Grok (xAI)",
+        needs_key: true,
+        models_url: "https://docs.x.ai/docs/models",
+        key_status: "ready",
         api_key_fingerprint: "9f3c",
         updated_at: "2026-12-10T09:00:00Z",
-      },
-    ],
-    mine: {
-      routing: {
-        effective: { provider: "local", model: "qwen3:8b" },
-        source: "global",
-        fallback_reason: null,
-        choice: null,
-        version: 0,
-        updated_at: null,
-      },
-      query: {
-        effective: { provider: "groq", model: "llama-3.3-70b-versatile" },
-        source: "global",
-        fallback_reason: "model_not_allowed",
-        choice: { provider: "groq", model: "openai/gpt-oss-120b" },
-        version: 2,
-        updated_at: "2026-12-11T09:00:00Z",
-      },
-    } as Record<string, Json>,
-    myKeys: [
-      {
-        provider: "groq",
-        has_own_key: false,
-        global_available: true,
-        api_key_fingerprint: null,
-        updated_at: null,
-        version: 0,
-      },
-      {
-        provider: "xai",
-        has_own_key: false,
-        global_available: false,
-        api_key_fingerprint: null,
-        updated_at: null,
-        version: 0,
+        from_env: false,
+        last_synced_at: "2026-12-15T09:00:00Z",
+        models: [
+          model("lpm_grok", "grok-4.7", "ready", {
+            is_latest: true,
+            provider_created_at: "2026-11-01T00:00:00Z",
+          }),
+          model("lpm_fast", "grok-4.20-0309-non-reasoning", "failed", {
+            status_detail: "structured_output_unsupported",
+          }),
+          model("lpm_old", "grok-3", "retired"),
+        ],
       },
     ] as Json[],
-    opened: [] as unknown[],
+    defaults: {
+      routing: { provider: "local", model: "qwen3:8b", version: 0 },
+      query: { provider: "local", model: "qwen3:8b", version: 0 },
+    } as Record<string, Json>,
+    picks: { routing: null, query: null } as Record<string, string | null>,
+    opened: [] as Json[],
     writes: [] as { method: string; path: string; body: unknown }[],
   };
 
-  const mySettings = () => ({
-    overrides_enabled: overrides,
-    api_keys_enabled: apiKeys,
-    routing: state.mine.routing,
-    query: state.mine.query,
-    providers: PROVIDERS,
-  });
+  const provider = (name: string) =>
+    state.providers.find((p) => p.provider === name)!;
+  const modelsOf = (name: string) => provider(name).models as Json[];
+  const usable = (name: string) =>
+    name === "local" || provider(name).key_status === "ready";
+  const ready = () =>
+    state.providers.flatMap((p) =>
+      (p.models as Json[])
+        .filter((m) => m.status === "ready" && usable(String(p.provider)))
+        .map((m) => ({
+          id: m.id,
+          provider: p.provider,
+          model: m.model,
+          is_latest: m.is_latest,
+        })),
+    );
+  const LOCAL = { provider: "local", model: "qwen3:8b", model_id: "lpm_local" };
 
-  function storeKey(body: Json) {
-    const payload = openTransport(String(body.ciphertext_b64)) as Json;
-    state.opened.push(payload);
-    return String(payload.api_key).slice(-4);
+  /** The global default as the resolver would see it now. */
+  function resolveDefault(role: string): { effective: Json; reason?: string } {
+    const value = state.defaults[role];
+    const name = String(value.provider);
+    if (name === "local")
+      return { effective: { provider: "local", model: value.model } };
+    if (!usable(name)) return { effective: LOCAL, reason: "no_key" };
+    const found =
+      value.model === "latest"
+        ? modelsOf(name).find((m) => m.is_latest)
+        : modelsOf(name).find(
+            (m) => m.model === value.model && m.status === "ready",
+          );
+    if (!found)
+      return {
+        effective: LOCAL,
+        reason: value.model === "latest" ? "no_ready_model" : "model_not_ready",
+      };
+    return {
+      effective: { provider: name, model: found.model, model_id: found.id },
+    };
   }
 
-  await page.route("**/api/backend/admin/settings/llm**", async (route) => {
+  function defaults(): Json {
+    const one = (role: string) => {
+      const resolved = resolveDefault(role);
+      return {
+        ...state.defaults[role],
+        source: state.defaults[role].version ? "db" : "default",
+        locked: false,
+        effective: resolved.effective,
+        fallback_reason: resolved.reason,
+      };
+    };
+    return { routing: one("routing"), query: one("query") };
+  }
+
+  function mine(): Json {
+    const role = (name: string) => {
+      const fallback = resolveDefault(name);
+      const def = state.defaults[name];
+      const base = {
+        default: fallback.effective,
+        default_is_latest: def.model === "latest",
+      };
+      const pick = state.picks[name];
+      const picked = ready().find((m) => m.id === pick);
+      if (picked)
+        return {
+          ...base,
+          effective: {
+            provider: picked.provider,
+            model: picked.model,
+            model_id: picked.id,
+          },
+          source: "user",
+          picked_model_id: pick,
+        };
+      return {
+        ...base,
+        effective: fallback.effective,
+        source: fallback.reason ? "fallback" : "global",
+        picked_model_id: pick ?? undefined,
+        fallback_reason: pick ? "no_key" : fallback.reason,
+      };
+    };
+    return {
+      planning: role("routing"),
+      answer: role("query"),
+      models: ready(),
+    };
+  }
+
+  await page.route("**/api/backend/settings/llm/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace(
-      "/api/backend/admin/settings/llm",
+      "/api/backend/settings/llm",
       "",
     );
     const method = request.method();
     const body = request.postDataJSON() as Json | null;
     if (method !== "GET") state.writes.push({ method, path, body });
 
-    if (path === "" && method === "GET") {
-      return fulfillJson(route, { ...state.defaults, providers: PROVIDERS });
-    }
-    if (path === "" && method === "PUT") {
-      for (const [name, value] of Object.entries(body ?? {})) {
-        const { version, ...rest } = value as Json;
-        state.defaults[name] = {
-          ...role("", ""),
-          ...rest,
-          source: "db",
-          version: Number(version) + 1,
-        };
+    if (path === "/providers") {
+      // A background check finishes between two polls.
+      for (const p of state.providers) {
+        for (const m of p.models as Json[]) {
+          if (m.status === "needs_check") m.status = "ready";
+        }
       }
-      return fulfillJson(route, { ...state.defaults, providers: PROVIDERS });
+      return fulfillJson(route, state.providers);
     }
-    if (path === "/providers") return fulfillJson(route, state.globalKeys);
-    if (path === "/credential-key") return fulfillJson(route, CREDENTIAL_KEY);
-    const credential = path.match(/^\/providers\/(\w+)\/credential$/);
-    if (credential && method === "PUT") {
-      const fingerprint = storeKey(body!);
-      const key = state.globalKeys.find((k) => k.provider === credential[1])!;
-      Object.assign(key, {
-        configured: true,
-        source: "db",
-        fingerprint,
+    if (path === "/defaults") return fulfillJson(route, defaults());
+    const def = path.match(/^\/defaults\/(routing|query)$/);
+    if (def && method === "PUT") {
+      const current = state.defaults[def[1]];
+      state.defaults[def[1]] = {
+        provider: body!.provider,
+        model: body!.model,
+        version: Number(current.version) + 1,
+      };
+      return fulfillJson(route, defaults());
+    }
+    const sync = path.match(/^\/providers\/(\w+)\/sync$/);
+    if (sync && method === "POST") {
+      const p = provider(sync[1]);
+      p.last_synced_at = "2026-12-16T10:00:00Z";
+      p.last_sync_error = undefined;
+      return fulfillJson(route, p);
+    }
+    const check = path.match(/^\/models\/(\w+)\/check$/);
+    if (check && method === "POST") {
+      const owner = state.providers.find((p) =>
+        (p.models as Json[]).some((m) => m.id === check[1]),
+      )!;
+      const m = (owner.models as Json[]).find((x) => x.id === check[1])!;
+      m.status = "needs_check";
+      m.status_detail = undefined;
+      return fulfillJson(route, owner);
+    }
+    if (path === "/key-encryption") return fulfillJson(route, KEY_ENCRYPTION);
+    const key = path.match(/^\/keys\/(\w+)$/);
+    if (key && method === "PUT") {
+      const payload = openTransport(body!);
+      state.opened.push(payload);
+      const p = provider(key[1]);
+      Object.assign(p, {
+        key_status: "ready",
+        api_key_fingerprint: String(payload.api_key).slice(-4),
         updated_at: "2026-12-15T10:00:00Z",
-        version: Number(key.version) + 1,
       });
-      return fulfillJson(route, key);
-    }
-    if (path === "/user-keys") {
-      return fulfillJson(route, {
-        items: state.userKeys,
-        pagination: {
-          offset: 0,
-          limit: 20,
-          total: state.userKeys.length,
-          has_more: false,
-        },
-      });
-    }
-    const revoke = path.match(/^\/user-keys\/(\w+)\/(\w+)$/);
-    if (revoke && method === "DELETE") {
-      state.userKeys = state.userKeys.filter(
-        (k) => !(k.user_id === revoke[1] && k.provider === revoke[2]),
-      );
-      return fulfillJson(route, { user_id: revoke[1], provider: revoke[2] });
+      // The key set starts a sync: the provider's models appear, unchecked.
+      p.last_synced_at = "2026-12-15T10:00:00Z";
+      p.models = [
+        model("lpm_gpt", "openai/gpt-oss-120b", "needs_check", {
+          is_latest: true,
+        }),
+      ];
+      return fulfillJson(route, p);
     }
     return route.fallback();
   });
-
-  await page.route("**/api/backend/admin/settings", (route) =>
-    fulfillJson(
-      route,
-      Object.entries(state.flags).map(([key, flag]) => ({
-        key,
-        value: flag.value,
-        default_value: key === "llm.user_allowed_models" ? null : false,
-        value_type:
-          key === "llm.user_allowed_models" ? "model_allowlist" : "bool",
-        description: key,
-        source: flag.version ? "db" : "default",
-        requires_restart: false,
-        locked: false,
-        version: flag.version,
-        is_secret: false,
-        choices: [],
-      })),
-    ),
-  );
-  await page.route(
-    "**/api/backend/admin/settings/llm.user_*",
-    async (route) => {
-      const request = route.request();
-      const key = decodeURIComponent(
-        new URL(request.url()).pathname.split("/").pop()!,
-      );
-      const body = request.postDataJSON() as {
-        value: unknown;
-        version: number;
-      };
-      state.writes.push({ method: request.method(), path: key, body });
-      const flag = state.flags[key];
-      flag.value = body.value;
-      flag.version += 1;
-      return fulfillJson(route, {
-        key,
-        value: flag.value,
-        version: flag.version,
-      });
-    },
-  );
 
   await page.route("**/api/backend/me/settings/llm**", async (route) => {
     const request = route.request();
@@ -362,49 +368,11 @@ async function mockBackend(
     const body = request.postDataJSON() as Json | null;
     if (method !== "GET") state.writes.push({ method, path, body });
 
-    if (path === "" && method === "GET")
-      return fulfillJson(route, mySettings());
-    if (path === "/providers") return fulfillJson(route, state.myKeys);
-    if (path === "/credential-key") return fulfillJson(route, CREDENTIAL_KEY);
-    const credential = path.match(/^\/providers\/(\w+)\/credential$/);
-    if (credential && method === "PUT") {
-      const fingerprint = storeKey(body!);
-      const key = state.myKeys.find((k) => k.provider === credential[1])!;
-      Object.assign(key, {
-        has_own_key: true,
-        api_key_fingerprint: fingerprint,
-        updated_at: "2026-12-15T10:00:00Z",
-        version: Number(key.version) + 1,
-      });
-      return fulfillJson(route, key);
-    }
-    const roleWrite = path.match(/^\/(routing|query)$/);
-    if (roleWrite && method === "PUT") {
-      const { version, ...choice } = body as Json;
-      state.mine[roleWrite[1]] = {
-        effective: choice,
-        source: "user",
-        fallback_reason: null,
-        choice,
-        version: Number(version) + 1,
-        updated_at: "2026-12-15T10:00:00Z",
-      };
-      return fulfillJson(route, mySettings());
-    }
-    if (roleWrite && method === "DELETE") {
-      const current = state.mine[roleWrite[1]];
-      state.mine[roleWrite[1]] = {
-        ...current,
-        effective:
-          roleWrite[1] === "routing"
-            ? { provider: "local", model: "qwen3:8b" }
-            : { provider: "groq", model: "llama-3.3-70b-versatile" },
-        source: "global",
-        fallback_reason: null,
-        choice: null,
-        version: 0,
-      };
-      return fulfillJson(route, mySettings());
+    if (path === "" && method === "GET") return fulfillJson(route, mine());
+    const role = path.match(/^\/roles\/(routing|query)$/);
+    if (role && method === "PUT") {
+      state.picks[role[1]] = (body!.model_id as string | null) ?? null;
+      return fulfillJson(route, mine());
     }
     return route.fallback();
   });
@@ -412,39 +380,43 @@ async function mockBackend(
   return state;
 }
 
-test("a user's key is sent encrypted, and the field is cleared", async ({
+test("a shared key is sent encrypted, the field is cleared, and its models appear", async ({
   page,
 }) => {
   const state = await mockBackend(page);
   const bodies = recordBodies(page);
-  const typed = "xai-user-secret-ABCD1234";
+  const typed = "gsk_shared-secret-ABCD1234";
 
   await page.goto("/settings/models");
-  const row = page.locator('[data-provider-key="xai"]');
+  const groq = page.locator('[data-provider-section="groq"]');
+  const row = page.locator('[data-shared-key="groq"]');
+  await expect(row.getByText("No key yet.", { exact: false })).toBeVisible();
   await expect(
-    row.getByText("No key is available to you for this provider."),
+    groq.getByText("Add a key to see this provider's models."),
   ).toBeVisible();
+  await expect(
+    groq.getByRole("button", { name: "Refresh models" }),
+  ).toBeDisabled();
   await row.getByRole("button", { name: "Add key" }).click();
-  const field = row.getByLabel("xAI API key");
+  const field = row.getByLabel("Groq API key");
   await expect(field).toHaveAttribute("type", "password");
   await field.fill(typed);
   await row.getByRole("button", { name: "Save key" }).click();
 
-  await expect(page.getByText("xAI key saved.")).toBeVisible();
+  await expect(page.getByText("Groq key saved.")).toBeVisible();
   await expect(row.getByText("Ends in 1234")).toBeVisible();
   // The server got exactly provider, key and a fresh iat, nothing more.
   expect(state.opened).toHaveLength(1);
-  const opened = state.opened[0] as Json;
+  const opened = state.opened[0];
   expect(Object.keys(opened).sort()).toEqual(["api_key", "iat", "provider"]);
-  expect(opened).toMatchObject({ provider: "xai", api_key: typed });
+  expect(opened).toMatchObject({ provider: "groq", api_key: typed });
   expect(Math.abs(Number(opened.iat) - Date.now() / 1000)).toBeLessThan(60);
-  const write = state.writes.find(
-    (w) => w.path === "/providers/xai/credential",
-  );
+  const write = state.writes.find((w) => w.path === "/keys/groq");
   expect(Object.keys(write!.body as Json).sort()).toEqual([
-    "ciphertext_b64",
+    "ciphertext",
+    "epk_jwk",
+    "iv",
     "kid",
-    "version",
   ]);
   // Nothing the page sent or kept carries the key.
   expect(bodies.some((body) => body.includes(typed))).toBe(false);
@@ -452,7 +424,13 @@ test("a user's key is sent encrypted, and the field is cleared", async ({
     JSON.stringify({ ...localStorage, ...sessionStorage }),
   );
   expect(stored).not.toContain(typed);
-  await expect(row.getByLabel("xAI API key")).toHaveCount(0);
+  await expect(row.getByLabel("Groq API key")).toHaveCount(0);
+
+  // The provider's models arrive, are checked in the background, and the
+  // page polls until they are ready.
+  const gpt = groq.locator('[data-model="openai/gpt-oss-120b"]');
+  await expect(gpt.getByText("Ready")).toBeVisible({ timeout: 15_000 });
+  await expect(gpt.getByText("Latest")).toBeVisible();
 });
 
 test("a key that can't be one is refused before anything is sent", async ({
@@ -461,7 +439,7 @@ test("a key that can't be one is refused before anything is sent", async ({
   const state = await mockBackend(page);
 
   await page.goto("/settings/models");
-  const row = page.locator('[data-provider-key="groq"]');
+  const row = page.locator('[data-shared-key="groq"]');
   await row.getByRole("button", { name: "Add key" }).click();
   await row.getByLabel("Groq API key").fill("has spaces in it");
   await row.getByRole("button", { name: "Save key" }).click();
@@ -469,75 +447,192 @@ test("a key that can't be one is refused before anything is sent", async ({
   await expect(row.getByRole("alert")).toHaveText(
     "A key has no spaces or line breaks.",
   );
-  expect(state.writes).toEqual([]);
+  expect(state.writes.filter((w) => w.path.startsWith("/keys"))).toHaveLength(
+    0,
+  );
 });
 
-test("a user sees why their choice isn't used, and chooses their own model", async ({
+test("a provider's models: status, why a check failed, refresh and re-check", async ({
   page,
 }) => {
   const state = await mockBackend(page);
 
   await page.goto("/settings/models");
-  const answers = page.locator('[data-role="query"]');
+  const xai = page.locator('[data-provider-section="xai"]');
   await expect(
-    answers.getByText("Your selection isn't available: using the default."),
+    xai.locator('[data-model="grok-4.7"]').getByText("Latest"),
   ).toBeVisible();
+  const fast = xai.locator('[data-model="grok-4.20-0309-non-reasoning"]');
+  await expect(fast.getByText("Check failed")).toBeVisible();
   await expect(
-    answers.getByText("openai/gpt-oss-120b can no longer be chosen."),
+    fast.getByText(
+      "This model can't give the structured replies planning and answers need.",
+    ),
   ).toBeVisible();
+  const old = xai.locator('[data-model="grok-3"]');
+  await expect(old.getByText("Retired")).toBeVisible();
+  await expect(old.getByRole("button", { name: "Re-check" })).toHaveCount(0);
+  // Nothing to type: models come from the provider.
+  await expect(page.getByRole("button", { name: /Add model/ })).toHaveCount(0);
 
-  const planning = page.locator('[data-role="routing"]');
-  await expect(planning.getByText("Default", { exact: true })).toBeVisible();
-  await planning
-    .getByRole("switch", { name: "Choose my own planning model" })
-    .click();
-  // xAI has no key available: listed, not choosable.
-  await expect(
-    planning.getByRole("option", { name: "xAI (no API key)" }),
-  ).toBeDisabled();
-  await planning
-    .getByLabel("Planning provider", { exact: true })
-    .selectOption("groq");
-  await planning
-    .getByLabel("Planning model", { exact: true })
-    .selectOption("openai/gpt-oss-120b");
-  await planning
-    .getByLabel("Planning reasoning effort", { exact: true })
-    .selectOption("low");
-  await planning.getByRole("button", { name: "Use this model" }).click();
-
-  await expect(page.getByText("Planning model saved.")).toBeVisible();
-  await expect(planning.getByText("Your choice")).toBeVisible();
-  expect(state.writes.at(-1)).toEqual({
-    method: "PUT",
-    path: "/routing",
-    body: {
-      provider: "groq",
-      model: "openai/gpt-oss-120b",
-      temperature: null,
-      max_tokens: null,
-      reasoning_effort: "low",
-      version: 0,
-    },
+  await xai.getByRole("button", { name: "Refresh models" }).click();
+  await expect(xai.getByText(/Model list fetched/)).toBeVisible();
+  expect(state.writes).toContainEqual({
+    method: "POST",
+    path: "/providers/xai/sync",
+    body: null,
   });
 
-  // Back to the default.
-  await planning
-    .getByRole("switch", { name: "Choose my own planning model" })
-    .click();
+  await fast.getByRole("button", { name: "Re-check" }).click();
+  expect(state.writes.some((w) => w.path === "/models/lpm_fast/check")).toBe(
+    true,
+  );
+  await expect(fast.getByText("Ready")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a failed model-list fetch says why and keeps the models", async ({
+  page,
+}) => {
+  const state = await mockBackend(page);
+  Object.assign(state.providers[2], { last_sync_error: "rate_limited" });
+
+  await page.goto("/settings/models");
+  const xai = page.locator('[data-provider-section="xai"]');
   await expect(
-    page.getByText("Planning: using the default again."),
+    xai.getByText(/failed: The provider is limiting requests/),
+  ).toBeVisible();
+  await expect(xai.locator('[data-model="grok-4.7"]')).toBeVisible();
+});
+
+test("an admin sets the answers default to the provider's latest model", async ({
+  page,
+}) => {
+  const state = await mockBackend(page);
+
+  await page.goto("/settings/models");
+  const row = page.locator('[data-default-role="query"]');
+  const providerSelect = row.getByRole("combobox", {
+    name: "Answers default provider",
+  });
+  await expect(
+    providerSelect.getByRole("option", { name: "Groq (no key)" }),
+  ).toBeDisabled();
+  await providerSelect.selectOption("xai");
+  const modelSelect = row.getByRole("combobox", {
+    name: "Answers default model",
+  });
+  await expect(modelSelect).toHaveValue("latest");
+  await row.getByRole("button", { name: "Save" }).click();
+
+  await expect(page.getByText("Answers default saved.")).toBeVisible();
+  expect(state.writes.at(-1)).toMatchObject({
+    method: "PUT",
+    path: "/defaults/query",
+    body: { provider: "xai", model: "latest" },
+  });
+  await expect(row.getByText("Now: Grok (xAI) · grok-4.7")).toBeVisible();
+  // A user following the default sees it named as latest.
+  await expect(
+    page
+      .getByRole("combobox", { name: "Answers", exact: true })
+      .getByRole("option", { name: "Default: Grok (xAI) · grok-4.7 (latest)" }),
+  ).toHaveCount(1);
+});
+
+test("a user picks a ready model for answers", async ({ page }) => {
+  const state = await mockBackend(page);
+
+  await page.goto("/settings/models");
+  const answers = page.getByRole("combobox", { name: "Answers", exact: true });
+  await expect(answers).toHaveValue("");
+  await expect(page.getByText(LOCAL_HINT)).toHaveCount(2);
+  // Only ready models are offered: not the failed one, not the retired one.
+  await expect(answers.getByRole("option")).toHaveText([
+    "Default: Local · qwen3:8b",
+    "Local · qwen3:8b",
+    "Grok (xAI) · grok-4.7 · Latest",
+  ]);
+
+  await answers.selectOption({ label: "Grok (xAI) · grok-4.7 · Latest" });
+  await expect(
+    page.getByText("Answers model saved. It applies from your next question."),
   ).toBeVisible();
   expect(state.writes.at(-1)).toMatchObject({
-    method: "DELETE",
-    path: "/routing",
+    method: "PUT",
+    path: "/roles/query",
+    body: { model_id: "lpm_grok" },
   });
+  // Planning still runs locally; answers no longer do.
+  await expect(page.getByText(LOCAL_HINT)).toHaveCount(1);
+
+  await answers.selectOption({ label: "Default: Local · qwen3:8b" });
+  await expect
+    .poll(() => state.writes.at(-1)?.body)
+    .toEqual({
+      model_id: null,
+    });
+});
+
+test("a pick that can't be used shows why, and what runs instead", async ({
+  page,
+}) => {
+  const state = await mockBackend(page);
+  state.picks.query = "lpm_gone";
+
+  await page.goto("/settings/models");
+  const answers = page.getByRole("combobox", { name: "Answers", exact: true });
+  await expect(answers).toHaveValue("lpm_gone");
+  await expect(
+    page.getByText(
+      "Your pick can't be used now: its provider has no API key. Local · qwen3:8b is used instead.",
+    ),
+  ).toBeVisible();
+});
+
+test("a user who can't manage settings sees their picks only", async ({
+  page,
+}) => {
+  await mockBackend(page, { manager: false });
+  let adminRequested = false;
+  page.on("request", (request) => {
+    if (/\/api\/backend\/settings\/llm\//.test(request.url())) {
+      adminRequested = true;
+    }
+  });
+
+  await page.goto("/settings/models");
+  await expect(
+    page.getByRole("combobox", { name: "Planning", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("[data-provider-section]")).toHaveCount(0);
+  await expect(page.locator("[data-default-role]")).toHaveCount(0);
+  expect(adminRequested).toBe(false);
+});
+
+test("with users' picks off, an admin still sets defaults and keys", async ({
+  page,
+}) => {
+  await mockBackend(page, { overrides: false });
+  let mineRequested = false;
+  page.on("request", (request) => {
+    if (request.url().includes("/api/backend/me/settings/llm")) {
+      mineRequested = true;
+    }
+  });
+
+  await page.goto("/settings/models");
+  await expect(page.locator('[data-default-role="routing"]')).toBeVisible();
+  await expect(page.locator('[data-shared-key="groq"]')).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your models" })).toHaveCount(
+    0,
+  );
+  expect(mineRequested).toBe(false);
 });
 
 test("without the admin's leave, a user has no Models page to use", async ({
   page,
 }) => {
-  await mockBackend(page, { overrides: false, apiKeys: false });
+  await mockBackend(page, { manager: false, overrides: false });
   let mineRequested = false;
   page.on("request", (request) => {
     if (request.url().includes("/api/backend/me/settings/llm")) {
@@ -558,131 +653,4 @@ test("without the admin's leave, a user has no Models page to use", async ({
     ),
   ).toBeVisible();
   expect(mineRequested).toBe(false);
-});
-
-test("an admin sets the defaults, a shared key, what users may choose, and revokes a user's key", async ({
-  page,
-}) => {
-  const state = await mockBackend(page, {
-    admin: true,
-    overrides: false,
-    apiKeys: false,
-  });
-  const bodies = recordBodies(page);
-  const typed = "gsk_shared_secret_WXYZ9876";
-
-  await page.goto("/settings/models");
-  await expect(
-    page.getByRole("heading", { name: "Models", level: 1 }),
-  ).toBeVisible();
-  // A user's own sections show, disabled with the reason, while their
-  // switches are off; nothing in them is loaded.
-  await expect(
-    page.getByRole("heading", { name: "Your models" }),
-  ).toBeVisible();
-  await expect(page.getByText("Custom models are turned off.")).toBeVisible();
-  await expect(page.getByText("Own API keys are turned off.")).toBeVisible();
-
-  // Default answers model.
-  const answers = page.locator('[data-role="query"]');
-  await expect(answers.getByText("Deployment setting")).toBeVisible();
-  await answers
-    .getByLabel("Answers model", { exact: true })
-    .selectOption("openai/gpt-oss-120b");
-  await answers
-    .getByLabel("Answers reasoning effort", { exact: true })
-    .selectOption("high");
-  await answers.getByRole("button", { name: "Save" }).click();
-  await expect(
-    page.getByText("Answers model saved. It applies from the next question."),
-  ).toBeVisible();
-  await expect(answers.getByText("Set here")).toBeVisible();
-  expect(
-    state.writes.find((w) => w.method === "PUT" && w.path === "")?.body,
-  ).toEqual({
-    query: {
-      provider: "groq",
-      model: "openai/gpt-oss-120b",
-      temperature: null,
-      max_tokens: null,
-      reasoning_effort: "high",
-      version: 0,
-    },
-  });
-
-  // Shared key, sent encrypted.
-  const groq = page.locator('[data-provider-key="groq"]');
-  await expect(
-    groq.getByText(
-      "Using the key the deployment was started with. A key added here replaces it.",
-    ),
-  ).toBeVisible();
-  await groq.getByRole("button", { name: "Add key" }).click();
-  await groq.getByLabel("Groq API key").fill(typed);
-  await groq.getByRole("button", { name: "Save key" }).click();
-  await expect(groq.getByText("Ends in 9876")).toBeVisible();
-  expect(state.opened).toEqual([
-    expect.objectContaining({ provider: "groq", api_key: typed }),
-  ]);
-  expect(bodies.some((body) => body.includes(typed))).toBe(false);
-
-  // Let users choose, from two models only.
-  await page
-    .getByRole("switch", { name: "Users choose their own models" })
-    .click();
-  await expect(
-    page.getByText("Users choose their own models: on."),
-  ).toBeVisible();
-  await page.getByRole("switch", { name: "Every model" }).click();
-  await page.getByRole("checkbox", { name: "qwen3:8b" }).uncheck();
-  await page.getByRole("checkbox", { name: "grok-4.7" }).uncheck();
-  await page.getByRole("button", { name: "Save allowed models" }).click();
-  await expect(page.getByText("Allowed models saved.")).toBeVisible();
-  expect(state.flags["llm.user_overrides_enabled"].value).toBe(true);
-  expect(state.flags["llm.user_allowed_models"].value).toEqual({
-    groq: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"],
-  });
-
-  // Revoke a user's key: whose, which provider, the last 4; never the key.
-  const table = page.getByRole("region", { name: "Users' API keys" });
-  await expect(table.getByText("bob@example.com")).toBeVisible();
-  await expect(table.getByText("…9f3c")).toBeVisible();
-  await table
-    .getByRole("button", { name: "Revoke bob@example.com's xAI key" })
-    .click();
-  await page.getByRole("button", { name: "Revoke", exact: true }).click();
-  await expect(page.getByText("Key revoked.")).toBeVisible();
-  await expect(page.getByText("No user has added a key.")).toBeVisible();
-  expect(state.writes.at(-1)).toMatchObject({
-    method: "DELETE",
-    path: "/user-keys/user_bob/xai",
-  });
-});
-
-test("without key storage, every key section shows why keys can't be added", async ({
-  page,
-}) => {
-  await mockBackend(page, { admin: true, storage: false });
-
-  await page.goto("/settings/models");
-  const reason =
-    "Key storage isn't configured: set LLM_CREDENTIALS_MASTER_KEY.";
-  await expect(
-    page.getByRole("region", { name: "Shared API keys" }).getByText(reason),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "Your API keys" }).getByText(reason),
-  ).toBeVisible();
-  for (const row of await page.locator("[data-provider-key]").all()) {
-    await expect(
-      row.getByRole("button", { name: /^(Add|Replace) key$/ }),
-    ).toBeDisabled();
-  }
-  // Test still works: it uses the key the deployment was started with.
-  await expect(
-    page
-      .locator('[data-provider-key="groq"]')
-      .first()
-      .getByRole("button", { name: "Test" }),
-  ).toBeEnabled();
 });

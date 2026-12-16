@@ -1,19 +1,17 @@
 import { ApiError } from "@/lib/api/errors";
 
 import type {
-  ProviderTest,
-  ReasoningEffort,
+  CheckError,
+  FallbackReason,
+  KeyTest,
+  ModelStatus,
   RoleName,
-  RoleProvider,
-  Scope,
 } from "./api";
 
 export const ROLES: readonly RoleName[] = ["routing", "query"];
-export const REASONING_EFFORTS: readonly ReasoningEffort[] = [
-  "low",
-  "medium",
-  "high",
-];
+
+/** The roles as GET /me/settings/llm names them. */
+export const ROLE_FIELD = { routing: "planning", query: "answer" } as const;
 
 export const ROLE_LABEL: Record<
   RoleName,
@@ -29,71 +27,79 @@ export const ROLE_LABEL: Record<
   },
 };
 
-export const PROVIDER_LABEL: Record<RoleProvider, string> = {
-  local: "Local model",
-  groq: "Groq",
-  xai: "xAI",
+export const LOCAL_HINT =
+  "Local models run on your machine and can be slow without a GPU.";
+
+export const STATUS_LABEL: Record<ModelStatus, string> = {
+  needs_check: "Checking",
+  ready: "Ready",
+  failed: "Check failed",
+  retired: "Retired",
 };
 
-export const EFFORT_LABEL: Record<ReasoningEffort, string> = {
-  low: "Low",
-  medium: "Medium",
-  high: "High",
+const CHECK_MESSAGE: Record<CheckError, string> = {
+  model_not_found: "The provider doesn't list this model any more.",
+  structured_output_unsupported:
+    "This model can't give the structured replies planning and answers need.",
+  auth_failed: "The provider refused the key.",
+  rate_limited: "The provider is limiting requests. Try again later.",
+  timeout: "The provider didn't answer in time.",
+  provider_error: "The provider returned an error.",
 };
 
-const PROBE_MESSAGE: Record<NonNullable<ProviderTest["error_code"]>, string> = {
-  LLM_CREDENTIAL_MISSING: "No key is set for this provider.",
-  PROVIDER_AUTH_FAILED: "The provider refused the key.",
-  PROVIDER_RATE_LIMITED:
-    "The provider is limiting requests with this key. Try again later.",
-  PROVIDER_TIMEOUT: "The provider didn't answer in time.",
-  PROVIDER_UNREACHABLE: "The provider couldn't be reached.",
-  PROVIDER_ERROR: "The provider returned an error.",
-};
-
-export function testResultMessage(result: ProviderTest): string {
-  return result.ok
-    ? `The key works (${result.latency_ms} ms).`
-    : (result.error_code && PROBE_MESSAGE[result.error_code]) ||
-        "The key didn't work.";
+export function checkMessage(code: CheckError | null | undefined): string {
+  return (code && CHECK_MESSAGE[code]) || "The check didn't pass.";
 }
 
-const CONFLICT =
-  "This changed since you loaded it. Reload to see the current value.";
+export function testResultMessage(result: KeyTest): string {
+  return result.ok
+    ? `The key works (${result.latency_ms} ms).`
+    : checkMessage(result.error_code);
+}
+
+/** Why the first choice of a role can't be used now. */
+export const FALLBACK_MESSAGE: Record<FallbackReason, string> = {
+  no_key: "its provider has no API key",
+  key_invalid: "its provider's key needs to be entered again",
+  model_retired: "the provider no longer offers it",
+  model_not_ready: "it isn't ready to use",
+  no_ready_model: "its provider has no ready model yet",
+};
 
 const MESSAGES: Record<string, string> = {
-  SETTINGS_VERSION_CONFLICT: CONFLICT,
-  LLM_CREDENTIAL_VERSION_CONFLICT: CONFLICT,
-  SETTINGS_KEY_LOCKED:
-    "This is fixed by the deployment and can't be changed here.",
   SETTINGS_RATE_LIMITED:
-    "Too many changes in a short time. Wait a minute and try again.",
+    "Too many requests in a short time. Wait a minute and try again.",
+  SETTINGS_INVALID_VALUE: "That model can't be the default.",
+  SETTINGS_KEY_LOCKED: "This setting is fixed by the server.",
+  SETTINGS_VERSION_CONFLICT:
+    "Someone else changed this. Reload the page and try again.",
   LLM_USER_SETTINGS_DISABLED: "Your administrator has turned this off.",
   LLM_CREDENTIAL_INVALID: "That doesn't look like an API key.",
-  LLM_CREDENTIAL_IN_USE:
-    "This key is in use and nothing would replace it. Move the models off this provider first, or add another key.",
-  LLM_CREDENTIAL_NOT_FOUND: "That key was already removed.",
-  LLM_CREDENTIAL_STORAGE_UNCONFIGURED:
-    "Keys can't be saved on this deployment yet. Ask your administrator.",
   CREDENTIAL_TRANSPORT_KEY_INVALID:
     "The key couldn't be sent securely. Reload the page and try again.",
   LLM_PROVIDER_INVALID: "That provider isn't available.",
+  LLM_MODEL_NOT_FOUND: "That model isn't offered any more. Reload the page.",
+  LLM_MODEL_NOT_SELECTABLE: "Only a ready model can be picked.",
 };
 
-/**
- * What to show for a failed write. A validation message from the server is
- * shown to admins (it names the setting); users get a plain sentence.
- */
-export function errorMessage(
-  error: unknown,
-  scope: Scope,
-  fallback: string,
-): string {
+/** A plain sentence for a failed request; the server's text is never shown. */
+export function errorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof ApiError)) return fallback;
-  const known = MESSAGES[error.code];
-  if (known) return known;
-  if (error.code === "SETTINGS_INVALID_VALUE") {
-    return scope === "admin" ? error.message : "That model can't be chosen.";
-  }
-  return fallback;
+  return MESSAGES[error.code] ?? fallback;
 }
+
+/** "Groq · openai/gpt-oss-120b" */
+export function modelName(
+  labels: ReadonlyMap<string, string>,
+  provider: string,
+  model: string,
+): string {
+  return `${labels.get(provider) ?? provider} · ${model}`;
+}
+
+/** The providers' display names, kept in step with config/llm_providers.py. */
+export const PROVIDER_LABELS: ReadonlyMap<string, string> = new Map([
+  ["local", "Local"],
+  ["groq", "Groq"],
+  ["xai", "Grok (xAI)"],
+]);

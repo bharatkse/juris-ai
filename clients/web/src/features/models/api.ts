@@ -3,166 +3,112 @@ import type { components } from "@/types/openapi";
 
 type Schemas = components["schemas"];
 
-export type LLMSettings = Schemas["LLMSettingsResponse"];
-export type LLMRole = Schemas["LLMRoleResponse"];
-export type ProviderModels = Schemas["LLMProviderModelsResponse"];
-export type ModelOption = Schemas["LLMModelResponse"];
-export type UpdateLLMRole = Schemas["UpdateLLMRoleRequest"];
-export type ProviderCredential = Schemas["ProviderCredentialResponse"];
-export type CredentialKey = Schemas["CredentialKeyResponse"];
-export type SetProviderCredential = Schemas["SetProviderCredentialRequest"];
-export type ProviderTest = Schemas["ProviderTestResponse"];
-export type UserProviderKeyPage = Schemas["UserProviderKeyPage"];
-export type UserProviderKeyItem = Schemas["UserProviderKeyItem"];
-export type UserLLMSettings = Schemas["UserLLMSettingsResponse"];
-export type UserLLMRole = Schemas["UserLLMRoleResponse"];
-export type RoleChoice = Schemas["LLMRoleChoice"];
-export type UserProviderKey = Schemas["UserProviderKeyResponse"];
+export type Provider = Schemas["LLMProviderResponse"];
+export type ProviderName = Provider["provider"];
+export type ProviderModel = Schemas["ProviderModelResponse"];
+export type ModelStatus = ProviderModel["status"];
+export type KeyEncryption = Schemas["KeyEncryptionResponse"];
+export type SetProviderKey = Schemas["SetProviderKeyRequest"];
+export type KeyTest = Schemas["ProviderKeyTestResponse"];
+export type CheckError = NonNullable<KeyTest["error_code"]>;
+export type Defaults = Schemas["LLMDefaultsResponse"];
+export type Default = Schemas["LLMDefaultResponse"];
+export type FallbackReason = NonNullable<Default["fallback_reason"]>;
+export type MySettings = Schemas["UserLLMSettingsResponse"];
+export type MyRole = Schemas["UserLLMRoleResponse"];
+export type PickableModel = Schemas["UserLLMModelResponse"];
 
+/** routing: the planner; query: the agents that answer. */
 export type RoleName = "routing" | "query";
-export type RoleProvider = LLMRole["provider"];
-export type KeyedProvider = ProviderCredential["provider"];
-export type ReasoningEffort = NonNullable<UpdateLLMRole["reasoning_effort"]>;
 
-/** Whose settings a call acts on: the deployment's defaults, or the user's own. */
-export type Scope = "admin" | "me";
+/** A global default's model: a model id, or the provider's newest ready one. */
+export const LATEST = "latest";
 
-const ADMIN = "/api/backend/admin/settings/llm";
+const ADMIN = "/api/backend/settings/llm";
 const ME = "/api/backend/me/settings/llm";
+const segment = (value: string) => encodeURIComponent(value);
 
-const base = (scope: Scope) => (scope === "admin" ? ADMIN : ME);
-const provider = (name: string) => encodeURIComponent(name);
+// -- providers, their keys and models (manage_settings) ---------------------------
 
-// -- the deployment's defaults (admin) ----------------------------------------
-
-export async function getLLMSettings(
-  signal?: AbortSignal,
-): Promise<LLMSettings> {
-  return apiFetch<LLMSettings>(ADMIN, { signal });
+export async function listProviders(signal?: AbortSignal): Promise<Provider[]> {
+  return apiFetch<Provider[]>(`${ADMIN}/providers`, { signal });
 }
 
-export async function updateLLMRole(
-  role: RoleName,
-  body: UpdateLLMRole,
-): Promise<LLMSettings> {
-  return apiFetch<LLMSettings>(
-    ADMIN,
-    jsonRequest({ [role]: body }, { method: "PUT" }),
-  );
-}
-
-export async function listProviderCredentials(
-  signal?: AbortSignal,
-): Promise<ProviderCredential[]> {
-  return apiFetch<ProviderCredential[]>(`${ADMIN}/providers`, { signal });
-}
-
-export async function deleteProviderCredential(
-  name: KeyedProvider,
-  version: number,
-): Promise<ProviderCredential> {
-  return apiFetch<ProviderCredential>(
-    `${ADMIN}/providers/${provider(name)}/credential?version=${version}`,
-    { method: "DELETE" },
-  );
-}
-
-export async function listUserKeys(
-  query: { offset: number; limit: number },
-  signal?: AbortSignal,
-): Promise<UserProviderKeyPage> {
-  const params = new URLSearchParams({
-    offset: String(query.offset),
-    limit: String(query.limit),
-  });
-  return apiFetch<UserProviderKeyPage>(
-    `${ADMIN}/user-keys?${params.toString()}`,
-    {
-      signal,
-    },
-  );
-}
-
-export async function revokeUserKey(
-  userId: string,
-  name: KeyedProvider,
-): Promise<void> {
-  await apiFetch(
-    `${ADMIN}/user-keys/${encodeURIComponent(userId)}/${provider(name)}`,
-    { method: "DELETE" },
-  );
-}
-
-// -- a user's own (me) --------------------------------------------------------
-
-export async function getMyLLMSettings(
-  signal?: AbortSignal,
-): Promise<UserLLMSettings> {
-  return apiFetch<UserLLMSettings>(ME, { signal });
-}
-
-export async function setMyRole(
-  role: RoleName,
-  body: UpdateLLMRole,
-): Promise<UserLLMSettings> {
-  return apiFetch<UserLLMSettings>(
-    `${ME}/${role}`,
-    jsonRequest(body, { method: "PUT" }),
-  );
-}
-
-export async function deleteMyRole(
-  role: RoleName,
-  version: number,
-): Promise<UserLLMSettings> {
-  return apiFetch<UserLLMSettings>(`${ME}/${role}?version=${version}`, {
-    method: "DELETE",
+/** Fetch the provider's model list now; its new models are checked after. */
+export async function syncProvider(provider: ProviderName): Promise<Provider> {
+  return apiFetch<Provider>(`${ADMIN}/providers/${segment(provider)}/sync`, {
+    method: "POST",
   });
 }
 
-export async function listMyProviderKeys(
-  signal?: AbortSignal,
-): Promise<UserProviderKey[]> {
-  return apiFetch<UserProviderKey[]>(`${ME}/providers`, { signal });
+/** Check a model again, in the background. */
+export async function recheckModel(modelId: string): Promise<Provider> {
+  return apiFetch<Provider>(`${ADMIN}/models/${segment(modelId)}/check`, {
+    method: "POST",
+  });
 }
-
-export async function deleteMyProviderKey(
-  name: KeyedProvider,
-  version: number,
-): Promise<UserLLMSettings> {
-  return apiFetch<UserLLMSettings>(
-    `${ME}/providers/${provider(name)}/credential?version=${version}`,
-    { method: "DELETE" },
-  );
-}
-
-// -- either scope -------------------------------------------------------------
 
 /** The public key a provider key is encrypted to before it is sent. */
-export async function getCredentialKey(scope: Scope): Promise<CredentialKey> {
-  return apiFetch<CredentialKey>(`${base(scope)}/credential-key`);
+export async function getKeyEncryption(): Promise<KeyEncryption> {
+  return apiFetch<KeyEncryption>(`${ADMIN}/key-encryption`);
 }
 
 /** Store a provider key, already encrypted: the body never holds the key. */
 export async function setProviderKey(
-  scope: Scope,
-  name: KeyedProvider,
-  body: SetProviderCredential,
-): Promise<ProviderCredential | UserProviderKey> {
-  return apiFetch<ProviderCredential | UserProviderKey>(
-    `${base(scope)}/providers/${provider(name)}/credential`,
+  provider: ProviderName,
+  body: SetProviderKey,
+): Promise<Provider> {
+  return apiFetch<Provider>(
+    `${ADMIN}/keys/${segment(provider)}`,
     jsonRequest(body, { method: "PUT" }),
   );
 }
 
+export async function removeProviderKey(
+  provider: ProviderName,
+): Promise<Provider> {
+  return apiFetch<Provider>(`${ADMIN}/keys/${segment(provider)}`, {
+    method: "DELETE",
+  });
+}
+
 export async function testProviderKey(
-  scope: Scope,
-  name: KeyedProvider,
-): Promise<ProviderTest> {
-  return apiFetch<ProviderTest>(
-    `${base(scope)}/providers/${provider(name)}/test`,
-    {
-      method: "POST",
-    },
+  provider: ProviderName,
+): Promise<KeyTest> {
+  return apiFetch<KeyTest>(`${ADMIN}/keys/${segment(provider)}/test`, {
+    method: "POST",
+  });
+}
+
+// -- global defaults (manage_settings) ----------------------------------------------
+
+export async function getDefaults(signal?: AbortSignal): Promise<Defaults> {
+  return apiFetch<Defaults>(`${ADMIN}/defaults`, { signal });
+}
+
+export async function setDefault(
+  role: RoleName,
+  body: { provider: ProviderName; model: string },
+): Promise<Defaults> {
+  return apiFetch<Defaults>(
+    `${ADMIN}/defaults/${role}`,
+    jsonRequest(body, { method: "PUT" }),
+  );
+}
+
+// -- the user's own picks -----------------------------------------------------------
+
+export async function getMySettings(signal?: AbortSignal): Promise<MySettings> {
+  return apiFetch<MySettings>(ME, { signal });
+}
+
+/** Pick a ready model for a role; null follows the global default. */
+export async function setRole(
+  role: RoleName,
+  modelId: string | null,
+): Promise<MySettings> {
+  return apiFetch<MySettings>(
+    `${ME}/roles/${role}`,
+    jsonRequest({ model_id: modelId }, { method: "PUT" }),
   );
 }

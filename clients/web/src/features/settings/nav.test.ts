@@ -38,42 +38,38 @@ describe("settings navigation", () => {
     }
   });
 
-  it("lists Models for admins, and for users only while they may choose models or keys", () => {
+  it("lists Models for managers, and for users only while they may choose models", () => {
     const listed = (flags: {
       manageSettings?: boolean;
       llmUserOverrides?: boolean;
-      llmUserApiKeys?: boolean;
     }) =>
       visibleSettingsNav({ admin: false, permissions: false, ...flags })
         .map((item) => item.id)
         .includes("models");
     expect(listed({})).toBe(false);
-    expect(
-      listed({
-        manageSettings: false,
-        llmUserOverrides: false,
-        llmUserApiKeys: false,
-      }),
-    ).toBe(false);
+    expect(listed({ manageSettings: false, llmUserOverrides: false })).toBe(
+      false,
+    );
     expect(listed({ manageSettings: true })).toBe(true);
     expect(listed({ llmUserOverrides: true })).toBe(true);
-    expect(listed({ llmUserApiKeys: true })).toBe(true);
   });
 
   it("marks gated items active on their own routes", () => {
-    expect(isSettingsPathActive("/settings/admin", "/settings/admin")).toBe(true);
+    expect(isSettingsPathActive("/settings/admin", "/settings/admin")).toBe(
+      true,
+    );
     expect(
       isSettingsPathActive("/settings/permissions", "/settings/permissions"),
     ).toBe(true);
-    expect(isSettingsPathActive("/settings/administer", "/settings/admin")).toBe(
-      false,
-    );
+    expect(
+      isSettingsPathActive("/settings/administer", "/settings/admin"),
+    ).toBe(false);
   });
 
   it("marks memory nested routes active", () => {
-    expect(isSettingsPathActive("/settings/memory/abc", "/settings/memory")).toBe(
-      true,
-    );
+    expect(
+      isSettingsPathActive("/settings/memory/abc", "/settings/memory"),
+    ).toBe(true);
     expect(isSettingsPathActive("/settings/profile", "/settings/memory")).toBe(
       false,
     );

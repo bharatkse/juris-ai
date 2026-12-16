@@ -11,10 +11,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  registerSchema,
-  type RegisterValues,
-} from "@/features/auth/schemas";
+import { registerSchema, type RegisterValues } from "@/features/auth/schemas";
 import { apiFetch, jsonRequest } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import type { AuthResult } from "@/types/api";
@@ -112,7 +109,9 @@ export function RegisterForm({ nextPath }: { nextPath: string }) {
             {...register("first_name")}
           />
           {errors.first_name ? (
-            <p className="text-caption text-danger">{errors.first_name.message}</p>
+            <p className="text-caption text-danger">
+              {errors.first_name.message}
+            </p>
           ) : null}
         </div>
         <div className="space-y-2">
@@ -125,7 +124,9 @@ export function RegisterForm({ nextPath }: { nextPath: string }) {
             {...register("last_name")}
           />
           {errors.last_name ? (
-            <p className="text-caption text-danger">{errors.last_name.message}</p>
+            <p className="text-caption text-danger">
+              {errors.last_name.message}
+            </p>
           ) : null}
         </div>
       </div>
@@ -159,7 +160,11 @@ export function RegisterForm({ nextPath }: { nextPath: string }) {
         />
         <p
           id="password-help"
-          className={errors.password ? "text-caption text-danger" : "text-caption text-muted-foreground"}
+          className={
+            errors.password
+              ? "text-caption text-danger"
+              : "text-caption text-muted-foreground"
+          }
         >
           {errors.password?.message ?? "At least 8 characters."}
         </p>

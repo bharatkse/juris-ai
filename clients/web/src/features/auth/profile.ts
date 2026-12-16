@@ -30,10 +30,7 @@ export const profileSchema = z.object({
       (value) => value.length === 0 || value.length >= 10,
       "Use at least 10 characters or leave blank.",
     )
-    .refine(
-      (value) => value.length <= 20,
-      "Use 20 characters or fewer.",
-    ),
+    .refine((value) => value.length <= 20, "Use 20 characters or fewer."),
   date_of_birth: z
     .string()
     .refine(

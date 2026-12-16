@@ -243,9 +243,8 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
 ] as const;
 
 /** Hidden settings pages: see `config/hidden-pages.ts` (also read by middleware). */
-export const HIDDEN_SETTINGS_PAGES: ReadonlySet<SettingsNavItem["id"]> = new Set(
-  HIDDEN_SETTINGS_PAGE_IDS,
-);
+export const HIDDEN_SETTINGS_PAGES: ReadonlySet<SettingsNavItem["id"]> =
+  new Set(HIDDEN_SETTINGS_PAGE_IDS);
 
 export function isSettingsPageHidden(id: SettingsNavItem["id"]): boolean {
   return HIDDEN_SETTINGS_PAGES.has(id);
@@ -262,13 +261,11 @@ export function visibleSettingsNav(
     // Runtime settings: only for users whose role grants manage_settings
     // (from GET /capabilities).
     if (item.id === "system") return capabilities.manageSettings === true;
-    // Models: the defaults for admins; a user's own models and keys only
-    // while an admin allows them.
+    // Models: shared keys for managers; a user's own models while allowed.
     if (item.id === "models") {
       return (
         capabilities.manageSettings === true ||
-        capabilities.llmUserOverrides === true ||
-        capabilities.llmUserApiKeys === true
+        capabilities.llmUserOverrides === true
       );
     }
     return true;

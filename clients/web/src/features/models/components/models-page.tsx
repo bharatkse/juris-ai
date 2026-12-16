@@ -2,42 +2,25 @@
 
 import type { ReactNode } from "react";
 
-import { Alert } from "@/components/ui/alert";
 import { useCapabilities } from "@/features/capabilities/queries";
 
-import { DefaultModels } from "./default-models";
-import { GlobalKeys } from "./global-keys";
-import { MyKeys } from "./my-keys";
-import { MyModels } from "./my-models";
-import { UserAccess } from "./user-access";
-import { UserKeysTable } from "./user-keys-table";
+import { errorMessage } from "../labels";
+import { useDefaults, useMySettings, useProviders } from "../queries";
+import { GlobalDefaults } from "./global-defaults";
+import { ProviderSection } from "./provider-section";
+import { RoleSelects } from "./role-selects";
 
-/** Shown in place of key entry while keys can't be saved here. */
-export const KEY_STORAGE_OFF =
-  "Key storage isn't configured: set LLM_CREDENTIALS_MASTER_KEY";
-export const OWN_MODELS_OFF = "Custom models are turned off";
-export const OWN_KEYS_OFF = "Own API keys are turned off";
-
-/**
- * One section. With `unavailable`, the reason shows above it; with `off`,
- * the reason shows in place of its content (nothing there can work).
- */
 function Section({
   id,
   title,
   description,
-  unavailable,
-  off,
   children,
 }: {
   id: string;
   title: string;
   description: string;
-  unavailable?: string | null;
-  off?: string | null;
   children: ReactNode;
 }) {
-  const reason = off ?? unavailable;
   return (
     <section aria-labelledby={id} className="space-y-3">
       <div>
@@ -46,105 +29,112 @@ function Section({
         </h2>
         <p className="mt-1 text-body text-muted-foreground">{description}</p>
       </div>
-      {reason ? <Alert tone="warning">{reason}.</Alert> : null}
-      {off ? null : (
-        <div className="rounded-lg border border-border bg-surface px-4">
-          {children}
-        </div>
-      )}
+      <div className="rounded-lg border border-border bg-surface px-4">
+        {children}
+      </div>
     </section>
   );
 }
 
+function Failed({ error, fallback }: { error: unknown; fallback: string }) {
+  return (
+    <p role="alert" className="text-body text-danger">
+      {errorMessage(error, fallback)}
+    </p>
+  );
+}
+
+const loading = <p className="text-body text-muted-foreground">Loading…</p>;
+
 /**
- * Settings → Models. For whoever may manage settings (`can_manage_settings`,
- * the one field admin sections go by), every section: something that can't
- * work shows disabled with its reason, never hidden. Other users see their
- * own models and keys only while allowed.
+ * Settings → Models: which model plans and which answers for the user
+ * (their pick, or the global default), then for whoever may manage
+ * settings the global defaults and each provider's key and models.
  */
 export function ModelsPage() {
   const capabilities = useCapabilities();
-  const data = capabilities.data;
-  const admin = data?.can_manage_settings ?? false;
-  const ownModels = data?.llm_user_overrides ?? false;
-  const ownKeys = data?.llm_user_api_keys ?? false;
-  const canStore = data?.llm_key_storage_configured ?? false;
-  const storageReason = canStore ? null : KEY_STORAGE_OFF;
+  const canManage = capabilities.data?.can_manage_settings ?? false;
+  const ownModels = capabilities.data?.llm_user_overrides ?? false;
+  const mine = useMySettings(ownModels);
+  const providers = useProviders(canManage);
+  const defaults = useDefaults(canManage);
+
+  let body: ReactNode;
+  if (capabilities.isPending) {
+    body = loading;
+  } else if (!ownModels && !canManage) {
+    body = (
+      <p className="text-body text-muted-foreground">
+        Your administrator chooses the models for everyone. There is nothing to
+        set here.
+      </p>
+    );
+  } else {
+    body = (
+      <>
+        {ownModels ? (
+          mine.isError ? (
+            <Failed
+              error={mine.error}
+              fallback="Your model settings could not be loaded."
+            />
+          ) : mine.data ? (
+            <Section
+              id="models-mine"
+              title="Your models"
+              description="Leave a role on the default, or pick a model of your own. Changes apply from your next question."
+            >
+              <RoleSelects settings={mine.data} />
+            </Section>
+          ) : (
+            loading
+          )
+        ) : null}
+        {canManage ? (
+          providers.isError ? (
+            <Failed
+              error={providers.error}
+              fallback="The providers could not be loaded."
+            />
+          ) : defaults.isError ? (
+            <Failed
+              error={defaults.error}
+              fallback="The default models could not be loaded."
+            />
+          ) : providers.data && defaults.data ? (
+            <>
+              <Section
+                id="models-defaults"
+                title="Default models"
+                description="What everyone runs with unless they pick their own."
+              >
+                <GlobalDefaults
+                  defaults={defaults.data}
+                  providers={providers.data}
+                />
+              </Section>
+              {providers.data.map((provider) => (
+                <ProviderSection key={provider.provider} provider={provider} />
+              ))}
+            </>
+          ) : (
+            loading
+          )
+        ) : null}
+      </>
+    );
+  }
 
   return (
     <div className="space-y-10">
       <div>
         <h1 className="text-h1 font-semibold">Models</h1>
         <p className="mt-2 text-body leading-6 text-muted-foreground">
-          Which models plan and answer your questions, and the API keys they
-          use.
+          Which models plan and answer your questions, and the providers they
+          come from.
         </p>
       </div>
-
-      {capabilities.isPending ? (
-        <p className="text-body text-muted-foreground">Loading…</p>
-      ) : !admin && !ownModels && !ownKeys ? (
-        <p className="text-body text-muted-foreground">
-          Your administrator chooses the models for everyone. There is nothing
-          to set here.
-        </p>
-      ) : null}
-
-      {ownModels || admin ? (
-        <Section
-          id="models-mine"
-          title="Your models"
-          description="Choose your own model for planning and for answers, or use the default."
-          off={ownModels ? null : OWN_MODELS_OFF}
-        >
-          <MyModels />
-        </Section>
-      ) : null}
-      {ownKeys || admin ? (
-        <Section
-          id="models-my-keys"
-          title="Your API keys"
-          description="Add your own provider key. Only its last 4 characters are ever shown, to you or to an administrator."
-          off={ownKeys ? null : OWN_KEYS_OFF}
-          unavailable={storageReason}
-        >
-          <MyKeys canStore={canStore} />
-        </Section>
-      ) : null}
-
-      {admin ? (
-        <>
-          <Section
-            id="models-defaults"
-            title="Default models"
-            description="What every question runs with, unless the user chose their own. Changes apply from the next question."
-          >
-            <DefaultModels />
-          </Section>
-          <Section
-            id="models-shared-keys"
-            title="Shared API keys"
-            description="Used by everyone without a key of their own. Keys are never shown again: only their last 4 characters."
-            unavailable={storageReason}
-          >
-            <GlobalKeys canStore={canStore} />
-          </Section>
-          <Section
-            id="models-user-access"
-            title="What users can choose"
-            description="Whether users may choose their own models and add their own keys, and which models they may pick."
-          >
-            <UserAccess />
-          </Section>
-          <Section
-            id="models-user-keys"
-            title="Users' API keys"
-            description="Keys users have added: whose, which provider, the last 4 characters. A key can be revoked, never read."
-          >
-            <UserKeysTable />
-          </Section>
-        </>
-      ) : null}
+      {body}
     </div>
   );
 }

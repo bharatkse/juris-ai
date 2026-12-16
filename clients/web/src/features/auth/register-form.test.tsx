@@ -21,7 +21,10 @@ import { RegisterForm } from "./register-form";
 async function fillAndSubmit() {
   await userEvent.type(screen.getByLabelText("Email"), "a@example.com");
   await userEvent.type(screen.getByLabelText("Password"), "password123");
-  await userEvent.type(screen.getByLabelText("Confirm password"), "password123");
+  await userEvent.type(
+    screen.getByLabelText("Confirm password"),
+    "password123",
+  );
   await userEvent.click(screen.getByRole("button", { name: "Create account" }));
 }
 
@@ -44,7 +47,9 @@ describe("RegisterForm", () => {
     await fillAndSubmit();
 
     await waitFor(() =>
-      expect(router.replace).toHaveBeenCalledWith("/login?registered=1&next=%2Fapp"),
+      expect(router.replace).toHaveBeenCalledWith(
+        "/login?registered=1&next=%2Fapp",
+      ),
     );
     expect(toast.success).not.toHaveBeenCalled();
   });

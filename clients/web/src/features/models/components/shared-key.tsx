@@ -8,32 +8,31 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 
-import type { KeyedProvider, Scope } from "../api";
+import type { Provider } from "../api";
 import { apiKeyProblem, encryptCredential } from "../encrypt-credential";
-import { errorMessage, PROVIDER_LABEL, testResultMessage } from "../labels";
+import { errorMessage, testResultMessage } from "../labels";
 import {
-  useCredentialKeyLoader,
+  useKeyEncryptionLoader,
+  useRemoveProviderKey,
   useSetProviderKey,
   useTestProviderKey,
 } from "../queries";
 
-export interface KeyStatus {
-  /** A stored key here (the admin's global one, or the user's own). */
-  stored: boolean;
-  fingerprint: string | null | undefined;
-  updatedAt: string | null | undefined;
-  /** Send back with a replace or remove. */
-  version: number;
-  /** One line on what calls use now. */
-  summary: string;
-  /** Whether a test has a key to try. */
-  testable: boolean;
-}
-
 const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
+function summary(provider: Provider): string {
+  if (provider.key_status === "invalid")
+    return "The saved key can't be read any more. Enter it again.";
+  if (provider.key_status === "ready")
+    return provider.from_env
+      ? "Set by the server. A key saved here takes its place."
+      : "Everyone's models on this provider use this key.";
+  return "No key yet. Models on this provider can't be used until one is added.";
+}
+
 /**
- * One provider's key: its status, and add/replace, test and remove.
+ * A provider's shared key, for whoever may manage settings: its state, and
+ * add/replace, test and remove.
  *
  * The key is typed into an uncontrolled password field and read from it
  * only on submit; the field is cleared at once, before the key is
@@ -41,37 +40,21 @@ const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
  * state, the query cache, a request body or storage: the request carries
  * the ciphertext only.
  */
-export function ProviderKeyRow({
-  scope,
-  provider,
-  status,
-  removing,
-  onRemove,
-  removeTitle,
-  removeDescription,
-  canStore,
-}: {
-  scope: Scope;
-  provider: KeyedProvider;
-  status: KeyStatus;
-  removing: boolean;
-  onRemove: () => void;
-  removeTitle: string;
-  removeDescription: string;
-  /** Keys can be saved on this deployment; without, only test and remove. */
-  canStore: boolean;
-}) {
+export function SharedKey({ provider }: { provider: Provider }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [encrypting, setEncrypting] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const loadKey = useCredentialKeyLoader(scope);
-  const save = useSetProviderKey(scope);
-  const test = useTestProviderKey(scope);
-  const name = PROVIDER_LABEL[provider];
+  const loadKey = useKeyEncryptionLoader();
+  const save = useSetProviderKey();
+  const remove = useRemoveProviderKey();
+  const test = useTestProviderKey();
+  const name = provider.label;
   const busy = encrypting || save.isPending;
+  const stored =
+    provider.api_key_fingerprint != null || provider.key_status === "invalid";
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -89,13 +72,12 @@ export function ProviderKeyRow({
     setEncrypting(true);
     const body = await loadKey()
       .then((transport) =>
-        encryptCredential(transport, provider, plaintext, status.version),
+        encryptCredential(transport, provider.provider, plaintext),
       )
       .catch((error: unknown) => {
         setProblem(
           errorMessage(
             error,
-            scope,
             "The key couldn't be prepared for sending. Try again.",
           ),
         );
@@ -104,7 +86,7 @@ export function ProviderKeyRow({
       .finally(() => setEncrypting(false));
     if (body === null) return;
     save.mutate(
-      { provider, body },
+      { provider: provider.provider, body },
       {
         onSuccess: () => {
           setEditing(false);
@@ -112,7 +94,7 @@ export function ProviderKeyRow({
           toast.success(`${name} key saved.`);
         },
         onError: (error) =>
-          setProblem(errorMessage(error, scope, "The key could not be saved.")),
+          setProblem(errorMessage(error, "The key could not be saved.")),
       },
     );
   }
@@ -125,49 +107,51 @@ export function ProviderKeyRow({
 
   return (
     <div
-      className="border-b border-border py-4 last:border-b-0"
-      data-provider-key={provider}
+      className="border-b border-border py-4"
+      data-shared-key={provider.provider}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-8">
         <div className="min-w-0 flex-1">
-          <p className="text-body font-medium text-foreground">{name}</p>
+          <p className="text-body font-medium text-foreground">Shared key</p>
           <p className="mt-1 text-body leading-6 text-muted-foreground">
-            {status.summary}
+            {summary(provider)}
           </p>
-          {status.stored && status.fingerprint ? (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <Badge>{`Ends in ${status.fingerprint}`}</Badge>
-              {status.updatedAt ? (
-                <Badge>{`Added ${DATE.format(new Date(status.updatedAt))}`}</Badge>
-              ) : null}
-            </div>
-          ) : null}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {provider.key_status === "invalid" ? (
+              <Badge tone="warning">Needs to be entered again</Badge>
+            ) : null}
+            {provider.api_key_fingerprint ? (
+              <Badge>{`Ends in ${provider.api_key_fingerprint}`}</Badge>
+            ) : null}
+            {provider.updated_at ? (
+              <Badge>{`Added ${DATE.format(new Date(provider.updated_at))}`}</Badge>
+            ) : null}
+          </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
           {editing ? null : (
             <Button
               size="sm"
               variant="outline"
-              disabled={!canStore}
               onClick={() => setEditing(true)}
             >
-              {status.stored ? "Replace key" : "Add key"}
+              {stored ? "Replace key" : "Add key"}
             </Button>
           )}
           <Button
             size="sm"
             variant="ghost"
-            disabled={!status.testable}
+            disabled={provider.key_status !== "ready"}
             loading={test.isPending}
-            onClick={() => test.mutate(provider)}
+            onClick={() => test.mutate(provider.provider)}
           >
             Test
           </Button>
-          {status.stored ? (
+          {stored ? (
             <Button
               size="sm"
               variant="ghost"
-              loading={removing}
+              loading={remove.isPending}
               onClick={() => setConfirmRemove(true)}
             >
               Remove
@@ -189,12 +173,12 @@ export function ProviderKeyRow({
               id={`${id}-key`}
               ref={input}
               type="password"
-              name={`${provider}-api-key`}
+              name={`${provider.provider}-api-key`}
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="off"
               spellCheck={false}
-              placeholder={`Paste your ${name} API key`}
+              placeholder={`Paste the ${name} API key`}
               aria-invalid={problem ? true : undefined}
               aria-describedby={`${id}-help`}
               disabled={busy}
@@ -245,21 +229,28 @@ export function ProviderKeyRow({
       ) : null}
       {test.error ? (
         <p role="alert" className="mt-2 text-body text-danger">
-          {errorMessage(test.error, scope, "The key could not be tested.")}
+          {errorMessage(test.error, "The key could not be tested.")}
+        </p>
+      ) : null}
+      {remove.error ? (
+        <p role="alert" className="mt-2 text-body text-danger">
+          {errorMessage(remove.error, "The key could not be removed.")}
         </p>
       ) : null}
 
       <ConfirmDialog
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
-        title={removeTitle}
-        description={removeDescription}
+        title={`Remove the ${name} key?`}
+        description="Everyone's models on this provider stop working until a key is added again; their questions use the local model meanwhile."
         confirmLabel="Remove"
-        loading={removing}
+        loading={remove.isPending}
         onConfirm={() => {
           setConfirmRemove(false);
           test.reset();
-          onRemove();
+          remove.mutate(provider.provider, {
+            onSuccess: () => toast.success(`${name} key removed.`),
+          });
         }}
       />
     </div>

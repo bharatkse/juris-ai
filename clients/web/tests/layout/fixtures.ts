@@ -5,16 +5,16 @@ import {
   adminSettings,
   capabilities,
   conversations,
-  llmSettings,
+  llmDefaults,
+  llmProviders,
   localStores,
   memoryItem,
   messages,
+  myLlmSettings,
   myUsage,
   NOW,
-  providerCredentials,
   quotaSettings,
   user,
-  userProviderKeys,
   userUsage,
 } from "./data";
 
@@ -124,7 +124,10 @@ async function mockBackend(page: Page, signedIn: () => boolean, data: Dataset) {
       if (backend === "/capabilities") return route.fulfill(envelope(capabilities));
       if (backend === "/memory/settings") {
         return route.fulfill(
-          envelope({ enabled: true, consent_updated_at: "2026-09-01T00:00:00Z" }),
+          envelope({
+            enabled: true,
+            consent_updated_at: "2026-09-01T00:00:00Z",
+          }),
         );
       }
       if (backend === "/memory/items") return route.fulfill(envelope(page_(data.memoryItems)));
@@ -134,13 +137,9 @@ async function mockBackend(page: Page, signedIn: () => boolean, data: Dataset) {
       if (backend === "/me/usage") return route.fulfill(envelope(myUsage));
       if (backend === "/admin/settings/quota") return route.fulfill(envelope(quotaSettings));
       if (backend === "/admin/usage/users") return route.fulfill(envelope(userUsage));
-      if (backend === "/admin/settings/llm") return route.fulfill(envelope(llmSettings));
-      if (backend === "/admin/settings/llm/providers") {
-        return route.fulfill(envelope(providerCredentials));
-      }
-      if (backend === "/admin/settings/llm/user-keys") {
-        return route.fulfill(envelope(userProviderKeys));
-      }
+      if (backend === "/settings/llm/providers") return route.fulfill(envelope(llmProviders));
+      if (backend === "/settings/llm/defaults") return route.fulfill(envelope(llmDefaults));
+      if (backend === "/me/settings/llm") return route.fulfill(envelope(myLlmSettings));
       if (backend === "/health") {
         return route.fulfill(envelope({ status: "ok", service: "juris-ai" }));
       }
@@ -160,10 +159,7 @@ export const test = guarded.extend<LayoutOptions & LayoutFixtures>({
       ({ theme, uid, stores }) => {
         localStorage.setItem("juris-theme", theme);
         for (const [feature, data] of Object.entries(stores)) {
-          localStorage.setItem(
-            `juris:${uid}:${feature}`,
-            JSON.stringify({ version: 1, data }),
-          );
+          localStorage.setItem(`juris:${uid}:${feature}`, JSON.stringify({ version: 1, data }));
         }
       },
       { theme, uid: dataset.user.id, stores: dataset.localStores },

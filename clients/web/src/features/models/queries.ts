@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -9,179 +8,147 @@ import {
 } from "@tanstack/react-query";
 
 import { capabilitiesKeys } from "@/features/capabilities/queries";
-import { usageKeys } from "@/features/usage/queries";
 
 import {
-  deleteMyProviderKey,
-  deleteMyRole,
-  deleteProviderCredential,
-  getCredentialKey,
-  getLLMSettings,
-  getMyLLMSettings,
-  listMyProviderKeys,
-  listProviderCredentials,
-  listUserKeys,
-  revokeUserKey,
-  setMyRole,
+  getDefaults,
+  getKeyEncryption,
+  getMySettings,
+  listProviders,
+  recheckModel,
+  removeProviderKey,
+  setDefault,
   setProviderKey,
+  setRole,
+  syncProvider,
   testProviderKey,
-  updateLLMRole,
-  type CredentialKey,
-  type KeyedProvider,
+  type KeyEncryption,
+  type Provider,
+  type ProviderName,
   type RoleName,
-  type Scope,
-  type SetProviderCredential,
-  type UpdateLLMRole,
+  type SetProviderKey,
 } from "./api";
 
 export const modelsKeys = {
   all: ["models"] as const,
+  providers: () => [...modelsKeys.all, "providers"] as const,
   defaults: () => [...modelsKeys.all, "defaults"] as const,
-  globalKeys: () => [...modelsKeys.all, "global-keys"] as const,
-  userKeys: (query: { offset: number; limit: number }) =>
-    [...modelsKeys.all, "user-keys", query] as const,
   mine: () => [...modelsKeys.all, "me"] as const,
-  myKeys: () => [...modelsKeys.all, "my-keys"] as const,
-  credentialKey: (scope: Scope) =>
-    [...modelsKeys.all, "credential-key", scope] as const,
+  keyEncryption: () => [...modelsKeys.all, "key-encryption"] as const,
 };
 
-/** The public transport key changes only when the server's is rotated. */
-const CREDENTIAL_KEY_STALE_MS = 5 * 60_000;
+/** The transport key changes only when the app secret does. */
+const KEY_ENCRYPTION_STALE_MS = 5 * 60_000;
 
-/** Every models query, and what depends on them (answers' provider, own-key usage). */
-function refreshAll(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: modelsKeys.all });
-  void queryClient.invalidateQueries({ queryKey: capabilitiesKeys.all });
+/** While models are being checked (in the background), poll for the outcome. */
+export const CHECKING_POLL_MS = 5_000;
+
+export function checking(providers: readonly Provider[] | undefined): boolean {
+  return (
+    providers?.some((provider) =>
+      provider.models.some((model) => model.status === "needs_check"),
+    ) ?? false
+  );
 }
 
-// -- the deployment's defaults (admin) ----------------------------------------
+export function useProviders(enabled = true) {
+  return useQuery({
+    queryKey: modelsKeys.providers(),
+    queryFn: ({ signal }) => listProviders(signal),
+    enabled,
+    refetchInterval: (query) =>
+      checking(query.state.data) ? CHECKING_POLL_MS : false,
+  });
+}
 
-export function useLLMSettings(enabled = true) {
+export function useDefaults(enabled = true) {
   return useQuery({
     queryKey: modelsKeys.defaults(),
-    queryFn: ({ signal }) => getLLMSettings(signal),
+    queryFn: ({ signal }) => getDefaults(signal),
     enabled,
   });
 }
 
-export function useUpdateLLMRole() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { role: RoleName; body: UpdateLLMRole }) =>
-      updateLLMRole(input.role, input.body),
-    onSuccess: (settings) =>
-      queryClient.setQueryData(modelsKeys.defaults(), settings),
-    // A user's effective models follow the defaults; the answers' provider is a capability.
-    onSettled: () => refreshAll(queryClient),
-  });
-}
-
-export function useProviderCredentials(enabled = true) {
-  return useQuery({
-    queryKey: modelsKeys.globalKeys(),
-    queryFn: ({ signal }) => listProviderCredentials(signal),
-    enabled,
-  });
-}
-
-export function useDeleteProviderCredential() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { provider: KeyedProvider; version: number }) =>
-      deleteProviderCredential(input.provider, input.version),
-    onSettled: () => refreshAll(queryClient),
-  });
-}
-
-export function useUserKeys(
-  query: { offset: number; limit: number },
-  enabled = true,
-) {
-  return useQuery({
-    queryKey: modelsKeys.userKeys(query),
-    queryFn: ({ signal }) => listUserKeys(query, signal),
-    placeholderData: keepPreviousData,
-    enabled,
-  });
-}
-
-export function useRevokeUserKey() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { userId: string; provider: KeyedProvider }) =>
-      revokeUserKey(input.userId, input.provider),
-    onSettled: () => refreshAll(queryClient),
-  });
-}
-
-// -- a user's own (me) --------------------------------------------------------
-
-export function useMyLLMSettings(enabled = true) {
+export function useMySettings(enabled = true) {
   return useQuery({
     queryKey: modelsKeys.mine(),
-    queryFn: ({ signal }) => getMyLLMSettings(signal),
+    queryFn: ({ signal }) => getMySettings(signal),
     enabled,
   });
 }
 
-export function useSetMyRole() {
+/** A provider's models changed: every view built from them is stale. */
+function refreshModels(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: modelsKeys.all });
+}
+
+/** Put the returned provider in the list, then reload what depends on it. */
+function providerChanged(queryClient: QueryClient, provider: Provider) {
+  queryClient.setQueryData<Provider[]>(modelsKeys.providers(), (list) =>
+    list?.map((item) =>
+      item.provider === provider.provider ? provider : item,
+    ),
+  );
+  void queryClient.invalidateQueries({ queryKey: modelsKeys.defaults() });
+  void queryClient.invalidateQueries({ queryKey: modelsKeys.mine() });
+}
+
+export function useSyncProvider() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { role: RoleName; body: UpdateLLMRole }) =>
-      setMyRole(input.role, input.body),
-    onSuccess: (settings) =>
-      queryClient.setQueryData(modelsKeys.mine(), settings),
-    onSettled: () => refreshAll(queryClient),
+    mutationFn: (provider: ProviderName) => syncProvider(provider),
+    onSuccess: (provider) => providerChanged(queryClient, provider),
   });
 }
 
-export function useDeleteMyRole() {
+export function useRecheckModel() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { role: RoleName; version: number }) =>
-      deleteMyRole(input.role, input.version),
-    onSuccess: (settings) =>
-      queryClient.setQueryData(modelsKeys.mine(), settings),
-    onSettled: () => refreshAll(queryClient),
+    mutationFn: (modelId: string) => recheckModel(modelId),
+    onSuccess: (provider) => providerChanged(queryClient, provider),
   });
 }
 
-export function useMyProviderKeys(enabled = true) {
-  return useQuery({
-    queryKey: modelsKeys.myKeys(),
-    queryFn: ({ signal }) => listMyProviderKeys(signal),
-    enabled,
-  });
-}
-
-export function useDeleteMyProviderKey() {
+export function useSetDefault() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { provider: KeyedProvider; version: number }) =>
-      deleteMyProviderKey(input.provider, input.version),
-    onSuccess: (settings) =>
-      queryClient.setQueryData(modelsKeys.mine(), settings),
-    onSettled: () => {
-      refreshAll(queryClient);
-      // Calls on the shared key count toward the allowance again.
-      void queryClient.invalidateQueries({ queryKey: usageKeys.all });
+    mutationFn: (input: {
+      role: RoleName;
+      provider: ProviderName;
+      model: string;
+    }) =>
+      setDefault(input.role, { provider: input.provider, model: input.model }),
+    onSuccess: (defaults) => {
+      queryClient.setQueryData(modelsKeys.defaults(), defaults);
+      void queryClient.invalidateQueries({ queryKey: modelsKeys.mine() });
+      void queryClient.invalidateQueries({ queryKey: capabilitiesKeys.all });
     },
   });
 }
 
-// -- either scope -------------------------------------------------------------
+export function useSetRole() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { role: RoleName; modelId: string | null }) =>
+      setRole(input.role, input.modelId),
+    onSuccess: (settings) =>
+      queryClient.setQueryData(modelsKeys.mine(), settings),
+  });
+}
+
+/** A key change makes the provider's models usable or not: reload them all. */
+function refreshAfterKeyChange(queryClient: QueryClient) {
+  refreshModels(queryClient);
+  void queryClient.invalidateQueries({ queryKey: capabilitiesKeys.all });
+}
 
 /** Loads (or reuses) the public key a provider key is encrypted to. */
-export function useCredentialKeyLoader(
-  scope: Scope,
-): () => Promise<CredentialKey> {
+export function useKeyEncryptionLoader(): () => Promise<KeyEncryption> {
   const queryClient = useQueryClient();
   return () =>
     queryClient.fetchQuery({
-      queryKey: modelsKeys.credentialKey(scope),
-      queryFn: () => getCredentialKey(scope),
-      staleTime: CREDENTIAL_KEY_STALE_MS,
+      queryKey: modelsKeys.keyEncryption(),
+      queryFn: getKeyEncryption,
+      staleTime: KEY_ENCRYPTION_STALE_MS,
     });
 }
 
@@ -189,29 +156,31 @@ export function useCredentialKeyLoader(
  * Store a provider key. Its variables are the encrypted body only: the
  * plaintext never reaches the mutation cache.
  */
-export function useSetProviderKey(scope: Scope) {
+export function useSetProviderKey() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: {
-      provider: KeyedProvider;
-      body: SetProviderCredential;
-    }) => setProviderKey(scope, input.provider, input.body),
+    mutationFn: (input: { provider: ProviderName; body: SetProviderKey }) =>
+      setProviderKey(input.provider, input.body),
     onError: () => {
-      // A rotated transport key: fetch the current one next time.
+      // A changed app secret: fetch the current transport key next time.
       void queryClient.invalidateQueries({
-        queryKey: modelsKeys.credentialKey(scope),
+        queryKey: modelsKeys.keyEncryption(),
       });
     },
-    onSettled: () => {
-      refreshAll(queryClient);
-      if (scope === "me")
-        void queryClient.invalidateQueries({ queryKey: usageKeys.all });
-    },
+    onSettled: () => refreshAfterKeyChange(queryClient),
   });
 }
 
-export function useTestProviderKey(scope: Scope) {
+export function useRemoveProviderKey() {
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (provider: KeyedProvider) => testProviderKey(scope, provider),
+    mutationFn: (provider: ProviderName) => removeProviderKey(provider),
+    onSettled: () => refreshAfterKeyChange(queryClient),
+  });
+}
+
+export function useTestProviderKey() {
+  return useMutation({
+    mutationFn: (provider: ProviderName) => testProviderKey(provider),
   });
 }

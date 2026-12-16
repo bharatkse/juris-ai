@@ -263,6 +263,19 @@ describe("MessageList general-information badge", () => {
     );
   });
 
+  it("marks an answer the turn's time ran out on as incomplete", () => {
+    render(
+      list([
+        answer({
+          metadata: { termination_reason: "partial_timeout", answered: false },
+        }),
+      ]),
+    );
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent("Incomplete answer");
+    expect(notice).toHaveTextContent("isn't a full answer");
+  });
+
   it("shows no badge on a library answer", () => {
     render(list([answer({ answer_basis: "library" })], "enabled"));
     expect(screen.queryByText("General information")).not.toBeInTheDocument();

@@ -7,8 +7,6 @@ export interface Capabilities {
   manageSettings?: boolean;
   /** Users may choose their own models (GET /capabilities). */
   llmUserOverrides?: boolean;
-  /** Users may store their own provider API keys (GET /capabilities). */
-  llmUserApiKeys?: boolean;
 }
 
 export function defaultCapabilities(): Capabilities {
@@ -17,6 +15,5 @@ export function defaultCapabilities(): Capabilities {
     permissions: roleFlags.permissions,
     manageSettings: false,
     llmUserOverrides: false,
-    llmUserApiKeys: false,
   };
 }

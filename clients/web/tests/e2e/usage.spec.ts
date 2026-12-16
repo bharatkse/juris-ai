@@ -97,8 +97,6 @@ async function mockBackend(
       memory: true,
       can_manage_settings: admin,
       llm_user_overrides: false,
-      llm_user_api_keys: false,
-      llm_key_storage_configured: true,
     }),
   );
   // What `/me/usage` answers; a test raises `dailyLimit` as an admin would.
