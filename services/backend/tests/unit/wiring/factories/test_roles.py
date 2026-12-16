@@ -51,7 +51,7 @@ async def _rows(factory: Factory) -> set[tuple[str, bool, str | None]]:
                 RolePermissionGrant, RolePermissionGrant.role_id == RoleModel.id
             )
         )
-        return {set(name, enabled, permission) for name, enabled, permission in result}
+        return {tuple(row) for row in result}
 
 
 def _defaults() -> set[tuple[str, bool, str | None]]:
