@@ -7,10 +7,12 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as api from "@/features/models/api";
 import type { Default, Defaults, Provider } from "@/features/models/api";
 import { GlobalDefaults } from "@/features/models/components/global-defaults";
 
@@ -35,6 +37,8 @@ function provider(overrides: Partial<Provider>): Provider {
     needs_key: false,
     models_url: "https://example.com",
     from_env: false,
+    ready_count: 0,
+    unavailable: [],
     models: [],
     ...overrides,
   };
@@ -54,10 +58,18 @@ const PROVIDERS: Provider[] = [
     key_status: "ready",
     models: [
       {
+        id: "lpm_g0",
+        model: "openai/gpt-oss-20b",
+        status: "ready",
+        is_latest: false,
+        provider_created_at: "2025-01-01T00:00:00Z",
+      },
+      {
         id: "lpm_g1",
         model: "openai/gpt-oss-120b",
         status: "ready",
         is_latest: true,
+        provider_created_at: "2026-01-01T00:00:00Z",
       },
       {
         id: "lpm_g2",
@@ -83,49 +95,72 @@ function show(defaults: Defaults) {
   );
 }
 
-function optionTexts(name: string): (string | null)[] {
-  return within(screen.getByRole("combobox", { name }))
+const providerSelect = (title: string) =>
+  screen.getByRole("combobox", { name: `${title}: provider` });
+const modelSelect = (title: string) =>
+  screen.getByRole("combobox", { name: `${title}: model` });
+
+function optionTexts(select: HTMLElement): (string | null)[] {
+  return within(select)
     .getAllByRole("option")
     .map((option) => option.textContent);
 }
 
 describe("GlobalDefaults", () => {
-  afterEach(cleanup);
+  beforeEach(() => {
+    vi.spyOn(api, "setDefault").mockResolvedValue({
+      routing: value(),
+      query: value(),
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
 
-  it("offers local's ready models, with no latest, and a provider without a key disabled", () => {
+  it("offers local's ready models, with no latest and no Default, and a provider without a key disabled", () => {
     show({ routing: value(), query: value() });
 
-    expect(optionTexts("Planning default model")).toEqual([
+    expect(optionTexts(providerSelect("Planning model"))).toEqual([
+      "Local",
+      "Groq",
+      "Grok (xAI) (no key)",
+    ]);
+    expect(optionTexts(modelSelect("Planning model"))).toEqual([
       "qwen3:8b",
       "qwen3:4b",
     ]);
-    const xai = within(
-      screen.getByRole("combobox", { name: "Planning default provider" }),
-    ).getByRole("option", { name: "Grok (xAI) (no key)" });
-    expect(xai).toBeDisabled();
+    expect(
+      within(providerSelect("Planning model")).getByRole("option", {
+        name: "Grok (xAI) (no key)",
+      }),
+    ).toBeDisabled();
   });
 
-  it("switching to a hosted provider starts on Latest (auto), ready models only", () => {
+  it("a provider change resets the model select: Latest (auto), then ready models newest first", async () => {
     show({ routing: value(), query: value() });
 
-    fireEvent.change(
-      screen.getByRole("combobox", { name: "Answers default provider" }),
-      {
-        target: { value: "groq" },
-      },
-    );
-    const model = screen.getByRole("combobox", {
-      name: "Answers default model",
+    fireEvent.change(providerSelect("Answer model"), {
+      target: { value: "groq" },
     });
-    expect(model).toHaveValue("latest");
-    expect(optionTexts("Answers default model")).toEqual([
+    expect(modelSelect("Answer model")).toHaveValue("");
+    expect(optionTexts(modelSelect("Answer model"))).toEqual([
+      "Choose a model",
       "Latest (auto)",
-      "openai/gpt-oss-120b",
+      "openai/gpt-oss-120b · Latest",
+      "openai/gpt-oss-20b",
     ]);
-    const answers = screen.getByText("Answers").closest("[data-default-role]")!;
-    expect(
-      within(answers as HTMLElement).getByRole("button", { name: "Save" }),
-    ).toBeEnabled();
+    expect(api.setDefault).not.toHaveBeenCalled();
+
+    fireEvent.change(modelSelect("Answer model"), {
+      target: { value: "latest" },
+    });
+    await waitFor(() =>
+      expect(api.setDefault).toHaveBeenCalledWith("query", {
+        provider: "groq",
+        model: "latest",
+      }),
+    );
   });
 
   it("says what latest runs now, and why a default falls back", () => {
@@ -142,12 +177,10 @@ describe("GlobalDefaults", () => {
       }),
     });
 
-    expect(
-      screen.getByText("Now: Groq · openai/gpt-oss-120b"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Now: openai/gpt-oss-120b")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The default can't be used now: its provider has no API key. Local · qwen3:8b is used instead.",
+        "Using Local · qwen3:8b: the default can't be used (its provider has no API key).",
       ),
     ).toBeInTheDocument();
   });
@@ -155,9 +188,8 @@ describe("GlobalDefaults", () => {
   it("a locked default can't be changed", () => {
     show({ routing: value({ locked: true }), query: value() });
 
-    expect(
-      screen.getByRole("combobox", { name: "Planning default provider" }),
-    ).toBeDisabled();
+    expect(providerSelect("Planning model")).toBeDisabled();
+    expect(modelSelect("Planning model")).toBeDisabled();
     expect(screen.getByText("Fixed by the server.")).toBeInTheDocument();
   });
 });

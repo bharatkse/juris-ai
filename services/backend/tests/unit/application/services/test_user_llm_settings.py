@@ -13,6 +13,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -213,9 +214,33 @@ async def test_with_no_pick_both_roles_follow_the_global_default(factory, user) 
         assert effective.picked_model_id is None and effective.fallback_reason is None
         assert role.default.config == tuning
         assert role.default_is_latest is False
-    # Every ready model whose provider has a usable key, and local; not the
-    # unchecked one, not xai (no key).
-    assert [item.model.id for item in view.models] == ["lpm_gpt", "lpm_qwen", "lpm_local"]
+        assert role.picked is None
+    assert view.overrides_enabled is True
+    # Every provider, usable when local or its key works.
+    assert [(p.provider, p.label, p.usable) for p in view.providers] == [
+        ("local", "Local", True),
+        ("groq", "Groq", True),
+        ("xai", "Grok (xAI)", False),
+    ]
+    # Per provider, every ready model it can pick, newest first (no dates
+    # here: the model id descending); not the unchecked one, none for xai.
+    assert {
+        provider: [item.model.id for item in models]
+        for provider, models in view.models_by_provider.items()
+    } == {"local": ["lpm_local"], "groq": ["lpm_qwen", "lpm_gpt"], "xai": []}
+
+
+async def test_models_are_listed_newest_first_with_latest_marked(factory, user) -> None:
+    older = replace(GPT, provider_created_at=datetime(2025, 1, 1, tzinfo=UTC))
+    newer = replace(QWEN, id="lpm_newer", provider_created_at=datetime(2026, 1, 1, tzinfo=UTC))
+    catalog = _Catalog(models=[older, QWEN, newer, LOCAL])
+    async with factory() as session:
+        view = await _service(session, catalog=catalog).settings(user)
+
+    groq = view.models_by_provider["groq"]
+    # Dated before undated, newer first.
+    assert [item.model.id for item in groq] == ["lpm_newer", "lpm_gpt", "lpm_qwen"]
+    assert [item.is_latest for item in groq] == [True, False, False]
 
 
 async def test_a_global_latest_default_is_shown_as_latest(factory, user) -> None:
@@ -226,7 +251,7 @@ async def test_a_global_latest_default_is_shown_as_latest(factory, user) -> None
     assert view.answer.default_is_latest is True
     # Neither has a date: the model id descending breaks the tie.
     assert view.answer.default.model_id == "lpm_qwen"
-    assert {item.model.id: item.is_latest for item in view.models}["lpm_qwen"] is True
+    assert {item.model.id: item.is_latest for item in view.models_by_provider["groq"]}["lpm_qwen"]
 
 
 async def test_a_turn_with_no_user_or_no_pick_runs_the_global_default(factory, user) -> None:
@@ -250,6 +275,8 @@ async def test_a_ready_pick_is_used_by_the_settings_and_the_turn(factory, user) 
     # The global role's tuning is kept.
     assert answer.config == replace(QUERY, provider="groq", model="openai/gpt-oss-120b")
     assert view.planning.effective.source is RoleSourceEnum.GLOBAL
+    assert view.answer.picked == GPT
+    assert view.planning.picked is None
 
     config = await _turn(factory, user)
     assert (config.llm_query.provider, config.llm_query.model) == ("groq", "openai/gpt-oss-120b")
@@ -262,6 +289,7 @@ async def test_null_puts_the_role_back_on_the_default(factory, user) -> None:
 
     assert view.planning.effective.source is RoleSourceEnum.GLOBAL
     assert view.planning.effective.picked_model_id is None
+    assert view.planning.picked is None
 
 
 @pytest.mark.parametrize(
@@ -290,6 +318,17 @@ async def test_a_stored_pick_is_ignored_while_overrides_are_off(factory, user) -
     await _pick(factory, user, "query", "lpm_gpt")
     config = await _turn(factory, user, runtime=_Runtime(overrides=False))
     assert config.llm_query == QUERY
+
+
+async def test_while_overrides_are_off_the_settings_show_the_defaults_only(factory, user) -> None:
+    await _pick(factory, user, "query", "lpm_gpt")
+    async with factory() as session:
+        view = await _service(session, runtime=_Runtime(overrides=False)).settings(user)
+
+    assert view.overrides_enabled is False
+    assert (view.answer.effective.source, view.answer.picked) == (RoleSourceEnum.GLOBAL, None)
+    assert view.answer.effective.config == QUERY
+    assert view.models_by_provider == {}
 
 
 # -- fallback on read ---------------------------------------------------------------------
@@ -326,6 +365,9 @@ async def test_a_stale_pick_of_a_retired_model_falls_back_on_read(factory, user)
     async with factory() as session:
         view = await _service(session, catalog=catalog).settings(user)
     assert view.answer.effective.fallback_reason is RoleFallbackEnum.MODEL_RETIRED
+    # Still shown as the pick (unavailable), never in the pickable models.
+    assert view.answer.picked is not None and view.answer.picked.id == "lpm_gpt"
+    assert view.models_by_provider["groq"] == ()
     config = await _turn(factory, user, catalog=catalog)
     assert config.llm_query == QUERY
 

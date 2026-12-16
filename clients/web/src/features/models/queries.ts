@@ -20,7 +20,6 @@ import {
   setProviderKey,
   setRole,
   syncProvider,
-  testProviderKey,
   type KeyEncryption,
   type Provider,
   type ProviderName,
@@ -45,7 +44,7 @@ export const CHECKING_POLL_MS = 5_000;
 export function checking(providers: readonly Provider[] | undefined): boolean {
   return (
     providers?.some((provider) =>
-      provider.models.some((model) => model.status === "needs_check"),
+      provider.unavailable.some((model) => model.status === "needs_check"),
     ) ?? false
   );
 }
@@ -68,11 +67,10 @@ export function useDefaults(enabled = true) {
   });
 }
 
-export function useMySettings(enabled = true) {
+export function useMySettings() {
   return useQuery({
     queryKey: modelsKeys.mine(),
     queryFn: ({ signal }) => getMySettings(signal),
-    enabled,
   });
 }
 
@@ -176,11 +174,5 @@ export function useRemoveProviderKey() {
   return useMutation({
     mutationFn: (provider: ProviderName) => removeProviderKey(provider),
     onSettled: () => refreshAfterKeyChange(queryClient),
-  });
-}
-
-export function useTestProviderKey() {
-  return useMutation({
-    mutationFn: (provider: ProviderName) => testProviderKey(provider),
   });
 }

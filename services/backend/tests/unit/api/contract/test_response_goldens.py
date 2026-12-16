@@ -85,6 +85,7 @@ from application.services.token_usage_report import MyTokenUsage, UserTokenTotal
 from application.services.user_llm_settings import (
     PickableModel,
     UserLLMSettingsView,
+    UserProviderView,
     UserRoleView,
 )
 from config.llm_providers import default_llm_providers
@@ -133,6 +134,20 @@ INTENDED_CHANGES: dict[str, str] = {
     "capabilities": "answer_provider is the query role's provider; llm_user_overrides added",
     # feature/JA-121: each call records which key it used (global | env).
     "admin_usage_query": "calls[].key_source added",
+    # feature/JA-122: Settings -> Models picks a provider, then one of its
+    # models: the models grouped per provider (newest first), the providers
+    # and whether each can be picked, the pick as {provider, model,
+    # model_id} (was picked_model_id), and overrides_enabled (the GET
+    # answers while picks are off, with the defaults only).
+    "me_llm_get": "models_by_provider, providers, picked, overrides_enabled",
+    "me_llm_role_put": "models_by_provider, providers, picked, overrides_enabled",
+    # feature/JA-122: each provider's key row shows its ready count and the
+    # models that aren't ready (additive).
+    "llm_providers": "ready_count and unavailable added",
+    "llm_provider_sync": "ready_count and unavailable added",
+    "llm_model_check": "ready_count and unavailable added",
+    "llm_key_put": "ready_count and unavailable added",
+    "llm_key_delete": "ready_count and unavailable added",
 }
 
 FROZEN = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
@@ -663,7 +678,10 @@ def _user_llm_settings_view(*, picked: bool) -> UserLLMSettingsView:
     default = _effective(GROK, answer_tuning)
     planning = _effective(LOCAL_MODEL, LOCAL_ROLE)
     return UserLLMSettingsView(
-        planning=UserRoleView(effective=planning, default=planning, default_is_latest=False),
+        overrides_enabled=True,
+        planning=UserRoleView(
+            effective=planning, default=planning, default_is_latest=False, picked=None
+        ),
         answer=UserRoleView(
             effective=(
                 _effective(
@@ -683,8 +701,18 @@ def _user_llm_settings_view(*, picked: bool) -> UserLLMSettingsView:
             ),
             default=default,
             default_is_latest=True,
+            picked=LOCAL_MODEL if picked else GROK_FAST,
         ),
-        models=(PickableModel(LOCAL_MODEL, False), PickableModel(GROK, True)),
+        providers=(
+            UserProviderView(provider="local", label="Local", usable=True),
+            UserProviderView(provider="groq", label="Groq", usable=False),
+            UserProviderView(provider="xai", label="Grok (xAI)", usable=True),
+        ),
+        models_by_provider={
+            "local": (PickableModel(LOCAL_MODEL, False),),
+            "groq": (),
+            "xai": (PickableModel(GROK, True),),
+        },
     )
 
 

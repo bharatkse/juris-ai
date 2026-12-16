@@ -888,8 +888,9 @@ secrets.
 (`local`, `groq` or `xai`); a user's own choice is in
 [`GET /me/settings/llm`](#llm-settings).
 `llm_user_overrides` says whether users may add and pick their own models
-(`llm.user_overrides_enabled`); while it is off, the `/me/settings/llm`
-routes return `403` `LLM_USER_SETTINGS_DISABLED`.
+(`llm.user_overrides_enabled`); while it is off, `GET /me/settings/llm`
+shows the defaults only and a pick returns `403`
+`LLM_USER_SETTINGS_DISABLED`.
 `can_manage_settings` is whether the caller passes the `manage_settings`
 check (below); clients gate every admin feature on it, never on a role
 name.
@@ -960,7 +961,7 @@ per provider; users don't store their own.
 
 | Method | Endpoint | Description |
 | :----: | -------- | ----------- |
-|  `GET`   | `/settings/llm/providers` | Every provider: `{provider, label, needs_key, models_url, key_status?, api_key_fingerprint?, from_env, updated_at?, last_synced_at?, last_sync_error?, models}` (`key_status` null for local) |
+|  `GET`   | `/settings/llm/providers` | Every provider: `{provider, label, needs_key, models_url, key_status?, api_key_fingerprint?, from_env, updated_at?, last_synced_at?, last_sync_error?, ready_count, unavailable, models}` (`key_status` null for local; `ready_count` its `ready` models; `unavailable` its `needs_check` and `failed` ones, `{id, model, status, status_detail?}`, retired left out) |
 |  `POST`  | `/settings/llm/providers/{provider}/sync` | "Refresh models": fetch the provider's model list now. Returns the provider once the list is applied (or the fetch failed: see `last_sync_error`); new models are checked after, in the background |
 |  `POST`  | `/settings/llm/models/{model_id}/check` | "Re-check": check a model again, in the background. Returns its provider. `404` `LLM_MODEL_NOT_FOUND` for an unknown or retired model |
 |  `GET`   | `/settings/llm/defaults` | Both role defaults (`routing`, `query`): `{provider, model, source, locked, version, updated_at?, effective, fallback_reason?}`. `model` is a model id or `"latest"`; `effective` (`{provider, model, model_id?}`) is what it resolves to now |
@@ -993,21 +994,25 @@ have their own (10 a minute) and are bounded by the provider's
 (`llm_provider_settings_audit_log`: actor, provider, action, last 4, request
 id; never the key); default changes are audited like every setting.
 
-**The caller's own model picks** (any signed-in user; `403`
-`LLM_USER_SETTINGS_DISABLED` while `llm.user_overrides_enabled` is off).
-Both routes return the caller's settings, as `GET` does:
+**The caller's own model picks** (any signed-in user). While
+`llm.user_overrides_enabled` is off, `GET` answers with
+`overrides_enabled: false`, no picks and an empty `models_by_provider`, and
+`PUT` returns `403` `LLM_USER_SETTINGS_DISABLED`. Both routes return the
+caller's settings, as `GET` does:
 
 | Method | Endpoint | Description |
 | :----: | -------- | ----------- |
-|  `GET`   | `/me/settings/llm` | `planning` and `answer` (the roles), and `models`: every model the caller can pick (`{id, provider, model, is_latest}`: `ready`, its provider's key usable). Never calls a provider |
+|  `GET`   | `/me/settings/llm` | `{overrides_enabled, planning, answer, providers, models_by_provider}`. `planning` and `answer` are the roles (below); `providers` is every provider, `{provider, label, usable}` (`usable`: local, or its shared key works); `models_by_provider` maps each provider to the models the caller can pick, `{id, model, is_latest}` (`ready`, its key usable), newest first. Never calls a provider |
 |  `PUT`   | `/me/settings/llm/roles/{role}` | `role` is `routing` or `query`. Body `{model_id}`: a `ready` model, or `null` to follow the global default. `404` `LLM_MODEL_NOT_FOUND` for an unknown id, `422` `LLM_MODEL_NOT_SELECTABLE` for a model that isn't ready |
 
-A role is `{effective, source, picked_model_id?, fallback_reason?, default,
+A role is `{effective, source, picked?, fallback_reason?, default,
 default_is_latest}`. `effective` (`{provider, model, model_id?}`) is what
 the caller's turns run with: their pick (`source` `user`), else the global
 default (`global`; `default` is what it resolves to, `default_is_latest`
 whether it is set to `"latest"`), else the local default model
-(`fallback`). `picked_model_id` is kept while it can't be used, and
+(`fallback`). `picked` (`{provider, model, model_id}`) is the caller's
+pick, kept while it can't be used (it is then not in `models_by_provider`),
+and
 `fallback_reason` says why the first link was skipped: `no_key`,
 `key_invalid` (the stored key can't be opened), `model_retired`,
 `model_not_ready` or `no_ready_model` (`"latest"` with no ready model). It is

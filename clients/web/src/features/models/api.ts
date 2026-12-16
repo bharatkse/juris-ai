@@ -6,16 +6,16 @@ type Schemas = components["schemas"];
 export type Provider = Schemas["LLMProviderResponse"];
 export type ProviderName = Provider["provider"];
 export type ProviderModel = Schemas["ProviderModelResponse"];
-export type ModelStatus = ProviderModel["status"];
+export type UnavailableModel = Schemas["UnavailableModelResponse"];
 export type KeyEncryption = Schemas["KeyEncryptionResponse"];
 export type SetProviderKey = Schemas["SetProviderKeyRequest"];
-export type KeyTest = Schemas["ProviderKeyTestResponse"];
-export type CheckError = NonNullable<KeyTest["error_code"]>;
+export type CheckError = NonNullable<ProviderModel["status_detail"]>;
 export type Defaults = Schemas["LLMDefaultsResponse"];
 export type Default = Schemas["LLMDefaultResponse"];
 export type FallbackReason = NonNullable<Default["fallback_reason"]>;
 export type MySettings = Schemas["UserLLMSettingsResponse"];
 export type MyRole = Schemas["UserLLMRoleResponse"];
+export type MyProvider = Schemas["UserLLMProviderResponse"];
 export type PickableModel = Schemas["UserLLMModelResponse"];
 
 /** routing: the planner; query: the agents that answer. */
@@ -69,14 +69,6 @@ export async function removeProviderKey(
 ): Promise<Provider> {
   return apiFetch<Provider>(`${ADMIN}/keys/${segment(provider)}`, {
     method: "DELETE",
-  });
-}
-
-export async function testProviderKey(
-  provider: ProviderName,
-): Promise<KeyTest> {
-  return apiFetch<KeyTest>(`${ADMIN}/keys/${segment(provider)}/test`, {
-    method: "POST",
   });
 }
 

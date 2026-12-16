@@ -1,10 +1,7 @@
 "use client";
 
-import { useId } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
-
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Select } from "@/components/ui/select";
 
 import type { MyRole, MySettings, RoleName } from "../api";
 import {
@@ -18,20 +15,23 @@ import {
   ROLES,
 } from "../labels";
 import { useSetRole } from "../queries";
+import { RoleRow, type Option } from "./role-row";
 
-/** The value the select uses for "follow the global default" (null). */
-const FOLLOW_DEFAULT = "";
+/** The provider select's value for "follow the global default" (null). */
+export const DEFAULT = "default";
+/** The model select's value while no model is chosen yet. */
+const NONE = "";
 
-function defaultLabel(role: MyRole): string {
+export function defaultLabel(role: MyRole): string {
   const name = modelName(
     PROVIDER_LABELS,
     role.default.provider,
     role.default.model,
   );
-  return `Default: ${name}${role.default_is_latest ? " (latest)" : ""}`;
+  return `${name}${role.default_is_latest ? " (latest)" : ""}`;
 }
 
-/** What runs, when the first choice can't be used: one line, why and what. */
+/** What runs, when the first choice can't be used: one line, what and why. */
 function fallbackLine(role: MyRole): string | null {
   const reason = role.fallback_reason;
   if (!reason) return null;
@@ -40,88 +40,101 @@ function fallbackLine(role: MyRole): string | null {
     role.effective.provider,
     role.effective.model,
   );
-  const what = role.picked_model_id ? "Your pick" : "The default";
-  return `${what} can't be used now: ${FALLBACK_MESSAGE[reason]}. ${runs} is used instead.`;
+  const what = role.picked ? "your pick" : "the default";
+  return `Using ${runs}: ${what} can't be used (${FALLBACK_MESSAGE[reason]}).`;
 }
 
-function RoleSelect({
+function MyRoleRow({
   role,
   settings,
 }: {
   role: RoleName;
   settings: MySettings;
 }) {
-  const id = useId();
   const save = useSetRole();
-  const { title, description } = ROLE_LABEL[role];
   const current = settings[ROLE_FIELD[role]];
-  const picked = current.picked_model_id ?? FOLLOW_DEFAULT;
-  // A pick that can't be used now isn't offered: keep it in the list, so the
-  // select shows what was chosen.
-  const stale =
-    picked !== FOLLOW_DEFAULT &&
-    !settings.models.some((model) => model.id === picked);
+  const picked = current.picked ?? null;
+  const saved = picked ? picked.provider : DEFAULT;
+  // A provider chosen but no model yet: nothing is saved until a model is.
+  const [provider, setProvider] = useState<string>(saved);
+  const { title } = ROLE_LABEL[role];
+
+  const providers: Option[] = [
+    { value: DEFAULT, label: "Default" },
+    ...settings.providers.map((p) => ({
+      value: p.provider,
+      label: p.usable ? p.label : `${p.label} (no key)`,
+      // The saved pick's provider stays selectable, so the select can show it.
+      disabled: !p.usable && p.provider !== saved,
+    })),
+  ];
+
+  let models: Option[] | null = null;
+  let model = NONE;
+  if (provider !== DEFAULT) {
+    const ready = settings.models_by_provider[provider] ?? [];
+    models = ready.map((m) => ({
+      value: m.id,
+      label: m.is_latest ? `${m.model} · Latest` : m.model,
+    }));
+    const pickId = picked?.model_id ?? null;
+    if (picked && picked.provider === provider && pickId) {
+      model = pickId;
+      if (!ready.some((m) => m.id === pickId))
+        models.unshift({
+          value: pickId,
+          label: `${picked.model} (unavailable)`,
+          disabled: true,
+        });
+    }
+    if (model === NONE)
+      models.unshift({
+        value: NONE,
+        label: ready.length ? "Choose a model" : "No ready model yet",
+        disabled: true,
+      });
+  }
+
+  function pick(modelId: string | null) {
+    save.mutate(
+      { role, modelId },
+      {
+        onSuccess: () =>
+          toast.success(`${title} saved. It applies from your next question.`),
+        onError: (error) => {
+          setProvider(saved);
+          toast.error(errorMessage(error, "Your choice could not be saved."));
+        },
+      },
+    );
+  }
+
   const fallback = fallbackLine(current);
+  const local =
+    provider === "local" ||
+    (provider === DEFAULT && current.effective.provider === "local");
 
   return (
-    <div
-      className="border-b border-border py-4 last:border-b-0"
-      data-role={role}
+    <RoleRow
+      title={title}
+      testId={role}
+      provider={provider}
+      providers={providers}
+      model={model}
+      models={models}
+      disabled={save.isPending}
+      onProvider={(value) => {
+        setProvider(value);
+        if (value === DEFAULT && picked) pick(null);
+      }}
+      onModel={(value) => {
+        if (value !== NONE && value !== picked?.model_id) pick(value);
+      }}
     >
-      <label htmlFor={id} className="text-body font-medium text-foreground">
-        {title}
-      </label>
-      <p className="mt-1 text-body leading-6 text-muted-foreground">
-        {description}
-      </p>
-      <Select
-        id={id}
-        className="mt-2 w-full sm:w-[28rem]"
-        value={picked}
-        disabled={save.isPending}
-        aria-describedby={`${id}-hint`}
-        onChange={(event) => {
-          const value = event.target.value;
-          save.mutate(
-            { role, modelId: value === FOLLOW_DEFAULT ? null : value },
-            {
-              onSuccess: () =>
-                toast.success(
-                  `${title} model saved. It applies from your next question.`,
-                ),
-              onError: (error) =>
-                toast.error(
-                  errorMessage(error, "Your choice could not be saved."),
-                ),
-            },
-          );
-        }}
-      >
-        <option value={FOLLOW_DEFAULT}>{defaultLabel(current)}</option>
-        {stale ? (
-          <option value={picked} disabled>
-            Your pick (not available)
-          </option>
-        ) : null}
-        {settings.models.map((model) => (
-          <option key={model.id} value={model.id}>
-            {`${modelName(PROVIDER_LABELS, model.provider, model.model)}${model.is_latest ? " · Latest" : ""}`}
-          </option>
-        ))}
-      </Select>
-      <div id={`${id}-hint`}>
-        {fallback ? (
-          <Alert tone="warning" className="mt-3">
-            <AlertDescription>{fallback}</AlertDescription>
-          </Alert>
-        ) : null}
-        {current.effective.provider === "local" ? (
-          <p className="mt-2 text-caption text-muted-foreground">
-            {LOCAL_HINT}
-          </p>
-        ) : null}
-      </div>
-    </div>
+      <p>{`Default: ${defaultLabel(current)}`}</p>
+      {fallback ? <p className="text-foreground">{fallback}</p> : null}
+      {local ? <p>{LOCAL_HINT}</p> : null}
+    </RoleRow>
   );
 }
 
@@ -130,8 +143,34 @@ export function RoleSelects({ settings }: { settings: MySettings }) {
   return (
     <>
       {ROLES.map((role) => (
-        <RoleSelect key={role} role={role} settings={settings} />
+        <MyRoleRow
+          // A saved pick (or a reload) starts the row afresh.
+          key={`${role}:${settings[ROLE_FIELD[role]].picked?.model_id ?? DEFAULT}`}
+          role={role}
+          settings={settings}
+        />
       ))}
     </>
+  );
+}
+
+/** While users can't pick: what everyone runs with. */
+export function DefaultsOnly({ settings }: { settings: MySettings }) {
+  return (
+    <div className="py-4 text-body">
+      <p className="text-muted-foreground">
+        Your administrator chooses the models.
+      </p>
+      <dl className="mt-2 flex flex-col gap-1 sm:flex-row sm:gap-6">
+        {ROLES.map((role) => (
+          <div key={role} className="flex gap-1.5">
+            <dt className="text-muted-foreground">{`${ROLE_LABEL[role].title}:`}</dt>
+            <dd className="text-foreground">
+              {defaultLabel(settings[ROLE_FIELD[role]])}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }

@@ -1,38 +1,80 @@
 "use client";
 
+import { RefreshCw } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
+import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
-import type { Provider } from "../api";
+import type { Provider, UnavailableModel } from "../api";
 import { apiKeyProblem, encryptCredential } from "../encrypt-credential";
-import { errorMessage, testResultMessage } from "../labels";
+import { checkMessage, errorMessage, timeAgo } from "../labels";
 import {
   useKeyEncryptionLoader,
+  useRecheckModel,
   useRemoveProviderKey,
   useSetProviderKey,
-  useTestProviderKey,
+  useSyncProvider,
 } from "../queries";
 
-const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+function keyState(provider: Provider): string {
+  if (provider.key_status === "invalid") return "Key invalid · Re-enter key";
+  if (provider.key_status !== "ready") return "No key";
+  return provider.api_key_fingerprint
+    ? `••••${provider.api_key_fingerprint}`
+    : "Set by the server";
+}
 
-function summary(provider: Provider): string {
-  if (provider.key_status === "invalid")
-    return "The saved key can't be read any more. Enter it again.";
-  if (provider.key_status === "ready")
-    return provider.from_env
-      ? "Set by the server. A key saved here takes its place."
-      : "Everyone's models on this provider use this key.";
-  return "No key yet. Models on this provider can't be used until one is added.";
+function modelsLine(provider: Provider): string {
+  const parts = [
+    `${provider.ready_count} ${provider.ready_count === 1 ? "model" : "models"}`,
+  ];
+  if (provider.last_synced_at && !provider.last_sync_error)
+    parts.push(`synced ${timeAgo(provider.last_synced_at)}`);
+  return parts.join(" · ");
+}
+
+function UnavailableItem({ model }: { model: UnavailableModel }) {
+  const recheck = useRecheckModel();
+  return (
+    <li
+      className="flex flex-wrap items-center gap-x-2"
+      data-model={model.model}
+    >
+      <span className="break-all text-foreground">{model.model}</span>
+      <span>
+        {model.status === "needs_check"
+          ? "being checked"
+          : checkMessage(model.status_detail)}
+      </span>
+      {model.status === "failed" ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-auto px-1 py-0 text-caption underline underline-offset-2"
+          loading={recheck.isPending}
+          onClick={() =>
+            recheck.mutate(model.id, {
+              onError: (error) =>
+                toast.error(
+                  errorMessage(error, "The model couldn't be checked again."),
+                ),
+            })
+          }
+        >
+          Re-check
+        </Button>
+      ) : null}
+    </li>
+  );
 }
 
 /**
- * A provider's shared key, for whoever may manage settings: its state, and
- * add/replace, test and remove.
+ * A hosted provider's shared key on one line: its state, add / replace /
+ * remove, "Refresh models", and how many of its models can be picked.
  *
  * The key is typed into an uncontrolled password field and read from it
  * only on submit; the field is cleared at once, before the key is
@@ -40,7 +82,7 @@ function summary(provider: Provider): string {
  * state, the query cache, a request body or storage: the request carries
  * the ciphertext only.
  */
-export function SharedKey({ provider }: { provider: Provider }) {
+export function KeyRow({ provider }: { provider: Provider }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
@@ -50,19 +92,21 @@ export function SharedKey({ provider }: { provider: Provider }) {
   const loadKey = useKeyEncryptionLoader();
   const save = useSetProviderKey();
   const remove = useRemoveProviderKey();
-  const test = useTestProviderKey();
+  const sync = useSyncProvider();
   const name = provider.label;
   const busy = encrypting || save.isPending;
-  const stored =
-    provider.api_key_fingerprint != null || provider.key_status === "invalid";
+  const invalid = provider.key_status === "invalid";
+  const stored = provider.api_key_fingerprint != null || invalid;
+  const keyless = provider.key_status !== "ready";
+  const unavailable = provider.unavailable;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const field = input.current;
     if (!field) return;
-    const invalid = apiKeyProblem(field.value);
-    if (invalid) {
-      setProblem(invalid);
+    const wrong = apiKeyProblem(field.value);
+    if (wrong) {
+      setProblem(wrong);
       return;
     }
     // Read once, clear the field before anything else can go wrong.
@@ -90,7 +134,6 @@ export function SharedKey({ provider }: { provider: Provider }) {
       {
         onSuccess: () => {
           setEditing(false);
-          test.reset();
           toast.success(`${name} key saved.`);
         },
         onError: (error) =>
@@ -107,46 +150,32 @@ export function SharedKey({ provider }: { provider: Provider }) {
 
   return (
     <div
-      className="border-b border-border py-4"
-      data-shared-key={provider.provider}
+      className="border-b border-border py-3 last:border-b-0"
+      data-key-row={provider.provider}
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-8">
-        <div className="min-w-0 flex-1">
-          <p className="text-body font-medium text-foreground">Shared key</p>
-          <p className="mt-1 text-body leading-6 text-muted-foreground">
-            {summary(provider)}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
+        <div className="flex items-baseline gap-3 sm:w-56 sm:shrink-0">
+          <p className="text-body font-medium text-foreground">{name}</p>
+          <p
+            className={
+              invalid
+                ? "text-body text-danger"
+                : "text-body text-muted-foreground"
+            }
+          >
+            {keyState(provider)}
           </p>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {provider.key_status === "invalid" ? (
-              <Badge tone="warning">Needs to be entered again</Badge>
-            ) : null}
-            {provider.api_key_fingerprint ? (
-              <Badge>{`Ends in ${provider.api_key_fingerprint}`}</Badge>
-            ) : null}
-            {provider.updated_at ? (
-              <Badge>{`Added ${DATE.format(new Date(provider.updated_at))}`}</Badge>
-            ) : null}
-          </div>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
+        <div className="flex flex-wrap gap-2">
           {editing ? null : (
             <Button
               size="sm"
               variant="outline"
               onClick={() => setEditing(true)}
             >
-              {stored ? "Replace key" : "Add key"}
+              {invalid ? "Re-enter" : stored ? "Replace" : "Add key"}
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={provider.key_status !== "ready"}
-            loading={test.isPending}
-            onClick={() => test.mutate(provider.provider)}
-          >
-            Test
-          </Button>
           {stored ? (
             <Button
               size="sm"
@@ -157,8 +186,60 @@ export function SharedKey({ provider }: { provider: Provider }) {
               Remove
             </Button>
           ) : null}
+          {keyless ? null : (
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={sync.isPending}
+              onClick={() =>
+                sync.mutate(provider.provider, {
+                  onError: (error) =>
+                    toast.error(
+                      errorMessage(
+                        error,
+                        "The model list couldn't be fetched.",
+                      ),
+                    ),
+                })
+              }
+            >
+              <RefreshCw
+                className={ICON_SIZES.inline}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+              Refresh models
+            </Button>
+          )}
         </div>
+        {keyless ? null : (
+          <p className="text-caption text-muted-foreground">
+            {modelsLine(provider)}
+          </p>
+        )}
       </div>
+
+      {provider.last_sync_error && provider.last_synced_at ? (
+        <p className="mt-1 text-caption text-danger">
+          {`Sync failed ${timeAgo(provider.last_synced_at)}: ${checkMessage(provider.last_sync_error)}`}
+        </p>
+      ) : null}
+
+      {unavailable.length && !keyless ? (
+        <details className="mt-1 text-caption text-muted-foreground">
+          <summary className="cursor-pointer select-none">
+            {`+${unavailable.length} unavailable`}
+          </summary>
+          <ul
+            aria-label={`${name} models that can't be picked`}
+            className="mt-1 space-y-1 pl-4"
+          >
+            {unavailable.map((model) => (
+              <UnavailableItem key={model.id} model={model} />
+            ))}
+          </ul>
+        </details>
+      ) : null}
 
       {editing ? (
         <form
@@ -194,6 +275,9 @@ export function SharedKey({ provider }: { provider: Provider }) {
             </p>
           </div>
           <div className="flex gap-2">
+            <Button type="submit" size="sm" loading={busy}>
+              Save
+            </Button>
             <Button
               type="button"
               size="sm"
@@ -203,9 +287,6 @@ export function SharedKey({ provider }: { provider: Provider }) {
             >
               Cancel
             </Button>
-            <Button type="submit" size="sm" loading={busy}>
-              Save key
-            </Button>
           </div>
         </form>
       ) : null}
@@ -213,23 +294,6 @@ export function SharedKey({ provider }: { provider: Provider }) {
       {problem ? (
         <p role="alert" className="mt-2 text-body text-danger">
           {problem}
-        </p>
-      ) : null}
-      {test.data ? (
-        <p
-          role="status"
-          className={
-            test.data.ok
-              ? "mt-2 text-body text-muted-foreground"
-              : "mt-2 text-body text-danger"
-          }
-        >
-          {testResultMessage(test.data)}
-        </p>
-      ) : null}
-      {test.error ? (
-        <p role="alert" className="mt-2 text-body text-danger">
-          {errorMessage(test.error, "The key could not be tested.")}
         </p>
       ) : null}
       {remove.error ? (
@@ -247,7 +311,6 @@ export function SharedKey({ provider }: { provider: Provider }) {
         loading={remove.isPending}
         onConfirm={() => {
           setConfirmRemove(false);
-          test.reset();
           remove.mutate(provider.provider, {
             onSuccess: () => toast.success(`${name} key removed.`),
           });

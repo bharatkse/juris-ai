@@ -3,8 +3,7 @@ import { ApiError } from "@/lib/api/errors";
 import type {
   CheckError,
   FallbackReason,
-  KeyTest,
-  ModelStatus,
+  ProviderModel,
   RoleName,
 } from "./api";
 
@@ -18,46 +17,64 @@ export const ROLE_LABEL: Record<
   { title: string; description: string }
 > = {
   routing: {
-    title: "Planning",
+    title: "Planning model",
     description: "Reads each question and decides how to answer it.",
   },
   query: {
-    title: "Answers",
+    title: "Answer model",
     description: "Researches and writes the answers.",
   },
 };
 
-export const LOCAL_HINT =
-  "Local models run on your machine and can be slow without a GPU.";
-
-export const STATUS_LABEL: Record<ModelStatus, string> = {
-  needs_check: "Checking",
-  ready: "Ready",
-  failed: "Check failed",
-  retired: "Retired",
-};
+export const LOCAL_HINT = "Can be slow without a GPU.";
 
 const CHECK_MESSAGE: Record<CheckError, string> = {
-  model_not_found: "The provider doesn't list this model any more.",
-  structured_output_unsupported:
-    "This model can't give the structured replies planning and answers need.",
-  auth_failed: "The provider refused the key.",
-  rate_limited: "The provider is limiting requests. Try again later.",
-  timeout: "The provider didn't answer in time.",
-  provider_error: "The provider returned an error.",
+  model_not_found: "not listed by the provider any more",
+  structured_output_unsupported: "no structured output",
+  auth_failed: "the provider refused the key",
+  rate_limited: "rate limited",
+  timeout: "the provider didn't answer in time",
+  provider_error: "the provider returned an error",
 };
 
+/** A failed check or fetch, as a short phrase ("rate limited"). */
 export function checkMessage(code: CheckError | null | undefined): string {
-  return (code && CHECK_MESSAGE[code]) || "The check didn't pass.";
+  return (code && CHECK_MESSAGE[code]) || "the check didn't pass";
 }
 
-export function testResultMessage(result: KeyTest): string {
-  return result.ok
-    ? `The key works (${result.latency_ms} ms).`
-    : checkMessage(result.error_code);
+const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+const STEPS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
+  ["minute", 60],
+  ["hour", 24],
+  ["day", 30],
+];
+
+/** "just now", "5 minutes ago", "yesterday", … */
+export function timeAgo(iso: string, now: Date = new Date()): string {
+  const seconds = (now.getTime() - new Date(iso).getTime()) / 1000;
+  if (seconds < 60) return "just now";
+  let value = seconds / 60;
+  for (const [unit, size] of STEPS) {
+    if (value < size || unit === "day")
+      return RELATIVE.format(-Math.floor(value), unit);
+    value /= size;
+  }
+  return RELATIVE.format(-Math.floor(value), "day");
 }
 
-/** Why the first choice of a role can't be used now. */
+/** Newest first: dated before undated, newer first, then the id descending. */
+export function newestFirst(a: ProviderModel, b: ProviderModel): number {
+  const at = a.provider_created_at ? Date.parse(a.provider_created_at) : null;
+  const bt = b.provider_created_at ? Date.parse(b.provider_created_at) : null;
+  if (at !== bt) {
+    if (at === null) return 1;
+    if (bt === null) return -1;
+    return bt - at;
+  }
+  return a.model < b.model ? 1 : a.model > b.model ? -1 : 0;
+}
+
+/** Why the first choice of a role can't be used now (after "Using X: "). */
 export const FALLBACK_MESSAGE: Record<FallbackReason, string> = {
   no_key: "its provider has no API key",
   key_invalid: "its provider's key needs to be entered again",

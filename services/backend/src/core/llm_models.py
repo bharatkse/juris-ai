@@ -72,9 +72,12 @@ class CatalogModel:
     provider_created_at: datetime | None = None
 
 
-def _newest_first(model: CatalogModel) -> tuple[bool, datetime | None, str]:
-    # Dated before undated, newer first, then the model id descending (the
-    # sort is reversed).
+def newest_first(model: CatalogModel) -> tuple[bool, datetime | None, str]:
+    """
+    Sort key, with ``reverse=True``: dated before undated, newer first, then
+    the model id descending.
+    """
+
     return (model.provider_created_at is not None, model.provider_created_at, model.model)
 
 
@@ -99,7 +102,7 @@ class ModelCatalog:
             for model in self.models
             if model.status is ModelStatusEnum.READY and model.provider != LOCAL_PROVIDER
         )
-        for model in sorted(ready, key=_newest_first, reverse=True):
+        for model in sorted(ready, key=newest_first, reverse=True):
             latest.setdefault(model.provider, model)
         object.__setattr__(self, "_latest", latest)
 

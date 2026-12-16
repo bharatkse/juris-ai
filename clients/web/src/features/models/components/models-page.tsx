@@ -7,8 +7,8 @@ import { useCapabilities } from "@/features/capabilities/queries";
 import { errorMessage } from "../labels";
 import { useDefaults, useMySettings, useProviders } from "../queries";
 import { GlobalDefaults } from "./global-defaults";
-import { ProviderSection } from "./provider-section";
-import { RoleSelects } from "./role-selects";
+import { KeyRow } from "./key-row";
+import { DefaultsOnly, RoleSelects } from "./role-selects";
 
 function Section({
   id,
@@ -47,94 +47,88 @@ function Failed({ error, fallback }: { error: unknown; fallback: string }) {
 const loading = <p className="text-body text-muted-foreground">Loading…</p>;
 
 /**
- * Settings → Models: which model plans and which answers for the user
- * (their pick, or the global default), then for whoever may manage
- * settings the global defaults and each provider's key and models.
+ * Settings → Models, one column: the user's own models (a provider, then
+ * one of its models, or the default), then, for whoever may manage
+ * settings, the default for everyone and each hosted provider's key.
+ * Without manage_settings those two sections aren't rendered at all.
  */
 export function ModelsPage() {
   const capabilities = useCapabilities();
   const canManage = capabilities.data?.can_manage_settings ?? false;
-  const ownModels = capabilities.data?.llm_user_overrides ?? false;
-  const mine = useMySettings(ownModels);
+  const mine = useMySettings();
   const providers = useProviders(canManage);
   const defaults = useDefaults(canManage);
-
-  let body: ReactNode;
-  if (capabilities.isPending) {
-    body = loading;
-  } else if (!ownModels && !canManage) {
-    body = (
-      <p className="text-body text-muted-foreground">
-        Your administrator chooses the models for everyone. There is nothing to
-        set here.
-      </p>
-    );
-  } else {
-    body = (
-      <>
-        {ownModels ? (
-          mine.isError ? (
-            <Failed
-              error={mine.error}
-              fallback="Your model settings could not be loaded."
-            />
-          ) : mine.data ? (
-            <Section
-              id="models-mine"
-              title="Your models"
-              description="Leave a role on the default, or pick a model of your own. Changes apply from your next question."
-            >
-              <RoleSelects settings={mine.data} />
-            </Section>
-          ) : (
-            loading
-          )
-        ) : null}
-        {canManage ? (
-          providers.isError ? (
-            <Failed
-              error={providers.error}
-              fallback="The providers could not be loaded."
-            />
-          ) : defaults.isError ? (
-            <Failed
-              error={defaults.error}
-              fallback="The default models could not be loaded."
-            />
-          ) : providers.data && defaults.data ? (
-            <>
-              <Section
-                id="models-defaults"
-                title="Default models"
-                description="What everyone runs with unless they pick their own."
-              >
-                <GlobalDefaults
-                  defaults={defaults.data}
-                  providers={providers.data}
-                />
-              </Section>
-              {providers.data.map((provider) => (
-                <ProviderSection key={provider.provider} provider={provider} />
-              ))}
-            </>
-          ) : (
-            loading
-          )
-        ) : null}
-      </>
-    );
-  }
+  const hosted = providers.data?.filter((provider) => provider.needs_key);
 
   return (
     <div className="space-y-10">
       <div>
         <h1 className="text-h1 font-semibold">Models</h1>
         <p className="mt-2 text-body leading-6 text-muted-foreground">
-          Which models plan and answer your questions, and the providers they
-          come from.
+          Which models plan and answer your questions.
         </p>
       </div>
-      {body}
+      {mine.isError ? (
+        <Failed
+          error={mine.error}
+          fallback="Your model settings could not be loaded."
+        />
+      ) : mine.data ? (
+        <Section
+          id="models-mine"
+          title="My models"
+          description={
+            mine.data.overrides_enabled
+              ? "Follow the default, or pick a provider and one of its models. Changes apply from your next question."
+              : "What your questions run with."
+          }
+        >
+          {mine.data.overrides_enabled ? (
+            <RoleSelects settings={mine.data} />
+          ) : (
+            <DefaultsOnly settings={mine.data} />
+          )}
+        </Section>
+      ) : (
+        loading
+      )}
+      {canManage ? (
+        providers.isError ? (
+          <Failed
+            error={providers.error}
+            fallback="The providers could not be loaded."
+          />
+        ) : defaults.isError ? (
+          <Failed
+            error={defaults.error}
+            fallback="The default models could not be loaded."
+          />
+        ) : providers.data && defaults.data && hosted ? (
+          <>
+            <Section
+              id="models-defaults"
+              title="Default for everyone"
+              description="What everyone runs with unless they pick their own."
+            >
+              <GlobalDefaults
+                defaults={defaults.data}
+                providers={providers.data}
+              />
+            </Section>
+            <Section
+              id="models-keys"
+              title="API keys"
+              description="One shared key per provider. New models are checked before anyone can pick them."
+            >
+              {hosted.map((provider) => (
+                <KeyRow key={provider.provider} provider={provider} />
+              ))}
+            </Section>
+          </>
+        ) : (
+          loading
+        )
+      ) : null}
     </div>
   );
 }

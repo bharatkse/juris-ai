@@ -167,8 +167,7 @@ export const userUsage = {
   pagination: { offset: 0, limit: 20, total: 1, has_more: false },
 };
 
-/** Settings → Models: the shared provider keys (manage_settings). */
-/** Settings → Models: a long model id to wrap, each status, a failed fetch. */
+/** Settings → Models: the shared provider keys (manage_settings): each key state, a failed fetch, a long unavailable model id. */
 const longModel = "accounts/law-chambers/models/a-deliberately-long-fine-tuned-model-id-v2";
 export const llmProviders = [
   {
@@ -178,6 +177,8 @@ export const llmProviders = [
     models_url: "https://ollama.com/library",
     from_env: false,
     last_synced_at: "2026-09-15T09:00:00Z",
+    ready_count: 1,
+    unavailable: [],
     models: [{ id: "lpm-local-1", model: "qwen3:8b", status: "ready", is_latest: false }],
   },
   {
@@ -191,6 +192,16 @@ export const llmProviders = [
     updated_at: "2026-09-15T09:00:00Z",
     last_synced_at: "2026-09-15T09:00:00Z",
     last_sync_error: "rate_limited",
+    ready_count: 1,
+    unavailable: [
+      {
+        id: "lpm-groq-2",
+        model: longModel,
+        status: "failed",
+        status_detail: "structured_output_unsupported",
+      },
+      { id: "lpm-groq-3", model: "qwen/qwen3-32b", status: "needs_check" },
+    ],
     models: [
       {
         id: "lpm-groq-1",
@@ -219,6 +230,8 @@ export const llmProviders = [
     models_url: "https://docs.x.ai/docs/models",
     key_status: "none",
     from_env: false,
+    ready_count: 0,
+    unavailable: [],
     models: [],
   },
 ];
@@ -257,15 +270,22 @@ export const myLlmSettings = {
   answer: {
     effective: groqEffective,
     source: "global",
-    picked_model_id: "lpm-groq-4",
+    picked: { provider: "groq", model: "llama3-70b-8192", model_id: "lpm-groq-4" },
     fallback_reason: "model_retired",
     default: groqEffective,
     default_is_latest: true,
   },
-  models: [
-    { id: "lpm-groq-1", provider: "groq", model: "openai/gpt-oss-120b", is_latest: true },
-    { id: "lpm-local-1", provider: "local", model: "qwen3:8b", is_latest: false },
+  overrides_enabled: true,
+  providers: [
+    { provider: "local", label: "Local", usable: true },
+    { provider: "groq", label: "Groq", usable: true },
+    { provider: "xai", label: "Grok (xAI)", usable: false },
   ],
+  models_by_provider: {
+    local: [{ id: "lpm-local-1", model: "qwen3:8b", is_latest: false }],
+    groq: [{ id: "lpm-groq-1", model: "openai/gpt-oss-120b", is_latest: true }],
+    xai: [],
+  },
 };
 
 export const capabilities = {

@@ -5,8 +5,10 @@ turn runs: which model plans and which answers.
 - The models are global (llm_provider_models, kept in step with each
   provider by LLMModelSyncService). A user may pick any ready one for
   either role, or follow the global default (llm.routing / llm.query: a
-  model, or "latest"). Behind llm.user_overrides_enabled (403 while off;
-  their picks are kept but ignored).
+  model, or "latest"). Behind llm.user_overrides_enabled: while off a pick
+  is refused (403) and stored picks are kept but ignored; the GET still
+  answers (overrides_enabled false, no picks, no models) so the page can
+  show the defaults.
 - UserRoleResolver decides what a turn runs with, here (the GET view) and
   at turn start (wiring/llm_turn_config.py): the user's pick, else the
   global default, else the local default model, with the first link's
@@ -51,6 +53,7 @@ from core.llm_models import (
     KeyStatusEnum,
     ModelCatalog,
     ModelStatusEnum,
+    newest_first,
 )
 from core.llm_roles import EffectiveRole, LLMRoleEnum, resolve_role
 
@@ -208,6 +211,10 @@ class UserRoleResolver:
         self._catalog = catalog
         self._providers = providers
 
+    @property
+    def providers(self) -> Mapping[str, LLMProviderInfo]:
+        return self._providers
+
     async def resolve(self, *, config: RuntimeConfig, picks: RolePicks | None) -> ResolvedRoles:
         """``picks``: the user's, or None (no user, or picks are off)."""
 
@@ -248,18 +255,32 @@ class PickableModel:
 
 
 @dataclass(frozen=True, slots=True)
+class UserProviderView:
+    provider: str
+    label: str
+    # Local, or its shared key works: its models can be picked.
+    usable: bool
+
+
+@dataclass(frozen=True, slots=True)
 class UserRoleView:
     effective: EffectiveRole
     default: EffectiveRole
     # The global default's setting is "latest".
     default_is_latest: bool
+    # The user's pick, in use or not; None: none (or picks are off), or a
+    # model no longer in the list.
+    picked: CatalogModel | None
 
 
 @dataclass(frozen=True, slots=True)
 class UserLLMSettingsView:
+    overrides_enabled: bool
     planning: UserRoleView
     answer: UserRoleView
-    models: tuple[PickableModel, ...]
+    providers: tuple[UserProviderView, ...]
+    # Per provider, the models that can be picked, newest first.
+    models_by_provider: dict[str, tuple[PickableModel, ...]]
 
 
 def pickable(model: CatalogModel, keys: Mapping[str, KeyStatusEnum]) -> bool:
@@ -288,7 +309,10 @@ class UserLLMSettingsService(BaseService):
         self._roles = UserLLMRoleSettingRepository(session=session)
 
     async def settings(self, user_id: str) -> UserLLMSettingsView:
-        self._require()
+        """The user's roles; while picks are off, the defaults alone."""
+
+        if not self._runtime.current().llm_user_overrides_enabled:
+            return await self._view(_no_picks())
         return await self._view(await self._picks.read(self.session, user_id))
 
     async def set_role(
@@ -321,26 +345,43 @@ class UserLLMSettingsService(BaseService):
 
     async def _view(self, picks: RolePicks) -> UserLLMSettingsView:
         config = self._runtime.current()
+        enabled = config.llm_user_overrides_enabled
         resolved = await self._resolver.resolve(config=config, picks=picks)
 
         def role_view(role: LLMRoleEnum) -> UserRoleView:
             global_role = config.llm_routing if role is LLMRoleEnum.ROUTING else config.llm_query
+            pick = picks.get(role.value) if enabled else None
             return UserRoleView(
                 effective=resolved.roles[role],
                 default=resolved.defaults[role],
                 default_is_latest=global_role.model == LATEST_MODEL,
+                picked=resolved.catalog.get(pick) if pick is not None else None,
             )
 
+        providers = tuple(
+            UserProviderView(
+                provider=name,
+                label=info.label,
+                usable=not info.needs_key or resolved.keys.get(name) is KeyStatusEnum.READY,
+            )
+            for name, info in self._resolver.providers.items()
+        )
+        ready = sorted(resolved.catalog.ready(), key=newest_first, reverse=True)
+        models_by_provider = {
+            provider.provider: tuple(
+                PickableModel(model=model, is_latest=resolved.catalog.is_latest(model))
+                for model in ready
+                if model.provider == provider.provider and pickable(model, resolved.keys)
+            )
+            for provider in providers
+            if enabled
+        }
         return UserLLMSettingsView(
+            overrides_enabled=enabled,
             planning=role_view(LLMRoleEnum.ROUTING),
             answer=role_view(LLMRoleEnum.QUERY),
-            models=tuple(
-                PickableModel(model=model, is_latest=resolved.catalog.is_latest(model))
-                for model in sorted(
-                    resolved.catalog.ready(), key=lambda model: (model.provider, model.model)
-                )
-                if pickable(model, resolved.keys)
-            ),
+            providers=providers,
+            models_by_provider=models_by_provider,
         )
 
 

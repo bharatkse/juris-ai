@@ -45,6 +45,13 @@ class ProviderModelResponse(BaseModel):
     is_latest: bool = Field(description='The provider\'s newest ready model ("latest").')
 
 
+class UnavailableModelResponse(BaseModel):
+    id: str = Field(description="For POST /settings/llm/models/{model_id}/check.")
+    model: str
+    status: Literal["needs_check", "failed"]
+    status_detail: ModelCheckErrorCode | None = None
+
+
 class LLMProviderResponse(BaseModel):
     provider: RoleProvider
     label: str
@@ -65,6 +72,11 @@ class LLMProviderResponse(BaseModel):
     )
     last_sync_error: ModelCheckErrorCode | None = Field(
         default=None, description="Why the last fetch failed (the models were left as they were)."
+    )
+    ready_count: int = Field(description="How many of its models are ready (pickable).")
+    unavailable: list[UnavailableModelResponse] = Field(
+        description="Its models that are not ready yet (being checked) or failed their check; "
+        "retired ones are left out."
     )
     models: list[ProviderModelResponse]
 
@@ -156,8 +168,10 @@ class UserLLMRoleResponse(BaseModel):
     source: Literal["user", "global", "fallback"] = Field(
         description="user: your pick; global: the default; fallback: the local default model."
     )
-    picked_model_id: str | None = Field(
-        default=None, description="Your pick, in use or not (see fallback_reason); null: none."
+    picked: EffectiveModelResponse | None = Field(
+        default=None,
+        description="Your pick, in use or not (see fallback_reason); null: none (follow the "
+        "default), and always null while user picks are off.",
     )
     fallback_reason: FallbackReason | None = Field(
         default=None,
@@ -167,17 +181,30 @@ class UserLLMRoleResponse(BaseModel):
     default_is_latest: bool = Field(description='The global default is set to "latest".')
 
 
+class UserLLMProviderResponse(BaseModel):
+    provider: RoleProvider
+    label: str
+    usable: bool = Field(description="Local, or its shared key works: its models can be picked.")
+
+
 class UserLLMModelResponse(BaseModel):
     id: str
-    provider: RoleProvider
     model: str
     is_latest: bool = Field(description='The provider\'s newest ready model ("latest").')
 
 
 class UserLLMSettingsResponse(BaseModel):
+    overrides_enabled: bool = Field(
+        description="Users may pick their own models. While false the defaults apply to "
+        "everyone: picked is null, models_by_provider is empty and a pick is refused (403)."
+    )
     planning: UserLLMRoleResponse
     answer: UserLLMRoleResponse
-    models: list[UserLLMModelResponse] = Field(description="Every model you can pick (ready).")
+    providers: list[UserLLMProviderResponse]
+    models_by_provider: dict[RoleProvider, list[UserLLMModelResponse]] = Field(
+        description="Per provider, the models you can pick (ready, and its key works), newest "
+        "first. Every provider is present (an empty list: none it can pick)."
+    )
 
 
 class SetUserLLMRoleRequest(BaseModel):

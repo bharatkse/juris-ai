@@ -1780,6 +1780,16 @@ export interface components {
              * @description Why the last fetch failed (the models were left as they were).
              */
             last_sync_error?: ("model_not_found" | "structured_output_unsupported" | "auth_failed" | "rate_limited" | "timeout" | "provider_error") | null;
+            /**
+             * Ready Count
+             * @description How many of its models are ready (pickable).
+             */
+            ready_count: number;
+            /**
+             * Unavailable
+             * @description Its models that are not ready yet (being checked) or failed their check; retired ones are left out.
+             */
+            unavailable: components["schemas"]["UnavailableModelResponse"][];
             /** Models */
             models: components["schemas"]["ProviderModelResponse"][];
         };
@@ -2388,6 +2398,23 @@ export interface components {
             /** Error */
             error?: string | null;
         };
+        /** UnavailableModelResponse */
+        UnavailableModelResponse: {
+            /**
+             * Id
+             * @description For POST /settings/llm/models/{model_id}/check.
+             */
+            id: string;
+            /** Model */
+            model: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "needs_check" | "failed";
+            /** Status Detail */
+            status_detail?: ("model_not_found" | "structured_output_unsupported" | "auth_failed" | "rate_limited" | "timeout" | "provider_error") | null;
+        };
         /**
          * UpdateConversationMemoryRequest
          * @description Request payload for the per-conversation "don't remember this" switch.
@@ -2500,11 +2527,6 @@ export interface components {
         UserLLMModelResponse: {
             /** Id */
             id: string;
-            /**
-             * Provider
-             * @enum {string}
-             */
-            provider: "local" | "groq" | "xai";
             /** Model */
             model: string;
             /**
@@ -2512,6 +2534,21 @@ export interface components {
              * @description The provider's newest ready model ("latest").
              */
             is_latest: boolean;
+        };
+        /** UserLLMProviderResponse */
+        UserLLMProviderResponse: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "local" | "groq" | "xai";
+            /** Label */
+            label: string;
+            /**
+             * Usable
+             * @description Local, or its shared key works: its models can be picked.
+             */
+            usable: boolean;
         };
         /** UserLLMRoleResponse */
         UserLLMRoleResponse: {
@@ -2523,11 +2560,8 @@ export interface components {
              * @enum {string}
              */
             source: "user" | "global" | "fallback";
-            /**
-             * Picked Model Id
-             * @description Your pick, in use or not (see fallback_reason); null: none.
-             */
-            picked_model_id?: string | null;
+            /** @description Your pick, in use or not (see fallback_reason); null: none (follow the default), and always null while user picks are off. */
+            picked?: components["schemas"]["EffectiveModelResponse"] | null;
             /**
              * Fallback Reason
              * @description Why your pick (or else the default) isn't used: computed on read.
@@ -2543,13 +2577,22 @@ export interface components {
         };
         /** UserLLMSettingsResponse */
         UserLLMSettingsResponse: {
+            /**
+             * Overrides Enabled
+             * @description Users may pick their own models. While false the defaults apply to everyone: picked is null, models_by_provider is empty and a pick is refused (403).
+             */
+            overrides_enabled: boolean;
             planning: components["schemas"]["UserLLMRoleResponse"];
             answer: components["schemas"]["UserLLMRoleResponse"];
+            /** Providers */
+            providers: components["schemas"]["UserLLMProviderResponse"][];
             /**
-             * Models
-             * @description Every model you can pick (ready).
+             * Models By Provider
+             * @description Per provider, the models you can pick (ready, and its key works), newest first. Every provider is present (an empty list: none it can pick).
              */
-            models: components["schemas"]["UserLLMModelResponse"][];
+            models_by_provider: {
+                [key: string]: components["schemas"]["UserLLMModelResponse"][];
+            };
         };
         /**
          * UserMemoryKindEnum

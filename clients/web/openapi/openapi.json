@@ -5171,6 +5171,19 @@
             "title": "Last Sync Error",
             "description": "Why the last fetch failed (the models were left as they were)."
           },
+          "ready_count": {
+            "type": "integer",
+            "title": "Ready Count",
+            "description": "How many of its models are ready (pickable)."
+          },
+          "unavailable": {
+            "items": {
+              "$ref": "#/components/schemas/UnavailableModelResponse"
+            },
+            "type": "array",
+            "title": "Unavailable",
+            "description": "Its models that are not ready yet (being checked) or failed their check; retired ones are left out."
+          },
           "models": {
             "items": {
               "$ref": "#/components/schemas/ProviderModelResponse"
@@ -5186,6 +5199,8 @@
           "needs_key",
           "models_url",
           "from_env",
+          "ready_count",
+          "unavailable",
           "models"
         ],
         "title": "LLMProviderResponse"
@@ -6605,6 +6620,53 @@
         ],
         "title": "TestLocalLLMResponse"
       },
+      "UnavailableModelResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "For POST /settings/llm/models/{model_id}/check."
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_check",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "status_detail": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "model_not_found",
+                  "structured_output_unsupported",
+                  "auth_failed",
+                  "rate_limited",
+                  "timeout",
+                  "provider_error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "model",
+          "status"
+        ],
+        "title": "UnavailableModelResponse"
+      },
       "UpdateConversationMemoryRequest": {
         "properties": {
           "memory_disabled": {
@@ -6841,15 +6903,6 @@
             "type": "string",
             "title": "Id"
           },
-          "provider": {
-            "type": "string",
-            "enum": [
-              "local",
-              "groq",
-              "xai"
-            ],
-            "title": "Provider"
-          },
           "model": {
             "type": "string",
             "title": "Model"
@@ -6863,11 +6916,39 @@
         "type": "object",
         "required": [
           "id",
-          "provider",
           "model",
           "is_latest"
         ],
         "title": "UserLLMModelResponse"
+      },
+      "UserLLMProviderResponse": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "groq",
+              "xai"
+            ],
+            "title": "Provider"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "usable": {
+            "type": "boolean",
+            "title": "Usable",
+            "description": "Local, or its shared key works: its models can be picked."
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "label",
+          "usable"
+        ],
+        "title": "UserLLMProviderResponse"
       },
       "UserLLMRoleResponse": {
         "properties": {
@@ -6885,17 +6966,16 @@
             "title": "Source",
             "description": "user: your pick; global: the default; fallback: the local default model."
           },
-          "picked_model_id": {
+          "picked": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/EffectiveModelResponse"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Picked Model Id",
-            "description": "Your pick, in use or not (see fallback_reason); null: none."
+            "description": "Your pick, in use or not (see fallback_reason); null: none (follow the default), and always null while user picks are off."
           },
           "fallback_reason": {
             "anyOf": [
@@ -6937,26 +7017,50 @@
       },
       "UserLLMSettingsResponse": {
         "properties": {
+          "overrides_enabled": {
+            "type": "boolean",
+            "title": "Overrides Enabled",
+            "description": "Users may pick their own models. While false the defaults apply to everyone: picked is null, models_by_provider is empty and a pick is refused (403)."
+          },
           "planning": {
             "$ref": "#/components/schemas/UserLLMRoleResponse"
           },
           "answer": {
             "$ref": "#/components/schemas/UserLLMRoleResponse"
           },
-          "models": {
+          "providers": {
             "items": {
-              "$ref": "#/components/schemas/UserLLMModelResponse"
+              "$ref": "#/components/schemas/UserLLMProviderResponse"
             },
             "type": "array",
-            "title": "Models",
-            "description": "Every model you can pick (ready)."
+            "title": "Providers"
+          },
+          "models_by_provider": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/UserLLMModelResponse"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "enum": [
+                "local",
+                "groq",
+                "xai"
+              ]
+            },
+            "type": "object",
+            "title": "Models By Provider",
+            "description": "Per provider, the models you can pick (ready, and its key works), newest first. Every provider is present (an empty list: none it can pick)."
           }
         },
         "type": "object",
         "required": [
+          "overrides_enabled",
           "planning",
           "answer",
-          "models"
+          "providers",
+          "models_by_provider"
         ],
         "title": "UserLLMSettingsResponse"
       },

@@ -28,6 +28,7 @@ from api.schemas.llm_settings import (
     ProviderModelResponse,
     SetLLMDefaultRequest,
     SetProviderKeyRequest,
+    UnavailableModelResponse,
 )
 from api.utilities.api_response import ApiResponse
 from application.services.llm_models import (
@@ -36,6 +37,7 @@ from application.services.llm_models import (
     LLMModelsService,
     ProviderModelsView,
 )
+from core.llm_models import ModelStatusEnum
 from core.llm_roles import EffectiveRole
 from core.models.response import ApiResponseModel
 from core.request_context import get_request_context
@@ -62,6 +64,17 @@ def _provider(view: ProviderModelsView) -> LLMProviderResponse:
         updated_at=key.updated_at if key is not None else None,
         last_synced_at=view.last_synced_at,
         last_sync_error=view.last_sync_error,
+        ready_count=sum(item.model.status is ModelStatusEnum.READY for item in view.models),
+        unavailable=[
+            UnavailableModelResponse(
+                id=item.model.id,
+                model=item.model.model,
+                status=item.model.status.value,
+                status_detail=item.status_detail,
+            )
+            for item in view.models
+            if item.model.status in (ModelStatusEnum.NEEDS_CHECK, ModelStatusEnum.FAILED)
+        ],
         models=[
             ProviderModelResponse(
                 id=item.model.id,

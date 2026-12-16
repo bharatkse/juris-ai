@@ -1,7 +1,8 @@
 """
 A user's own LLM settings (/me/settings/llm): which model plans and which
 answers for them, picked from the global model list, or the global default.
-403 while llm.user_overrides_enabled is off.
+While llm.user_overrides_enabled is off the GET shows the defaults
+(overrides_enabled false) and a pick is refused (403).
 
 Every route acts on the caller only; there is no user id in a path.
 """
@@ -14,8 +15,10 @@ from adapters.persistence.sqlalchemy.models.user import User
 from api.dependencies.auth import get_current_user
 from api.dependencies.system_settings import get_user_llm_settings_service
 from api.schemas.llm_settings import (
+    EffectiveModelResponse,
     SetUserLLMRoleRequest,
     UserLLMModelResponse,
+    UserLLMProviderResponse,
     UserLLMRoleResponse,
     UserLLMSettingsResponse,
 )
@@ -36,7 +39,13 @@ def _role(view: UserRoleView) -> UserLLMRoleResponse:
     return UserLLMRoleResponse(
         effective=effective_model(role),
         source=role.source.value,
-        picked_model_id=role.picked_model_id,
+        picked=(
+            EffectiveModelResponse(
+                provider=view.picked.provider, model=view.picked.model, model_id=view.picked.id
+            )
+            if view.picked is not None
+            else None
+        ),
         fallback_reason=role.fallback_reason.value if role.fallback_reason is not None else None,
         default=effective_model(view.default),
         default_is_latest=view.default_is_latest,
@@ -45,17 +54,24 @@ def _role(view: UserRoleView) -> UserLLMRoleResponse:
 
 def _settings(view: UserLLMSettingsView) -> UserLLMSettingsResponse:
     return UserLLMSettingsResponse(
+        overrides_enabled=view.overrides_enabled,
         planning=_role(view.planning),
         answer=_role(view.answer),
-        models=[
-            UserLLMModelResponse(
-                id=item.model.id,
-                provider=item.model.provider,
-                model=item.model.model,
-                is_latest=item.is_latest,
+        providers=[
+            UserLLMProviderResponse(
+                provider=provider.provider, label=provider.label, usable=provider.usable
             )
-            for item in view.models
+            for provider in view.providers
         ],
+        models_by_provider={
+            provider: [
+                UserLLMModelResponse(
+                    id=item.model.id, model=item.model.model, is_latest=item.is_latest
+                )
+                for item in models
+            ]
+            for provider, models in view.models_by_provider.items()
+        },
     )
 
 

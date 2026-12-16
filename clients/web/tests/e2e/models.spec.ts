@@ -77,8 +77,7 @@ const user = {
   updated_at: "2026-12-01T10:00:00Z",
 };
 
-const LOCAL_HINT =
-  "Local models run on your machine and can be slow without a GPU.";
+const LOCAL_HINT = "Can be slow without a GPU.";
 
 function envelope(data: unknown) {
   return JSON.stringify({ success: true, data, metadata: {} });
@@ -213,6 +212,35 @@ async function mockBackend(
           is_latest: m.is_latest,
         })),
     );
+  const anyModel = (id: string | null) =>
+    id === null
+      ? undefined
+      : state.providers
+          .flatMap((p) =>
+            (p.models as Json[]).map((m) => ({
+              provider: p.provider,
+              model: m.model,
+              model_id: m.id,
+            })),
+          )
+          .find((m) => m.model_id === id);
+
+  /** A provider as GET /providers returns it: with its counts. */
+  function view(p: Json): Json {
+    const models = p.models as Json[];
+    return {
+      ...p,
+      ready_count: models.filter((m) => m.status === "ready").length,
+      unavailable: models
+        .filter((m) => m.status === "needs_check" || m.status === "failed")
+        .map((m) => ({
+          id: m.id,
+          model: m.model,
+          status: m.status,
+          status_detail: m.status_detail,
+        })),
+    };
+  }
   const LOCAL = { provider: "local", model: "qwen3:8b", model_id: "lpm_local" };
 
   /** The global default as the resolver would see it now. */
@@ -260,31 +288,44 @@ async function mockBackend(
         default: fallback.effective,
         default_is_latest: def.model === "latest",
       };
-      const pick = state.picks[name];
-      const picked = ready().find((m) => m.id === pick);
-      if (picked)
+      const pick = overrides ? state.picks[name] : null;
+      const usableModel = ready().find((m) => m.id === pick);
+      const picked = anyModel(pick);
+      if (usableModel)
         return {
           ...base,
           effective: {
-            provider: picked.provider,
-            model: picked.model,
-            model_id: picked.id,
+            provider: usableModel.provider,
+            model: usableModel.model,
+            model_id: usableModel.id,
           },
           source: "user",
-          picked_model_id: pick,
+          picked,
         };
       return {
         ...base,
         effective: fallback.effective,
         source: fallback.reason ? "fallback" : "global",
-        picked_model_id: pick ?? undefined,
-        fallback_reason: pick ? "no_key" : fallback.reason,
+        picked,
+        fallback_reason: pick ? "model_not_ready" : fallback.reason,
       };
     };
+    const byProvider: Record<string, Json[]> = {};
+    if (overrides)
+      for (const p of state.providers)
+        byProvider[String(p.provider)] = ready()
+          .filter((m) => m.provider === p.provider)
+          .map((m) => ({ id: m.id, model: m.model, is_latest: m.is_latest }));
     return {
+      overrides_enabled: overrides,
       planning: role("routing"),
       answer: role("query"),
-      models: ready(),
+      providers: state.providers.map((p) => ({
+        provider: p.provider,
+        label: p.label,
+        usable: usable(String(p.provider)),
+      })),
+      models_by_provider: byProvider,
     };
   }
 
@@ -305,7 +346,7 @@ async function mockBackend(
           if (m.status === "needs_check") m.status = "ready";
         }
       }
-      return fulfillJson(route, state.providers);
+      return fulfillJson(route, state.providers.map(view));
     }
     if (path === "/defaults") return fulfillJson(route, defaults());
     const def = path.match(/^\/defaults\/(routing|query)$/);
@@ -323,7 +364,7 @@ async function mockBackend(
       const p = provider(sync[1]);
       p.last_synced_at = "2026-12-16T10:00:00Z";
       p.last_sync_error = undefined;
-      return fulfillJson(route, p);
+      return fulfillJson(route, view(p));
     }
     const check = path.match(/^\/models\/(\w+)\/check$/);
     if (check && method === "POST") {
@@ -333,7 +374,7 @@ async function mockBackend(
       const m = (owner.models as Json[]).find((x) => x.id === check[1])!;
       m.status = "needs_check";
       m.status_detail = undefined;
-      return fulfillJson(route, owner);
+      return fulfillJson(route, view(owner));
     }
     if (path === "/key-encryption") return fulfillJson(route, KEY_ENCRYPTION);
     const key = path.match(/^\/keys\/(\w+)$/);
@@ -353,7 +394,7 @@ async function mockBackend(
           is_latest: true,
         }),
       ];
-      return fulfillJson(route, p);
+      return fulfillJson(route, view(p));
     }
     return route.fallback();
   });
@@ -371,6 +412,15 @@ async function mockBackend(
     if (path === "" && method === "GET") return fulfillJson(route, mine());
     const role = path.match(/^\/roles\/(routing|query)$/);
     if (role && method === "PUT") {
+      if (!overrides)
+        return route.fulfill({
+          status: 403,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: false,
+            error: { code: "LLM_USER_SETTINGS_DISABLED", message: "off" },
+          }),
+        });
       state.picks[role[1]] = (body!.model_id as string | null) ?? null;
       return fulfillJson(route, mine());
     }
@@ -380,7 +430,9 @@ async function mockBackend(
   return state;
 }
 
-test("a shared key is sent encrypted, the field is cleared, and its models appear", async ({
+// -- API keys ---------------------------------------------------------------------
+
+test("a key is added from its row: sent encrypted, the field cleared, its models counted", async ({
   page,
 }) => {
   const state = await mockBackend(page);
@@ -388,23 +440,19 @@ test("a shared key is sent encrypted, the field is cleared, and its models appea
   const typed = "gsk_shared-secret-ABCD1234";
 
   await page.goto("/settings/models");
-  const groq = page.locator('[data-provider-section="groq"]');
-  const row = page.locator('[data-shared-key="groq"]');
-  await expect(row.getByText("No key yet.", { exact: false })).toBeVisible();
-  await expect(
-    groq.getByText("Add a key to see this provider's models."),
-  ).toBeVisible();
-  await expect(
-    groq.getByRole("button", { name: "Refresh models" }),
-  ).toBeDisabled();
+  const row = page.locator('[data-key-row="groq"]');
+  await expect(row.getByText("No key")).toBeVisible();
+  await expect(row.getByRole("button", { name: "Refresh models" })).toHaveCount(
+    0,
+  );
   await row.getByRole("button", { name: "Add key" }).click();
   const field = row.getByLabel("Groq API key");
   await expect(field).toHaveAttribute("type", "password");
   await field.fill(typed);
-  await row.getByRole("button", { name: "Save key" }).click();
+  await row.getByRole("button", { name: "Save", exact: true }).click();
 
   await expect(page.getByText("Groq key saved.")).toBeVisible();
-  await expect(row.getByText("Ends in 1234")).toBeVisible();
+  await expect(row.getByText("••••1234")).toBeVisible();
   // The server got exactly provider, key and a fresh iat, nothing more.
   expect(state.opened).toHaveLength(1);
   const opened = state.opened[0];
@@ -426,11 +474,16 @@ test("a shared key is sent encrypted, the field is cleared, and its models appea
   expect(stored).not.toContain(typed);
   await expect(row.getByLabel("Groq API key")).toHaveCount(0);
 
-  // The provider's models arrive, are checked in the background, and the
-  // page polls until they are ready.
-  const gpt = groq.locator('[data-model="openai/gpt-oss-120b"]');
-  await expect(gpt.getByText("Ready")).toBeVisible({ timeout: 15_000 });
-  await expect(gpt.getByText("Latest")).toBeVisible();
+  // Its model is checked in the background; the page polls until it is ready.
+  await expect(row.getByText(/^1 model · synced/)).toBeVisible({
+    timeout: 15_000,
+  });
+
+  // Refresh from the same row.
+  await row.getByRole("button", { name: "Refresh models" }).click();
+  await expect
+    .poll(() => state.writes.at(-1))
+    .toEqual({ method: "POST", path: "/providers/groq/sync", body: null });
 });
 
 test("a key that can't be one is refused before anything is sent", async ({
@@ -439,10 +492,10 @@ test("a key that can't be one is refused before anything is sent", async ({
   const state = await mockBackend(page);
 
   await page.goto("/settings/models");
-  const row = page.locator('[data-shared-key="groq"]');
+  const row = page.locator('[data-key-row="groq"]');
   await row.getByRole("button", { name: "Add key" }).click();
   await row.getByLabel("Groq API key").fill("has spaces in it");
-  await row.getByRole("button", { name: "Save key" }).click();
+  await row.getByRole("button", { name: "Save", exact: true }).click();
 
   await expect(row.getByRole("alert")).toHaveText(
     "A key has no spaces or line breaks.",
@@ -452,144 +505,178 @@ test("a key that can't be one is refused before anything is sent", async ({
   );
 });
 
-test("a provider's models: status, why a check failed, refresh and re-check", async ({
+test("a key row counts ready models and lists the unavailable ones to re-check", async ({
   page,
 }) => {
   const state = await mockBackend(page);
 
   await page.goto("/settings/models");
-  const xai = page.locator('[data-provider-section="xai"]');
-  await expect(
-    xai.locator('[data-model="grok-4.7"]').getByText("Latest"),
-  ).toBeVisible();
-  const fast = xai.locator('[data-model="grok-4.20-0309-non-reasoning"]');
-  await expect(fast.getByText("Check failed")).toBeVisible();
-  await expect(
-    fast.getByText(
-      "This model can't give the structured replies planning and answers need.",
-    ),
-  ).toBeVisible();
-  const old = xai.locator('[data-model="grok-3"]');
-  await expect(old.getByText("Retired")).toBeVisible();
-  await expect(old.getByRole("button", { name: "Re-check" })).toHaveCount(0);
-  // Nothing to type: models come from the provider.
-  await expect(page.getByRole("button", { name: /Add model/ })).toHaveCount(0);
-
-  await xai.getByRole("button", { name: "Refresh models" }).click();
-  await expect(xai.getByText(/Model list fetched/)).toBeVisible();
-  expect(state.writes).toContainEqual({
-    method: "POST",
-    path: "/providers/xai/sync",
-    body: null,
-  });
+  const row = page.locator('[data-key-row="xai"]');
+  await expect(row.getByText("••••9f3c")).toBeVisible();
+  await expect(row.getByText(/^1 model · synced/)).toBeVisible();
+  // No model tables: the retired one isn't mentioned at all.
+  await expect(row.getByText("grok-3")).toHaveCount(0);
+  await row.getByText("+1 unavailable").click();
+  const fast = row.locator('[data-model="grok-4.20-0309-non-reasoning"]');
+  await expect(fast.getByText("no structured output")).toBeVisible();
 
   await fast.getByRole("button", { name: "Re-check" }).click();
-  expect(state.writes.some((w) => w.path === "/models/lpm_fast/check")).toBe(
-    true,
-  );
-  await expect(fast.getByText("Ready")).toBeVisible({ timeout: 15_000 });
-});
-
-test("a failed model-list fetch says why and keeps the models", async ({
-  page,
-}) => {
-  const state = await mockBackend(page);
-  Object.assign(state.providers[2], { last_sync_error: "rate_limited" });
-
-  await page.goto("/settings/models");
-  const xai = page.locator('[data-provider-section="xai"]');
-  await expect(
-    xai.getByText(/failed: The provider is limiting requests/),
-  ).toBeVisible();
-  await expect(xai.locator('[data-model="grok-4.7"]')).toBeVisible();
-});
-
-test("an admin sets the answers default to the provider's latest model", async ({
-  page,
-}) => {
-  const state = await mockBackend(page);
-
-  await page.goto("/settings/models");
-  const row = page.locator('[data-default-role="query"]');
-  const providerSelect = row.getByRole("combobox", {
-    name: "Answers default provider",
+  await expect
+    .poll(() => state.writes.some((w) => w.path === "/models/lpm_fast/check"))
+    .toBe(true);
+  await expect(row.getByText(/^2 models · synced/)).toBeVisible({
+    timeout: 15_000,
   });
+  await expect(row.getByText(/unavailable/)).toHaveCount(0);
+});
+
+test("a failed sync and an unreadable key say so on the row", async ({
+  page,
+}) => {
+  const state = await mockBackend(page);
+  Object.assign(state.providers[2], {
+    last_sync_error: "rate_limited",
+    key_status: "invalid",
+    api_key_fingerprint: null,
+  });
+
+  await page.goto("/settings/models");
+  const row = page.locator('[data-key-row="xai"]');
+  await expect(row.getByText("Key invalid · Re-enter key")).toBeVisible();
+  await expect(row.getByRole("button", { name: "Re-enter" })).toBeVisible();
+  await expect(row.getByText(/^Sync failed .*: rate limited$/)).toBeVisible();
+});
+
+// -- default for everyone ----------------------------------------------------------
+
+test("a manager sets the default for everyone to Grok (xAI) · Latest (auto)", async ({
+  page,
+}) => {
+  const state = await mockBackend(page);
+
+  await page.goto("/settings/models");
+  const row = page.locator('[data-role-row="default-query"]');
+  const provider = row.getByRole("combobox", {
+    name: "Answer model: provider",
+  });
+  await expect(provider.getByRole("option")).toHaveText([
+    "Local",
+    "Groq (no key)",
+    "Grok (xAI)",
+  ]);
   await expect(
-    providerSelect.getByRole("option", { name: "Groq (no key)" }),
+    provider.getByRole("option", { name: "Groq (no key)" }),
   ).toBeDisabled();
-  await providerSelect.selectOption("xai");
-  const modelSelect = row.getByRole("combobox", {
-    name: "Answers default model",
-  });
-  await expect(modelSelect).toHaveValue("latest");
-  await row.getByRole("button", { name: "Save" }).click();
+  await provider.selectOption("xai");
+  const model = row.getByRole("combobox", { name: "Answer model: model" });
+  await expect(model).toHaveValue("");
+  await model.selectOption({ label: "Latest (auto)" });
 
-  await expect(page.getByText("Answers default saved.")).toBeVisible();
+  await expect(page.getByText("Answer model default saved.")).toBeVisible();
   expect(state.writes.at(-1)).toMatchObject({
     method: "PUT",
     path: "/defaults/query",
     body: { provider: "xai", model: "latest" },
   });
-  await expect(row.getByText("Now: Grok (xAI) · grok-4.7")).toBeVisible();
+  await expect(row.getByText("Now: grok-4.7")).toBeVisible();
   // A user following the default sees it named as latest.
   await expect(
     page
-      .getByRole("combobox", { name: "Answers", exact: true })
-      .getByRole("option", { name: "Default: Grok (xAI) · grok-4.7 (latest)" }),
-  ).toHaveCount(1);
+      .locator('[data-role-row="query"]')
+      .getByText("Default: Grok (xAI) · grok-4.7 (latest)"),
+  ).toBeVisible();
 });
 
-test("a user picks a ready model for answers", async ({ page }) => {
-  const state = await mockBackend(page);
+// -- my models ---------------------------------------------------------------------
+
+test("a user picks Groq, then a model; it is saved and used, then back to Default", async ({
+  page,
+}) => {
+  const state = await mockBackend(page, { manager: false });
+  Object.assign(state.providers[1], {
+    key_status: "ready",
+    api_key_fingerprint: "a1b2",
+    models: [
+      model("lpm_gpt", "openai/gpt-oss-120b", "ready", {
+        is_latest: true,
+        provider_created_at: "2026-08-01T00:00:00Z",
+      }),
+      model("lpm_gpt20", "openai/gpt-oss-20b", "ready", {
+        provider_created_at: "2026-07-01T00:00:00Z",
+      }),
+      model("lpm_new", "groq/unchecked", "needs_check"),
+    ],
+  });
 
   await page.goto("/settings/models");
-  const answers = page.getByRole("combobox", { name: "Answers", exact: true });
-  await expect(answers).toHaveValue("");
+  const row = page.locator('[data-role-row="query"]');
+  const provider = row.getByRole("combobox", {
+    name: "Answer model: provider",
+  });
+  const model_ = row.getByRole("combobox", { name: "Answer model: model" });
+  await expect(provider).toHaveValue("default");
+  await expect(model_).toHaveCount(0);
   await expect(page.getByText(LOCAL_HINT)).toHaveCount(2);
-  // Only ready models are offered: not the failed one, not the retired one.
-  await expect(answers.getByRole("option")).toHaveText([
-    "Default: Local · qwen3:8b",
-    "Local · qwen3:8b",
-    "Grok (xAI) · grok-4.7 · Latest",
-  ]);
 
-  await answers.selectOption({ label: "Grok (xAI) · grok-4.7 · Latest" });
+  await provider.selectOption("groq");
+  // Ready models only, newest first.
+  await expect(model_.getByRole("option")).toHaveText([
+    "Choose a model",
+    "openai/gpt-oss-120b · Latest",
+    "openai/gpt-oss-20b",
+  ]);
+  await model_.selectOption({ label: "openai/gpt-oss-120b · Latest" });
   await expect(
-    page.getByText("Answers model saved. It applies from your next question."),
+    page.getByText("Answer model saved. It applies from your next question."),
   ).toBeVisible();
   expect(state.writes.at(-1)).toMatchObject({
     method: "PUT",
     path: "/roles/query",
-    body: { model_id: "lpm_grok" },
+    body: { model_id: "lpm_gpt" },
   });
-  // Planning still runs locally; answers no longer do.
+
+  // What the server now runs the role with: the pick, nothing falls back.
+  await page.reload();
+  await expect(provider).toHaveValue("groq");
+  await expect(model_).toHaveValue("lpm_gpt");
+  await expect(row.getByText(/^Using /)).toHaveCount(0);
   await expect(page.getByText(LOCAL_HINT)).toHaveCount(1);
 
-  await answers.selectOption({ label: "Default: Local · qwen3:8b" });
+  await provider.selectOption("default");
+  await expect(model_).toHaveCount(0);
   await expect
     .poll(() => state.writes.at(-1)?.body)
-    .toEqual({
-      model_id: null,
-    });
+    .toEqual({ model_id: null });
 });
 
-test("a pick that can't be used shows why, and what runs instead", async ({
+test("a pick that is no longer ready is shown as unavailable, with what runs instead", async ({
   page,
 }) => {
-  const state = await mockBackend(page);
-  state.picks.query = "lpm_gone";
+  const state = await mockBackend(page, { manager: false });
+  state.picks.query = "lpm_fast";
 
   await page.goto("/settings/models");
-  const answers = page.getByRole("combobox", { name: "Answers", exact: true });
-  await expect(answers).toHaveValue("lpm_gone");
+  const row = page.locator('[data-role-row="query"]');
   await expect(
-    page.getByText(
-      "Your pick can't be used now: its provider has no API key. Local · qwen3:8b is used instead.",
+    row.getByRole("combobox", { name: "Answer model: provider" }),
+  ).toHaveValue("xai");
+  const model_ = row.getByRole("combobox", { name: "Answer model: model" });
+  await expect(model_).toHaveValue("lpm_fast");
+  await expect(
+    model_.getByRole("option", {
+      name: "grok-4.20-0309-non-reasoning (unavailable)",
+    }),
+  ).toBeDisabled();
+  await expect(
+    row.getByText(
+      "Using Local · qwen3:8b: your pick can't be used (it isn't ready to use).",
     ),
   ).toBeVisible();
 });
 
-test("a user who can't manage settings sees their picks only", async ({
+// -- who sees what -------------------------------------------------------------------
+
+test("a user who can't manage settings sees their models only", async ({
   page,
 }) => {
   await mockBackend(page, { manager: false });
@@ -602,43 +689,35 @@ test("a user who can't manage settings sees their picks only", async ({
 
   await page.goto("/settings/models");
   await expect(
-    page.getByRole("combobox", { name: "Planning", exact: true }),
+    page.getByRole("combobox", { name: "Planning model: provider" }),
   ).toBeVisible();
-  await expect(page.locator("[data-provider-section]")).toHaveCount(0);
-  await expect(page.locator("[data-default-role]")).toHaveCount(0);
+  await expect(page.locator("[data-key-row]")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Default for everyone" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "API keys" })).toHaveCount(0);
   expect(adminRequested).toBe(false);
 });
 
-test("with users' picks off, an admin still sets defaults and keys", async ({
+test("with users' picks off, an admin sees the defaults and still sets them and keys", async ({
   page,
 }) => {
   await mockBackend(page, { overrides: false });
-  let mineRequested = false;
-  page.on("request", (request) => {
-    if (request.url().includes("/api/backend/me/settings/llm")) {
-      mineRequested = true;
-    }
-  });
 
   await page.goto("/settings/models");
-  await expect(page.locator('[data-default-role="routing"]')).toBeVisible();
-  await expect(page.locator('[data-shared-key="groq"]')).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Your models" })).toHaveCount(
-    0,
-  );
-  expect(mineRequested).toBe(false);
+  const mine = page.getByRole("region", { name: "My models" });
+  await expect(
+    mine.getByText("Your administrator chooses the models."),
+  ).toBeVisible();
+  await expect(mine.getByRole("combobox")).toHaveCount(0);
+  await expect(page.locator('[data-role-row="default-routing"]')).toBeVisible();
+  await expect(page.locator('[data-key-row="groq"]')).toBeVisible();
 });
 
-test("without the admin's leave, a user has no Models page to use", async ({
+test("without the admin's leave, a user has no Models link, and the page names the defaults", async ({
   page,
 }) => {
   await mockBackend(page, { manager: false, overrides: false });
-  let mineRequested = false;
-  page.on("request", (request) => {
-    if (request.url().includes("/api/backend/me/settings/llm")) {
-      mineRequested = true;
-    }
-  });
 
   await page.goto("/settings/general");
   await expect(
@@ -648,9 +727,7 @@ test("without the admin's leave, a user has no Models page to use", async ({
 
   await page.goto("/settings/models");
   await expect(
-    page.getByText(
-      "Your administrator chooses the models for everyone. There is nothing to set here.",
-    ),
+    page.getByText("Your administrator chooses the models."),
   ).toBeVisible();
-  expect(mineRequested).toBe(false);
+  await expect(page.getByRole("combobox")).toHaveCount(0);
 });
