@@ -77,8 +77,12 @@ class UserTurnConfig:
             )
             return replace(
                 config,
-                llm_routing=_without_latest(config.llm_routing, config.local_model),
-                llm_query=_without_latest(config.llm_query, config.local_model),
+                llm_routing=self._resolver.with_default_effort(
+                    _without_latest(config.llm_routing, config.local_model)
+                ),
+                llm_query=self._resolver.with_default_effort(
+                    _without_latest(config.llm_query, config.local_model)
+                ),
             )
         return replace(
             config,

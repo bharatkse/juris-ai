@@ -40,7 +40,7 @@ class AgentPolicySettings(BaseAppSettings):
     # planning, execution, validation, guardrails (core.deadline, opened
     # by AIOrchestrator). Runtime setting turn.deadline_s. Unset (the
     # default): the longest turn_deadline_s of the providers the turn uses
-    # (LLM_PROVIDERS: local 300 s, hosted 60 s); set, it overrides every
+    # (LLM_PROVIDERS: local 300 s, hosted 90 s); set, it overrides every
     # provider. The graph's own 300 s timeout (ExecutionTimeoutPolicy) caps
     # either, and still bounds a HITL resume, which runs outside a chat turn.
     TURN_DEADLINE_S: float | None = Field(default=None, ge=10, le=300)

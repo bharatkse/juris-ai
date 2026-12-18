@@ -85,6 +85,13 @@ PROVIDER_TIMEOUT_MESSAGE = (
 
 FAILED_LLM_MESSAGE = "The model couldn't produce an answer for this question. Please try again."
 
+# ClientOutputTruncatedError: the answer hit the model's output cap. Asking
+# again gets the same cut-off answer; a shorter request is what helps.
+OUTPUT_TRUNCATED_MESSAGE = (
+    "The response was too long and got cut off. Try asking for a shorter "
+    "draft or one section at a time."
+)
+
 
 TERMINATION_MESSAGES: dict[TerminationReason, str] = {
     TerminationReason.COMPLETED: "",

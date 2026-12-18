@@ -434,8 +434,8 @@ removed in a later release.
   client disconnecting from `/chat/stream`) has already recorded the calls
   it made.
 - **Planning time:** planning runs on the local model first. If it
-  doesn't finish within `PLANNER_TIMEOUT_S` (default 8 s; an env value
-  overrides it) or fails, the
+  doesn't finish within the routing provider's planner timeout (local
+  120 s, or `PLANNER_TIMEOUT_S`; Groq/xAI 30 s) or fails, the
   plan is asked once of `PLANNER_FAILOVER_PROVIDER` (default Groq) within
   the rest of the request's time budget. If either call runs out of time,
   or too little time is left for the second, the request fails with `504`

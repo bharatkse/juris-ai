@@ -447,8 +447,8 @@ REGISTRY: dict[str, SettingSpec] = {
             key="planner.timeout_s",
             value_type="float",
             description=(
-                "Most seconds the planner's call may take, for every provider. "
-                "Empty: each provider's own timeout."
+                "Most seconds the planner's call may take on the local model. "
+                "Hosted providers keep their own. Empty: local's own timeout."
             ),
             section="llm",
             field="PLANNER_TIMEOUT_S",

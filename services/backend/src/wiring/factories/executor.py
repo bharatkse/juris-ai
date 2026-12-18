@@ -71,7 +71,7 @@ def turn_deadline_for(
     """
     A chat turn's deadline: turn.deadline_s when set explicitly, else the
     longest turn_deadline_s of the providers the turn uses (300 s local,
-    60 s hosted): the routing and answer roles' resolved providers, and
+    90 s hosted): the routing and answer roles' resolved providers, and
     local when the internal calls (judges, prompt classifier,
     summarization) run there because Groq has no usable key. A turn on
     hosted models whose judges run locally needs the local model's time.

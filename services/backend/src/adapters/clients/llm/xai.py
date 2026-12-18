@@ -9,6 +9,9 @@ XAI_BASE_URL (https://api.x.ai/v1), over plain httpx (no SDK).
   connection failures, a connect timeout included (no request reached
   xAI), within the turn's deadline (adapters/clients/llm/retry.py). A
   streamed call is retried only before its first chunk.
+- Transport timeouts per request (LLMHTTPTimeouts: connect, read, stream
+  idle), separate from the turn's deadline, which cancels the call (and
+  so closes its connection) when the turn's time is up.
 - Errors map onto the core ClientError hierarchy like GroqClient's, each
   carrying only a sanitized ProviderErrorDetail (status, error type,
   request id). No provider body is logged, kept or chained: it can echo
@@ -37,6 +40,7 @@ import httpx
 from pydantic import SecretStr
 
 from adapters.clients.llm.base import LLMClient, listed_model
+from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
 from adapters.clients.llm.retry import retry_wait
 from adapters.observability.logger import get_logger
 from core.credentials import CredentialStore, read_api_key
@@ -67,7 +71,6 @@ log = get_logger(__name__)
 
 _COMPLETIONS_PATH = "/chat/completions"
 _MODELS_PATH = "/models"
-_CONNECT_TIMEOUT_SECONDS = 5.0
 _STREAM_DONE = "[DONE]"
 
 
@@ -153,13 +156,16 @@ class XAIClient(LLMClient):
         credentials: CredentialStore,
         model: str,
         base_url: str,
-        timeout_s: float,
+        timeouts: LLMHTTPTimeouts | None = None,
     ) -> None:
         self._credentials = credentials
         self._model = model
+        # Transport timeouts, set on every request (_send); the client's own
+        # are the non-streamed ones, for list_models().
+        self._timeouts = timeouts if timeouts is not None else LLMHTTPTimeouts()
         self._http = httpx.AsyncClient(
             base_url=base_url.rstrip("/"),
-            timeout=httpx.Timeout(timeout_s, connect=_CONNECT_TIMEOUT_SECONDS),
+            timeout=self._timeouts.for_call(stream=False),
         )
 
     def __repr__(self) -> str:
@@ -334,6 +340,7 @@ class XAIClient(LLMClient):
                 _COMPLETIONS_PATH,
                 json=body,
                 headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
+                timeout=self._timeouts.for_call(stream=stream),
             )
             try:
                 response = await self._http.send(request, stream=stream)

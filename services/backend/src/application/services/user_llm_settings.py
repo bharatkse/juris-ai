@@ -31,7 +31,7 @@ turn runs: which model plans and which answers.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
 from adapters.observability.logger import get_logger
@@ -42,6 +42,7 @@ from adapters.persistence.sqlalchemy.repositories.user_llm_role_setting import (
 from application.services.base import BaseService
 from application.services.system_settings import WriteRateLimiter, write_limiter
 from config.llm_providers import LLMProviderInfo
+from config.model_catalog import ModelCapabilities, with_default_reasoning_effort
 from core.credentials import ProviderKeyStatus
 from core.enums import LLMProviderEnum
 from core.exceptions.credentials import LLMModelNotFoundError, LLMModelNotSelectableError
@@ -55,7 +56,7 @@ from core.llm_models import (
     ModelStatusEnum,
     newest_first,
 )
-from core.llm_roles import EffectiveRole, LLMRoleEnum, resolve_role
+from core.llm_roles import EffectiveRole, LLMRoleConfig, LLMRoleEnum, resolve_role
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -198,7 +199,14 @@ class ResolvedRoles:
 
 
 class UserRoleResolver:
-    """What a turn runs with: shared by the turn config and the settings API."""
+    """
+    What a turn runs with: shared by the turn config and the settings API.
+
+    A resolved role with no reasoning_effort of its own gets its model's
+    default_reasoning_effort (LLM_MODEL_CATALOG, ``model_capabilities``):
+    "low" for the hosted reasoning models, so the effective role shows the
+    effort it runs at. A role's own value always wins.
+    """
 
     def __init__(
         self,
@@ -206,14 +214,28 @@ class UserRoleResolver:
         keys: KeyStatusPort,
         catalog: CatalogPort,
         providers: Mapping[str, LLMProviderInfo],
+        model_capabilities: Mapping[str, Mapping[str, ModelCapabilities]],
     ) -> None:
         self._keys = keys
         self._catalog = catalog
         self._providers = providers
+        self._capabilities = model_capabilities
 
     @property
     def providers(self) -> Mapping[str, LLMProviderInfo]:
         return self._providers
+
+    def with_default_effort(self, role: LLMRoleConfig) -> LLMRoleConfig:
+        """``role`` with its model's default reasoning_effort when it sets none."""
+
+        effort = with_default_reasoning_effort(
+            self._capabilities, role.provider, role.model, role.reasoning_effort
+        )
+        return role if effort == role.reasoning_effort else replace(role, reasoning_effort=effort)
+
+    def _with_default_effort(self, effective: EffectiveRole) -> EffectiveRole:
+        config = self.with_default_effort(effective.config)
+        return effective if config is effective.config else replace(effective, config=config)
 
     async def resolve(self, *, config: RuntimeConfig, picks: RolePicks | None) -> ResolvedRoles:
         """``picks``: the user's, or None (no user, or picks are off)."""
@@ -226,23 +248,27 @@ class UserRoleResolver:
         defaults: dict[LLMRoleEnum, EffectiveRole] = {}
         for role in LLMRoleEnum:
             global_role = config.llm_routing if role is LLMRoleEnum.ROUTING else config.llm_query
-            defaults[role] = resolve_role(
-                role=global_role,
-                local_model=config.local_model,
-                pick_id=None,
-                catalog=catalog,
-                keys=keys,
+            defaults[role] = self._with_default_effort(
+                resolve_role(
+                    role=global_role,
+                    local_model=config.local_model,
+                    pick_id=None,
+                    catalog=catalog,
+                    keys=keys,
+                )
             )
             pick = picks.get(role.value) if picks is not None else None
             roles[role] = (
                 defaults[role]
                 if pick is None
-                else resolve_role(
-                    role=global_role,
-                    local_model=config.local_model,
-                    pick_id=pick,
-                    catalog=catalog,
-                    keys=keys,
+                else self._with_default_effort(
+                    resolve_role(
+                        role=global_role,
+                        local_model=config.local_model,
+                        pick_id=pick,
+                        catalog=catalog,
+                        keys=keys,
+                    )
                 )
             )
         return ResolvedRoles(roles=roles, defaults=defaults, catalog=catalog, keys=keys)

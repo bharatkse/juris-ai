@@ -6,10 +6,12 @@ failover. The local model is warmed up in the background at startup.
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from config import LLMSettings
 from core.enums import LLMProviderEnum
 from core.llm_roles import LLMRoleConfig, LLMRoleEnum
 from core.runtime_config import RuntimeConfig
@@ -181,3 +183,35 @@ async def test_a_failed_token_counter_warm_up_is_logged_and_never_raised() -> No
         await clients_factory.warm_up_token_counter()
 
     log.warning.assert_called_once()
+
+
+# --- PLANNER_TIMEOUT_S at startup ------------------------------------------------
+
+
+def _llm_settings(**values: object) -> MagicMock:
+    settings = MagicMock()
+    settings.llm = LLMSettings(**values)
+    return settings
+
+
+def test_an_env_planner_timeout_logs_a_startup_warning(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.WARNING, logger=planner_factory.__name__)
+
+    assert planner_factory.warn_planner_timeout_override(_llm_settings(PLANNER_TIMEOUT_S=45.0))
+
+    (record,) = (r for r in caplog.records if r.levelno == logging.WARNING)
+    assert record.getMessage() == (
+        "PLANNER_TIMEOUT_S=45 replaces the local provider's planner timeout (120 s); "
+        "hosted providers keep their own (groq 30 s, xai 30 s)."
+    )
+    assert record.operation == "planner_timeout_override"
+
+
+@pytest.mark.parametrize("value", [None, 120.0])
+def test_no_warning_when_it_overrides_nothing(
+    value: float | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING, logger=planner_factory.__name__)
+
+    assert not planner_factory.warn_planner_timeout_override(_llm_settings(PLANNER_TIMEOUT_S=value))
+    assert not [r for r in caplog.records if r.levelno == logging.WARNING]

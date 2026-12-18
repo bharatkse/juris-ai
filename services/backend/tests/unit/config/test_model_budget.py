@@ -26,3 +26,19 @@ def test_a_catalog_model_without_a_budget_is_named_with_its_provider() -> None:
     catalog = {"xai": {"grok-4.7": object(), "grok-9": object()}, "local": {"qwen3:8b": object()}}
 
     assert models_without_budget(catalog, default_model_budgets()) == ["xai/grok-9"]
+
+
+def test_xai_models_get_the_drafting_output_cap() -> None:
+    budgets = default_model_budgets()
+    for model in default_model_catalog()["xai"]:
+        assert budgets[model].max_output_tokens == 8192, model
+
+
+def test_a_documented_lower_maximum_wins_over_the_drafting_cap(monkeypatch) -> None:
+    from config import model_budget
+
+    monkeypatch.setitem(model_budget._XAI_DOCUMENTED_MAX_OUTPUT, "grok-4.3", 4000)
+
+    budgets = model_budget.default_model_budgets()
+    assert budgets["grok-4.3"].max_output_tokens == 4000
+    assert budgets["grok-4.7"].max_output_tokens == 8192

@@ -15,6 +15,7 @@ from groq import (
     InternalServerError,
 )
 
+from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
 from config.settings import get_settings
 from core.enums import LLMProviderEnum
 from core.exceptions.client import (
@@ -75,6 +76,7 @@ async def test_generate_returns_llm_response(
             for message in llm_request.messages
         ],
         temperature=llm_request.inference.temperature,
+        timeout=LLMHTTPTimeouts().for_call(stream=False),
     )
 
 
@@ -158,6 +160,8 @@ async def test_generate_passes_request_parameters(
         ],
         temperature=request.inference.temperature,
         max_tokens=request.inference.max_output_tokens,
+        # Per call: connect 10 s, read 90 s (not streamed).
+        timeout=LLMHTTPTimeouts().for_call(stream=False),
     )
 
 

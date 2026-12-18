@@ -46,9 +46,9 @@ The registry of keys, their types and validation is
 | `llm.local.num_ctx` | `LLM_LOCAL_NUM_CTX` | int | `32768` | next call (reloads the model) | 2048 to 131072 |
 | `llm.local.keep_alive` | `LLM_LOCAL_KEEP_ALIVE` | duration | `30m` | next call | e.g. `30m`, `1h`, `90s` |
 | `llm.local.think` | `LLM_LOCAL_THINK` | bool | `false` | next call | -- |
-| `planner.timeout_s` | `PLANNER_TIMEOUT_S` | float or unset | unset: the routing role's provider's `planner_timeout_s` (local 120, Groq/xAI 8) | next request | 1 to 300; set, it overrides every provider. See [Provider timeouts](#provider-timeouts) |
+| `planner.timeout_s` | `PLANNER_TIMEOUT_S` | float or unset | unset: the routing role's provider's `planner_timeout_s` (local 120, Groq/xAI 30) | next request | 1 to 300; set, it replaces the local provider's only (hosted providers keep their own; an env value logs a startup WARNING). See [Provider timeouts](#provider-timeouts) |
 | `turn.deadline_s` | `TURN_DEADLINE_S` | float | unset: per provider (see [Provider timeouts](#provider-timeouts)) | next turn | 10 to 300, or empty |
-| `turn.answer_reserve_s` | `TURN_ANSWER_RESERVE_S` | float | `15` | next turn | 0 to 120, less than `turn.deadline_s` (unset: less than the shortest provider deadline, 60) |
+| `turn.answer_reserve_s` | `TURN_ANSWER_RESERVE_S` | float | `15` | next turn | 0 to 120, less than `turn.deadline_s` (unset: less than the shortest provider deadline, 90) |
 | `llm.routing` | `LLM_ROUTING_PROVIDER`, `LLM_ROUTING_MODEL` | LLM role | `{"provider": "local", "model": "qwen3:8b"}` | next turn | see [LLM roles](#llm-roles); with `routing.provider=local`, provider must be `local` |
 | `llm.query` | `LLM_QUERY_PROVIDER`, `LLM_QUERY_MODEL` | LLM role | `{"provider": "local", "model": "qwen3:8b"}` | next turn | see [LLM roles](#llm-roles) |
 | `quota.limits` | `TOKEN_QUOTA_DAILY`, `TOKEN_QUOTA_WEEKLY` | per role: `{daily_tokens, weekly_tokens}` | member and reader: the env values (2,000,000 / 10,000,000); admin: unlimited | next turn | must list `member`; each limit 1 to 10^12 or `null` (unlimited); weekly >= daily. See [Token quotas](#token-quotas) |
@@ -101,7 +101,7 @@ A role's value is a JSON object:
 | `model` | a `ready` model of the provider's model list, `"latest"` (the provider's newest ready model, re-resolved every turn; not for local), or the local default model ([Model list](#model-list)). `PUT /settings/llm/defaults/{role}` checks this; the generic `PUT /admin/settings/{key}` (for the tuning fields) doesn't, and a model that can't be used falls back on read |
 | `temperature` | optional, 0 to 2. Set: replaces the caller's temperature. Unset: the caller's is kept. |
 | `max_tokens` | optional, 1 to 131072. A cap: the smaller of the caller's output limit and this one applies. |
-| `reasoning_effort` | optional, `low`, `medium` or `high`. Sent only when the catalog marks the model `supports_reasoning_effort`; otherwise dropped. Unset: the provider's default. Bootstrap: `LLM_ROUTING_REASONING_EFFORT` (default `low`), `LLM_QUERY_REASONING_EFFORT` (default unset). |
+| `reasoning_effort` | optional, `low`, `medium` or `high`. Sent only when the catalog marks the model `supports_reasoning_effort` and lists the value in its `reasoning_efforts`; otherwise dropped. Unset: the model's catalog `default_reasoning_effort` (`low` for every hosted model that takes one), set when the turn's roles are resolved, so `GET /me/settings/llm` shows it; else the provider's default. A value the role sets always wins. Bootstrap: `LLM_ROUTING_REASONING_EFFORT` (default `low`), `LLM_QUERY_REASONING_EFFORT` (default unset). |
 
 **Bootstrap values.** With no row in `system_settings`, a role comes from
 env: `LLM_ROUTING_PROVIDER` and `LLM_QUERY_PROVIDER` (both default
@@ -115,7 +115,7 @@ default. It doesn't turn xAI on or off.
 name any model; the catalog only refuses one it knows can't do the job:
 
 ```json
-{"xai": {"grok-4.7": {"supports_structured_output": true, "reasoning": true, "supports_reasoning_effort": true}}}
+{"xai": {"grok-4.7": {"supports_structured_output": true, "reasoning": true, "supports_reasoning_effort": true, "reasoning_efforts": ["low", "medium", "high"], "default_reasoning_effort": "low"}}}
 ```
 
 A write is refused with 422 `SETTINGS_INVALID_VALUE` when it names a
@@ -123,13 +123,19 @@ catalog model without `supports_structured_output`. Both roles
 need structured output: the planner decodes a plan and the agents decode
 each `AgentDecision` against a JSON schema. Default:
 
-| Provider | Model | Structured output | Reasoning | `reasoning_effort` sent |
-|---|---|---|---|---|
-| `groq` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b` | yes | yes | yes |
-| `xai` | `grok-4.7`, `grok-4.6`, `grok-4.5`, `grok-4.3` | yes | yes | yes |
-| `xai` | `grok-4.20-0309-reasoning` | yes | yes | no (xAI doesn't document it for this model) |
-| `xai` | `grok-4.20-0309-non-reasoning` | yes | no | no |
-| `local` | `qwen3:8b`, `qwen3:4b` | yes | no | no |
+| Provider | Model | Structured output | Reasoning | `reasoning_effort` sent | Default effort |
+|---|---|---|---|---|---|
+| `groq` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b` | yes | yes | `low`, `medium`, `high` | `low` |
+| `xai` | `grok-4.7`, `grok-4.6`, `grok-4.5` | yes | yes | `low`, `medium`, `high` | `low` |
+| `xai` | `grok-4.3` | yes | yes | `low`, `medium` (xAI: `high` from 4.5) | `low` |
+| `xai` | `grok-4.20-0309-reasoning` | yes | yes | never (xAI doesn't document it for this model) | -- |
+| `xai` | `grok-4.20-0309-non-reasoning` | yes | no | never | -- |
+| `local` | `qwen3:8b`, `qwen3:4b` | yes | no | never | -- |
+
+A model the catalog doesn't list is never sent `reasoning_effort`. Why
+`low`: at xAI's default (`high`) one `grok-4.7` agent decision took longer
+than the 41 s left of a 60 s turn; planning and an agent decision are short
+structured answers.
 
 `llama-3.3-70b-versatile` is not listed: Groq gives it JSON object mode
 only, not `json_schema`.
@@ -161,26 +167,46 @@ logs a warning.
 Each provider in `LLM_PROVIDERS` (env, JSON object; default in
 `config/llm_providers.py`) carries four bounds, in seconds:
 
-| Field | Local | Groq, xAI | What it bounds |
-|---|---|---|---|
-| `planner_timeout_s` | 120 | 8 | the planner call, from the provider the turn's `llm.routing` resolved to |
-| `agent_budget_s` | 300 | 120 | an agent's whole execution (`AgentExecutionBudget`), from the provider the turn's `llm.query` resolved to |
-| `check_timeout_s` | 60 | 10 | one model check or key test |
-| `turn_deadline_s` | 300 | 60 | one chat turn, end to end: the longest of the providers the turn uses |
+| Field | Local | Groq | xAI | What it bounds |
+|---|---|---|---|---|
+| `planner_timeout_s` | 120 | 30 | 30 | the planner call, from the provider the turn's `llm.routing` resolved to |
+| `agent_budget_s` | 300 | 50 | 90 | an agent's whole execution (`AgentExecutionBudget`), from the provider the turn's `llm.query` resolved to; never more than `turn_deadline_s` (refused at startup) |
+| `check_timeout_s` | 60 | 10 | 10 | one model check or key test |
+| `turn_deadline_s` | 300 | 90 | 120 | one chat turn, end to end: the longest of the providers the turn uses; at most 180 for a hosted provider (refused at startup) |
+
+The hosted values fit a reasoning model at `reasoning_effort` `low`: 30 s
+to plan, and an agent budget no more than the turn less the plan. xAI gets
+longer than Groq because grok-4.7 writes ~60 tokens/s: a 3.2k-token drafted
+rent agreement took 54 s for one decision (measured: plan 6.7 s, turn
+61 s). The 90 s agent budget allows about 5k tokens of output, less than
+xAI's 8192-token output cap (see Token budgets). A flow that needs more than 3 minutes doesn't belong in a chat
+turn; run it as a background job with status polling.
 
 "Resolved" means after the user's own choice and any fallback to the local
 default, so a user who picks a Groq model gets Groq's bounds that turn.
 `PLANNER_TIMEOUT_S` (or the `planner.timeout_s` runtime setting), when set
-explicitly, overrides `planner_timeout_s` for every provider; unset, each
-provider's own applies. An `.env` that still sets `PLANNER_TIMEOUT_S` from
-before keeps that one value for local too.
+explicitly, replaces the local provider's `planner_timeout_s` only; hosted
+providers always keep their own. An env value that differs from local's
+logs a WARNING at startup naming both (`planner_timeout_override`). Before
+this, a `PLANNER_TIMEOUT_S=45` left in `.env` from local-planner tuning let
+a hosted reasoning model plan for 19 s of a 60 s turn.
+
+**HTTP transport timeouts** are separate from all of the above. Every
+hosted call (Groq, xAI) is sent with its own: `LLM_HTTP_CONNECT_TIMEOUT_S`
+(10), `LLM_HTTP_READ_TIMEOUT_S` (90: the longest wait for a non-streamed
+answer, which a reasoning model sends only once it is done) and
+`LLM_HTTP_STREAM_IDLE_TIMEOUT_S` (30: the longest gap between two
+streamed chunks). The turn deadline still cancels a call that is running
+when the turn's time is up: the HTTP connection is closed and a WARNING
+`LLM call cancelled before it answered` (operation `llm_call_cancelled`,
+`cause` `deadline` or `cancelled`) is logged with the turn's `trace_id`.
 
 **The turn deadline** is the longest `turn_deadline_s` of the providers
 the turn uses: the providers `llm.routing` and `llm.query` resolved to, and
 local when the internal calls (judges, prompt classifier, summarization)
 run on the local model because Groq has no usable key
 (`wiring/factories/executor.py` `turn_deadline_for`). So a turn with any
-local part gets 300 s, an all-hosted turn 60 s. The runtime setting
+local part gets 300 s, an all-hosted turn 90 s (120 s with xAI). The runtime setting
 `turn.deadline_s` (env `TURN_DEADLINE_S`), when set, overrides it for every
 turn; the graph's 300 s timeout caps either. A turn that runs out of time
 is 504 `EXECUTION_TIMEOUT` whatever the other bounds say, and the planner
@@ -226,9 +252,32 @@ reserved output tokens). Grok budgets:
   `grok-4.7`, 1M for `grok-4.3` and `grok-4.20-0309-*`.
 - Prompt capped at 200,000 tokens: xAI bills prompts of 200k or more at
   twice the rate.
-- Output: 2048 tokens reserved. **Unverified**: xAI doesn't state a
-  maximum output for any of these models; 2048 is our reservation, not
-  their limit.
+- Output: 8192 tokens (see "Output cap" below). **Unverified**: xAI
+  doesn't state a maximum output for any of these models; 8192 is our
+  cap, not their limit.
+
+**Output cap per model.** An agent decision is sent with `max_tokens` (xAI:
+`max_completion_tokens`) equal to the role model's `max_output_tokens`,
+chosen like this:
+
+1. The model's budget in `config/model_budget.py`, overlaid by
+   `LLM_MODEL_BUDGETS`: Groq `gpt-oss` 2048, local `qwen3` 1024, xAI 8192.
+   For xAI that is the drafting cap (`_XAI_DRAFTING_OUTPUT_CAP`) or the
+   model's documented maximum if lower (`_XAI_DOCUMENTED_MAX_OUTPUT`; no
+   xAI page states one yet). A model with no budget gets 1024.
+2. `LLM_MAX_OUTPUT_TOKENS`, when set, replaces it (unset by default).
+
+The cap counts reasoning tokens as well as the answer on Groq's and xAI's
+reasoning models, so it is sized for both. Prompts are fitted to leave
+room for it. A structured answer cut off at the cap is
+`ClientOutputTruncatedError`; the user is told the response was too long
+and to ask for a shorter draft or one section at a time.
+
+**The cap is not the only limit: time is.** grok-4.7 writes ~60 tokens/s,
+so 8192 tokens would take ~140 s, longer than xAI's 90 s agent budget. On
+xAI the agent budget ends a draft at roughly 5k tokens before the cap is
+reached (504 `EXECUTION_TIMEOUT`). Raise `agent_budget_s`/`turn_deadline_s`
+(at most 180) for longer drafts, or make long drafting a background job.
 
 **Tracing.** Every `generate()` is one span, `chat {model}`, with
 `gen_ai.system`, `gen_ai.request.model`, `gen_ai.response.model`, the
@@ -469,7 +518,7 @@ Database values still win over a profile unless the key is locked.
   only the last `PLANNER_HISTORY_MAX_MESSAGES` (4) messages, each assistant
   message cut to `PLANNER_HISTORY_ASSISTANT_CHARS` (300); agents get the whole
   history. With `routing.provider=default`, a `planner.timeout_s` below the
-  local plan time (the code default, 8 s) sends plans to Groq (~1.5 s)
+  local plan time sends plans to Groq (~1.5 s)
   and the circuit breaker then skips the local model.
 - **Model warm-up**: with RAG on, the embedding and reranker weights load
   in the background at startup (log `RAG models warmed up`; from the local
@@ -811,12 +860,16 @@ failures are retried, and a streamed call only before its first chunk.
 - The answer is `message.content`. The reasoning trace xAI sends beside it
   (`reasoning_content`) is never read, logged or stored.
 - Stream chunks that carry only reasoning are skipped.
-- The output cap is sent as `max_completion_tokens`. It limits visible
-  output only; reasoning tokens are billed on top. `max_tokens` is
-  deprecated for these models.
+- The output cap is sent as `max_completion_tokens`. It counts reasoning
+  tokens as well as the visible answer (measured: `completion_tokens` 2048
+  at a 2048 cap, 190 of them reasoning), so xAI models get 8192
+  (`config/model_budget.py`; see "Output cap per model"). `max_tokens` is deprecated for these models.
+  A structured reply cut off at the cap (`finish_reason` `length`) is
+  `ClientOutputTruncatedError`, logged as `llm_output_truncated`, and not
+  retried.
 - `stop` and the penalties, which reasoning models reject, are never sent.
-- `reasoning_effort` is not sent, so xAI's default applies (high on
-  4.5–4.7): expect higher latency and cost than the non-reasoning model.
+- `reasoning_effort` is `low` unless the role sets one (the catalog's
+  `default_reasoning_effort`); xAI's own default is `high` on 4.5–4.7.
 
 **Structured output** is requested as a `json_schema` response format.
 xAI's docs don't confirm it for every model on chat completions. A model
@@ -828,7 +881,7 @@ partial parse.
 | `XAI_MODEL` | Default model for a role set to provider `xai` with no model (default `grok-4.7`). xAI is used only when a role names it. |
 | `XAI_API_KEY` | Bootstrap key; a stored key wins over it. |
 | `XAI_BASE_URL` | Default `https://api.x.ai/v1`. |
-| `XAI_TIMEOUT_S` | Read timeout per call (default 60). |
+| `LLM_HTTP_*_TIMEOUT_S` | Per-call transport timeouts, shared with Groq (see [Provider timeouts](#provider-timeouts)). `XAI_TIMEOUT_S` is gone. |
 
 
 ## Model list
