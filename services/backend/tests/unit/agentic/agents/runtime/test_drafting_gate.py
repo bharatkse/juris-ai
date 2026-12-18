@@ -29,15 +29,22 @@ from agentic.agents.runtime.execution import AgentExecution
 from agentic.agents.runtime.lifecycle.termination import AgentExecutionStatus, TerminationReason
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision
+from agentic.tools.result import ToolResult
 from core.dto.agent import AgentRequestDTO
 from core.enums import AnswerBasisEnum
 from tests.unit.agentic.agents.runtime.test_library_unavailable import _continuation
 from tests.unit.agentic.agents.runtime.test_no_evidence_and_lifecycle import (  # noqa: F401
     AGENT_ID,
+    QUESTION,
+    _evaluation,
     _gk_reply,
     _request,
+    _search_result,
     execution,
     llm_client,
+)
+from tests.unit.agentic.agents.runtime.test_no_evidence_and_lifecycle import (
+    _continuation as _rag_continuation,
 )
 
 RENT_DRAFT = """RENT AGREEMENT
@@ -310,3 +317,146 @@ async def test_other_steps_and_drafts_with_uploads_use_the_decision_loop(
 
     assert not continuation.drafts_directly(plain)
     assert not continuation.drafts_directly(uploaded)
+
+
+# Statute retry: a draft the statute check rejects is drafted once more,
+# told which statute (and its listed title and year); only a second
+# rejection gives the no-sources reply. Both attempts are logged.
+
+WRONG_YEAR_DRAFT = RENT_DRAFT.replace(
+    "Transfer of Property Act, 1882", "Transfer of Property Act, 1872"
+)
+
+
+def _call_messages(client: AsyncMock, index: int) -> list[tuple[str, str]]:
+    request = client.generate.await_args_list[index].kwargs["request"]
+    return [(message.role.value, message.content) for message in request.messages]
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_year_is_corrected_on_the_retry_and_the_draft_passes(
+    execution: AgentExecution,  # noqa: F811
+    llm_client: AsyncMock,  # noqa: F811
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    continuation, handle = await _draft_directly(execution, llm_client, WRONG_YEAR_DRAFT)
+    llm_client.generate.side_effect = [_gk_reply(WRONG_YEAR_DRAFT), _gk_reply(RENT_DRAFT)]
+
+    with caplog.at_level(logging.INFO, logger="agentic.agents.runtime.continuation"):
+        outcome = await continuation.draft_document(handle=handle)
+
+    assert outcome.result.decision.final_response == RENT_DRAFT.strip()
+    assert outcome.evaluation_summary.answer_basis is AnswerBasisEnum.GENERAL_KNOWLEDGE
+    assert llm_client.generate.await_count == 2
+
+    first, second = _call_messages(llm_client, 0), _call_messages(llm_client, 1)
+    assert "statute_check" not in " ".join(content for _, content in first)
+    system = second[0]
+    assert system[0] == "system" and "could not be confirmed" in system[1]
+    assert "Transfer of Property Act, 1872" not in system[1]  # model output stays out of SYSTEM
+    (check,) = (
+        content for role, content in second if role == "user" and "<statute_check>" in content
+    )
+    assert 'named "Transfer of Property Act, 1872"' in check
+    assert "on record as: Transfer of Property Act, 1882" in check
+
+    rejected = [r for r in caplog.records if r.message.startswith("Drafted document rejected")]
+    assert [(r.attempt, r.reason, r.statute) for r in rejected] == [
+        (1, "year_mismatch", "Transfer of Property Act, 1872")
+    ]
+    retries = [r for r in caplog.records if getattr(r, "operation", "") == "draft_statute_retry"]
+    assert [(r.attempt, getattr(r, "accepted", None)) for r in retries] == [(1, None), (2, True)]
+
+
+@pytest.mark.asyncio
+async def test_an_invented_act_is_still_rejected_after_the_retry(
+    execution: AgentExecution,  # noqa: F811
+    llm_client: AsyncMock,  # noqa: F811
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    continuation, handle = await _draft_directly(execution, llm_client, INVENTED_DRAFT)
+
+    with caplog.at_level(logging.INFO, logger="agentic.agents.runtime.continuation"):
+        outcome = await continuation.draft_document(handle=handle)
+
+    assert outcome.result.termination_reason == TerminationReason.NO_EVIDENCE
+    assert handle.lifecycle.state.partial_response == NO_SOURCES_ANSWER_MESSAGE
+    assert llm_client.generate.await_count == 2
+    (check,) = (
+        content
+        for role, content in _call_messages(llm_client, 1)
+        if role == "user" and "<statute_check>" in content
+    )
+    assert 'named "Rent Protection Act, 2011"' in check
+    assert "No Act by that name and year could be confirmed" in check
+
+    rejected = [r for r in caplog.records if r.message.startswith("Drafted document rejected")]
+    assert [(r.attempt, r.reason) for r in rejected] == [
+        (1, "unknown_statute"),
+        (2, "unknown_statute"),
+    ]
+    retries = [r for r in caplog.records if getattr(r, "operation", "") == "draft_statute_retry"]
+    assert [(r.attempt, getattr(r, "accepted", None)) for r in retries] == [(1, None), (2, False)]
+
+
+@pytest.mark.asyncio
+async def test_a_cited_source_is_not_retried(
+    execution: AgentExecution,  # noqa: F811
+    llm_client: AsyncMock,  # noqa: F811
+) -> None:
+    continuation, handle = await _draft_directly(
+        execution, llm_client, f"{RENT_DRAFT}\nSources: [1]"
+    )
+
+    outcome = await continuation.draft_document(handle=handle)
+
+    assert outcome.result.termination_reason == TerminationReason.NO_EVIDENCE
+    assert llm_client.generate.await_count == 1
+
+
+# Retrieval stays for drafts when the library is on: the passages go to
+# the draft call and become the answer's sources.
+
+
+@pytest.mark.asyncio
+async def test_with_the_library_on_a_draft_is_given_the_retrieved_passages(
+    execution: AgentExecution,  # noqa: F811
+    llm_client: AsyncMock,  # noqa: F811
+) -> None:
+    passage = "106. Duration of certain leases in absence of written contract or local usage."
+    continuation = _rag_continuation(
+        tool_results=[_search_result(passage)], evaluation=_evaluation(relevance=0.9)
+    )
+    llm_client.generate.return_value = _gk_reply(RENT_DRAFT)
+    handle = await execution.start(agent_id=AGENT_ID, request=_drafting_request())
+
+    assert continuation.drafts_directly(handle)
+    outcome = await continuation.draft_document(handle=handle)
+
+    continuation._tool_execution_service.execute.assert_awaited_once()
+    assert outcome.result.decision.final_response == RENT_DRAFT.strip()
+    assert outcome.evaluation_summary.answer_basis is AnswerBasisEnum.LIBRARY
+    messages = _call_messages(llm_client, 0)
+    assert messages[0][0] == "system" and "Library passages are given" in messages[0][1]
+    assert passage not in messages[0][1]
+    (block,) = (c for r, c in messages if r == "user" and "<retrieved_context>" in c)
+    assert passage in block
+    assert messages[-1] == ("user", QUESTION)
+    assert any(item.content == passage for item in handle.reasoning_context)
+
+
+@pytest.mark.asyncio
+async def test_with_the_library_on_a_miss_drafts_from_general_knowledge(
+    execution: AgentExecution,  # noqa: F811
+    llm_client: AsyncMock,  # noqa: F811
+) -> None:
+    nothing = ToolResult(tool_name="retriever", success=True, content="", evidence=(), error=None)
+    continuation = _rag_continuation(tool_results=[nothing], evaluation=_evaluation(relevance=0.9))
+    llm_client.generate.return_value = _gk_reply(RENT_DRAFT)
+    handle = await execution.start(agent_id=AGENT_ID, request=_drafting_request())
+
+    outcome = await continuation.draft_document(handle=handle)
+
+    continuation._tool_execution_service.execute.assert_awaited_once()
+    assert outcome.evaluation_summary.answer_basis is AnswerBasisEnum.GENERAL_KNOWLEDGE
+    assert not any("<retrieved_context>" in c for _, c in _call_messages(llm_client, 0))

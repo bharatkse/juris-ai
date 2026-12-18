@@ -12,6 +12,7 @@ from agentic.agents.runtime.statutes import (
     StatuteRegistry,
     check_statutes,
     default_registry,
+    retry_reference,
 )
 
 
@@ -105,3 +106,27 @@ def test_a_registry_can_come_from_other_data() -> None:
     problem = check_statutes("the Indian Contract Act, 1872", registry)
 
     assert problem is not None and problem.reason == "unknown_statute"
+
+
+def test_the_retry_names_the_listed_title_for_a_wrong_year() -> None:
+    problem = check_statutes("Notice under the Transfer of Property Act, 1872.")
+
+    assert problem is not None and problem.listed == ("Transfer of Property Act, 1882",)
+    assert retry_reference(problem) == (
+        'The previous draft named "Transfer of Property Act, 1872". '
+        "That Act is on record as: Transfer of Property Act, 1882."
+    )
+
+
+def test_the_retry_gives_the_range_for_a_section_out_of_it() -> None:
+    problem = check_statutes("Section 206 of the Transfer of Property Act, 1882 applies.")
+
+    assert problem is not None and problem.reason == "section_out_of_range"
+    assert "Transfer of Property Act, 1882 has sections 1-137 only." in retry_reference(problem)
+
+
+def test_the_retry_names_no_title_for_an_unknown_act() -> None:
+    problem = check_statutes("Registered under the Rent Protection Act, 2011.")
+
+    assert problem is not None and problem.listed == ()
+    assert retry_reference(problem).endswith("No Act by that name and year could be confirmed.")

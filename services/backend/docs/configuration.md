@@ -740,17 +740,27 @@ keep-alive interval. See `iac/CLAUDE.md`; Floci doesn't emulate streaming.
 A request to draft a document goes to the planner's `drafting` intent (a
 keyword template, else the planner model) and the legal agent. Its step
 writes the document in one plain-text call with the general-knowledge
-prompt for drafting, not through the agent's structured decision, and
-doesn't search the library. A step with uploaded files, or with
-`ALLOW_GENERAL_KNOWLEDGE=false`, takes the normal path instead.
+prompt for drafting, not through the agent's structured decision. A step
+with uploaded files, or with `ALLOW_GENERAL_KNOWLEDGE=false`, takes the
+normal path instead.
+
+With `rag.enabled` on, the step first runs the same seed search as any
+other step (policy-checked, judged for coverage). Passages it keeps are
+given to the draft as reference material (`<retrieved_context>`, trimmed
+to the model's budget) and become the answer's citations and sources,
+with `answer_basis` `library`. On a miss, or with RAG off, the draft is
+general knowledge.
 
 The answer gate for drafts differs from a general-knowledge answer's in one
 way: the document's own clause and section numbers are not read as
 citations. Instead each Act it names is checked against
 `src/agentic/agents/runtime/data/indian_statutes.json`: a name not on the
 list, the wrong year, or a section outside an entry's recorded range
-rejects the draft (the fixed "no sources" reply), logged with the statute
-named. An entry is a canonical short title, its year, optional aliases and
+rejects the draft. A rejected draft is written once more, with a note
+naming the statute (and, for a listed Act, its recorded title and year, or
+its section range); both attempts are logged (`draft_statute_retry`). If
+the second draft is rejected too, the answer is the fixed "no sources"
+reply. An entry is a canonical short title, its year, optional aliases and
 an optional `sections` range, with its source. Add an Act only after
 checking its exact title and year (India Code), and a range only when its
 last section is confirmed. The file is read once per process.

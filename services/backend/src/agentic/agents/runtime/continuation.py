@@ -17,7 +17,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -42,7 +42,7 @@ from agentic.agents.runtime.lifecycle.termination import (
     AgentExecutionStatus,
     TerminationReason,
 )
-from agentic.agents.runtime.statutes import check_statutes
+from agentic.agents.runtime.statutes import StatuteProblem, check_statutes, retry_reference
 from agentic.collaboration.bus import CollaborationBus
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision
@@ -245,6 +245,15 @@ def _strip_label(text: str) -> str:
 # RetrieverTool's own default; the seed is a normal first retrieval, not
 # a broadened corrective one (CORRECTIVE_RETRIEVAL_TOP_K).
 SEED_RETRIEVAL_TOP_K = 5
+
+
+@dataclass(slots=True, frozen=True)
+class _GateOutcome:
+    """_gate_general_knowledge's verdict: the summary when accepted, and
+    the statute problem when that is why a draft was rejected."""
+
+    summary: AnswerEvaluationSummary | None
+    statute_problem: StatuteProblem | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -1389,23 +1398,29 @@ class AgentContinuationService:
     ) -> AgentContinuationResult:
         """
         Draft the requested document in one plain-text call and gate it
-        as general knowledge with the draft-aware checks
-        (answer_without_library with the DRAFTING prompt): no source
-        marks, every statute named on the curated list. Rejected, it is
-        the fixed no-sources reply. The library isn't searched: a drafted
-        agreement is not grounded in a statute's text, so the evidence
-        checks would reject it whatever was found.
+        with the draft-aware checks (answer_without_library with the
+        DRAFTING prompt): no source marks, every statute named on the
+        curated list, relevance. A statute rejection is redrafted once
+        with the finding; rejected again, it is the fixed no-sources reply.
+
+        The library is searched first (seed_evidence: policy-checked,
+        budgeted, nothing when RAG is off): passages it records are given
+        to the draft as reference material and become the answer's
+        citations and sources. On a miss the draft is general knowledge.
         """
 
-        handle.evidence_coverage = "miss"
-        publish_progress("drafting")
-        return await self.answer_without_library(handle=handle)
+        await self.seed_evidence(handle=handle)
+        return await self.answer_without_library(
+            handle=handle,
+            reference=self._evidence_items(handle),
+        )
 
     async def answer_without_library(
         self,
         *,
         handle: AgentExecutionHandle,
         tool_results: tuple[ToolResult, ...] = (),
+        reference: tuple[RetrievedContentDTO, ...] = (),
     ) -> AgentContinuationResult:
         """
         Answer once when the indexed library has nothing on the question.
@@ -1416,6 +1431,13 @@ class AgentContinuationService:
         marked answer_basis GENERAL_KNOWLEDGE (no label in the text). Otherwise,
         or when that gate rejects it, the fixed NO_SOURCES_ANSWER_MESSAGE
         (NO_EVIDENCE). Never re-enters the tool loop.
+
+        A drafted document (draft_document) may come with ``reference``,
+        the library passages seed_evidence recorded: they go into the
+        draft call, and an accepted draft is answer_basis LIBRARY. A draft
+        rejected for a statute is redrafted once, told which statute and,
+        when the Act is listed, its title and year (statutes.retry_reference);
+        only a second rejection gives the no-sources reply.
         """
 
         if not self._general_knowledge_allowed(handle):
@@ -1423,26 +1445,68 @@ class AgentContinuationService:
 
         question = self._request_question(handle.request)
         drafting = _is_drafting(handle)
-        draft = await handle.draft_general_knowledge(question=question, drafting=drafting)
+        evidence = tuple(item.content for item in reference)
+        correction: str | None = None
+        outcome = _GateOutcome(summary=None)
+        body = ""
 
-        if draft is None:
-            # Budget, clock or provider failure: the lifecycle already
-            # holds the reason and its sentence.
-            return AgentContinuationResult(
-                result=handle.terminal_result(),
-                tool_results=tool_results,
+        for attempt in (1, 2):
+            draft = await handle.draft_general_knowledge(
+                question=question,
+                drafting=drafting,
+                reference=reference,
+                correction=correction,
             )
 
-        body = _strip_label(draft)
-        self._publish_draft_unless_rejected(
-            answer=draft, evidence=(), general_knowledge=True, drafting=drafting
-        )
-        summary = await self._gate_general_knowledge(
-            question=question, body=body, drafting=drafting
-        )
+            if draft is None:
+                # Budget, clock or provider failure: the lifecycle already
+                # holds the reason and its sentence.
+                return AgentContinuationResult(
+                    result=handle.terminal_result(),
+                    tool_results=tool_results,
+                )
 
-        if summary is None:
+            body = _strip_label(draft)
+            self._publish_draft_unless_rejected(
+                answer=draft, evidence=evidence, general_knowledge=True, drafting=drafting
+            )
+            outcome = await self._gate_general_knowledge(
+                question=question, body=body, drafting=drafting, attempt=attempt
+            )
+
+            if attempt == 2:
+                logger.info(
+                    "Redrafted document %s.",
+                    "accepted" if outcome.summary is not None else "rejected again",
+                    extra={
+                        "operation": "draft_statute_retry",
+                        "attempt": attempt,
+                        "accepted": outcome.summary is not None,
+                    },
+                )
+            problem = outcome.statute_problem
+            if outcome.summary is not None or problem is None or attempt == 2:
+                break
+            # A statute the list doesn't support: draft once more, told
+            # which one (and the listed title and year, if it is listed).
+            correction = retry_reference(problem)
+            logger.info(
+                "Drafting the document once more: the statute check rejected one.",
+                extra={
+                    "operation": "draft_statute_retry",
+                    "attempt": attempt,
+                    "reason": problem.reason,
+                    "statute": problem.statute,
+                    "listed": list(problem.listed),
+                },
+            )
+
+        if outcome.summary is None:
             return self._no_sources(handle=handle, tool_results=tool_results)
+
+        summary = outcome.summary
+        if reference:
+            summary = replace(summary, answer_basis=AnswerBasisEnum.LIBRARY)
 
         result = handle.accept_final(
             answer=body,
@@ -1460,9 +1524,12 @@ class AgentContinuationService:
         question: str,
         body: str,
         drafting: bool = False,
-    ) -> AnswerEvaluationSummary | None:
+        attempt: int = 1,
+    ) -> _GateOutcome:
         """
-        The summary of an accepted general-knowledge answer, or None.
+        The verdict on a general-knowledge answer: its summary when
+        accepted; for a draft rejected over a statute, that problem too
+        (answer_without_library redrafts once). ``attempt`` is logged.
 
         Rejected when it cites anything (there is no library source to
         cite, so any citation is invented), when relevance can't be
@@ -1488,10 +1555,11 @@ class AgentContinuationService:
                     "operation": "gate_general_knowledge",
                     "reason": "citation",
                     "drafting": drafting,
+                    "attempt": attempt,
                     "mark": mark[:40],
                 },
             )
-            return None
+            return _GateOutcome(summary=None)
 
         if drafting:
             problem = check_statutes(body)
@@ -1503,19 +1571,23 @@ class AgentContinuationService:
                         "reason": problem.reason,
                         "statute": problem.statute,
                         "detail": problem.detail,
+                        "listed": list(problem.listed),
                         "drafting": True,
+                        "attempt": attempt,
                     },
                 )
-                return None
+                return _GateOutcome(summary=None, statute_problem=problem)
 
         if not self._library_available_fn():
             # RAG_ENABLED=false: no embedding model to score relevance
             # with, by design. The invented-citation check above still
             # applies.
-            return AnswerEvaluationSummary(
-                groundedness=None,
-                relevance=None,
-                answer_basis=AnswerBasisEnum.GENERAL_KNOWLEDGE,
+            return _GateOutcome(
+                summary=AnswerEvaluationSummary(
+                    groundedness=None,
+                    relevance=None,
+                    answer_basis=AnswerBasisEnum.GENERAL_KNOWLEDGE,
+                )
             )
 
         evaluation = await self._answer_evaluator.evaluate(
@@ -1535,15 +1607,19 @@ class AgentContinuationService:
                     "reason": "relevance",
                     "relevance": evaluation.relevance,
                     "relevance_unavailable": evaluation.relevance_unavailable,
+                    "drafting": drafting,
+                    "attempt": attempt,
                 },
             )
-            return None
+            return _GateOutcome(summary=None)
 
-        return AnswerEvaluationSummary(
-            groundedness=None,
-            relevance=evaluation.relevance,
-            verified=True,
-            answer_basis=AnswerBasisEnum.GENERAL_KNOWLEDGE,
+        return _GateOutcome(
+            summary=AnswerEvaluationSummary(
+                groundedness=None,
+                relevance=evaluation.relevance,
+                verified=True,
+                answer_basis=AnswerBasisEnum.GENERAL_KNOWLEDGE,
+            )
         )
 
     async def _gate_general_knowledge_final(
@@ -1556,11 +1632,13 @@ class AgentContinuationService:
         """_gate_final's branch for a FINAL on a library miss."""
 
         body = _strip_label(answer)
-        summary = await self._gate_general_knowledge(
-            question=self._request_question(handle.request),
-            body=body,
-            drafting=_is_drafting(handle),
-        )
+        summary = (
+            await self._gate_general_knowledge(
+                question=self._request_question(handle.request),
+                body=body,
+                drafting=_is_drafting(handle),
+            )
+        ).summary
 
         if summary is None:
             return self._reject_no_sources(handle=handle)

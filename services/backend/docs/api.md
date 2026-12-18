@@ -486,15 +486,19 @@ removed in a later release.
   [`services/backend/docs/configuration.md`](configuration.md).
 - **Drafted documents:** a request to draft a document ("draft a rent
   agreement for a flat in Ahmedabad", a notice, an NDA, an affidavit) is
-  written in full from general knowledge, with numbered clauses and
-  bracketed blanks for details the request doesn't give; the library isn't
-  searched for it. It is marked `intent: "drafting"` (in
-  `metadata`, and in `response_metadata` on the stream's `complete`
-  event) and `answer_basis: "general_knowledge"`; clients show "Review with
-  a lawyer before use". It may number its own clauses, but it may not cite
-  a source, and every Act it names must be on the curated list of Indian
-  statutes with the right year (and, where recorded, a section in range).
-  A draft that names any other Act, or the wrong year, is replaced with
+  written in full, with numbered clauses and bracketed blanks for details
+  the request doesn't give. With the library on, it is searched first:
+  passages it finds are given to the draft as reference material and
+  become the answer's `citations` and `sources` (`answer_basis:
+  "library"`); otherwise the draft is general knowledge (`answer_basis:
+  "general_knowledge"`). It is marked `intent: "drafting"` (in `metadata`,
+  and in `response_metadata` on the stream's `complete` event); clients
+  show "Review with a lawyer before use". It may number its own clauses,
+  but it may not cite a source, and every Act it names must be on the
+  curated list of Indian statutes with the right year (and, where
+  recorded, a section in range). A draft that names any other Act, or the
+  wrong year, is written once more with that finding (the listed year
+  when the Act is known); if the second draft fails too, the answer is
   the fixed "no sources" reply.
 - **Failed turns:** a turn that ends without an answer (a provider error
   or limit, a timeout, a step limit) gets a sentence naming the cause

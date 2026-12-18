@@ -97,6 +97,9 @@ class StatuteProblem:
     reason: Literal["unknown_statute", "year_mismatch", "section_out_of_range"]
     statute: str
     detail: str = ""
+    # The list's own titles for the Act named ("Transfer of Property Act,
+    # 1882"); empty when the Act isn't on the list.
+    listed: tuple[str, ...] = ()
 
 
 class StatuteRegistry:
@@ -168,6 +171,22 @@ def check_statutes(text: str, registry: StatuteRegistry | None = None) -> Statut
     return _check_dated_names(text, registry) or _check_sections(text, registry)
 
 
+def retry_reference(problem: StatuteProblem) -> str:
+    """
+    What a redraft is told about the statute the gate rejected: the name
+    as the draft wrote it (model output, so the caller sends this as a
+    reference block, never as an instruction) and, when the Act is on the
+    list, its title and year as recorded.
+    """
+
+    named = f'The previous draft named "{problem.statute}".'
+    if problem.reason == "year_mismatch":
+        return f"{named} That Act is on record as: {'; '.join(problem.listed)}."
+    if problem.reason == "section_out_of_range":
+        return f"{named} {problem.listed[0]} has {problem.detail} only."
+    return f"{named} No Act by that name and year could be confirmed."
+
+
 def _check_dated_names(text: str, registry: StatuteRegistry) -> StatuteProblem | None:
     for match in _YEAR.finditer(text):
         before = text[max(0, match.start() - _NAME_WINDOW) : match.start()]
@@ -197,6 +216,7 @@ def _check_dated_names(text: str, registry: StatuteRegistry) -> StatuteProblem |
                 reason="year_mismatch",
                 statute=f"{statutes[0].name}, {year}",
                 detail=f"listed as {', '.join(s.title for s in statutes)}",
+                listed=tuple(s.title for s in statutes),
             )
     return None
 
@@ -218,6 +238,7 @@ def _check_sections(text: str, registry: StatuteRegistry) -> StatuteProblem | No
                     reason="section_out_of_range",
                     statute=f"Section {section} of the {statute.title}",
                     detail=f"sections {low}-{statute.max_section}",
+                    listed=(statute.title,),
                 )
     return None
 
