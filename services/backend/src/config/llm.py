@@ -37,9 +37,11 @@ class LLMSettings(BaseAppSettings):
     # startup warm-up and LLM_LOCAL_KEEP_ALIVE avoid.
     # Unset (the default): each provider's own planner_timeout_s
     # (LLM_PROVIDERS, config/llm_providers.py), taken from the provider the
-    # turn's routing role resolves to: 8 s for Groq/xAI, 120 s for local
+    # turn's routing role resolves to: 30 s for Groq/xAI, 120 s for local
     # (qwen3:8b on CPU planned in 28-56 s, 2026-12-15). Set explicitly (env,
-    # or the planner.timeout_s runtime setting), it bounds every provider.
+    # or the planner.timeout_s runtime setting), it replaces local's only;
+    # hosted providers keep their own, and startup logs a WARNING naming
+    # both (wiring/factories/planner.py).
     PLANNER_TIMEOUT_S: float | None = Field(default=None, gt=0)
     # How long to wait for the local model's TCP connection before the
     # call fails (so the planner fails over at once when Ollama is down).
@@ -209,7 +211,21 @@ class LLMSettings(BaseAppSettings):
     XAI_API_KEY: SecretStr | None = None
     XAI_BASE_URL: str = "https://api.x.ai/v1"
     XAI_MODEL: str = "grok-4.7"
-    XAI_TIMEOUT_S: float = Field(default=60.0, gt=0)
+
+    # Transport timeouts of every hosted LLM HTTP call (Groq, xAI), set per
+    # request (adapters/clients/llm/http_timeouts.py). Separate from the
+    # turn's deadline (LLM_PROVIDERS turn_deadline_s), which cancels a call
+    # still running when the turn's time is up. Read: the longest wait for
+    # a non-streamed answer (a reasoning model sends nothing until it is
+    # done). Stream idle: the longest gap between two streamed chunks.
+    LLM_HTTP_CONNECT_TIMEOUT_S: float = Field(default=10.0, gt=0)
+    LLM_HTTP_READ_TIMEOUT_S: float = Field(default=90.0, gt=0)
+    # TODO(JA-125): a streaming reasoning model can send nothing for longer
+    # than this while it reasons (xAI streams no reasoning text), so a
+    # streamed call to one needs provider heartbeats (keep-alive chunks
+    # counted as activity) or a longer idle limit. Nothing streams from a
+    # model today: agents decide through one structured, non-streamed call.
+    LLM_HTTP_STREAM_IDLE_TIMEOUT_S: float = Field(default=30.0, gt=0)
 
     # The providers, fixed: label, base URL, whether it needs a key, where
     # its model ids are listed (config/llm_providers.py). Their models are

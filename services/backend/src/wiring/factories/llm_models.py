@@ -77,7 +77,12 @@ def build_llm_model_objects(
     providers = settings.llm.LLM_PROVIDERS
     return LLMModelObjects(
         catalog=catalog,
-        resolver=UserRoleResolver(keys=keys, catalog=catalog, providers=providers),
+        resolver=UserRoleResolver(
+            keys=keys,
+            catalog=catalog,
+            providers=providers,
+            model_capabilities=settings.llm.LLM_MODEL_CATALOG,
+        ),
         picks=UserRolePicks(cache=picks_cache(cache)),
         sync=LLMModelSyncService(
             session_factory=session_factory,

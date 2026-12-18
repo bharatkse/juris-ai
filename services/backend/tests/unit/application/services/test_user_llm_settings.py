@@ -31,6 +31,7 @@ from application.services.user_llm_settings import (
     picks_cache_key,
 )
 from config.llm_providers import default_llm_providers
+from config.model_catalog import default_model_catalog
 from core.enums import LLMProviderEnum
 from core.exceptions.credentials import LLMModelNotFoundError, LLMModelNotSelectableError
 from core.exceptions.settings import LLMUserSettingsDisabledError, SettingValidationError
@@ -154,6 +155,7 @@ def _resolver(
         keys=keys if keys is not None else StaticCredentialStore(GROQ_KEY),
         catalog=catalog or _Catalog(),
         providers=default_llm_providers(),
+        model_capabilities=default_model_catalog(),
     )
 
 
@@ -273,7 +275,10 @@ async def test_a_ready_pick_is_used_by_the_settings_and_the_turn(factory, user) 
         "lpm_gpt",
     )
     # The global role's tuning is kept.
-    assert answer.config == replace(QUERY, provider="groq", model="openai/gpt-oss-120b")
+    # QUERY sets no reasoning_effort: gpt-oss gets the catalog's default.
+    assert answer.config == replace(
+        QUERY, provider="groq", model="openai/gpt-oss-120b", reasoning_effort="low"
+    )
     assert view.planning.effective.source is RoleSourceEnum.GLOBAL
     assert view.answer.picked == GPT
     assert view.planning.picked is None

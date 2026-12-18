@@ -48,6 +48,7 @@ from agentic.agents.runtime.lifecycle.lifecycle import AgentLifecycle
 from agentic.agents.runtime.lifecycle.state import AgentExecutionStatus, AgentState
 from agentic.agents.runtime.lifecycle.termination import (
     FAILED_LLM_MESSAGE,
+    OUTPUT_TRUNCATED_MESSAGE,
     PROVIDER_LIMIT_MESSAGE,
     PROVIDER_RATE_LIMITED_MESSAGE,
     PROVIDER_TIMEOUT_MESSAGE,
@@ -80,6 +81,7 @@ from core.enums import (
 from core.exceptions.client import (
     ClientError,
     ClientInvalidResponseError,
+    ClientOutputTruncatedError,
     ClientRateLimitError,
     ClientRequestTooLargeError,
     ClientTimeoutError,
@@ -102,6 +104,10 @@ def llm_failure_message(exc: BaseException) -> str:
         return PROVIDER_RATE_LIMITED_MESSAGE
     if isinstance(exc, ClientTimeoutError | TimeoutError):
         return PROVIDER_TIMEOUT_MESSAGE
+    if isinstance(exc, ClientOutputTruncatedError):
+        # Before ClientError: it is a ClientProviderError, but the provider
+        # answered; the answer was too long for the output cap.
+        return OUTPUT_TRUNCATED_MESSAGE
     if isinstance(exc, ClientInvalidResponseError):
         return FAILED_LLM_MESSAGE
     if isinstance(exc, ClientError):
@@ -624,6 +630,8 @@ class AgentExecutionHandle:
         except Exception as exc:
             if isinstance(exc, ClientInvalidResponseError):
                 self._record_rejection(cause="parse_failure")
+            elif isinstance(exc, ClientOutputTruncatedError):
+                self._record_rejection(cause="output_truncated")
             # Only failures originating from the actual agent/LLM reasoning
             # call are eligible for RetryClassifier evaluation.
             raise _AgentReasoningFailure(exc) from exc

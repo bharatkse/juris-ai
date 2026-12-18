@@ -16,7 +16,6 @@ from adapters.clients.llm.base import LLMClient
 from adapters.observability.logger import get_logger
 from agentic.agents.prompts.base import BasePromptBuilder
 from agentic.agents.prompts.token_budget import (
-    DEFAULT_RESERVED_OUTPUT_TOKENS,
     estimate_tokens,
     limits_for,
     request_cap_override,
@@ -160,7 +159,7 @@ class BaseAgent:
 
         limits = limits_for(self._llm.model)
         schema_tokens = estimate_tokens(json.dumps(AgentDecision.model_json_schema()))
-        output_tokens = min(self._reserved_output_tokens(), limits.max_output_tokens)
+        output_tokens = self._reserved_output_tokens(limits.max_output_tokens)
 
         llm_request = self._prompt_builder.build(
             request=request,
@@ -231,21 +230,28 @@ class BaseAgent:
         response = await self._llm.generate(request=llm_request)
         return response.content.strip()
 
-    def _reserved_output_tokens(self) -> int:
+    def _reserved_output_tokens(self, model_max_output_tokens: int) -> int:
         """
-        Output-token reservation used when budgeting the prompt.
+        Output tokens to reserve (and send as max_tokens) for a decision.
+
+        The model's own max_output_tokens (config/model_budget.py), capped
+        by the policy's default (LLM_MAX_OUTPUT_TOKENS) when one is set.
+        Not a flat DEFAULT_RESERVED_OUTPUT_TOKENS: that capped grok-4.7 at
+        2048 whatever its budget said, and a drafted rent agreement (~3.2k
+        tokens with reasoning) was cut off mid-JSON (2026-12-16). xAI's cap
+        is 8192; Groq (2048) and local (1024) are unchanged.
 
         The full InferencePolicy resolution (which may pick a
         task-specific max_output_tokens) doesn't happen until
         _apply_inference, after the prompt is already built -- see
-        _reason()/_build_llm_request() above. This uses the policy's
-        configured default as a reasonable stand-in rather than
-        resolving the full config twice; a task-specific override that
-        differs from the default isn't reflected in the pre-build
-        budget.
+        _reason()/_build_llm_request() above. A task-specific override that
+        differs from the default isn't reflected in the pre-build budget.
         """
 
-        return self._inference_policy.default_max_output_tokens or DEFAULT_RESERVED_OUTPUT_TOKENS
+        policy_default = self._inference_policy.default_max_output_tokens
+        if policy_default is None:
+            return model_max_output_tokens
+        return min(policy_default, model_max_output_tokens)
 
     def _apply_inference(
         self,

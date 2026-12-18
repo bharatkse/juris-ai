@@ -307,17 +307,21 @@ def test_the_planner_reads_its_routing_per_request(
         budget_model,
     )
     # No explicit planner.timeout_s: the routing role's provider's bound.
-    expected = {"local": 120.0, "groq": 8.0}[config.llm_routing.provider]
+    expected = {"local": 120.0, "groq": 30.0}[config.llm_routing.provider]
     assert routing.timeout_seconds == expected
 
 
-def test_an_explicit_planner_timeout_overrides_every_provider() -> None:
+def test_an_explicit_planner_timeout_replaces_the_local_provider_s_only() -> None:
     planner = _planner()
+    hosted = LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b")
 
-    with runtime_config_scope(RuntimeConfig(planner_timeout_s=30.0)):
-        routing = planner._routing()
+    with runtime_config_scope(RuntimeConfig(planner_timeout_s=45.0)):
+        local_routing = planner._routing()
+    with runtime_config_scope(RuntimeConfig(planner_timeout_s=45.0, llm_routing=hosted)):
+        hosted_routing = planner._routing()
 
-    assert routing.timeout_seconds == 30.0
+    assert local_routing.timeout_seconds == 45.0
+    assert hosted_routing.timeout_seconds == 30.0
 
 
 # --- Local LLM options ----------------------------------------------------------

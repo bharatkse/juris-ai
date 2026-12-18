@@ -17,9 +17,12 @@ from pydantic import SecretStr
 
 from adapters.clients.llm.base import LLM_ROLE_METADATA_KEY, LLMClient
 from adapters.clients.llm.groq import GroqClient
+from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
 from adapters.clients.llm.xai import XAIClient
 from adapters.clients.resolver import LLMResolver
+from application.services.user_llm_settings import UserRoleResolver
 from config import AppSettings, LLMSettings, Settings
+from config.llm_providers import default_llm_providers
 from config.model_catalog import default_model_catalog
 from config.security import SecuritySettings
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO, LLMResponseDTO
@@ -45,6 +48,7 @@ from wiring.factories.llm_resolver import (
     build_storage_cipher,
     build_transport_key,
     hosted_providers_in_use,
+    llm_http_timeouts,
 )
 from wiring.factories.planner import planner_timeout_s
 
@@ -310,9 +314,20 @@ def test_the_planner_timeout_is_the_routing_provider_s_unless_set_explicitly() -
     groq = _config(routing=LLMRoleConfig(provider="groq", model="openai/gpt-oss-120b"))
 
     assert planner_timeout_s(local, providers) == 120.0
-    assert planner_timeout_s(groq, providers) == 8.0
-    pinned = RuntimeConfig(llm_routing=local.llm_routing, planner_timeout_s=30.0)
-    assert planner_timeout_s(pinned, providers) == 30.0
+    assert planner_timeout_s(groq, providers) == 30.0
+    pinned = RuntimeConfig(llm_routing=local.llm_routing, planner_timeout_s=45.0)
+    assert planner_timeout_s(pinned, providers) == 45.0
+
+
+def test_an_explicit_planner_timeout_replaces_local_s_only() -> None:
+    """PLANNER_TIMEOUT_S=45 once let grok-4.7 plan for 19 s of a 60 s turn (trace 8ea8df88)."""
+
+    providers = _settings().llm.LLM_PROVIDERS
+    for provider, model in (("groq", "openai/gpt-oss-120b"), ("xai", "grok-4.7")):
+        hosted = RuntimeConfig(
+            llm_routing=LLMRoleConfig(provider=provider, model=model), planner_timeout_s=45.0
+        )
+        assert planner_timeout_s(hosted, providers) == 30.0
 
 
 def test_an_unset_planner_timeout_is_not_an_explicit_one() -> None:
@@ -324,8 +339,8 @@ def test_an_unset_planner_timeout_is_not_an_explicit_one() -> None:
     ("provider", "model", "seconds"),
     [
         ("local", "qwen3:8b", 300.0),
-        ("groq", "openai/gpt-oss-120b", 120.0),
-        ("xai", "grok-4.7", 120.0),
+        ("groq", "openai/gpt-oss-120b", 50.0),
+        ("xai", "grok-4.7", 90.0),
     ],
 )
 def test_the_agent_budget_is_the_answer_provider_s(
@@ -359,8 +374,8 @@ LOCAL_ROLE = LLMRoleConfig(provider="local", model="qwen3:8b")
         (LOCAL_ROLE, LOCAL_ROLE, "groq", 300.0),
         (GROQ_ROLE, LOCAL_ROLE, "groq", 300.0),
         (LOCAL_ROLE, GROQ_ROLE, "groq", 300.0),
-        # Both roles hosted and the judges on Groq: 60 s.
-        (GROQ_ROLE, GROQ_ROLE, "groq", 60.0),
+        # Both roles hosted and the judges on Groq: 90 s.
+        (GROQ_ROLE, GROQ_ROLE, "groq", 90.0),
         # Both roles hosted but the judges local (no usable Groq key): 300 s.
         (GROQ_ROLE, GROQ_ROLE, "local", 300.0),
     ],
@@ -389,8 +404,15 @@ async def test_an_explicit_turn_deadline_overrides_every_provider() -> None:
             LLMRoleConfig(provider="groq", model="openai/gpt-oss-20b", reasoning_effort="high"),
             "high",
         ),
-        # Unset: the provider's default.
+        # Unset at send time: nothing is added here. The default ("low") is
+        # set when the turn's roles are resolved (UserRoleResolver), below.
         (LLMRoleConfig(provider="xai", model="grok-4.7"), None),
+        # A value the model doesn't accept is not sent: grok-4.3 takes
+        # none|low|medium (docs.grok.com/docs/guides/reasoning).
+        (LLMRoleConfig(provider="xai", model="grok-4.3", reasoning_effort="high"), None),
+        (LLMRoleConfig(provider="xai", model="grok-4.3", reasoning_effort="medium"), "medium"),
+        # A model the catalog doesn't list: never sent.
+        (LLMRoleConfig(provider="xai", model="grok-9-unlisted", reasoning_effort="low"), None),
         # xAI doesn't document it for grok-4.20-0309-reasoning, nor any
         # non-reasoning model: never sent.
         (
@@ -415,6 +437,83 @@ async def test_reasoning_effort_is_sent_only_to_a_model_that_takes_it(
     await client.generate(request=_request(reasoning_effort="medium"))
 
     assert clients[(role.provider, role.model)].requests[0].inference.reasoning_effort == sent
+
+
+def _resolver() -> UserRoleResolver:
+    return UserRoleResolver(
+        keys=MagicMock(),
+        catalog=MagicMock(),
+        providers=default_llm_providers(),
+        model_capabilities=default_model_catalog(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("model", "sent"),
+    [("grok-4.7", "low"), ("grok-4.3", "low"), ("openai/gpt-oss-120b", "low")],
+)
+async def test_a_reasoning_model_with_no_effort_set_is_sent_low(model: str, sent: str) -> None:
+    provider = "groq" if model.startswith("openai/") else "xai"
+    resolved = _resolver().with_default_effort(LLMRoleConfig(provider=provider, model=model))
+    assert resolved.reasoning_effort == "low"
+
+    client, clients = _bound(_config(query=resolved))
+    await client.generate(request=_request())
+
+    assert clients[(provider, model)].requests[0].inference.reasoning_effort == sent
+
+
+async def test_an_explicit_effort_is_kept() -> None:
+    role = LLMRoleConfig(provider="xai", model="grok-4.7", reasoning_effort="high")
+    resolved = _resolver().with_default_effort(role)
+    assert resolved is role
+
+    client, clients = _bound(_config(query=resolved))
+    await client.generate(request=_request())
+
+    assert clients[("xai", "grok-4.7")].requests[0].inference.reasoning_effort == "high"
+
+
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [
+        ("xai", "grok-4.20-0309-non-reasoning"),
+        ("xai", "grok-4.20-0309-reasoning"),
+        ("local", "qwen3:8b"),
+    ],
+)
+async def test_a_model_that_takes_no_effort_gets_no_default_and_sends_none(
+    provider: str, model: str
+) -> None:
+    resolved = _resolver().with_default_effort(LLMRoleConfig(provider=provider, model=model))
+    assert resolved.reasoning_effort is None
+
+    client, clients = _bound(_config(query=resolved))
+    await client.generate(request=_request(reasoning_effort="medium"))
+
+    assert clients[(provider, model)].requests[0].inference.reasoning_effort is None
+
+
+def test_the_hosted_clients_get_the_configured_transport_timeouts() -> None:
+    settings = _settings(
+        LLM_HTTP_CONNECT_TIMEOUT_S=4.0,
+        LLM_HTTP_READ_TIMEOUT_S=60.0,
+        LLM_HTTP_STREAM_IDLE_TIMEOUT_S=20.0,
+    )
+    expected = LLMHTTPTimeouts(connect_s=4.0, read_s=60.0, stream_idle_s=20.0)
+    assert llm_http_timeouts(settings) == expected
+
+    resolver = build_llm_resolver(settings=settings, credentials=StaticCredentialStore())
+    groq = resolver.client_for(LLMProviderEnum.GROQ, "openai/gpt-oss-120b")
+    xai = resolver.client_for(LLMProviderEnum.XAI, "grok-4.7")
+    assert groq._timeouts == expected
+    assert xai._timeouts == expected
+
+
+def test_the_default_transport_timeouts() -> None:
+    assert llm_http_timeouts(_settings()) == LLMHTTPTimeouts(
+        connect_s=10.0, read_s=90.0, stream_idle_s=30.0
+    )
 
 
 # --- Key tests and model checks --------------------------------------------------

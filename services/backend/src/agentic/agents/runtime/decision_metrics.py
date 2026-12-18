@@ -13,6 +13,8 @@ Causes:
 - policy_denied_listed: a tool the catalog lists but the policy denied
   (should be ~0; anything else is a catalog/policy mismatch).
 - parse_failure: the reply couldn't be parsed as a decision (or was empty).
+- output_truncated: the reply stopped at the output cap (max_tokens),
+  cut off mid-decision; not retried (ClientOutputTruncatedError).
 - tool_params_rejected: the tool's params_model rejected the parameters.
 - planner_argument: counted in addition to a policy denial or a parameter
   rejection when the rejected tool name or parameter name appears in the
@@ -35,6 +37,7 @@ RejectionCause = Literal[
     "policy_denied_unlisted",
     "policy_denied_listed",
     "parse_failure",
+    "output_truncated",
     "tool_params_rejected",
 ]
 

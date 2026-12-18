@@ -96,7 +96,7 @@ def _groq(source: str, status: int) -> LLMClient:
 
 
 def _xai(source: str, status: int) -> LLMClient:
-    client = XAIClient(credentials=_store(source), model="m", base_url=XAI_URL, timeout_s=5)
+    client = XAIClient(credentials=_store(source), model="m", base_url=XAI_URL)
     client._http = httpx.AsyncClient(base_url=XAI_URL, transport=_answer(status))
     return client
 

@@ -37,10 +37,23 @@ _XAI_CONTEXT_WINDOWS = {
 # xAI bills a prompt of 200k tokens or more at twice the rate (same
 # pages), so one request's prompt stays under that.
 _XAI_REQUEST_CAP = 200_000
-# Not stated on any xAI model page: this is the output we reserve and send
-# as max_completion_tokens, not a verified model limit. It caps visible
-# output only; reasoning tokens are on top.
-_XAI_OUTPUT_RESERVE = 2_048
+# The output an xAI agent decision may use (sent as max_completion_tokens).
+# Drafting is the long case: a rent agreement was ~3.2k tokens (2026-12-16),
+# and 2048 cut it off mid-JSON. The cap counts reasoning tokens too
+# (completion_tokens 2048 at a 2048 cap, 190 of them reasoning).
+_XAI_DRAFTING_OUTPUT_CAP = 8_192
+# A model's documented maximum output, when its page states one; the cap
+# is the lower of the two. None of the pages state one (read 2026-12-16),
+# so every xAI model gets _XAI_DRAFTING_OUTPUT_CAP. Time bounds it too: at
+# ~60 tokens/s, xAI's 90 s agent budget (LLM_PROVIDERS) ends a draft at
+# ~5k tokens, before this cap.
+_XAI_DOCUMENTED_MAX_OUTPUT: dict[str, int] = {}
+
+
+def _xai_output_cap(model: str) -> int:
+    return min(
+        _XAI_DRAFTING_OUTPUT_CAP, _XAI_DOCUMENTED_MAX_OUTPUT.get(model, _XAI_DRAFTING_OUTPUT_CAP)
+    )
 
 
 class ModelTokenBudget(BaseModel):
@@ -78,7 +91,7 @@ def default_model_budgets() -> dict[str, ModelTokenBudget]:
         model: ModelTokenBudget(
             context_window=window,
             max_request_tokens=min(window, _XAI_REQUEST_CAP),
-            max_output_tokens=_XAI_OUTPUT_RESERVE,
+            max_output_tokens=_xai_output_cap(model),
         )
         for model, window in _XAI_CONTEXT_WINDOWS.items()
     }

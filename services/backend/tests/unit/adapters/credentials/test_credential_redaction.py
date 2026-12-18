@@ -94,7 +94,7 @@ def _groq(store: EncryptedCredentialStore, status: int) -> LLMClient:
 
 
 def _xai(store: EncryptedCredentialStore, status: int) -> LLMClient:
-    client = XAIClient(credentials=store, model="m", base_url="https://api.x.ai/v1", timeout_s=5)
+    client = XAIClient(credentials=store, model="m", base_url="https://api.x.ai/v1")
     client._http = httpx.AsyncClient(base_url="https://api.x.ai/v1", transport=_responder(status))
     return client
 
