@@ -701,6 +701,12 @@ def _build_streaming_orchestrator_for_guardrail_tests(
     return orchestrator
 
 
+def _content_chunks(chunks: list) -> list:
+    """All but the `progress` chunks, which every stream sends (JA-125)."""
+
+    return [chunk for chunk in chunks if chunk.event != "progress"]
+
+
 async def _collect_stream(orchestrator: AIOrchestrator) -> list:
     return [
         item
@@ -785,7 +791,8 @@ async def test_stream_emits_only_the_fallback_chunk_when_guardrail_blocks_every_
         guardrail_results=[blocked, blocked],
     )
 
-    received = await _collect_stream(orchestrator)
+    # Progress chunks (JA-125) carry no text; the content is one chunk.
+    received = _content_chunks(await _collect_stream(orchestrator))
 
     assert len(received) == 1
 
@@ -1235,7 +1242,8 @@ async def test_stream_raises_the_quota_refusal_before_sending_an_answer() -> Non
         ):
             sent.append(chunk)
 
-    assert sent == []
+    # Only progress chunks (JA-125), no text, went out before the refusal.
+    assert _content_chunks(sent) == []
 
 
 def _checks_then_calls_llm(prompt_tokens: int, completion_tokens: int, result=None):
@@ -1377,7 +1385,7 @@ async def test_handle_answers_a_plan_over_the_step_limit_without_running_it() ->
 async def test_stream_answers_a_plan_over_the_step_limit_in_one_final_chunk() -> None:
     orchestrator = _plan_too_large_orchestrator()
 
-    items = await _collect_stream(orchestrator)
+    items = _content_chunks(await _collect_stream(orchestrator))
 
     assert len(items) == 1
     assert items[0].is_final is True

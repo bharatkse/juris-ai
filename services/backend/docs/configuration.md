@@ -711,6 +711,50 @@ on. The first memory is a filter match: with the read filter on it was
 left out of the prompt in every live run (3 of 3), and a unit test pins
 that it is always dropped, so it isn't measured further.
 
+## Chat stream: progress and keep-alive
+
+`/chat/stream` sends a `progress` event first, before any work, and one per
+phase after it (planning, searching, drafting, reviewing), whatever
+`chat.provisional_stream` is set to. When nothing else has gone out for
+`CHAT_STREAM_KEEPALIVE_S` seconds it sends the SSE comment `: keep-alive`.
+
+| Env | Default | Range | Read |
+|---|---|---|---|
+| `CHAT_STREAM_KEEPALIVE_S` | `10` | over 0, at most 15 | at startup (`AppSettings`) |
+
+Not a runtime setting: it is sized to the proxies and gateways in front of
+the API, which drop a connection after a quiet interval, so it changes with
+the deployment, not per turn. The response also carries
+`Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`, so no
+proxy buffers or compresses the stream.
+
+In AWS the API Gateway route `/api/{ApiVersion}/chat/stream` streams
+(`responseTransferMode: STREAM`, HTTP_PROXY) with an integration timeout of
+`ChatStreamTimeoutMillis` (CloudFormation) / `chat_stream_timeout_ms`
+(Terraform), default 300000 (5 min), at most 900000. Every other route keeps
+the 29 s buffered integration. The ALB's idle timeout is 180 s, above the
+keep-alive interval. See `iac/CLAUDE.md`; Floci doesn't emulate streaming.
+
+## Drafted documents
+
+A request to draft a document goes to the planner's `drafting` intent (a
+keyword template, else the planner model) and the legal agent. Its step
+writes the document in one plain-text call with the general-knowledge
+prompt for drafting, not through the agent's structured decision, and
+doesn't search the library. A step with uploaded files, or with
+`ALLOW_GENERAL_KNOWLEDGE=false`, takes the normal path instead.
+
+The answer gate for drafts differs from a general-knowledge answer's in one
+way: the document's own clause and section numbers are not read as
+citations. Instead each Act it names is checked against
+`src/agentic/agents/runtime/data/indian_statutes.json`: a name not on the
+list, the wrong year, or a section outside an entry's recorded range
+rejects the draft (the fixed "no sources" reply), logged with the statute
+named. An entry is a canonical short title, its year, optional aliases and
+an optional `sections` range, with its source. Add an Act only after
+checking its exact title and year (India Code), and a range only when its
+last section is confirmed. The file is read once per process.
+
 ## Internal calls
 
 Judges (harmful content, groundedness, evidence coverage), summarization,

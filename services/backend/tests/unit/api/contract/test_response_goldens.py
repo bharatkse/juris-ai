@@ -121,6 +121,11 @@ RECORD = os.environ.get("RECORD_API_GOLDENS") == "1"
 
 # Cases whose bytes changed on purpose after the goldens were recorded.
 INTENDED_CHANGES: dict[str, str] = {
+    # feature/JA-125: the stream opens with a `progress` event (phase
+    # planning, elapsed_ms 0: sent before any await), whatever
+    # chat.provisional_stream is, so proxies and the client see activity
+    # within 2 s. Additive: clients ignore unknown events.
+    "chat_stream": "progress event first",
     # feature/JA-117: the 204 sent a JSON envelope as its body, which HTTP
     # forbids for 204. Nothing read it (web apiFetch returns undefined on
     # any 204; tests checked the status only). Re-recorded: no body, no

@@ -49,6 +49,10 @@ class AppSettings(BaseAppSettings):
 
     API_PREFIX: str = "/api/v1"
     ENABLE_DOCS: bool = True
+    # /chat/stream sends an SSE comment (": keep-alive") after this many
+    # seconds without an event, so proxies with an idle timeout (API Gateway,
+    # the ALB, nginx) keep a long turn's connection open. At most 15 s.
+    CHAT_STREAM_KEEPALIVE_S: float = Field(default=10.0, gt=0, le=15)
     # Browser origins allowed to call the API with credentials. Defaults to
     # the web client's dev origin (clients/web, port 3100); "*" is refused
     # while CORS_ALLOW_CREDENTIALS is on (review S9).

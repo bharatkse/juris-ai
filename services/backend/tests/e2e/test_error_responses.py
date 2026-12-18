@@ -75,7 +75,12 @@ async def test_an_unexpected_failure_mid_stream_ends_it_with_a_generic_error_eve
             request_id = response.headers["x-request-id"]
             body = (await response.aread()).decode()
 
-    events = [block for block in body.split("\n\n") if block.strip()]
+    # Every stream opens with a `progress` event (JA-125); then the error.
+    events = [
+        block
+        for block in body.split("\n\n")
+        if block.strip() and not block.startswith(("event: progress", ":"))
+    ]
     assert len(events) == 1, body
     name, data = events[0].split("\n", 1)
     assert name == "event: error"

@@ -70,6 +70,13 @@ const messageSchema = z.object({
     .passthrough(),
 });
 
+// The turn's phase, sent whatever the provisional setting is, plus an SSE
+// comment (": keep-alive") between events that parseSseStream drops.
+const progressSchema = z.object({
+  phase: z.string(),
+  elapsed_ms: z.number().int().nonnegative(),
+});
+
 const correctionReasons = [
   "answer_replaced",
   "redacted",
@@ -109,6 +116,8 @@ const completeSchema = z.object({
     .passthrough(),
 });
 
+export type ChatStreamPhase = z.infer<typeof progressSchema>;
+
 export interface ChatStreamProgress {
   status: string;
   phase?: string;
@@ -123,7 +132,7 @@ export interface SendChatStreamOptions {
   signal?: AbortSignal;
   onProgress?: (
     progress: ChatStreamProgress,
-    event: ChatStreamMessage | ChatStreamCorrection,
+    event: ChatStreamMessage | ChatStreamCorrection | ChatStreamPhase,
   ) => void;
 }
 
@@ -255,10 +264,32 @@ export async function sendChatStream(
   let provisional = false;
   let correction: ChatStreamProgress["correction"];
   for await (const event of parseSseStream(response.body, options.signal)) {
-    if (!["message", "correction", "complete", "error"].includes(event.event)) {
+    if (
+      !["progress", "message", "correction", "complete", "error"].includes(
+        event.event,
+      )
+    ) {
       continue;
     }
     const payload = parseSseJson<unknown>(event, requestId);
+
+    if (event.event === "progress") {
+      // Informational only: a malformed one is skipped, never an error.
+      const parsed = progressSchema.safeParse(payload);
+      if (parsed.success) {
+        options.onProgress?.(
+          {
+            status: "working",
+            phase: parsed.data.phase,
+            draftContent,
+            provisional,
+            correction,
+          },
+          parsed.data,
+        );
+      }
+      continue;
+    }
 
     if (event.event === "message") {
       const message = validateEvent(

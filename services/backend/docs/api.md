@@ -260,7 +260,7 @@ Each item:
 | `status`          | `complete` for every user message and every finished answer. With `chat.turn_lifecycle` on, an answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved |
 | `error_code`      | Why a `failed` or `cancelled` answer has no content: the error code the request ended with (for example `PLANNING_TIMEOUT`), or `CLIENT_DISCONNECTED`. Absent otherwise |
 | `content`         | The message text |
-| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library`, `general_knowledge` or `tool_evidence`) and `answered` (`false` for a turn that produced no answer), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `approval` if it asked for another one |
+| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library`, `general_knowledge` or `tool_evidence`) and `answered` (`false` for a turn that produced no answer), and `intent` (`drafting` for a drafted document: show "Review with a lawyer before use"), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `approval` if it asked for another one |
 | `answer_basis`    | For an answer: `metadata.answer_basis` as a typed field (`library`, `general_knowledge` or `tool_evidence`). `general_knowledge` means nothing in the library covered the question (or document search is off), so the answer has no citations; its `content` carries no label for it, and clients show one. Absent for a user message and for an answer that was not gated |
 | `citations`       | Citations stored with an answer (same shape as in the chat response); `[]` when none |
 | `sources`         | Sources stored with an answer (same shape as in the chat response); `[]` when none |
@@ -484,6 +484,18 @@ removed in a later release.
   (`metadata.answer_basis` is `general_knowledge`, or `tool_evidence` for
   an answer built from uploads or tool results). See
   [`services/backend/docs/configuration.md`](configuration.md).
+- **Drafted documents:** a request to draft a document ("draft a rent
+  agreement for a flat in Ahmedabad", a notice, an NDA, an affidavit) is
+  written in full from general knowledge, with numbered clauses and
+  bracketed blanks for details the request doesn't give; the library isn't
+  searched for it. It is marked `intent: "drafting"` (in
+  `metadata`, and in `response_metadata` on the stream's `complete`
+  event) and `answer_basis: "general_knowledge"`; clients show "Review with
+  a lawyer before use". It may number its own clauses, but it may not cite
+  a source, and every Act it names must be on the curated list of Indian
+  statutes with the right year (and, where recorded, a section in range).
+  A draft that names any other Act, or the wrong year, is replaced with
+  the fixed "no sources" reply.
 - **Failed turns:** a turn that ends without an answer (a provider error
   or limit, a timeout, a step limit) gets a sentence naming the cause
   instead of a generic failure, and is stored with
@@ -515,11 +527,33 @@ curl -N \
 
 #### Streaming Response
 
-The `/chat/stream` endpoint returns a `text/event-stream` response. Events
-are `message` (any number), `correction` (only with `chat.provisional_stream`),
-then one `complete` (`is_final: true`), or one `error`. The event schemas are
-in OpenAPI (`ChatStreamMessageEvent`, `ChatStreamCorrectionEvent`,
+The `/chat/stream` endpoint returns a `text/event-stream` response
+(`Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`). Events
+are `progress` (one per phase), `message` (any number), `correction` (only
+with `chat.provisional_stream`), then one `complete` (`is_final: true`), or
+one `error`. The event schemas are in OpenAPI (`ChatStreamProgressEvent`,
+`ChatStreamMessageEvent`, `ChatStreamCorrectionEvent`,
 `ChatStreamCompleteEvent`).
+
+The first event is always `progress` with `phase: "planning"`, sent before
+any work, so it reaches the client at once. Each later phase change sends
+one more, whatever `chat.provisional_stream` is set to:
+
+```text
+event: progress
+data: {"phase":"planning","elapsed_ms":0}
+```
+
+`phase` is `planning`, `searching` (the library is searched), `drafting`
+(the answer is written) or `reviewing` (the answer's checks); `elapsed_ms`
+counts from the start of the request. A phase can come back (a rejected
+answer is drafted again), never twice in a row.
+
+When nothing else has been sent for `CHAT_STREAM_KEEPALIVE_S` seconds
+(default 10, at most 15), the stream sends the SSE comment `: keep-alive`.
+EventSource ignores comments; a client that parses the stream itself skips
+lines starting with `:`. The comments keep proxies and gateways from
+closing a stream that is quiet while a long answer is written.
 
 Errors found before the stream starts (authentication, rate limits, the
 token quota, upload limits) are normal error responses. Any error raised
@@ -563,7 +597,9 @@ correction, the last draft is the final answer.
 empty when the answer already reached the client (slices, or a draft plus
 any correction), else the whole text (a refusal or fallback). `metadata`:
 `status: "complete"`, `citations`, `sources`, `usage`, `response_metadata`
-(its `answer_basis`: `library`, `general_knowledge` or `tool_evidence`),
+(its `answer_basis`: `library`, `general_knowledge` or `tool_evidence`; and
+`intent`: `drafting` when the turn drafted a document, for which clients
+show "Review with a lawyer before use", else absent),
 `approval`, `conversation_id`, `user_message_id`, `assistant_message_id`,
 the deprecated `user_event_id`, `assistant_event_id` (the same IDs, kept
 for older clients), and `usage_warning` (as in `/chat`'s response, or
@@ -576,6 +612,15 @@ and a turn that ends with an `error` event leaves a `failed` one (see
 Example stream (setting off):
 
 ```text
+event: progress
+data: {"phase":"planning","elapsed_ms":0}
+
+event: progress
+data: {"phase":"drafting","elapsed_ms":420}
+
+event: progress
+data: {"phase":"reviewing","elapsed_ms":6180}
+
 event: message
 data: {"content":"Article 21 of the Constitution of India states: ","is_final":false,"metadata":{"status":"streaming","mode":"delta"}}
 

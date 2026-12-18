@@ -19,6 +19,10 @@ answer:
 What is persisted, and what the ``complete`` event describes, is always the
 reviewed answer. Drafts are only sent for single-step plans: with several
 agents, each agent's draft would replace the other's.
+
+Whatever the setting, _stream() also sends a ``progress`` chunk on each
+phase change (phase_chunk(): planning, searching, drafting, reviewing), so
+a long turn shows activity and keeps proxies from timing it out (JA-125).
 """
 
 from __future__ import annotations
@@ -56,6 +60,43 @@ def progress_chunk(phase: str) -> OrchestratorStreamChunk:
         content="",
         metadata={"status": "working", "phase": phase},
     )
+
+
+# The runtime's phases, folded into the four the `progress` event names
+# (api.md): the agent writing or rewriting its answer is "drafting", the
+# answer checks are "reviewing".
+_PUBLIC_PHASES = {
+    "planning": "planning",
+    "answering": "drafting",
+    "searching": "searching",
+    "drafting": "drafting",
+    "revising": "drafting",
+    "checking": "reviewing",
+}
+
+
+def phase_chunk(phase: str) -> OrchestratorStreamChunk:
+    """A ``progress`` event: sent whatever chat.provisional_stream is."""
+
+    return OrchestratorStreamChunk(
+        content="",
+        event="progress",
+        metadata={"phase": _PUBLIC_PHASES.get(phase, phase)},
+    )
+
+
+def progress_chunks(
+    phase: str,
+    *,
+    provisional: ProvisionalStream | None,
+) -> list[OrchestratorStreamChunk]:
+    """The chunks a phase change sends: always the ``progress`` event, and
+    with chat.provisional_stream on also its working ``message``."""
+
+    chunks = [phase_chunk(phase)]
+    if provisional is not None:
+        chunks.append(progress_chunk(phase))
+    return chunks
 
 
 class ProvisionalStream:
@@ -136,11 +177,24 @@ class ProvisionalStream:
         )
 
 
+async def _chunks_for(
+    event: StreamEvent,
+    provisional: ProvisionalStream | None,
+) -> list[OrchestratorStreamChunk]:
+    if isinstance(event, Progress):
+        return progress_chunks(event.phase, provisional=provisional)
+    if provisional is None:
+        # Drafts are shown only with chat.provisional_stream on.
+        return []
+    chunk = await provisional.on_event(event)
+    return [] if chunk is None else [chunk]
+
+
 async def forward_while_running(
     work: Awaitable[T],
     *,
     sink: StreamEventSink,
-    provisional: ProvisionalStream,
+    provisional: ProvisionalStream | None,
     result: list[T],
 ) -> AsyncGenerator[OrchestratorStreamChunk, None]:
     """
@@ -159,8 +213,7 @@ async def forward_while_running(
                 return_when=asyncio.FIRST_COMPLETED,
             )
             if getter in done:
-                chunk = await provisional.on_event(getter.result())
-                if chunk is not None:
+                for chunk in await _chunks_for(getter.result(), provisional):
                     yield chunk
             else:
                 getter.cancel()
@@ -170,8 +223,7 @@ async def forward_while_running(
                 break
 
         for event in sink.drain():
-            chunk = await provisional.on_event(event)
-            if chunk is not None:
+            for chunk in await _chunks_for(event, provisional):
                 yield chunk
 
         result.append(task.result())

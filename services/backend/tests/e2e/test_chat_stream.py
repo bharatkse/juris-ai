@@ -71,10 +71,16 @@ RAW_PII_ANSWER = (
 )
 
 
-def _sse_events(raw_body: str) -> list[tuple[str | None, dict]]:
+def _sse_events(
+    raw_body: str,
+    *,
+    include_progress: bool = False,
+) -> list[tuple[str | None, dict]]:
     """
     Parse encode_sse_event()'s wire format (api/utilities/streaming.py)
-    into (event_name, data) pairs, in order.
+    into (event_name, data) pairs, in order. ``progress`` events (JA-125)
+    are left out unless ``include_progress``; comment lines (": keep-alive")
+    always are.
     """
 
     events: list[tuple[str | None, dict]] = []
@@ -87,7 +93,7 @@ def _sse_events(raw_body: str) -> list[tuple[str | None, dict]]:
         elif line.startswith("data:"):
             data_lines.append(line[len("data:") :].strip())
         elif line == "":
-            if data_lines:
+            if data_lines and (include_progress or event_name != "progress"):
                 events.append((event_name, json.loads("".join(data_lines))))
             event_name = None
             data_lines = []
