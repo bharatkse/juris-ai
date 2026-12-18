@@ -29,6 +29,7 @@ from core.dto.clients.llm import (
 )
 from core.exceptions.client import (
     ClientInvalidResponseError,
+    ClientOutputTruncatedError,
     ClientTimeoutError,
 )
 from core.llm_models import ListedModel
@@ -48,6 +49,10 @@ log = get_logger(__name__)
 # (core/llm_roles.py), set by wiring's RoleBoundLLMClient and recorded on
 # the call's span as juris.llm.role.
 LLM_ROLE_METADATA_KEY = "llm_role"
+
+# finish_reason values meaning the model hit max_tokens (OpenAI-style
+# "length", as Groq and xAI send; "max_tokens" by some others).
+_OUTPUT_CAP_FINISH_REASONS = frozenset({"length", "max_tokens"})
 
 T = TypeVar(
     "T",
@@ -435,6 +440,28 @@ class LLMClient(ABC):
             )
 
         except ValidationError as exc:
+            if response.finish_reason in _OUTPUT_CAP_FINISH_REASONS:
+                # Cut off at max_tokens, not a wrong answer: say so, so the
+                # cap (config/model_budget.py) is what gets looked at.
+                log.warning(
+                    "Structured response cut off at the output cap.",
+                    extra={
+                        "operation": "llm_output_truncated",
+                        "provider": response.provider,
+                        "model": response.model,
+                        "response_model": response_model.__name__,
+                        "finish_reason": response.finish_reason,
+                        "max_tokens": request.inference.max_output_tokens,
+                        "completion_tokens": (
+                            response.usage.completion_tokens if response.usage else None
+                        ),
+                        "reasoning_tokens": (
+                            response.usage.reasoning_tokens if response.usage else None
+                        ),
+                        "content_chars": len(response.content),
+                    },
+                )
+                raise ClientOutputTruncatedError() from exc
             log.exception(
                 "Failed to validate structured response using '%s'. " "Provider='%s', model='%s'.",
                 response_model.__name__,

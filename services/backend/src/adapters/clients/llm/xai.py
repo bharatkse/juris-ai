@@ -19,8 +19,9 @@ XAI_BASE_URL (https://api.x.ai/v1), over plain httpx (no SDK).
 - Reasoning models: the answer is ``message.content``; the reasoning
   trace xAI returns beside it (``reasoning_content``) is never read, and
   stream chunks carrying only reasoning are skipped. The output cap is
-  sent as ``max_completion_tokens`` (``max_tokens`` is deprecated there;
-  it caps visible output, not reasoning).
+  sent as ``max_completion_tokens`` (``max_tokens`` is deprecated there);
+  it counts reasoning tokens as well as the visible answer (measured
+  2026-12-16), so config/model_budget.py reserves room for both.
 - No tool calling: LLMRequestDTO carries no tools (agents decide through
   the decision schema, review A19).
 

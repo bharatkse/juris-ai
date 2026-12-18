@@ -197,3 +197,20 @@ class ClientInvalidResponseError(ClientProviderError):
     status_code = HTTPStatus.BAD_GATEWAY
     error_code = "CLIENT_INVALID_RESPONSE"
     default_message = "The external service returned an unusable response."
+
+
+class ClientOutputTruncatedError(ClientProviderError):
+    """
+    The model stopped at the request's output cap (finish_reason "length")
+    and its structured output is cut off mid-JSON.
+
+    Not a ClientInvalidResponseError on purpose: that one is retried at the
+    agent level because the model's output varies from call to call, but
+    the same request under the same cap is cut off again, and each attempt
+    costs the whole generation time (36 s for 2048 tokens on grok-4.7,
+    2026-12-16).
+    """
+
+    status_code = HTTPStatus.BAD_GATEWAY
+    error_code = "CLIENT_OUTPUT_TRUNCATED"
+    default_message = "The model's answer was cut off at its output limit."
