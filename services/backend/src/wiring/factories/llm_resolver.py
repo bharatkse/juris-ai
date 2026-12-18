@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict
 
 from adapters.clients.llm.base import LLM_ROLE_METADATA_KEY, LLMClient
 from adapters.clients.llm.groq import GroqClient
+from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
 from adapters.clients.llm.internal import InternalLLMClient
 from adapters.clients.llm.local import LocalLLMClient, LocalLLMOptions, list_ollama_models
 from adapters.clients.llm.xai import XAIClient
@@ -41,7 +42,7 @@ from adapters.clients.resolver import LLMResolver
 from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.persistence.sqlalchemy.session import session_factory
 from adapters.security.credential_crypto import StorageCipher, TransportKey
-from config.model_catalog import ModelCapabilities
+from config.model_catalog import ModelCapabilities, sendable_reasoning_effort
 from core.credentials import CredentialStore
 from core.dto.clients.llm import (
     LLMMessageDTO,
@@ -49,7 +50,7 @@ from core.dto.clients.llm import (
     LLMResponseDTO,
     LLMStreamChunkDTO,
 )
-from core.dto.inference import LLMInferenceConfig
+from core.dto.inference import LLMInferenceConfig, ReasoningEffort
 from core.enums import LLMProviderEnum, MessageRoleEnum
 from core.exceptions.client import ClientConfigurationError, ClientConnectionError
 from core.llm_models import ListedModel, ModelNotListedError
@@ -191,6 +192,16 @@ def hosted_providers_in_use(settings: Settings, config: RuntimeConfig) -> set[LL
     return providers
 
 
+def llm_http_timeouts(settings: Settings) -> LLMHTTPTimeouts:
+    """The hosted clients' per-call transport timeouts (LLM_HTTP_*_TIMEOUT_S)."""
+
+    return LLMHTTPTimeouts(
+        connect_s=settings.llm.LLM_HTTP_CONNECT_TIMEOUT_S,
+        read_s=settings.llm.LLM_HTTP_READ_TIMEOUT_S,
+        stream_idle_s=settings.llm.LLM_HTTP_STREAM_IDLE_TIMEOUT_S,
+    )
+
+
 def build_llm_resolver(
     *,
     settings: Settings,
@@ -202,6 +213,7 @@ def build_llm_resolver(
     """
 
     store = credentials if credentials is not None else build_credential_store(settings=settings)
+    timeouts = llm_http_timeouts(settings)
 
     def hosted_client(provider: LLMProviderEnum, model: str) -> LLMClient:
         """A role's (provider, model) the static clients don't serve."""
@@ -211,13 +223,14 @@ def build_llm_resolver(
                 credentials=store,
                 model=model,
                 send_response_schema=settings.llm.GROQ_SEND_RESPONSE_SCHEMA,
+                timeouts=timeouts,
             )
         if provider is LLMProviderEnum.XAI:
             return XAIClient(
                 credentials=store,
                 model=model,
                 base_url=settings.llm.XAI_BASE_URL,
-                timeout_s=settings.llm.XAI_TIMEOUT_S,
+                timeouts=timeouts,
             )
         raise ClientConfigurationError(message=f"No hosted LLM client for '{provider.value}'.")
 
@@ -225,6 +238,7 @@ def build_llm_resolver(
         credentials=store,
         model=settings.llm.GROQ_MODEL,
         send_response_schema=settings.llm.GROQ_SEND_RESPONSE_SCHEMA,
+        timeouts=timeouts,
     )
     local = LocalLLMClient(
         base_url=settings.llm.LLM_LOCAL_BASE_URL,
@@ -265,11 +279,18 @@ class RoleLLMResolver:
         self._catalog = catalog
         self._config = config
 
-    def takes_reasoning_effort(self, role_config: LLMRoleConfig) -> bool:
-        """Whether the role's model accepts reasoning_effort (LLM_MODEL_CATALOG)."""
+    def sendable_reasoning_effort(self, role_config: LLMRoleConfig) -> ReasoningEffort | None:
+        """
+        The role's reasoning_effort when its model takes that value
+        (LLM_MODEL_CATALOG: supports_reasoning_effort and reasoning_efforts),
+        else None: nothing is sent, so a model the catalog doesn't list, or
+        a *-non-reasoning one, never gets the parameter. The default effort
+        is set earlier, when the turn's roles are resolved (UserRoleResolver).
+        """
 
-        entry = self._catalog.get(role_config.provider, {}).get(role_config.model)
-        return entry is not None and entry.supports_reasoning_effort
+        return sendable_reasoning_effort(
+            self._catalog, role_config.provider, role_config.model, role_config.reasoning_effort
+        )
 
     def role_config(self, role: LLMRoleEnum) -> LLMRoleConfig:
         config = self._config()
@@ -291,7 +312,7 @@ class RoleBoundLLMClient(LLMClient):
     span, so nothing is counted twice. The request is bound to the role:
     its model, its temperature when set, its max_tokens as a cap (the
     smaller of the caller's and the role's), its reasoning_effort when the
-    model takes it (otherwise none is sent), and the role name in metadata
+    model takes that value (otherwise none is sent), and the role name in metadata
     for the span and the token usage record. ``provider`` and ``model`` report the current
     role, so token budgets (limits_for(model)) and the planner's circuit
     breaker follow a change.
@@ -355,11 +376,7 @@ class RoleBoundLLMClient(LLMClient):
                     else inference.temperature
                 ),
                 max_output_tokens=max_tokens,
-                reasoning_effort=(
-                    role_config.reasoning_effort
-                    if self._roles.takes_reasoning_effort(role_config)
-                    else None
-                ),
+                reasoning_effort=self._roles.sendable_reasoning_effort(role_config),
             ),
             metadata={**request.metadata, LLM_ROLE_METADATA_KEY: self._role.value},
         )

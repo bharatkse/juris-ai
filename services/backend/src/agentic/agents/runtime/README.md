@@ -138,7 +138,7 @@ Counts only; no prompt, answer or parameter value is recorded.
 | Metric | Labels | Recorded in |
 |---|---|---|
 | `juris_ai_agent_decisions_total` | `agent`, `decision_type` | `reason()`, every decision the model returns |
-| `juris_ai_agent_rejected_decisions_total` | `agent`, `cause` | `invalid_decision` (validator), `policy_denied_unlisted` / `policy_denied_listed` (a tool outside / inside the agent's catalog that the policy denied), `parse_failure` (`ClientInvalidResponseError`), `tool_params_rejected` (continuation, from `ToolExecutionService`'s `rejected_parameters`); `planner_argument` is counted in addition when the rejected tool or parameter name appears in the plan step's `arguments` |
+| `juris_ai_agent_rejected_decisions_total` | `agent`, `cause` | `invalid_decision` (validator), `policy_denied_unlisted` / `policy_denied_listed` (a tool outside / inside the agent's catalog that the policy denied), `parse_failure` (`ClientInvalidResponseError`), `output_truncated` (`ClientOutputTruncatedError`: cut off at `max_tokens`, not retried), `tool_params_rejected` (continuation, from `ToolExecutionService`'s `rejected_parameters`); `planner_argument` is counted in addition when the rejected tool or parameter name appears in the plan step's `arguments` |
 | `juris_ai_agent_executions_total`, `juris_ai_agent_execution_tool_calls`, `juris_ai_agent_execution_llm_calls` | `agent` (+ `termination`) | `AgentExecutionNode`, once per plan step (`handle.record_execution_metrics()`) |
 | `juris_ai_orchestration_fallbacks_total` | `reason` | the orchestrator's generic fallback answer |
 

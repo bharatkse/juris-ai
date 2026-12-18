@@ -29,6 +29,7 @@ from core.dto.clients.llm import (
 )
 from core.exceptions.client import (
     ClientInvalidResponseError,
+    ClientOutputTruncatedError,
     ClientTimeoutError,
 )
 from core.llm_models import ListedModel
@@ -48,6 +49,10 @@ log = get_logger(__name__)
 # (core/llm_roles.py), set by wiring's RoleBoundLLMClient and recorded on
 # the call's span as juris.llm.role.
 LLM_ROLE_METADATA_KEY = "llm_role"
+
+# finish_reason values meaning the model hit max_tokens (OpenAI-style
+# "length", as Groq and xAI send; "max_tokens" by some others).
+_OUTPUT_CAP_FINISH_REASONS = frozenset({"length", "max_tokens"})
 
 T = TypeVar(
     "T",
@@ -288,6 +293,10 @@ class LLMClient(ABC):
                         "model": response.model,
                         "prompt_tokens": response.usage.prompt_tokens,
                         "completion_tokens": response.usage.completion_tokens,
+                        # Hidden reasoning, part of completion_tokens (None:
+                        # not a reasoning model, or the provider didn't say).
+                        "reasoning_tokens": response.usage.reasoning_tokens,
+                        "reasoning_effort": request.inference.reasoning_effort,
                         "max_tokens": request.inference.max_output_tokens,
                         "duration_ms": round((time.perf_counter() - start) * 1000),
                     },
@@ -313,19 +322,56 @@ class LLMClient(ABC):
         That sleep is inside this call, so a deadline_within() around
         the caller does not stop it, and the lifecycle then drops the
         late decision. wait_for cancels the sleep when the clock is up.
+
+        Cancelling _generate() cancels its HTTP request: httpx closes the
+        connection, so the provider sees the client go (tested with a
+        socket in tests/unit/adapters/clients/llm/test_call_cancellation.py).
+        A call cut off here, or cancelled from outside (the execution
+        session's own timeout cancels the graph), is logged at WARNING in
+        the call's span, so the line carries the trace_id.
         """
 
         remaining = remaining_seconds()
-        if remaining is None:
-            return await self._generate(request=request)
-
+        start = time.perf_counter()
         try:
+            if remaining is None:
+                return await self._generate(request=request)
             return await asyncio.wait_for(
                 self._generate(request=request),
                 timeout=max(remaining, 0.0),
             )
         except TimeoutError as exc:
+            self._log_cut_off(request, start=start, cause="deadline", remaining=remaining)
             raise ClientTimeoutError() from exc
+        except asyncio.CancelledError:
+            self._log_cut_off(request, start=start, cause="cancelled", remaining=remaining)
+            raise
+
+    def _log_cut_off(
+        self,
+        request: LLMRequestDTO,
+        *,
+        start: float,
+        cause: str,
+        remaining: float | None,
+    ) -> None:
+        log.warning(
+            "LLM call cancelled before it answered; its HTTP request was closed.",
+            extra={
+                "operation": "llm_call_cancelled",
+                "provider": self.provider,
+                "model": request.inference.model or self.model,
+                "llm_role": request.metadata.get(LLM_ROLE_METADATA_KEY),
+                # deadline: the turn's deadline ran out in this call;
+                # cancelled: the caller cancelled it (an outer timeout).
+                "cause": cause,
+                "reasoning_effort": request.inference.reasoning_effort,
+                "elapsed_ms": round((time.perf_counter() - start) * 1000),
+                "deadline_remaining_at_start_s": (
+                    round(remaining, 3) if remaining is not None else None
+                ),
+            },
+        )
 
     @abstractmethod
     async def _generate(
@@ -394,6 +440,28 @@ class LLMClient(ABC):
             )
 
         except ValidationError as exc:
+            if response.finish_reason in _OUTPUT_CAP_FINISH_REASONS:
+                # Cut off at max_tokens, not a wrong answer: say so, so the
+                # cap (config/model_budget.py) is what gets looked at.
+                log.warning(
+                    "Structured response cut off at the output cap.",
+                    extra={
+                        "operation": "llm_output_truncated",
+                        "provider": response.provider,
+                        "model": response.model,
+                        "response_model": response_model.__name__,
+                        "finish_reason": response.finish_reason,
+                        "max_tokens": request.inference.max_output_tokens,
+                        "completion_tokens": (
+                            response.usage.completion_tokens if response.usage else None
+                        ),
+                        "reasoning_tokens": (
+                            response.usage.reasoning_tokens if response.usage else None
+                        ),
+                        "content_chars": len(response.content),
+                    },
+                )
+                raise ClientOutputTruncatedError() from exc
             log.exception(
                 "Failed to validate structured response using '%s'. " "Provider='%s', model='%s'.",
                 response_model.__name__,

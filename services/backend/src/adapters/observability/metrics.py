@@ -65,7 +65,7 @@ class ApplicationMetrics:
             name="juris_ai_agent_rejected_decisions_total",
             description=(
                 "Agent decisions rejected, labeled by agent and cause (invalid_decision, "
-                "policy_denied_unlisted, policy_denied_listed, parse_failure, "
+                "policy_denied_unlisted, policy_denied_listed, parse_failure, output_truncated, "
                 "tool_params_rejected; planner_argument is counted in addition when the "
                 "rejected tool or parameter came from the plan step's arguments)."
             ),

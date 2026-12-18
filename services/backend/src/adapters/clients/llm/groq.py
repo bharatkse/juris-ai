@@ -26,6 +26,7 @@ from groq import (
 from pydantic import SecretStr
 
 from adapters.clients.llm.base import LLMClient, listed_model
+from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
 from adapters.clients.llm.retry import retry_wait
 from adapters.observability.logger import get_logger
 from core.credentials import CredentialStore, read_api_key
@@ -238,15 +239,20 @@ class GroqClient(LLMClient):
         credentials: CredentialStore,
         model: str,
         send_response_schema: bool = False,
+        timeouts: LLMHTTPTimeouts | None = None,
     ) -> None:
         # No key is held here: each call reads it from ``credentials``
         # (database over env), so a changed key applies on the next call.
         self._credentials = credentials
+        # Transport timeouts, sent with every completion (_create); the
+        # client's own are the non-streamed ones, for models.list().
+        self._timeouts = timeouts if timeouts is not None else LLMHTTPTimeouts()
         http_client = DefaultAsyncHttpxClient()
         self._client = AsyncGroq(
             api_key=PLACEHOLDER_API_KEY,
             max_retries=0,
             http_client=http_client,
+            timeout=self._timeouts.for_call(stream=False),
         )
         http_client.event_hooks = {
             "request": [_authorizer(self._client.base_url)],
@@ -272,8 +278,11 @@ class GroqClient(LLMClient):
         with the time that is left. A too-large request is never
         retried here (BaseAgent shrinks it once).
 
+        Each attempt carries the transport timeouts (LLMHTTPTimeouts:
+        connect, read, stream idle), separate from the turn's deadline.
+
         Measured 2026-12-06 on the dev stack: 4 connect timeouts (the
-        SDK's 5 s connect limit; a normal connect is ~25 ms) and 2
+        SDK's 5 s connect limit then, 10 s now; a normal connect is ~25 ms) and 2
         json_validate_failed in ~50 calls, each of which used to end
         the turn with "the model provider took too long" or "is
         unavailable".
@@ -287,7 +296,10 @@ class GroqClient(LLMClient):
             attempt = 0
             while True:
                 try:
-                    return await self._client.chat.completions.create(**request_kwargs)
+                    return await self._client.chat.completions.create(
+                        **request_kwargs,
+                        timeout=self._timeouts.for_call(stream=bool(request_kwargs.get("stream"))),
+                    )
                 except (APIStatusError, APIConnectionError) as exc:
                     if not _retryable(exc):
                         raise

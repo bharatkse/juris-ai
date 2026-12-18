@@ -35,6 +35,7 @@ from application.services.user_llm_settings import UserRoleResolver
 from config import AppSettings, LLMSettings, Settings
 from config.features import FeatureSettings
 from config.llm_providers import LLMProviderInfo
+from config.model_catalog import default_model_catalog
 from core.enums import EnvironmentEnum, LLMProviderEnum
 from core.exceptions.credentials import (
     LLMModelNotFoundError,
@@ -146,6 +147,7 @@ async def _service(
             keys=store,
             catalog=ModelCatalogCache(session_factory=factory, ttl_s=0),
             providers=providers,
+            model_capabilities=default_model_catalog(),
         ),
         runtime=runtime,
         providers=providers,

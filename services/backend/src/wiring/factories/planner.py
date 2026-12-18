@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from adapters.clients.llm.base import LLMClient
+from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.planning.capabilities import AgentCapabilityCatalog
 from agentic.planning.llm_planner import LLMPlanGenerator, PlannerRouting
@@ -35,18 +36,55 @@ from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer, RegistryContainer
 from wiring.factories.llm_resolver import RoleBoundLLMClient, RoleLLMResolver
 
+log = get_logger(__name__)
+
 
 def planner_timeout_s(config: RuntimeConfig, providers: Mapping[str, LLMProviderInfo]) -> float:
     """
-    The planner call's bound this turn: planner.timeout_s when set explicitly
-    (env PLANNER_TIMEOUT_S or the runtime setting), else the planner_timeout_s
-    of the provider the routing role resolved to (after the user's own
-    choice and any fallback to local).
+    The planner call's bound this turn: the planner_timeout_s of the
+    provider the routing role resolved to (after the user's own choice and
+    any fallback to local). planner.timeout_s, when set explicitly (env
+    PLANNER_TIMEOUT_S or the runtime setting), replaces local's only: it
+    exists to tune the local model on its host, and a value meant for
+    local once let a hosted reasoning model plan for 19 s of a 60 s turn
+    (trace 8ea8df88, 2026-12-16).
     """
 
-    if config.planner_timeout_s is not None:
+    provider = config.llm_routing.provider
+    if config.planner_timeout_s is not None and provider == LLMProviderEnum.LOCAL:
         return config.planner_timeout_s
-    return providers[config.llm_routing.provider].planner_timeout_s
+    return providers[provider].planner_timeout_s
+
+
+def warn_planner_timeout_override(settings: Settings) -> bool:
+    """
+    At startup: a WARNING when PLANNER_TIMEOUT_S replaces the local
+    provider's planner_timeout_s, naming both values and that hosted
+    providers keep their own. True when it logged.
+    """
+
+    explicit = settings.llm.PLANNER_TIMEOUT_S
+    providers = settings.llm.LLM_PROVIDERS
+    local = providers[LLMProviderEnum.LOCAL].planner_timeout_s
+    if explicit is None or explicit == local:
+        return False
+    log.warning(
+        "PLANNER_TIMEOUT_S=%g replaces the local provider's planner timeout (%g s); "
+        "hosted providers keep their own (%s).",
+        explicit,
+        local,
+        ", ".join(
+            f"{name} {info.planner_timeout_s:g} s"
+            for name, info in providers.items()
+            if name != LLMProviderEnum.LOCAL
+        ),
+        extra={
+            "operation": "planner_timeout_override",
+            "planner_timeout_s": explicit,
+            "local_planner_timeout_s": local,
+        },
+    )
+    return True
 
 
 def _routing_for(settings: Settings) -> Callable[[], PlannerRouting]:
@@ -104,6 +142,7 @@ def create_planner(
     # agents and tools it plans with are the ones the runtime allows.
     settings = get_settings()
     max_steps = settings.agent_policy.PLAN_MAX_STEPS
+    warn_planner_timeout_override(settings)
 
     capability_catalog = AgentCapabilityCatalog(
         agent_registry=registries.agent_registry,

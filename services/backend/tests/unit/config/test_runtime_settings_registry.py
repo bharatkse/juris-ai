@@ -116,8 +116,8 @@ def _values(**overrides: object) -> dict:
             {"turn.deadline_s": 20.0, "turn.answer_reserve_s": 20.0},
             "must be less than the turn's deadline",
         ),
-        # Unset, the shortest provider deadline (hosted, 60 s) bounds it.
-        ({"turn.answer_reserve_s": 60.0}, "must be less than the turn's deadline"),
+        # Unset, the shortest provider deadline (Groq, 90 s) bounds it.
+        ({"turn.answer_reserve_s": 90.0}, "must be less than the turn's deadline"),
     ],
 )
 def test_cross_key_rules(overrides: dict, message: str) -> None:

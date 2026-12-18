@@ -1,0 +1,129 @@
+"""
+A hosted call cut off by the turn's deadline, or cancelled from outside,
+closes its HTTP connection and is logged (WARNING, in the call's span).
+
+A real local socket stands in for the provider: it accepts the request and
+never answers, then waits for the client to hang up. That the server sees
+EOF is what proves the request was cancelled, not just abandoned while its
+connection stays open.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+import pytest
+
+from adapters.clients.llm.groq import GroqClient
+from adapters.clients.llm.xai import XAIClient
+from core.deadline import deadline_within
+from core.enums import LLMProviderEnum
+from core.exceptions.client import ClientTimeoutError
+from tests.builders.adapters.clients.llm import build_llm_request
+from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
+
+pytestmark = pytest.mark.asyncio
+
+_BASE_LOGGER = "adapters.clients.llm.base"
+
+
+class _SilentProvider:
+    """Accepts connections, reads the request, never answers; notes EOF."""
+
+    def __init__(self) -> None:
+        self.received = asyncio.Event()
+        self.closed = asyncio.Event()
+        self._server: asyncio.base_events.Server | None = None
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        self.received.set()
+        try:
+            while await reader.read(65536):
+                pass
+        except ConnectionError:
+            pass
+        self.closed.set()
+        writer.close()
+
+    async def __aenter__(self) -> str:
+        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        port = self._server.sockets[0].getsockname()[1]
+        return f"http://127.0.0.1:{port}"
+
+    async def __aexit__(self, *exc: object) -> None:
+        assert self._server is not None
+        self._server.close()
+
+
+@pytest.fixture
+def cancel_logs(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
+    caplog.set_level(logging.WARNING, logger=_BASE_LOGGER)
+    return caplog
+
+
+def _xai(base_url: str) -> XAIClient:
+    return XAIClient(
+        credentials=StaticCredentialStore({LLMProviderEnum.XAI: "xai-key"}),
+        model="grok-4.7",
+        base_url=base_url,
+    )
+
+
+def _groq(base_url: str, monkeypatch: pytest.MonkeyPatch) -> GroqClient:
+    monkeypatch.setenv("GROQ_BASE_URL", base_url)
+    return GroqClient(
+        credentials=StaticCredentialStore({LLMProviderEnum.GROQ: "gsk-key"}),
+        model="openai/gpt-oss-120b",
+    )
+
+
+def _cancel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if getattr(r, "operation", None) == "llm_call_cancelled"]
+
+
+@pytest.mark.parametrize("provider", ["xai", "groq"])
+async def test_the_turn_deadline_closes_the_http_request_and_logs_it(
+    provider: str,
+    monkeypatch: pytest.MonkeyPatch,
+    cancel_logs: pytest.LogCaptureFixture,
+) -> None:
+    silent = _SilentProvider()
+    async with silent as base_url:
+        client = _xai(base_url) if provider == "xai" else _groq(base_url, monkeypatch)
+
+        with deadline_within(0.5), pytest.raises(ClientTimeoutError):
+            await client.generate(request=build_llm_request())
+
+        assert silent.received.is_set()
+        await asyncio.wait_for(silent.closed.wait(), timeout=2)
+        await client.aclose()
+
+    (record,) = _cancel_records(cancel_logs)
+    assert record.levelno == logging.WARNING
+    assert record.cause == "deadline"
+    assert record.provider == provider
+
+
+async def test_an_outer_cancel_closes_the_http_request_and_logs_it(
+    cancel_logs: pytest.LogCaptureFixture,
+) -> None:
+    """The execution session's timeout cancels the graph, not the call's own wait_for."""
+
+    silent = _SilentProvider()
+    async with silent as base_url:
+        client = _xai(base_url)
+        with deadline_within(30):
+            task = asyncio.create_task(client.generate(request=build_llm_request()))
+            await asyncio.wait_for(silent.received.wait(), timeout=2)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        await asyncio.wait_for(silent.closed.wait(), timeout=2)
+        await client.aclose()
+
+    (record,) = _cancel_records(cancel_logs)
+    assert record.cause == "cancelled"
+    assert record.model == "grok-4.7"

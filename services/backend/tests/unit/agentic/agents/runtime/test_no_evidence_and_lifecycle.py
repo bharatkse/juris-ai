@@ -22,6 +22,7 @@ from agentic.agents.runtime.continuation import (
 from agentic.agents.runtime.execution import AgentExecution, llm_failure_message
 from agentic.agents.runtime.lifecycle.budget import AgentExecutionBudget
 from agentic.agents.runtime.lifecycle.termination import (
+    OUTPUT_TRUNCATED_MESSAGE,
     PROVIDER_LIMIT_MESSAGE,
     PROVIDER_RATE_LIMITED_MESSAGE,
     PROVIDER_TIMEOUT_MESSAGE,
@@ -58,6 +59,7 @@ from core.exceptions.client import (
     ClientAuthenticationError,
     ClientConnectionError,
     ClientInvalidResponseError,
+    ClientOutputTruncatedError,
     ClientProviderError,
     ClientRateLimitError,
     ClientRequestTooLargeError,
@@ -683,6 +685,18 @@ def test_every_termination_reason_has_a_message() -> None:
 )
 def test_provider_failures_get_specific_messages(error: Exception, message: str) -> None:
     assert llm_failure_message(error) == message
+
+
+def test_an_answer_cut_off_at_the_output_cap_says_so() -> None:
+    """Not "the provider is unavailable": it answered, at too great a length."""
+
+    message = llm_failure_message(ClientOutputTruncatedError())
+
+    assert message == OUTPUT_TRUNCATED_MESSAGE
+    assert message == (
+        "The response was too long and got cut off. Try asking for a shorter "
+        "draft or one section at a time."
+    )
 
 
 def test_an_unusable_model_reply_is_not_called_a_provider_outage() -> None:

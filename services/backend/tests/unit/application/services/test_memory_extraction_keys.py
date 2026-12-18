@@ -61,7 +61,7 @@ def _client() -> tuple[XAIClient, list[str]]:
         return httpx.Response(200, json=_OK)
 
     store = StaticCredentialStore({LLMProviderEnum.XAI: GLOBAL_KEY})
-    client = XAIClient(credentials=store, model="grok-4.7", base_url=BASE_URL, timeout_s=10)
+    client = XAIClient(credentials=store, model="grok-4.7", base_url=BASE_URL)
     client._http = httpx.AsyncClient(base_url=BASE_URL, transport=httpx.MockTransport(provider))
     return client, keys
 

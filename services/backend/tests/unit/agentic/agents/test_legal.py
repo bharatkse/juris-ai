@@ -6,6 +6,7 @@ import pytest
 
 from agentic.agents.legal import LegalAgent
 from agentic.decisions.schemas import AgentDecision
+from core.dto.inference import InferencePolicy
 from core.dto.message import MessageDTO
 from core.enums import MessageRoleEnum
 from tests.builders.agentic.agent import build_agent_request
@@ -124,3 +125,32 @@ async def test_reason_returns_agent_decision(mock_llm_client) -> None:
     )
 
     assert result is decision
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "policy_default", "sent"),
+    [
+        # The model's own cap (config/model_budget.py), not a flat 2048:
+        # grok-4.7 at 2048 cut a drafted rent agreement off mid-JSON.
+        ("grok-4.7", None, 8192),
+        ("openai/gpt-oss-120b", None, 2048),
+        ("qwen3:8b", None, 1024),
+        # LLM_MAX_OUTPUT_TOKENS still caps it when set.
+        ("grok-4.7", 1500, 1500),
+    ],
+)
+async def test_a_decision_reserves_the_model_s_own_output_cap(
+    mock_llm_client, model: str, policy_default: int | None, sent: int
+) -> None:
+    mock_llm_client.model = model
+    mock_llm_client.generate_structured = AsyncMock(return_value=object())
+    agent = LegalAgent(
+        llm_client=mock_llm_client,
+        inference_policy=InferencePolicy(default_max_output_tokens=policy_default),
+    )
+
+    await agent._reason(request=build_agent_request(instruction="Draft a rent agreement."))
+
+    request = mock_llm_client.generate_structured.await_args.kwargs["request"]
+    assert request.inference.max_output_tokens == sent

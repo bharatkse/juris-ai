@@ -15,6 +15,7 @@ import httpx
 import pytest
 
 from adapters.clients.llm import xai as xai_module
+from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
 from adapters.clients.llm.xai import XAIClient
 from core.enums import LLMProviderEnum
 from core.exceptions.client import (
@@ -78,7 +79,6 @@ def _client(server: Callable[[httpx.Request], httpx.Response], store=None) -> XA
         credentials=store or StaticCredentialStore({LLMProviderEnum.XAI: KEY}),
         model=MODEL,
         base_url=BASE_URL,
-        timeout_s=10,
     )
     client._http = httpx.AsyncClient(base_url=BASE_URL, transport=httpx.MockTransport(server))
     return client
@@ -177,6 +177,42 @@ async def test_stream_yields_chunks_until_done() -> None:
     assert chunks[-1].finish_reason == "stop"
     assert server.bodies[0]["stream"] is True
     assert server.requests[0].headers["Authorization"] == f"Bearer {KEY}"
+
+
+# -- transport timeouts ----------------------------------------------------------
+
+
+def _timeout(request: httpx.Request) -> dict[str, float]:
+    return dict(request.extensions["timeout"])
+
+
+async def test_each_call_carries_its_transport_timeouts() -> None:
+    """Per request, not the client's: connect 10 s, read 90 s; a stream's read is its idle gap."""
+
+    server = _Server(httpx.Response(200, json=_completion()), _sse(_delta("ok", "stop")))
+    client = _client(server)
+
+    await client.generate(request=build_llm_request())
+    _ = [chunk async for chunk in client.stream(request=build_llm_request())]
+
+    generate, stream = server.requests
+    assert _timeout(generate) == {"connect": 10.0, "read": 90.0, "write": 10.0, "pool": 10.0}
+    assert _timeout(stream) == {"connect": 10.0, "read": 30.0, "write": 10.0, "pool": 10.0}
+
+
+async def test_configured_transport_timeouts_are_applied_per_call() -> None:
+    server = _Server(httpx.Response(200, json=_completion()))
+    client = XAIClient(
+        credentials=StaticCredentialStore({LLMProviderEnum.XAI: KEY}),
+        model=MODEL,
+        base_url=BASE_URL,
+        timeouts=LLMHTTPTimeouts(connect_s=3.0, read_s=45.0, stream_idle_s=12.0),
+    )
+    client._http = httpx.AsyncClient(base_url=BASE_URL, transport=httpx.MockTransport(server))
+
+    await client.generate(request=build_llm_request())
+
+    assert _timeout(server.requests[0]) == {"connect": 3.0, "read": 45.0, "write": 3.0, "pool": 3.0}
 
 
 async def test_a_stream_that_fails_to_open_is_retried(no_sleep: AsyncMock) -> None:

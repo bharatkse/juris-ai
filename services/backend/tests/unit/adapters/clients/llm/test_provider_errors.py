@@ -58,7 +58,6 @@ def _xai(handler: Callable[[httpx.Request], httpx.Response]) -> LLMClient:
         credentials=StaticCredentialStore({LLMProviderEnum.XAI: "xai-k"}),
         model="grok-4.7",
         base_url=base_url,
-        timeout_s=10,
     )
     client._http = httpx.AsyncClient(base_url=base_url, transport=httpx.MockTransport(handler))
     return client
