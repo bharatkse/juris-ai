@@ -115,6 +115,17 @@ least `min_relevance`) or replaces it with `NO_SOURCES_ANSWER_MESSAGE`
 same step, iteration and clock budgets) gated the same way and accepted
 with `handle.accept_final()` (lifecycle COMPLETED).
 
+A drafting step (the plan's DRAFTING intent, carried in
+`AgentRequestDTO.metadata["intent"]`) with no uploads skips all of the
+above: `AgentExecutionNode` calls `draft_document()` (`drafts_directly()`),
+which is `answer_without_library()` with the drafting prompt. Its gate
+(`_gate_general_knowledge(drafting=True)`) doesn't read the document's own
+clause/section numbers as citations (`_DRAFT_CITATION_PATTERN`) and checks
+every Act it names against `data/indian_statutes.json` (`statutes.py`
+`check_statutes()`: unknown Act, wrong year, section out of range). A
+drafting FINAL reached through the decision loop (delegation) is gated the
+same way.
+
 Terminal states (COMPLETED, PARTIAL, FAILED, CANCELLED) are mutually
 exclusive and idempotent (`AgentTerminator`); the only change allowed
 after one is the answer gate relabelling a PARTIAL reason with

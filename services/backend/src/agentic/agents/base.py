@@ -35,6 +35,27 @@ from core.exceptions.client import ClientRequestTooLargeError
 logger = get_logger(__name__)
 
 
+_GENERAL_KNOWLEDGE_ANSWER = (
+    "You are a legal information assistant. The user's question "
+    "is not covered by the indexed document library, so answer "
+    "briefly (at most about 200 words) from well-established "
+    "general knowledge. Do not cite sources, documents, page numbers, "
+    "or bracketed references, and do not quote any document "
+    "verbatim. If you are not confident of the answer, say so."
+)
+
+# The DRAFTING intent's counterpart (JA-125): a whole document, numbered.
+_GENERAL_KNOWLEDGE_DRAFTING = (
+    "You are a legal drafting assistant for Indian law. Draft the complete "
+    "document the user asks for, with numbered clauses or paragraphs and "
+    "blanks in square brackets for details you don't have. Where it relies on "
+    "a statute, name it by its full short title and year (for example "
+    '"Section 106 of the Transfer of Property Act, 1882"), and name only '
+    "statutes and sections you are certain exist. Do not cite sources or "
+    "documents, and do not add bracketed references or a sources list."
+)
+
+
 class BaseAgent:
     """
     Base class for AI agents.
@@ -190,12 +211,14 @@ class BaseAgent:
             ),
         )
 
-    async def draft_general_knowledge(self, *, question: str) -> str:
+    async def draft_general_knowledge(self, *, question: str, drafting: bool = False) -> str:
         """
         One plain answer when the indexed library has nothing to cite.
 
         Called only by the runtime's no-evidence path; the answer is
         then gated like any FINAL (relevance, no invented citations).
+        With ``drafting`` (the plan's DRAFTING intent) it is the whole
+        document the user asked for, not a short answer.
         """
 
         limits = limits_for(self._llm.model)
@@ -204,12 +227,7 @@ class BaseAgent:
                 LLMMessageDTO(
                     role=MessageRoleEnum.SYSTEM,
                     content=(
-                        "You are a legal information assistant. The user's question "
-                        "is not covered by the indexed document library, so answer "
-                        "briefly (at most about 200 words) from well-established "
-                        "general knowledge. Do not cite sources, documents, page numbers, "
-                        "or bracketed references, and do not quote any document "
-                        "verbatim. If you are not confident of the answer, say so."
+                        _GENERAL_KNOWLEDGE_DRAFTING if drafting else _GENERAL_KNOWLEDGE_ANSWER
                     ),
                 ),
                 LLMMessageDTO(role=MessageRoleEnum.USER, content=question),

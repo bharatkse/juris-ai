@@ -85,6 +85,12 @@ class ExecutionStepDTO:
 
         arguments:
             Structured arguments supplied to the agent.
+
+        metadata:
+            What the runtime knows about the step that is not for the
+            model: rendered into no prompt and passed to no tool, unlike
+            ``arguments``. ``"intent"``: the plan's intent when the step
+            needs it (``"drafting"``, set by ExecutionPlanner).
     """
 
     id: str
@@ -98,6 +104,10 @@ class ExecutionStepDTO:
     stage: int = 1
 
     arguments: dict[str, Any] = field(
+        default_factory=dict,
+    )
+
+    metadata: dict[str, Any] = field(
         default_factory=dict,
     )
     # action: dict[str, Any] | None = None

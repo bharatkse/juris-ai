@@ -42,6 +42,7 @@ from agentic.agents.runtime.lifecycle.termination import (
     AgentExecutionStatus,
     TerminationReason,
 )
+from agentic.agents.runtime.statutes import check_statutes
 from agentic.collaboration.bus import CollaborationBus
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision
@@ -63,6 +64,7 @@ from core.enums import (
     ActionTypeEnum,
     AnswerBasisEnum,
     ExecutionStatusEnum,
+    IntentEnum,
     MessageRoleEnum,
     RetrievalSourceEnum,
 )
@@ -181,7 +183,7 @@ LIBRARY_DISABLED_NOTE = (
 # Marks of a cited source in a general-knowledge answer: bracketed
 # references, a sources list, chunk ids or relevance scores copied from
 # retrieval, or claims to have read the library.
-_CITATION_PATTERN = re.compile(
+_SOURCE_MARKS = (
     r"\[\s*\d+\s*\]"
     r"|\[\s*source"
     r"|\bsources?\s*:"
@@ -189,17 +191,47 @@ _CITATION_PATTERN = re.compile(
     r"|\(relevance="
     r"|\baccording to the (?:retrieved|indexed|provided) "
     r"|\bin the (?:retrieved|indexed) (?:documents?|library|passages?)"
-    # Statute-style pinpoints (section/clause/rule numbers) are library
-    # citations: on a library miss nothing supports them.
-    r"|\b(?:section|sec\.|s\.|clause|rule|regulation)\s*\d+"
     # A claim about the user's own upload is never general knowledge.
-    r"|\b(?:uploaded|attached)\s+(?:document|file|lease|contract|agreement|pdf)",
-    re.IGNORECASE,
+    r"|\b(?:uploaded|attached)\s+(?:document|file|lease|contract|agreement|pdf)"
+)
+# Statute-style pinpoints (section/clause/rule numbers) are library
+# citations in an answer: on a library miss nothing supports them. Not in a
+# drafted document, whose own clauses, rules and paragraphs are numbered;
+# the statutes a draft names are checked against the curated list instead
+# (statutes.check_statutes, JA-125).
+_PINPOINT = r"|\b(?:section|sec\.|s\.|clause|rule|regulation)\s*\d+"
+
+_CITATION_PATTERN = re.compile(_SOURCE_MARKS + _PINPOINT, re.IGNORECASE)
+_DRAFT_CITATION_PATTERN = re.compile(_SOURCE_MARKS, re.IGNORECASE)
+
+# Appended to the library-miss note when the plan is DRAFTING (JA-125).
+DRAFTING_NOTE = (
+    "This request is to draft a document. Write the complete document, with "
+    "numbered clauses or paragraphs. Where the document relies on a statute, "
+    'name it by its full short title and year (for example "Section 106 of '
+    'the Transfer of Property Act, 1882"), and name only statutes and '
+    "sections you are certain exist. Do not add bracketed references, a "
+    "sources list, or anything about documents or a library you were shown."
 )
 
 
-def _cites_sources(text: str) -> bool:
-    return _CITATION_PATTERN.search(text) is not None
+def _citation_mark(text: str, *, drafting: bool = False) -> str | None:
+    """The first mark of a cited source in ``text``, or None."""
+
+    pattern = _DRAFT_CITATION_PATTERN if drafting else _CITATION_PATTERN
+    match = pattern.search(text)
+    return match.group(0) if match else None
+
+
+def _cites_sources(text: str, *, drafting: bool = False) -> bool:
+    return _citation_mark(text, drafting=drafting) is not None
+
+
+def _is_drafting(handle: AgentExecutionHandle) -> bool:
+    """Whether this step drafts a document (the plan's DRAFTING intent)."""
+
+    metadata = getattr(handle.request, "metadata", None) or {}
+    return metadata.get("intent") == IntentEnum.DRAFTING.value
 
 
 def _strip_label(text: str) -> str:
@@ -986,6 +1018,7 @@ class AgentContinuationService:
             answer=answer,
             evidence=evidence,
             general_knowledge=general_knowledge,
+            drafting=_is_drafting(handle),
         )
 
         if general_knowledge:
@@ -1118,19 +1151,24 @@ class AgentContinuationService:
         answer: str,
         evidence: tuple[str, ...],
         general_knowledge: bool,
+        drafting: bool = False,
     ) -> None:
         """
         chat.provisional_stream: publish the FINAL before it is gated, in the
         form the gate would accept (a general-knowledge answer without any
         label the model wrote). A draft the deterministic checks below are certain to
         replace is not published, so it never needs a correction: a
-        general-knowledge answer that cites a source (_cites_sources), and,
-        with RAG off, an answer with no evidence when evidence is required.
+        general-knowledge answer that cites a source (_cites_sources; for a
+        drafted document, also one naming a statute the list doesn't
+        support), and, with RAG off, an answer with no evidence when
+        evidence is required.
         """
 
         if general_knowledge:
             body = _strip_label(answer)
-            if not body.strip() or _cites_sources(body):
+            if not body.strip() or _cites_sources(body, drafting=drafting):
+                return
+            if drafting and check_statutes(body) is not None:
                 return
             publish_draft(body, evidence=evidence)
             return
@@ -1320,13 +1358,48 @@ class AgentContinuationService:
         handle.evidence_coverage = "miss"
         if not self._general_knowledge_allowed(handle):
             return
+        note = LIBRARY_MISS_NOTE if self._library_available_fn() else LIBRARY_DISABLED_NOTE
+        if _is_drafting(handle):
+            note = f"{note} {DRAFTING_NOTE}"
         handle.extend_reasoning_context(
-            context=(
-                runtime_feedback(
-                    LIBRARY_MISS_NOTE if self._library_available_fn() else LIBRARY_DISABLED_NOTE
-                ),
-            ),
+            context=(runtime_feedback(note),),
         )
+
+    def drafts_directly(self, handle: AgentExecutionHandle) -> bool:
+        """
+        Whether this step's document is drafted in one plain-text call
+        (draft_document) instead of the decision loop.
+
+        A drafting step (the plan's DRAFTING intent) with no uploads,
+        where general knowledge is allowed. Not through the decision
+        loop, because a whole document inside the JSON decision's
+        final_response is unreliable: qwen/qwen3.8-27b on Groq closed the
+        string after ~140 tokens, mid-sentence, with finish_reason "stop"
+        (JA-125 eval, 2026-12-18), and models asked for the parties'
+        details (NEED_INPUT) instead of leaving blanks. With uploads the
+        document has to come from them, so the normal path applies.
+        """
+
+        return _is_drafting(handle) and self._general_knowledge_allowed(handle)
+
+    async def draft_document(
+        self,
+        *,
+        handle: AgentExecutionHandle,
+    ) -> AgentContinuationResult:
+        """
+        Draft the requested document in one plain-text call and gate it
+        as general knowledge with the draft-aware checks
+        (answer_without_library with the DRAFTING prompt): no source
+        marks, every statute named on the curated list. Rejected, it is
+        the fixed no-sources reply. The library isn't searched: a drafted
+        agreement is not grounded in a statute's text, so the evidence
+        checks would reject it whatever was found.
+        """
+
+        handle.evidence_coverage = "miss"
+        publish_progress("drafting")
+        return await self.answer_without_library(handle=handle)
 
     async def answer_without_library(
         self,
@@ -1349,7 +1422,8 @@ class AgentContinuationService:
             return self._no_sources(handle=handle, tool_results=tool_results)
 
         question = self._request_question(handle.request)
-        draft = await handle.draft_general_knowledge(question=question)
+        drafting = _is_drafting(handle)
+        draft = await handle.draft_general_knowledge(question=question, drafting=drafting)
 
         if draft is None:
             # Budget, clock or provider failure: the lifecycle already
@@ -1360,8 +1434,12 @@ class AgentContinuationService:
             )
 
         body = _strip_label(draft)
-        self._publish_draft_unless_rejected(answer=draft, evidence=(), general_knowledge=True)
-        summary = await self._gate_general_knowledge(question=question, body=body)
+        self._publish_draft_unless_rejected(
+            answer=draft, evidence=(), general_knowledge=True, drafting=drafting
+        )
+        summary = await self._gate_general_knowledge(
+            question=question, body=body, drafting=drafting
+        )
 
         if summary is None:
             return self._no_sources(handle=handle, tool_results=tool_results)
@@ -1381,6 +1459,7 @@ class AgentContinuationService:
         *,
         question: str,
         body: str,
+        drafting: bool = False,
     ) -> AnswerEvaluationSummary | None:
         """
         The summary of an accepted general-knowledge answer, or None.
@@ -1391,14 +1470,43 @@ class AgentContinuationService:
         is no evidence, so groundedness is not applicable. With
         RAG_ENABLED=false (library_available=False) relevance is not
         scored, by design (no embedding model); the citation check stays.
+
+        A drafted document (``drafting``, the plan's DRAFTING intent) may
+        number its own clauses, rules and paragraphs, so section/clause
+        numbers are not read as citations; every other mark still is.
+        Instead, each statute it names must be on the curated list
+        (statutes.check_statutes): an unknown Act, a wrong year or a
+        section outside a recorded range rejects it, logged with the
+        statute named.
         """
 
-        if not body.strip() or _cites_sources(body):
+        mark = _citation_mark(body, drafting=drafting) if body.strip() else ""
+        if mark is not None:
             logger.warning(
                 "General-knowledge answer rejected: empty or cites a source.",
-                extra={"operation": "gate_general_knowledge", "reason": "citation"},
+                extra={
+                    "operation": "gate_general_knowledge",
+                    "reason": "citation",
+                    "drafting": drafting,
+                    "mark": mark[:40],
+                },
             )
             return None
+
+        if drafting:
+            problem = check_statutes(body)
+            if problem is not None:
+                logger.warning(
+                    "Drafted document rejected: it names a statute the list doesn't support.",
+                    extra={
+                        "operation": "gate_general_knowledge",
+                        "reason": problem.reason,
+                        "statute": problem.statute,
+                        "detail": problem.detail,
+                        "drafting": True,
+                    },
+                )
+                return None
 
         if not self._library_available_fn():
             # RAG_ENABLED=false: no embedding model to score relevance
@@ -1451,6 +1559,7 @@ class AgentContinuationService:
         summary = await self._gate_general_knowledge(
             question=self._request_question(handle.request),
             body=body,
+            drafting=_is_drafting(handle),
         )
 
         if summary is None:

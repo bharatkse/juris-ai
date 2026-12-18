@@ -111,15 +111,22 @@ class AgentExecutionNode:
             ),
         )
 
-        # Start from retrieved sources, not the model's own knowledge (A1).
-        await self._continuation_service.seed_evidence(handle=handle)
+        if self._continuation_service.drafts_directly(handle):
+            # A drafted document: one plain-text call, gated as general
+            # knowledge (JA-125), not the decision loop.
+            continuation_result = await self._continuation_service.draft_document(
+                handle=handle,
+            )
+        else:
+            # Start from retrieved sources, not the model's own knowledge (A1).
+            await self._continuation_service.seed_evidence(handle=handle)
 
-        initial_result = await handle.reason()
+            initial_result = await handle.reason()
 
-        continuation_result = await self._continuation_service.execute(
-            handle=handle,
-            initial_result=initial_result,
-        )
+            continuation_result = await self._continuation_service.execute(
+                handle=handle,
+                initial_result=initial_result,
+            )
 
         handle.record_execution_metrics(
             termination_reason=continuation_result.result.termination_reason,
@@ -153,6 +160,7 @@ class AgentExecutionNode:
             conversation=state["conversation"],
             instruction=step.instruction,
             arguments=step.arguments,
+            metadata=step.metadata,
             context=state["context"],
         )
 

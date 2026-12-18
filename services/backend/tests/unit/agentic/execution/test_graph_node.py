@@ -7,6 +7,7 @@ maps the resulting AgentExecutionResult into graph-state updates.
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
@@ -69,6 +70,7 @@ def _build_node(
     agent_execution = MagicMock()
     continuation_service = MagicMock()
     continuation_service.seed_evidence = AsyncMock(return_value=None)
+    continuation_service.drafts_directly = MagicMock(return_value=False)
     handle = MagicMock()
 
     handle.reason = AsyncMock(return_value=result)
@@ -611,6 +613,33 @@ async def test_evidence_is_seeded_before_the_first_reasoning_call() -> None:
 
     continuation_service.seed_evidence.assert_awaited_once_with(handle=handle)
     assert calls == ["seed", "reason"]
+
+
+@pytest.mark.asyncio
+async def test_a_drafting_step_drafts_directly_without_the_decision_loop() -> None:
+    """
+    A step the continuation service drafts directly (the plan's DRAFTING
+    intent, JA-125) is one draft_document call: no seed retrieval, no
+    structured reasoning call, no decision loop. Its step metadata reaches
+    the agent request.
+    """
+
+    step = dataclasses.replace(build_step("draft"), metadata={"intent": "drafting"})
+    execution_result = _build_result(status=ExecutionStatusEnum.COMPLETED, decision=None)
+    node, agent_execution, continuation_service, handle = _build_node(result=execution_result)
+    continuation_service.drafts_directly = MagicMock(return_value=True)
+    continuation_service.draft_document = AsyncMock(
+        return_value=continuation_service.execute.return_value
+    )
+
+    await node(_build_graph_state(plan=build_plan(steps=(step,))), step=step)
+
+    continuation_service.draft_document.assert_awaited_once_with(handle=handle)
+    continuation_service.seed_evidence.assert_not_awaited()
+    handle.reason.assert_not_awaited()
+    continuation_service.execute.assert_not_awaited()
+    request = agent_execution.start.await_args.kwargs["request"]
+    assert request.metadata == {"intent": "drafting"}
 
 
 @pytest.mark.asyncio

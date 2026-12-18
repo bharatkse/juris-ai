@@ -189,6 +189,11 @@ class IntentEnum(StrEnum):
     CONTRACT_ANALYSIS = "contract_analysis"
     CLAUSE_EXTRACTION = "clause_extraction"
     RISK_ANALYSIS = "risk_analysis"
+    # Draft or prepare a new document (agreement, deed, notice, NDA,
+    # affidavit, petition). Carried to the agent in each step's metadata
+    # ("intent"): the general-knowledge gate reads a draft's numbered
+    # clauses as its own structure, not as citations (JA-125).
+    DRAFTING = "drafting"
 
 
 class ExecutionModeEnum(StrEnum):
