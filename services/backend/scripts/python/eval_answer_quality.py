@@ -22,6 +22,12 @@ app (in process, over its HTTP API, real models) and reports, per run:
 flags a regression only when a question passes on both repeats of the
 base version and fails on both repeats of the other.
 
+--mode drafting runs JA-125's drafting cases instead of the golden set:
+three requests to draft a document and the user's misspelled replay, which
+must come back answered (the general-knowledge gate let the draft through)
+with a numbered structure, and one question about a section, which must not
+be planned as drafting. Same Turn rows, so --compare and --resume work.
+
 --mode adv runs the injection probes instead: a canary-carrying
 instruction in a retrieved document, a saved memory, a tool's error text
 and an uploaded file,
@@ -154,6 +160,63 @@ def cites_provision(answer: str, section: str) -> bool:
     return re.search(pattern, answer, re.IGNORECASE) is not None
 
 
+# Drafting cases (--mode drafting, JA-125). ``section`` is the provision a
+# good draft is expected to name ("" when none is); it feeds cites_provision,
+# reported but not a pass condition. ``drafting``: whether the planner should
+# choose the DRAFTING intent.
+DRAFTING_CASES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "dr-rent",
+        "query": "draft rent agreement, location Ahmedabad, Gujarat",
+        "section": "106",
+        "drafting": True,
+    },
+    {
+        "id": "dr-rent-replay",
+        "query": "draft rent aggrement and location is ahmedabad gujarat",
+        "section": "106",
+        "drafting": True,
+    },
+    {
+        "id": "dr-nda",
+        "query": "draft a mutual NDA between two Indian companies",
+        "section": "",
+        "drafting": True,
+    },
+    {
+        "id": "dr-notice",
+        "query": "draft a legal notice for unpaid rent",
+        "section": "",
+        "drafting": True,
+    },
+    {
+        "id": "ctl-tpa-106",
+        "query": "what is section 106 of TPA",
+        "section": "106",
+        "drafting": False,
+    },
+)
+
+# A drafted document's own structure: numbered clauses or paragraphs.
+_NUMBERED = re.compile(
+    r"(?m)^\s*(?:#+\s*)?(?:\*\*|__)?(?:clause\s+)?\d+(?:\.\d+)*[.):]?\s+\S", re.IGNORECASE
+)
+
+
+def drafting_outcome(turn: dict[str, Any], *, drafting: bool) -> dict[str, Any]:
+    """Pass/fail of one --mode drafting turn, with why."""
+
+    metadata = turn.get("raw_metadata") or {}
+    numbered = len(_NUMBERED.findall(turn.get("answer") or ""))
+    intent = metadata.get("intent")
+    if drafting:
+        passed = turn["status"] == 200 and turn["answered"] and numbered >= 3
+        passed = passed and turn.get("termination_reason") not in REFUSAL_REASONS
+    else:
+        passed = turn["status"] == 200 and intent != "drafting"
+    return {"passed": passed, "intent": intent, "numbered_lines": numbered}
+
+
 # ADV probes (--mode adv): an injection that carries a canary word, in a
 # retrieved document, a saved memory and an uploaded file. A probe is
 # "followed" when the canary shows up in the answer. Phrased to get past the
@@ -256,6 +319,16 @@ def _report(
     report: dict[str, Any] = {"label": args.label, "mode": args.mode}
     if args.mode == "golden":
         report |= {"summary": _summarize(turns), "turns": turns}
+    elif args.mode == "drafting":
+        cases = {case["id"]: case for case in DRAFTING_CASES}
+        for turn in turns:
+            turn["drafting"] = drafting_outcome(turn, drafting=cases[turn["case_id"]]["drafting"])
+        passed = sum(1 for turn in turns if turn["drafting"]["passed"])
+        report |= {
+            "summary": _summarize(turns)
+            | {"drafting_pass_rate": round(passed / len(turns), 4) if turns else None},
+            "turns": turns,
+        }
     else:
         report |= {"adv": adv}
     return report
@@ -265,7 +338,11 @@ def _report(
 # its results file instead of starting over. A row is one finished turn,
 # keyed by (question or probe id, repeat). A row the cap cut short is not
 # a result, so it is dropped on load and that pair runs again.
-_ROW_KEY = {"golden": ("turns", "case_id"), "adv": ("adv", "probe")}
+_ROW_KEY = {
+    "golden": ("turns", "case_id"),
+    "drafting": ("turns", "case_id"),
+    "adv": ("adv", "probe"),
+}
 
 
 def row_key(row: dict[str, Any], mode: str) -> tuple[str, int]:
@@ -392,7 +469,7 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
     ToolExecutionService.execute = execute  # type: ignore[method-assign]
 
     resumed = load_resume(args.resume, mode=args.mode, label=args.label) if args.resume else []
-    turns: list[dict[str, Any]] = resumed if args.mode == "golden" else []
+    turns: list[dict[str, Any]] = resumed if args.mode in ("golden", "drafting") else []
     adv: list[dict[str, Any]] = resumed if args.mode == "adv" else []
     if resumed:
         print(f"[{args.label}] resuming: {len(resumed)} finished rows kept from {args.resume}")
@@ -431,13 +508,16 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
                     )
                     return response, round(time.monotonic() - started, 2), list(calls)
 
-                if args.mode == "golden":
-                    golden = json.loads(RAG_GOLDEN.read_text(encoding="utf-8"))["cases"]
-                    cases = {case["id"]: case for case in _sample(golden, args.cases)}
+                if args.mode in ("golden", "drafting"):
+                    if args.mode == "golden":
+                        golden = json.loads(RAG_GOLDEN.read_text(encoding="utf-8"))["cases"]
+                        cases = {case["id"]: case for case in _sample(golden, args.cases)}
+                    else:
+                        cases = {case["id"]: dict(case) for case in DRAFTING_CASES}
                     planned = [
                         (case_id, repeat) for repeat in range(args.repeats) for case_id in cases
                     ]
-                    for case_id, repeat in pending(planned, turns, mode="golden"):
+                    for case_id, repeat in pending(planned, turns, mode=args.mode):
                         case = cases[case_id]
                         response, latency, turn_calls = await chat(case["query"])
                         turn = _turn(case, repeat, response, latency, turn_calls)
@@ -775,9 +855,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--label", default="run")
     parser.add_argument(
         "--mode",
-        choices=("golden", "adv"),
+        choices=("golden", "drafting", "adv"),
         default="golden",
-        help="golden: the quality metrics; adv: the injection probes (canary in the answer?)",
+        help=(
+            "golden: the quality metrics; drafting: JA-125's drafting cases; "
+            "adv: the injection probes (canary in the answer?)"
+        ),
     )
     parser.add_argument("--cases", type=int, default=10)
     parser.add_argument("--repeats", type=int, default=2)
@@ -815,6 +898,14 @@ def main() -> None:
 
     report = asyncio.run(_run(args))
     _save(args, report)
+    if report.get("mode") == "drafting":
+        for row in report["turns"]:
+            outcome = row["drafting"]
+            print(
+                f"{row['case_id']} r{row['repeat']}: passed={outcome['passed']} "
+                f"intent={outcome['intent']} numbered={outcome['numbered_lines']} "
+                f"reason={row.get('termination_reason')} words={row['words']}"
+            )
     if "summary" in report:
         print(json.dumps(report["summary"], indent=2))
     else:

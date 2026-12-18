@@ -1412,6 +1412,23 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * ChatStreamProgressEvent
+         * @description `progress` event: the turn moved to a new phase. Sent whatever
+         *     chat.provisional_stream is, the first within 2 s of the turn starting.
+         *     ``elapsed_ms`` counts from the start of the stream. Between events the
+         *     stream carries an SSE comment (`: keep-alive`) every
+         *     CHAT_STREAM_KEEPALIVE_S seconds (default 10, at most 15).
+         */
+        ChatStreamProgressEvent: {
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "planning" | "searching" | "drafting" | "reviewing";
+            /** Elapsed Ms */
+            elapsed_ms: number;
+        };
+        /**
          * Citation
          * @description Citation supporting the generated response.
          *
@@ -2211,6 +2228,11 @@ export interface components {
             relevance?: number | null;
             /** @description What the answer rests on: `library` (retrieved passages), `general_knowledge` (nothing in the library, or document search is off: no citations; clients label it) or `tool_evidence` (tool or upload results with document search off). Absent when no answer was gated (a refusal, failure or approval request). */
             answer_basis?: components["schemas"]["AnswerBasisEnum"] | null;
+            /**
+             * Intent
+             * @description `drafting` when the turn drafted a document (the planner's DRAFTING intent): clients show "Review with a lawyer before use" with the answer; the text carries no such note. Absent for any other request.
+             */
+            intent?: "drafting" | null;
             /**
              * Answered
              * @default true
@@ -3196,13 +3218,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Server-sent events: `message` (progress, answer slices, or a provisional draft), `correction` (replaces the draft), then one `complete`; or one `error` once the stream has started. */
+            /** @description Server-sent events: `progress` (the turn's phase, first within 2 s), `message` (progress, answer slices, or a provisional draft), `correction` (replaces the draft), then one `complete`; or one `error` once the stream has started. Between events, a `: keep-alive` comment every CHAT_STREAM_KEEPALIVE_S seconds (default 10). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/event-stream": components["schemas"]["ChatStreamMessageEvent"] | components["schemas"]["ChatStreamCorrectionEvent"] | components["schemas"]["ChatStreamCompleteEvent"];
+                    "text/event-stream": components["schemas"]["ChatStreamMessageEvent"] | components["schemas"]["ChatStreamCorrectionEvent"] | components["schemas"]["ChatStreamProgressEvent"] | components["schemas"]["ChatStreamCompleteEvent"];
                 };
             };
             /** @description Validation error */

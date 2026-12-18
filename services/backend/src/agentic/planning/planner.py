@@ -36,12 +36,15 @@ ExecutionPlan
 
 from __future__ import annotations
 
+import dataclasses
+
 from adapters.observability.tracing import span
 from agentic.orchestration.schemas.context import OrchestrationContext
 from agentic.planning.llm_planner import LLMPlanGenerator
 from agentic.planning.templates import PlanTemplateRegistry
 from agentic.planning.validator import ExecutionPlanValidator
 from core.dto.planning import ExecutionPlanDTO, PlanningRequestDTO
+from core.enums import IntentEnum
 
 
 class ExecutionPlanner:
@@ -90,8 +93,10 @@ class ExecutionPlanner:
                 request=request,
             )
 
-            validated_plan = self._validate_plan(
-                plan=plan,
+            validated_plan = _with_step_intent(
+                self._validate_plan(
+                    plan=plan,
+                )
             )
 
             current_span.set_attribute(
@@ -180,3 +185,30 @@ class ExecutionPlanner:
         return self._validator.validate(
             plan,
         )
+
+
+# Intents the agent runtime acts on, carried to each step (JA-125).
+_STEP_INTENTS = frozenset({IntentEnum.DRAFTING})
+
+
+def _with_step_intent(plan: ExecutionPlanDTO) -> ExecutionPlanDTO:
+    """
+    The plan with its intent in every step's metadata when the runtime
+    needs it there: a DRAFTING plan's agents gate their answers as
+    documents (numbered clauses are the draft's own structure). Other
+    plans are returned unchanged.
+    """
+
+    if plan.intent not in _STEP_INTENTS:
+        return plan
+
+    return dataclasses.replace(
+        plan,
+        steps=tuple(
+            dataclasses.replace(
+                step,
+                metadata={**step.metadata, "intent": str(plan.intent)},
+            )
+            for step in plan.steps
+        ),
+    )

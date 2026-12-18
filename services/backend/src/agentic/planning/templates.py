@@ -12,6 +12,23 @@ import re
 from core.dto.planning import ExecutionPlanDTO, ExecutionStepDTO, PlanningRequestDTO
 from core.enums import AgentTypeEnum, ExecutionModeEnum, IntentEnum
 
+# A request that opens by asking for a document to be drafted: an optional
+# politeness or "can you"/"I need" lead-in, a drafting verb, then a
+# document noun within a few words ("draft rent aggrement ...", "please
+# prepare a legal notice for ..."). Misspellings of "agreement" are common
+# enough in real requests to list.
+_DRAFTING_REQUEST = re.compile(
+    r"^(?:(?:please|kindly|pls)\s+)?"
+    r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?"
+    r"|i\s+(?:need|want|would like)\s+(?:you\s+)?(?:to\s+)?"
+    r"|help\s+me\s+(?:to\s+)?)?"
+    r"(?:draft|prepare|write|create|make)\s+(?:me\s+)?"
+    r"(?:[\w'-]+\s+){0,5}?"
+    r"(?:agreements?|aggre?ments?|agreements?|contracts?|deeds?|notices?|ndas?"
+    r"|non-disclosure|affidavits?|petitions?|leases?|wills?|power of attorney"
+    r"|mous?|memorandum|undertakings?|plaints?|bonds?|reply|replies)\b"
+)
+
 
 class PlanTemplateRegistry:
     """
@@ -76,6 +93,12 @@ class PlanTemplateRegistry:
                     message=message,
                 ),
                 self._legal_research,
+            ),
+            (
+                self._is_drafting(
+                    message=message,
+                ),
+                self._drafting,
             ),
         )
 
@@ -233,6 +256,50 @@ class PlanTemplateRegistry:
                 "what does the law say",
                 "what does the regulation say",
             )
+        )
+
+    @staticmethod
+    def _is_drafting(
+        *,
+        message: str,
+    ) -> bool:
+        """
+        Determine whether the request asks, up front, for a new
+        document to be drafted ("draft a rent agreement", "can you
+        prepare a legal notice ..."). A request that only mentions a
+        draft ("is this draft agreement valid?") does not match, and
+        anything this misses still reaches the LLM planner, which can
+        choose DRAFTING too.
+        """
+
+        return _DRAFTING_REQUEST.match(message) is not None
+
+    @staticmethod
+    def _drafting() -> ExecutionPlanDTO:
+        """
+        Build the drafting execution plan.
+
+        Routed to the legal agent, not the contract agent: the contract
+        agent's instructions and tools are for analysing an existing
+        contract (review, clause extraction, risk), and many drafts are
+        not contracts at all (notices, affidavits, petitions). The legal
+        agent answers from the law, which is what a draft's recitals and
+        statute references need.
+        """
+
+        return PlanTemplateRegistry._build_plan(
+            intent=IntentEnum.DRAFTING,
+            mode=ExecutionModeEnum.SEQUENTIAL,
+            steps=(
+                ExecutionStepDTO(
+                    id="draft",
+                    agent=AgentTypeEnum.LEGAL,
+                    instruction=(
+                        "Draft the document the user asked for, complete and ready to "
+                        "review, with numbered clauses or paragraphs."
+                    ),
+                ),
+            ),
         )
 
     @staticmethod

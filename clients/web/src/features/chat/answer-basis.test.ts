@@ -9,10 +9,19 @@ import {
 const BODY = "Article 21 protects life and personal liberty.";
 
 describe("presentAnswer", () => {
+  it("marks a drafted document (metadata.intent drafting) for the review notice", () => {
+    const drafted = presentAnswer(
+      { content: BODY, metadata: { intent: "drafting", answer_basis: "general_knowledge" } },
+      false,
+    );
+    expect(drafted).toEqual({ content: BODY, generalInformation: "searchOff", drafted: true });
+    expect(presentAnswer({ content: BODY, metadata: { intent: null } }, true).drafted).toBe(false);
+  });
+
   it("badges an answer whose answer_basis is general_knowledge", () => {
     expect(
       presentAnswer({ content: BODY, metadata: {}, answer_basis: "general_knowledge" }, true),
-    ).toEqual({ content: BODY, generalInformation: "noMatch" });
+    ).toEqual({ content: BODY, generalInformation: "noMatch", drafted: false });
   });
 
   it("reads answer_basis from the metadata (the stream's response_metadata)", () => {
@@ -34,7 +43,7 @@ describe("presentAnswer", () => {
     (basis) => {
       expect(
         presentAnswer({ content: BODY, metadata: {}, answer_basis: basis }, true),
-      ).toEqual({ content: BODY, generalInformation: null });
+      ).toEqual({ content: BODY, generalInformation: null, drafted: false });
     },
   );
 
@@ -51,6 +60,7 @@ describe("presentAnswer", () => {
       expect(presentAnswer({ content, metadata: {} }, true)).toEqual({
         content: BODY,
         generalInformation: reason,
+        drafted: false,
       });
     }
   });
@@ -60,6 +70,7 @@ describe("presentAnswer", () => {
     expect(presentAnswer({ content, metadata: {} }, true)).toEqual({
       content,
       generalInformation: null,
+      drafted: false,
     });
   });
 });

@@ -127,6 +127,15 @@ class ResponseMetadata(BaseModel):
             "no answer was gated (a refusal, failure or approval request)."
         ),
     )
+    intent: Literal["drafting"] | None = Field(
+        default=None,
+        description=(
+            "`drafting` when the turn drafted a document (the planner's "
+            'DRAFTING intent): clients show "Review with a lawyer before '
+            'use" with the answer; the text carries no such note. Absent '
+            "for any other request."
+        ),
+    )
     # False when the turn produced no answer: a provider failure, a
     # timeout, a budget stop, a quality-gate or no-sources replacement,
     # or the orchestrator's fallback. Persisted with the assistant message
@@ -255,9 +264,12 @@ class OrchestratorStreamChunk(BaseModel):
         default_factory=dict,
     )
     # SSE event name for a non-final chunk. "correction": content replaces
-    # everything shown so far (chat.provisional_stream). A final chunk is
-    # always sent as "complete".
-    event: Literal["message", "correction"] = "message"
+    # everything shown so far (chat.provisional_stream). "progress": the
+    # turn's phase, in metadata["phase"] (planning, searching, drafting,
+    # reviewing), sent whatever chat.provisional_stream is; the API adds
+    # elapsed_ms and drops repeats. A final chunk is always sent as
+    # "complete".
+    event: Literal["message", "correction", "progress"] = "message"
     # "prepared" (chat.turn_lifecycle only): the reviewed answer is final
     # and carried in ``response``, before any of its text is sent, so
     # ChatService can save it first (messages-design §4.2). Internal:

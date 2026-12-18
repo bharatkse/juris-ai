@@ -1,7 +1,8 @@
 """
 chat.provisional_stream on /chat/stream (agentic/orchestration/provisional.py):
 progress events, the PII-redacted draft before the final checks, and a
-`correction` only when the checks change the text.
+`correction` only when the checks change the text. Also the `progress`
+chunks (JA-125) sent whether the setting is on or off.
 """
 
 from __future__ import annotations
@@ -111,9 +112,19 @@ async def _collect(orchestrator: AIOrchestrator) -> list:
     ]
 
 
+def _without_progress(chunks: list) -> list:
+    """The chunks chat.provisional_stream governs: all but `progress` ones."""
+
+    return [chunk for chunk in chunks if chunk.event != "progress"]
+
+
+def _phases(chunks: list) -> list[str]:
+    return [chunk.metadata["phase"] for chunk in chunks if chunk.event == "progress"]
+
+
 def _kinds(chunks: list) -> list[str]:
     out = []
-    for chunk in chunks:
+    for chunk in _without_progress(chunks):
         if chunk.is_final:
             out.append("final")
         elif chunk.event == "correction":
@@ -138,7 +149,7 @@ async def test_setting_off_streams_reviewed_slices_only() -> None:
         provisional=False,
     )
 
-    chunks = await _collect(orchestrator)
+    chunks = _without_progress(await _collect(orchestrator))
 
     assert {chunk.metadata.get("status") for chunk in chunks[:-1]} == {"streaming"}
     assert all(chunk.metadata["mode"] == "delta" for chunk in chunks[:-1])
@@ -158,7 +169,7 @@ async def test_draft_is_sent_redacted_before_the_checks_and_not_resent_when_they
         ],
     )
 
-    chunks = await _collect(orchestrator)
+    chunks = _without_progress(await _collect(orchestrator))
 
     assert _kinds(chunks) == [
         "working:planning",
@@ -327,7 +338,8 @@ async def test_closing_the_stream_early_cancels_the_running_execution() -> None:
             result=[],
         )
         first = await anext(chunks)
-        assert first.metadata == {"status": "working", "phase": "searching"}
+        assert first.event == "progress"
+        assert first.metadata == {"phase": "searching"}
         await chunks.aclose()
 
     assert started.is_set()
@@ -351,4 +363,46 @@ async def test_an_execution_error_propagates_after_its_events() -> None:
             ):
                 received.append(chunk)
 
-    assert [chunk.metadata["phase"] for chunk in received] == ["searching"]
+    assert [(chunk.event, chunk.metadata["phase"]) for chunk in received] == [
+        ("progress", "searching"),
+        ("message", "searching"),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provisional", [False, True])
+async def test_progress_chunks_are_sent_whatever_the_setting(provisional: bool) -> None:
+    answer = "Article 21 protects life and personal liberty."
+    orchestrator = _orchestrator(
+        drafts=[[answer]],
+        results=[build_success_execution_result(content=answer)],
+        reviews=[_clean(answer)],
+        provisional=provisional,
+    )
+
+    chunks = await _collect(orchestrator)
+
+    # planning, then the agent answering (drafting), its library search,
+    # and the answer checks (reviewing); the first before any other work.
+    assert _phases(chunks) == ["planning", "drafting", "searching", "reviewing"]
+    assert chunks[0].event == "progress"
+    assert chunks[0].metadata == {"phase": "planning"}
+    assert all(chunk.content == "" for chunk in chunks if chunk.event == "progress")
+    # The final answer is unchanged.
+    assert chunks[-1].is_final and chunks[-1].response.content == answer
+
+
+@pytest.mark.asyncio
+async def test_progress_chunks_without_the_setting_add_no_message_events() -> None:
+    answer = "Answer."
+    orchestrator = _orchestrator(
+        drafts=[[answer]],
+        results=[build_success_execution_result(content=answer)],
+        reviews=[_clean(answer)],
+        provisional=False,
+    )
+
+    chunks = await _collect(orchestrator)
+
+    assert not any(chunk.metadata.get("status") in {"working", "provisional"} for chunk in chunks)
+    orchestrator._guardrails.redact_pii.assert_not_awaited()

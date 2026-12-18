@@ -90,8 +90,13 @@ replaced with the refusal; the request itself doesn't fail.
   `ChatService` saves the answer (`complete`, commit #2) before any text of
   it is sent. `ChatService` never forwards it; the SSE protocol is
   unchanged.
-- `chat.provisional_stream` on (`provisional.py`): progress chunks
-  (`status: working`, `phase`); `execute()` runs as a task while the
+- Always: `execute()` runs as a task (`forward_while_running`) and each
+  phase sends an `event="progress"` chunk (`phase_chunk()`: `planning`,
+  `searching`, `drafting`, `reviewing`), which the route sends as the SSE
+  `progress` event, whatever the setting. `response_metadata.intent` is
+  `drafting` for a DRAFTING plan.
+- `chat.provisional_stream` on (`provisional.py`): progress messages too
+  (`status: working`, `phase`); while `execute()` runs, the
   agent runtime's draft (published through `core/stream_events.py` from
   `_gate_final`) is PII-redacted (`OutputGuardrailService.redact_pii()`)
   and sent as `status: provisional` (single-step plans only). At the end,

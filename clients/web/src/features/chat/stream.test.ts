@@ -98,6 +98,41 @@ describe("sendChatStream", () => {
     expect(result.metadata.assistant_message_id).toBe("assistant_message_1");
   });
 
+  it("reports progress phases, skips keep-alive comments and malformed progress", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        sseResponse([
+          `event: progress\ndata: ${JSON.stringify({ phase: "planning", elapsed_ms: 3 })}\n\n`,
+          ": keep-alive\n\n",
+          `event: progress\ndata: ${JSON.stringify({ phase: "drafting" })}\n\n`,
+          `event: progress\ndata: ${JSON.stringify({ phase: "reviewing", elapsed_ms: 41000 })}\n\n`,
+          ": keep-alive\n\n",
+          `event: message\ndata: ${JSON.stringify({
+            content: "Answer",
+            is_final: false,
+            metadata: { status: "streaming", mode: "delta" },
+          })}\n\n`,
+          `event: complete\ndata: ${JSON.stringify(complete)}\n\n`,
+        ]),
+      ),
+    );
+    const seen: ChatStreamProgress[] = [];
+
+    const result = await sendChatStream(
+      { conversationId: "conv_1", message: "Question", files: [] },
+      { onProgress: (progress) => seen.push(progress) },
+    );
+
+    expect(seen.map((p) => [p.status, p.phase])).toEqual([
+      ["working", "planning"],
+      ["working", "reviewing"],
+      ["streaming", undefined],
+    ]);
+    expect(seen.at(-1)?.draftContent).toBe("Answer");
+    expect(result.content).toBe("Final canonical answer.");
+  });
+
   it("normalizes HTTP error envelopes and Retry-After", async () => {
     vi.stubGlobal(
       "fetch",

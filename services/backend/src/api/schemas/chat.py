@@ -5,7 +5,7 @@ Chat request and response schemas.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from fastapi import File, Form, UploadFile
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
@@ -183,8 +183,9 @@ class ChatStreamResponse(BaseModel):
 
 # ---------------------------------------------------------------------------
 # /chat/stream events (text/event-stream). Each SSE `data:` line is one of
-# these, by event name: `message`, `correction`, `complete`, `error` (the
-# error envelope's `error` object). Documented in OpenAPI through
+# these, by event name: `progress`, `message`, `correction`, `complete`,
+# `error` (the error envelope's `error` object); between events, an SSE
+# comment line `: keep-alive`. Documented in OpenAPI through
 # ChatStreamEvent; the endpoint serializes through ChatStreamResponse.
 #
 # ChatStreamResponse dumps every field, defaults included, so in the
@@ -292,4 +293,28 @@ class ChatStreamCompleteEvent(BaseModel):
     metadata: ChatStreamCompleteMetadata
 
 
-ChatStreamEvent = ChatStreamMessageEvent | ChatStreamCorrectionEvent | ChatStreamCompleteEvent
+ProgressPhase = Literal["planning", "searching", "drafting", "reviewing"]
+PROGRESS_PHASES: frozenset[str] = frozenset(get_args(ProgressPhase))
+
+
+class ChatStreamProgressEvent(BaseModel):
+    """
+    `progress` event: the turn moved to a new phase. Sent whatever
+    chat.provisional_stream is, the first within 2 s of the turn starting.
+    ``elapsed_ms`` counts from the start of the stream. Between events the
+    stream carries an SSE comment (`: keep-alive`) every
+    CHAT_STREAM_KEEPALIVE_S seconds (default 10, at most 15).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    phase: ProgressPhase
+    elapsed_ms: int = Field(ge=0)
+
+
+ChatStreamEvent = (
+    ChatStreamMessageEvent
+    | ChatStreamCorrectionEvent
+    | ChatStreamProgressEvent
+    | ChatStreamCompleteEvent
+)

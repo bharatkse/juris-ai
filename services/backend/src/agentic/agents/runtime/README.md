@@ -115,6 +115,22 @@ least `min_relevance`) or replaces it with `NO_SOURCES_ANSWER_MESSAGE`
 same step, iteration and clock budgets) gated the same way and accepted
 with `handle.accept_final()` (lifecycle COMPLETED).
 
+A drafting step (the plan's DRAFTING intent, carried in
+`AgentRequestDTO.metadata["intent"]`) with no uploads skips the decision
+loop: `AgentExecutionNode` calls `draft_document()` (`drafts_directly()`).
+It runs `seed_evidence()` (nothing when RAG is off), then
+`answer_without_library(reference=...)` with the drafting prompt: passages
+the seed search kept go to the draft as a USER `<retrieved_context>` block
+(`fit_to_budget`) and make the answer `answer_basis` `LIBRARY`. Its gate
+(`_gate_general_knowledge(drafting=True)`) doesn't read the document's own
+clause/section numbers as citations (`_DRAFT_CITATION_PATTERN`) and checks
+every Act it names against `data/indian_statutes.json` (`statutes.py`
+`check_statutes()`: unknown Act, wrong year, section out of range). A
+statute rejection is redrafted once with `retry_reference()` as a USER
+`<statute_check>` block; a second rejection is `NO_SOURCES_ANSWER_MESSAGE`.
+A drafting FINAL reached through the decision loop (delegation) is gated
+the same way, without the retry.
+
 Terminal states (COMPLETED, PARTIAL, FAILED, CANCELLED) are mutually
 exclusive and idempotent (`AgentTerminator`); the only change allowed
 after one is the answer gate relabelling a PARTIAL reason with

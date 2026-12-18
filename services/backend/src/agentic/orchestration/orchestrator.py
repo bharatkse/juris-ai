@@ -25,7 +25,7 @@ from agentic.guardrails.schemas import GuardrailActionEnum, GuardrailReviewResul
 from agentic.orchestration.provisional import (
     ProvisionalStream,
     forward_while_running,
-    progress_chunk,
+    progress_chunks,
 )
 from agentic.orchestration.schemas.context import (
     ConversationContext,
@@ -53,7 +53,7 @@ from core.dto.agent_action import AgentActionRequestDTO, AgentActionResponseDTO
 from core.dto.approval import ApprovalResponseDTO
 from core.dto.conversation import ConversationDTO
 from core.dto.message import MessageDTO
-from core.enums import ExecutionStatusEnum, MessageRoleEnum
+from core.enums import ExecutionStatusEnum, IntentEnum, MessageRoleEnum
 from core.exceptions.planning import PlanTooLargeError
 from core.runtime_config import (
     RuntimeConfig,
@@ -279,6 +279,8 @@ def _build_guardrail_info(
 
 def _to_response_metadata(
     metadata: AggregationMetadata,
+    *,
+    intent: IntentEnum | str | None = None,
 ) -> ResponseMetadata:
     """
     Carry AggregationMetadata's per-turn signals (agents,
@@ -297,6 +299,8 @@ def _to_response_metadata(
         groundedness=metadata.groundedness,
         relevance=metadata.relevance,
         answer_basis=metadata.answer_basis,
+        # Only DRAFTING is surfaced: clients label a drafted document.
+        intent="drafting" if intent == IntentEnum.DRAFTING else None,
         # A real reply the model may see again in history. Every other
         # reason's text is a fixed stop or failure sentence
         # (TERMINATION_MESSAGES, the quality-gate replacements); None is a
@@ -779,6 +783,7 @@ class AIOrchestrator:
             citations=aggregation_result.response.citations,
             sources=aggregation_result.response.sources,
             usage=ResponseTokenUsage(),
+            # A resumed turn has no plan: no intent label.
             metadata=_to_response_metadata(aggregation_result.response.metadata),
             action=_to_action_request(execution_result.action),
             approval=_to_approval_response(execution_result.approval),
@@ -1259,7 +1264,10 @@ class AIOrchestrator:
                     citations=aggregation_result.response.citations,
                     sources=aggregation_result.response.sources,
                     usage=ResponseTokenUsage(),
-                    metadata=_to_response_metadata(aggregation_result.response.metadata),
+                    metadata=_to_response_metadata(
+                        aggregation_result.response.metadata,
+                        intent=execution_plan.intent,
+                    ),
                     action=action_request,
                     approval=_to_approval_response(execution_result.approval),
                     guardrail=_build_guardrail_info(guardrail_result),
@@ -1395,11 +1403,13 @@ class AIOrchestrator:
                     request=request,
                 )
 
-                sink: StreamEventSink | None = None
+                # Always open: progress events go out whatever
+                # chat.provisional_stream is; drafts only with it on.
+                sink: StreamEventSink = scopes.enter_context(stream_event_scope())
                 if current_runtime_config().chat_provisional_stream:
-                    sink = scopes.enter_context(stream_event_scope())
                     provisional = ProvisionalStream(guardrails=self._guardrails)
-                    yield progress_chunk("planning")
+                for chunk in progress_chunks("planning", provisional=provisional):
+                    yield chunk
 
                 with timer.phase("authorize"):
                     await self._authorization.authorize_request(
@@ -1502,22 +1512,24 @@ class AIOrchestrator:
                     )
 
                     with timer.phase("execute"):
-                        if provisional is None or sink is None:
-                            execution_result = await execution
-                        else:
+                        if provisional is not None:
                             withdrawn = provisional.withdraw()
                             if withdrawn is not None:
                                 yield withdrawn
-                            yield progress_chunk("answering" if attempt == 1 else "revising")
-                            finished: list[ExecutionResultSchema] = []
-                            async for chunk in forward_while_running(
-                                execution,
-                                sink=sink,
-                                provisional=provisional,
-                                result=finished,
-                            ):
-                                yield chunk
-                            execution_result = finished[0]
+                        for chunk in progress_chunks(
+                            "answering" if attempt == 1 else "revising",
+                            provisional=provisional,
+                        ):
+                            yield chunk
+                        finished: list[ExecutionResultSchema] = []
+                        async for chunk in forward_while_running(
+                            execution,
+                            sink=sink,
+                            provisional=provisional,
+                            result=finished,
+                        ):
+                            yield chunk
+                        execution_result = finished[0]
 
                     if execution_result.state.status is ExecutionStatusEnum.FAILED:
                         failed_steps = [
@@ -1599,8 +1611,8 @@ class AIOrchestrator:
 
                         return
 
-                    if provisional is not None:
-                        yield progress_chunk("checking")
+                    for chunk in progress_chunks("checking", provisional=provisional):
+                        yield chunk
 
                     with timer.phase("validate"):
                         await self._validator.validate(
@@ -1732,7 +1744,10 @@ class AIOrchestrator:
                     citations=aggregation_result.response.citations,
                     sources=aggregation_result.response.sources,
                     usage=ResponseTokenUsage(),
-                    metadata=_to_response_metadata(aggregation_result.response.metadata),
+                    metadata=_to_response_metadata(
+                        aggregation_result.response.metadata,
+                        intent=execution_plan.intent,
+                    ),
                     action=action_request,
                     approval=_to_approval_response(execution_result.approval),
                     guardrail=_build_guardrail_info(guardrail_result),

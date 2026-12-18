@@ -65,6 +65,13 @@ class AgentRequestDTO:
         default_factory=dict,
     )
 
+    # The plan step's metadata (ExecutionStepDTO.metadata): for the runtime,
+    # never rendered into a prompt or passed to a tool. "intent" is
+    # "drafting" for a DRAFTING plan's steps.
+    metadata: dict[str, Any] = field(
+        default_factory=dict,
+    )
+
     # The tools this agent's policy allows it to call, as rendered into
     # its prompt. Set by AgentExecution.start(); empty means the agent
     # may call no tool.

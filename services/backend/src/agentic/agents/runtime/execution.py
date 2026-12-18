@@ -497,6 +497,9 @@ class AgentExecutionHandle:
         self,
         *,
         question: str,
+        drafting: bool = False,
+        reference: tuple[RetrievedContentDTO, ...] = (),
+        correction: str | None = None,
     ) -> str | None:
         """
         One general-knowledge draft, under the same budgets as reason().
@@ -522,7 +525,12 @@ class AgentExecutionHandle:
         self._reasoning_calls += 1
         try:
             with deadline_within(max(turn_remaining, 0.0)):
-                return await self._agent.draft_general_knowledge(question=question)
+                return await self._agent.draft_general_knowledge(
+                    question=question,
+                    drafting=drafting,
+                    reference=reference,
+                    correction=correction,
+                )
         except asyncio.CancelledError:
             self._lifecycle.cancel()
             raise

@@ -9,7 +9,7 @@ variable "stage" {
 }
 
 variable "api_version" {
-  description = "API version string appended to the printed invoke URL. Cosmetic -- the {proxy+} resource routes every path regardless of this value, matching template.yaml's own ApiGatewayEndpoint output exactly."
+  description = "API version: appended to the printed invoke URL, and the {version} in the streamed /api/{version}/chat/stream resource (template.yaml's ApiVersion). Every other path goes through {proxy+} regardless of this value."
   type        = string
   default     = "v1"
 }
@@ -17,6 +17,17 @@ variable "api_version" {
 variable "backend_url" {
   description = "HTTP_PROXY integration target every request is forwarded to (e.g. http://api:8000, or a real ALB DNS name in the cloud)."
   type        = string
+}
+
+variable "chat_stream_timeout_ms" {
+  description = "Integration timeout of /api/{api_version}/chat/stream, which streams (response_transfer_mode STREAM), so it may exceed the 29 s buffered limit without a quota increase (AWS allows up to 15 min). 5 min covers the longest turn deadline (local model, 300 s); longer turns are out of scope (JA-125)."
+  type        = number
+  default     = 300000
+
+  validation {
+    condition     = var.chat_stream_timeout_ms >= 50 && var.chat_stream_timeout_ms <= 900000
+    error_message = "chat_stream_timeout_ms must be between 50 and 900000 (15 min)."
+  }
 }
 
 variable "rate_limit_per_second" {

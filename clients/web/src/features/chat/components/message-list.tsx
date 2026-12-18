@@ -17,6 +17,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ApprovalCard } from "@/features/approvals/components/approval-card";
 import { AssistantMarkdown } from "@/features/chat/components/assistant-markdown";
 import {
+  DRAFT_REVIEW_NOTICE,
   GENERAL_INFORMATION_BADGE,
   GENERAL_INFORMATION_TIPS,
   presentAnswer,
@@ -53,6 +54,7 @@ const LIFECYCLE_LABELS: Record<string, string> = {
   searching: "Searching the library…",
   drafting: "Drafting the answer…",
   checking: "Checking the answer…",
+  reviewing: "Checking the answer…",
   revising: "Revising the answer…",
   provisional: "Checking the answer…",
   corrected: "Finishing…",
@@ -407,13 +409,20 @@ function AssistantMessage({
         className="w-full text-chat-assistant-foreground"
         aria-label="Juris AI response"
       >
-        {answer.generalInformation ? (
-          <div className="mb-3 flex items-center gap-1">
-            <Badge tone="warning">{GENERAL_INFORMATION_BADGE}</Badge>
-            <InfoTip
-              label="About general information"
-              text={GENERAL_INFORMATION_TIPS[answer.generalInformation]}
-            />
+        {answer.generalInformation || answer.drafted ? (
+          <div className="mb-3 flex flex-wrap items-center gap-1">
+            {answer.generalInformation ? (
+              <>
+                <Badge tone="warning">{GENERAL_INFORMATION_BADGE}</Badge>
+                <InfoTip
+                  label="About general information"
+                  text={GENERAL_INFORMATION_TIPS[answer.generalInformation]}
+                />
+              </>
+            ) : null}
+            {answer.drafted ? (
+              <Badge tone="warning">{DRAFT_REVIEW_NOTICE}</Badge>
+            ) : null}
           </div>
         ) : null}
         {answer.content ? <AssistantMarkdown content={answer.content} /> : null}

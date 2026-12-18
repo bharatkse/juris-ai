@@ -232,7 +232,12 @@ async def test_a_streamed_request_ends_with_an_error_event(
         assert response.status_code == 200
         body = (await response.aread()).decode()
 
-    events = [block for block in body.split("\n\n") if block.strip()]
+    # Every stream opens with a `progress` event (JA-125); then the error.
+    events = [
+        block
+        for block in body.split("\n\n")
+        if block.strip() and not block.startswith(("event: progress", ":"))
+    ]
     assert len(events) == 1, body
     name, data = events[0].split("\n", 1)
     assert name == "event: error"
