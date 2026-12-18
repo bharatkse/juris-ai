@@ -341,6 +341,8 @@ async def test_with_rag_off_the_stream_ends_with_the_labeled_answer(
     events = [
         json.loads(line[len("data:") :]) for line in raw.splitlines() if line.startswith("data:")
     ]
+    # Progress events (phase, elapsed_ms) carry no text.
+    events = [event for event in events if "phase" not in event]
     streamed = "".join(event["content"] for event in events)
     assert "event: error" not in raw
     assert LIBRARY_DISABLED_LABEL not in streamed

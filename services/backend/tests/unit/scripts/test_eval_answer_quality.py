@@ -193,3 +193,53 @@ def test_without_resume_nothing_is_written_unless_asked(script: ModuleType) -> N
     args = script.parse_args([])
 
     assert args.resume is None and args.out is None
+
+
+# --mode drafting (JA-125) ---------------------------------------------------
+
+
+def _draft_turn(answer: str, **overrides):
+    turn = {
+        "status": 200,
+        "answered": True,
+        "termination_reason": None,
+        "answer": answer,
+        "raw_metadata": {"intent": "drafting"},
+    }
+    return turn | overrides
+
+
+DRAFT = (
+    "RENT AGREEMENT\n\n**1. Parties** The Lessor and the Lessee.\n"
+    "2. Term: eleven months.\n3.1 Rent is payable monthly.\n"
+    "Clause 4 Termination under Section 106 of the Transfer of Property Act, 1882.\n"
+)
+
+
+def test_a_drafting_turn_passes_when_answered_with_a_numbered_structure(script: ModuleType) -> None:
+    outcome = script.drafting_outcome(_draft_turn(DRAFT), drafting=True)
+
+    assert outcome == {"passed": True, "intent": "drafting", "numbered_lines": 4}
+
+
+def test_a_drafting_turn_replaced_by_the_no_sources_message_fails(script: ModuleType) -> None:
+    turn = _draft_turn(
+        "I couldn't find any sources.", answered=False, termination_reason="no_evidence"
+    )
+
+    assert script.drafting_outcome(turn, drafting=True)["passed"] is False
+
+
+def test_the_control_question_fails_only_when_planned_as_drafting(script: ModuleType) -> None:
+    control = _draft_turn("Section 106 sets notice periods.", raw_metadata={})
+
+    assert script.drafting_outcome(control, drafting=False)["passed"] is True
+    planned_as_draft = control | {"raw_metadata": {"intent": "drafting"}}
+    assert script.drafting_outcome(planned_as_draft, drafting=False)["passed"] is False
+
+
+def test_drafting_rows_resume_like_golden_rows(script: ModuleType) -> None:
+    assert script.row_key({"case_id": "dr-nda", "repeat": 1}, "drafting") == (
+        "dr-nda",
+        1,
+    )

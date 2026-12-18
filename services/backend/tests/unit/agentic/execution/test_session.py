@@ -570,6 +570,7 @@ def _build_real_graph_fixture():
     continuation_service = MagicMock()
     continuation_service.execute = AsyncMock(return_value=continuation_result)
     continuation_service.seed_evidence = AsyncMock(return_value=None)
+    continuation_service.drafts_directly = MagicMock(return_value=False)
 
     node = AgentExecutionNode(
         agent_execution=agent_execution,

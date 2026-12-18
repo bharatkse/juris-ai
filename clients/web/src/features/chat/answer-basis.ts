@@ -14,6 +14,12 @@ export const LEGACY_SEARCH_OFF_LABEL =
 
 export const GENERAL_INFORMATION_BADGE = "General information";
 
+/**
+ * Shown with a drafted document (`metadata.intent` is `drafting`, the
+ * planner's DRAFTING intent). The text itself carries no such note.
+ */
+export const DRAFT_REVIEW_NOTICE = "Review with a lawyer before use";
+
 export const GENERAL_INFORMATION_TIPS = {
   noMatch:
     "No matching passage was found in the library. This answer draws on general legal knowledge and has no citations. Verify it before relying on it.",
@@ -29,6 +35,8 @@ export interface PresentedAnswer {
   content: string;
   /** Set when the answer gets the "General information" badge. */
   generalInformation: GeneralInformationReason | null;
+  /** Set when the answer is a drafted document: show DRAFT_REVIEW_NOTICE. */
+  drafted: boolean;
 }
 
 // A label at the very start, optionally wrapped in Markdown emphasis.
@@ -59,23 +67,25 @@ export function presentAnswer(
   ragOn: boolean,
 ): PresentedAnswer {
   const basis = message.answer_basis ?? message.metadata.answer_basis;
+  const drafted = message.metadata.intent === "drafting";
   const afterSearchOff = stripLeadingLabel(
     message.content,
     LEGACY_SEARCH_OFF_LABEL,
   );
   if (afterSearchOff !== null) {
-    return { content: afterSearchOff, generalInformation: "searchOff" };
+    return { content: afterSearchOff, generalInformation: "searchOff", drafted };
   }
   const afterNotFound = stripLeadingLabel(
     message.content,
     LEGACY_NOT_FOUND_LABEL,
   );
   if (afterNotFound !== null) {
-    return { content: afterNotFound, generalInformation: "noMatch" };
+    return { content: afterNotFound, generalInformation: "noMatch", drafted };
   }
   return {
     content: message.content,
     generalInformation:
       basis === "general_knowledge" ? (ragOn ? "noMatch" : "searchOff") : null,
+    drafted,
   };
 }

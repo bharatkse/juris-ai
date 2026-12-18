@@ -21,6 +21,7 @@ from application.authorization.service import AuthorizationService
 from core.constants import ERROR_INTERNAL_SERVER_ERROR
 from core.exceptions.base import AppError
 from core.exceptions.client import ClientProviderError
+from core.exceptions.execution import ExecutionTimeoutError
 from core.request_context import bind_request_context
 from tests.builders.api.schemas import build_chat_request
 from tests.builders.application.chat import (
@@ -218,7 +219,7 @@ async def test_stream_chat_returns_streaming_response() -> None:
 
     assert response.media_type == "text/event-stream"
 
-    assert response.headers["Cache-Control"] == "no-cache"
+    assert response.headers["Cache-Control"] == "no-cache, no-transform"
     assert response.headers["Connection"] == "keep-alive"
     assert response.headers["X-Accel-Buffering"] == "no"
 
@@ -277,7 +278,8 @@ async def test_stream_chat_streams_events(
         async for item in response.body_iterator:
             body.append(item)
 
-    assert body == ["data: test\n\n"]
+    # The progress event the stream opens with, then the chunk.
+    assert body == ["data: test\n\n", "data: test\n\n"]
 
     service.stream_chat.assert_called_once_with(
         user_id=current_user.id,
@@ -292,7 +294,8 @@ async def test_stream_chat_streams_events(
         user_id=current_user.id,
     )
 
-    mock_encode_sse_event.assert_called_once()
+    assert mock_encode_sse_event.call_count == 2
+    assert mock_encode_sse_event.call_args_list[0].kwargs == {"event_name": "progress"}
 
     event = mock_encode_sse_event.call_args.args[0]
 
@@ -468,3 +471,131 @@ async def test_a_client_side_application_error_keeps_its_message_in_the_stream(
     assert error["code"] == "REQUEST_TOKEN_QUOTA_EXCEEDED"
     assert error["message"] == quota.message
     assert error["request_id"] == request_id
+
+
+# ---------------------------------------------------------------------------
+# Progress events and the keep-alive (JA-125): the stream opens with a
+# `progress` event before any work, sends one per phase change with the
+# milliseconds since it opened, and an SSE comment after each quiet
+# CHAT_STREAM_KEEPALIVE_S; a turn past its deadline ends with one error.
+# ---------------------------------------------------------------------------
+
+
+async def _stream_body(stream_factory, *, keepalive_s: float = 10.0) -> list[str]:
+    request = build_chat_request()
+
+    current_user = MagicMock()
+    current_user.id = unknown_user_id()
+
+    service = MagicMock()
+    service.stream_chat.return_value = stream_factory()
+
+    http_request = build_http_request()
+    settings = MagicMock()
+    settings.app.CHAT_STREAM_KEEPALIVE_S = keepalive_s
+
+    with (
+        patch("api.v1.endpoints.chat.get_settings", return_value=settings),
+        bind_request_context(
+            request_id=http_request.state.context.request_id,
+            conversation_id=str(request.conversation_id),
+        ),
+    ):
+        await bind_library_acl(
+            current_user=current_user,
+            authorization_service=_build_authorization_service(),
+        )
+
+        response = await stream_chat(
+            http_request=http_request,
+            chat_request=request,
+            current_user=current_user,
+            service=service,
+            quota=None,
+        )
+
+        return [item async for item in response.body_iterator]
+
+
+def _event(item: str) -> tuple[str, dict]:
+    lines = item.splitlines()
+    name = lines[0].removeprefix("event: ")
+    data = next(line for line in lines if line.startswith("data: "))
+    return name, json.loads(data.removeprefix("data: "))
+
+
+def _progress_chunk(phase: str):
+    return build_chat_stream_chunk(content="", event="progress", metadata={"phase": phase})
+
+
+@pytest.mark.asyncio
+async def test_the_stream_opens_with_a_progress_event_before_any_work() -> None:
+    reached = asyncio.Event()
+
+    async def stream():
+        reached.set()
+        yield build_chat_stream_chunk(is_final=True, content="")
+
+    body = await _stream_body(stream)
+
+    name, data = _event(body[0])
+    assert name == "progress"
+    assert data["phase"] == "planning"
+    assert 0 <= data["elapsed_ms"] < 2000
+    assert reached.is_set()
+
+
+@pytest.mark.asyncio
+async def test_progress_events_are_sent_once_per_phase_with_elapsed_time() -> None:
+    async def stream():
+        yield _progress_chunk("planning")  # repeats the opening event
+        yield _progress_chunk("drafting")
+        await asyncio.sleep(0.02)
+        yield _progress_chunk("drafting")
+        yield _progress_chunk("reviewing")
+        yield _progress_chunk("not-a-phase")
+        yield build_chat_stream_chunk(content="Answer.")
+
+    body = await _stream_body(stream)
+
+    events = [_event(item) for item in body]
+    progress = [data for name, data in events if name == "progress"]
+    assert [data["phase"] for data in progress] == ["planning", "drafting", "reviewing"]
+    assert progress[2]["elapsed_ms"] >= 20
+    assert set(progress[0]) == {"phase", "elapsed_ms"}
+    assert events[-1][0] == "message"
+
+
+@pytest.mark.asyncio
+async def test_a_quiet_turn_gets_keep_alive_comments_between_events() -> None:
+    async def stream():
+        yield _progress_chunk("drafting")
+        await asyncio.sleep(0.35)
+        yield build_chat_stream_chunk(content="Answer.")
+
+    body = await _stream_body(stream, keepalive_s=0.1)
+
+    comments = [item for item in body if item.startswith(":")]
+    assert comments and set(comments) == {": keep-alive\n\n"}
+    assert 2 <= len(comments) <= 4
+    assert body[-1].startswith("event: message")
+
+
+@pytest.mark.asyncio
+@patch("api.v1.endpoints.chat.logger")
+async def test_a_turn_past_its_deadline_ends_with_exactly_one_error_event(
+    mock_logger: MagicMock,
+) -> None:
+    async def stream():
+        yield _progress_chunk("drafting")
+        await asyncio.sleep(0.15)
+        raise ExecutionTimeoutError(timeout_seconds=90)
+
+    body = await _stream_body(stream, keepalive_s=0.05)
+
+    errors = [item for item in body if item.startswith("event: error")]
+    assert len(errors) == 1
+    assert body[-1] == errors[0]
+    error = _error_event(body)
+    assert error["code"] == "EXECUTION_TIMEOUT"
+    assert "90-second limit" in error["message"]

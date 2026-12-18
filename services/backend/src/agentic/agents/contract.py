@@ -23,7 +23,8 @@ class ContractAgent(BaseAgent):
         name="contract",
         description=(
             "Contract analysis specialist. Use for contract review and analysis, "
-            "clause extraction, contract comparison and risk analysis."
+            "clause extraction, contract comparison and risk analysis of an "
+            "existing contract; not for drafting a new document."
         ),
         capabilities=(
             "contract_review",

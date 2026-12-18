@@ -56,9 +56,15 @@ variable "force_delete_without_recovery" {
 }
 
 variable "api_version" {
-  description = "API version string appended to the printed invoke URL -- mirrors template.yaml's ApiVersion parameter. Cosmetic: the {proxy+} resource routes every path regardless of this value."
+  description = "API version -- mirrors template.yaml's ApiVersion parameter: appended to the printed invoke URL, and the {version} of the streamed /api/{version}/chat/stream resource. Every other path goes through {proxy+} regardless of this value."
   type        = string
   default     = "v1"
+}
+
+variable "chat_stream_timeout_ms" {
+  description = "Integration timeout of the streamed chat route -- mirrors template.yaml's ChatStreamTimeoutMillis. See modules/api-gateway/aws/variables.tf."
+  type        = number
+  default     = 300000
 }
 
 variable "backend_url" {

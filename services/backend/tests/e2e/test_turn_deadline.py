@@ -180,7 +180,12 @@ async def test_a_turn_out_of_time_ends_with_a_typed_timeout_event(
     events, body, elapsed = await _stream(e2e_client, registered_user["headers"], conversation_id)
 
     assert elapsed < TURN_DEADLINE + 2, f"turn took {elapsed:.1f}s"
-    assert [name for _, name in events] == ["error"]
+    names = [name for _, name in events]
+    # Progress events while it runs (JA-125), then exactly one error, last:
+    # never a dropped connection.
+    assert names[0] == "progress"
+    assert [name for name in names if name != "progress"] == ["error"]
+    assert names[-1] == "error"
     assert ERROR_EXECUTION_TIMEOUT in body
     assert "ran out of time" in body
 

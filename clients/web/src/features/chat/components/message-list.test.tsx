@@ -254,6 +254,25 @@ describe("MessageList general-information badge", () => {
     );
   });
 
+  it("shows the lawyer-review notice with a drafted document, and only then", () => {
+    render(
+      list([
+        answer({
+          metadata: { intent: "drafting", answer_basis: "general_knowledge" },
+        }),
+      ]),
+    );
+    const article = screen.getByRole("article", { name: "Juris AI response" });
+    const notice = screen.getByText("Review with a lawyer before use");
+    expect(article.firstElementChild).toContainElement(notice);
+    expect(screen.getByText("General information")).toBeInTheDocument();
+  });
+
+  it("shows no lawyer-review notice for an ordinary answer", () => {
+    render(list([answer({ answer_basis: "general_knowledge" })]));
+    expect(screen.queryByText("Review with a lawyer before use")).toBeNull();
+  });
+
   it("uses the document-search-off tip when RAG is off", () => {
     render(list([answer({ answer_basis: "general_knowledge" })], "disabled"));
     expect(

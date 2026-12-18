@@ -5,7 +5,9 @@ Chat API routes.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -18,18 +20,26 @@ from api.dependencies.rate_limit import enforce_usage_limits
 from api.exception_handlers import public_error
 from api.helpers.files import build_tool_files
 from api.schemas.chat import (
+    PROGRESS_PHASES,
     AIResponse,
     ChatRequest,
     ChatResponse,
     ChatStreamEvent,
+    ChatStreamProgressEvent,
     ChatStreamResponse,
     ConversationEventResponse,
     UsageWarning,
 )
 from api.schemas.message import MessageResponse
 from api.utilities.api_response import ApiResponse
-from api.utilities.streaming import encode_sse_event
+from api.utilities.streaming import (
+    KEEPALIVE_COMMENT,
+    ClosingStreamingResponse,
+    encode_sse_event,
+    with_keepalive,
+)
 from application.services.chat import ChatService
+from config.settings import get_settings
 from core.exceptions.base import AppError
 from core.models.response import ApiResponseModel
 from core.quota import QuotaStatus
@@ -139,9 +149,11 @@ class _EventStreamDoc(JSONResponse):
         status.HTTP_200_OK: {
             "model": ChatStreamEvent,
             "description": (
-                "Server-sent events: `message` (progress, answer slices, or a provisional "
-                "draft), `correction` (replaces the draft), then one `complete`; or one "
-                "`error` once the stream has started."
+                "Server-sent events: `progress` (the turn's phase, first within 2 s), "
+                "`message` (progress, answer slices, or a provisional draft), `correction` "
+                "(replaces the draft), then one `complete`; or one `error` once the stream "
+                "has started. Between events, a `: keep-alive` comment every "
+                "CHAT_STREAM_KEEPALIVE_S seconds (default 10)."
             ),
         },
     },
@@ -185,24 +197,66 @@ async def stream_chat(
     user_id = current_user.id
     request_id = str(http_request.state.context.request_id)
 
+    keepalive_s = get_settings().app.CHAT_STREAM_KEEPALIVE_S
+
     async def event_generator() -> AsyncIterator[str]:
-        try:
-            async for chunk in service.stream_chat(
+        started = time.monotonic()
+        last_phase: str | None = None
+
+        def progress_event(phase: str) -> str | None:
+            # One event per phase change; the orchestrator may repeat one.
+            nonlocal last_phase
+            if phase == last_phase or phase not in PROGRESS_PHASES:
+                return None
+            last_phase = phase
+            return encode_sse_event(
+                ChatStreamProgressEvent(
+                    phase=phase,  # checked against PROGRESS_PHASES above
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                ),
+                event_name="progress",
+            )
+
+        # Before any work: the first event reaches the client at once, even
+        # while the turn is opened, screened or summarized.
+        first = progress_event("planning")
+        if first is not None:
+            yield first
+
+        # aclosing: a client that leaves stops Starlette iterating this
+        # generator, which is then closed at its yield (GeneratorExit), not
+        # cancelled. `async for` doesn't close its iterator, so without it
+        # the keep-alive pump, and the turn in it, ran on until teardown.
+        events = with_keepalive(
+            service.stream_chat(
                 user_id=user_id,
                 conversation_id=chat_request.conversation_id,
                 message=chat_request.message,
                 request_id=http_request.state.context.request_id,
                 files=files,
                 quota=quota,
-            ):
-                yield encode_sse_event(
-                    ChatStreamResponse(
-                        content=chunk.content,
-                        is_final=chunk.is_final,
-                        metadata=chunk.metadata,
-                    ),
-                    event_name=("complete" if chunk.is_final else chunk.event),
-                )
+            ),
+            interval_s=keepalive_s,
+        )
+        try:
+            async with aclosing(events):
+                async for chunk in events:
+                    if isinstance(chunk, str):
+                        yield KEEPALIVE_COMMENT
+                        continue
+                    if chunk.event == "progress":
+                        encoded = progress_event(str(chunk.metadata.get("phase", "")))
+                        if encoded is not None:
+                            yield encoded
+                        continue
+                    yield encode_sse_event(
+                        ChatStreamResponse(
+                            content=chunk.content,
+                            is_final=chunk.is_final,
+                            metadata=chunk.metadata,
+                        ),
+                        event_name=("complete" if chunk.is_final else chunk.event),
+                    )
 
         except AppError as exc:
             logger.warning(
@@ -253,11 +307,12 @@ async def stream_chat(
                 event_name="error",
             )
 
-    return StreamingResponse(
+    return ClosingStreamingResponse(
         event_generator(),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            # no-transform: a proxy must not compress or rewrite the stream.
+            "Cache-Control": "no-cache, no-transform",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },

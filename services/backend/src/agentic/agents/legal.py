@@ -23,7 +23,9 @@ class LegalAgent(BaseAgent):
         name="legal",
         description=(
             "General-purpose legal assistant. Use for legal questions, legal "
-            "research, laws and regulations, case law and general legal guidance."
+            "research, laws and regulations, case law and general legal guidance, "
+            "and for drafting new legal documents (agreements, deeds, notices, "
+            "NDAs, affidavits, petitions)."
         ),
         capabilities=(
             "legal_research",

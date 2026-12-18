@@ -1,0 +1,148 @@
+{
+  "_about": "Indian Acts a drafted document may name on a library miss (JA-125). Read by agentic/agents/runtime/statutes.py. Each entry: name (canonical short title without the year), year, optional aliases (other names or abbreviations, no year), optional sections {min, max} (only where confirmed), and source. Verified 2026-12-18; drop an entry rather than guess. Not listed, deliberately: 'Gujarat Rent Control Act, 1999' (no such Act; the 1999 rent law is Maharashtra's).",
+  "statutes": [
+    {
+      "name": "Transfer of Property Act",
+      "year": 1882,
+      "aliases": [
+        "TPA",
+        "T.P. Act"
+      ],
+      "sections": {
+        "min": 1,
+        "max": 137
+      },
+      "source": "Act 4 of 1882; s.106 'Duration of certain leases', s.137 the last section (India Code contents)"
+    },
+    {
+      "name": "Indian Contract Act",
+      "year": 1872,
+      "aliases": [
+        "Contract Act"
+      ],
+      "source": "Act 9 of 1872 (India Code, Act ID 187209)"
+    },
+    {
+      "name": "Registration Act",
+      "year": 1908,
+      "aliases": [
+        "Indian Registration Act"
+      ],
+      "source": "Act 16 of 1908 (Legislative Department chronological list)"
+    },
+    {
+      "name": "Indian Stamp Act",
+      "year": 1899,
+      "aliases": [
+        "Stamp Act"
+      ],
+      "source": "Act 2 of 1899 (Legislative Department chronological list)"
+    },
+    {
+      "name": "Gujarat Stamp Act",
+      "year": 1958,
+      "aliases": [
+        "Bombay Stamp Act"
+      ],
+      "source": "Bombay Act 60 of 1958, short title '[Gujarat] Stamp Act, 1958' (India Code 21126)"
+    },
+    {
+      "name": "Gujarat Rents, Hotel and Lodging House Rates Control Act",
+      "year": 1947,
+      "aliases": [
+        "Bombay Rents, Hotel and Lodging House Rates Control Act",
+        "Gujarat Rent Control Act",
+        "Bombay Rent Act"
+      ],
+      "source": "Bombay Act 57 of 1947 as adapted for Gujarat (India Code 4655)"
+    },
+    {
+      "name": "Model Tenancy Act",
+      "year": 2021,
+      "aliases": [],
+      "source": "A model law, not in force by itself: approved by the Union Cabinet on 2 June 2021 for states to adopt (PIB). Allowed as a reference."
+    },
+    {
+      "name": "Specific Relief Act",
+      "year": 1963,
+      "aliases": [],
+      "source": "Act 47 of 1963"
+    },
+    {
+      "name": "Code of Civil Procedure",
+      "year": 1908,
+      "aliases": [
+        "CPC",
+        "Civil Procedure Code"
+      ],
+      "source": "Act 5 of 1908"
+    },
+    {
+      "name": "Bharatiya Nyaya Sanhita",
+      "year": 2023,
+      "aliases": [
+        "BNS"
+      ],
+      "sections": {
+        "min": 1,
+        "max": 358
+      },
+      "source": "Act 45 of 2023; 358 sections (Calcutta High Court notice)"
+    },
+    {
+      "name": "Bharatiya Nagarik Suraksha Sanhita",
+      "year": 2023,
+      "aliases": [
+        "BNSS"
+      ],
+      "sections": {
+        "min": 1,
+        "max": 531
+      },
+      "source": "Act 46 of 2023; 531 sections"
+    },
+    {
+      "name": "Bharatiya Sakshya Adhiniyam",
+      "year": 2023,
+      "aliases": [
+        "BSA"
+      ],
+      "sections": {
+        "min": 1,
+        "max": 170
+      },
+      "source": "Act 47 of 2023; 170 sections (PIB)"
+    },
+    {
+      "name": "Arbitration and Conciliation Act",
+      "year": 1996,
+      "aliases": [
+        "Arbitration Act"
+      ],
+      "source": "Act 26 of 1996 (India Code)"
+    },
+    {
+      "name": "Negotiable Instruments Act",
+      "year": 1881,
+      "aliases": [
+        "NI Act",
+        "N.I. Act"
+      ],
+      "source": "Act 26 of 1881"
+    },
+    {
+      "name": "Information Technology Act",
+      "year": 2000,
+      "aliases": [
+        "IT Act",
+        "I.T. Act"
+      ],
+      "source": "Act 21 of 2000"
+    },
+    {
+      "name": "Companies Act",
+      "year": 2013,
+      "source": "Act 18 of 2013 (India Code). Added after the JA-125 eval: an NDA between companies names it, and the gate rejected the draft for it"
+    }
+  ]
+}

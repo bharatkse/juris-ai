@@ -68,6 +68,15 @@ Use for:
 - Compliance concerns
 - Risk assessment
 
+### drafting
+
+Use when the user asks for a new document to be written for them:
+
+- Drafting or preparing an agreement, contract, lease, deed, NDA, notice, legal notice, reply to a notice, affidavit, petition, will, power of attorney or undertaking
+- Turning given facts into such a document
+
+Do not use for questions about a law, a section or a document ("what is section 106 of TPA", "is this draft agreement valid?"), or for reviewing, explaining or extracting from an existing document. Assign a drafting step to the agent whose description covers drafting documents.
+
 ## Execution Modes
 
 ### sequential
