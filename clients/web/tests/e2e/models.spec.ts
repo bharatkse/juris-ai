@@ -460,7 +460,7 @@ test("a key is added from its row: sent encrypted, the field cleared, its models
   const bodies = recordBodies(page);
   const typed = "gsk_shared-secret-ABCD1234";
 
-  await page.goto("/settings/models");
+  await page.goto("/settings/models?tab=keys");
   const row = page.locator('[data-key-row="groq"]');
   await expect(row.getByText("No key")).toBeVisible();
   await expect(row.getByRole("button", { name: "Refresh models" })).toHaveCount(
@@ -512,7 +512,7 @@ test("a key that can't be one is refused before anything is sent", async ({
 }) => {
   const state = await mockBackend(page);
 
-  await page.goto("/settings/models");
+  await page.goto("/settings/models?tab=keys");
   const row = page.locator('[data-key-row="groq"]');
   await row.getByRole("button", { name: "Add key" }).click();
   await row.getByLabel("Groq API key").fill("has spaces in it");
@@ -531,7 +531,7 @@ test("a key row counts ready models and lists the unavailable ones to re-check",
 }) => {
   const state = await mockBackend(page);
 
-  await page.goto("/settings/models");
+  await page.goto("/settings/models?tab=keys");
   const row = page.locator('[data-key-row="xai"]');
   await expect(row.getByText("••••9f3c")).toBeVisible();
   await expect(row.getByText(/^1 model · synced/)).toBeVisible();
@@ -561,7 +561,7 @@ test("a failed sync and an unreadable key say so on the row", async ({
     api_key_fingerprint: null,
   });
 
-  await page.goto("/settings/models");
+  await page.goto("/settings/models?tab=keys");
   const row = page.locator('[data-key-row="xai"]');
   await expect(row.getByText("Key invalid · Re-enter key")).toBeVisible();
   await expect(row.getByRole("button", { name: "Re-enter" })).toBeVisible();
@@ -575,7 +575,7 @@ test("a manager sets the default for everyone to Grok (xAI) · Latest (auto)", a
 }) => {
   const state = await mockBackend(page);
 
-  await page.goto("/settings/models");
+  await page.goto("/settings/models?tab=defaults");
   const row = page.locator('[data-role-row="default-query"]');
   const provider = row.getByRole("combobox", {
     name: "Answer model: provider",
@@ -601,6 +601,7 @@ test("a manager sets the default for everyone to Grok (xAI) · Latest (auto)", a
   });
   await expect(row.getByText("Now: grok-4.7")).toBeVisible();
   // A user following the default sees it named as latest.
+  await page.getByRole("tab", { name: "My models" }).click();
   await expect(
     page
       .locator('[data-role-row="query"]')
@@ -731,7 +732,9 @@ test("with users' picks off, an admin sees the defaults and still sets them and 
     mine.getByText("Your administrator chooses the models."),
   ).toBeVisible();
   await expect(mine.getByRole("combobox")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Defaults" }).click();
   await expect(page.locator('[data-role-row="default-routing"]')).toBeVisible();
+  await page.getByRole("tab", { name: "API keys" }).click();
   await expect(page.locator('[data-key-row="groq"]')).toBeVisible();
 });
 
@@ -810,6 +813,7 @@ test("without the server's key, Anthropic is listed but can't be picked", async 
     }),
   ).toBeDisabled();
   // No key entry for it: the key stays on the server.
+  await page.getByRole("tab", { name: "API keys" }).click();
   const keyRow = page.locator('[data-key-row="anthropic"]');
   await expect(keyRow.getByText("API key not configured")).toBeVisible();
   await expect(keyRow.getByRole("button", { name: "Add key" })).toHaveCount(0);

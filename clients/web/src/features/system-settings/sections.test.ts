@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ragAvailable } from "@/features/capabilities/queries";
 import { visibleSettingsNav } from "@/features/settings/nav";
 
-import { SECTIONS, labelFor, needsConfirmation } from "./sections";
+import { SECTIONS, SYSTEM_TABS, labelFor, needsConfirmation } from "./sections";
 
 describe("system settings sections", () => {
   it("covers every runtime setting the API exposes, once", () => {
@@ -53,5 +53,13 @@ describe("feature gating", () => {
     expect(ids()).not.toContain("system");
     expect(ids(false)).not.toContain("system");
     expect(ids(true)).toContain("system");
+  });
+});
+
+describe("system settings tabs", () => {
+  it("puts every section in exactly one tab", () => {
+    const placed = SYSTEM_TABS.flatMap((tab) => tab.sections);
+    expect(new Set(placed).size).toBe(placed.length);
+    expect([...placed].sort()).toEqual(SECTIONS.map((section) => section.id).sort());
   });
 });

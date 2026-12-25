@@ -9,11 +9,7 @@ import { toast } from "sonner";
 import { LegalDisclaimer } from "@/components/legal-disclaimer";
 import { ThemeToggle } from "@/features/theme/theme-toggle";
 import { ProfileForm } from "@/features/settings/components/profile-form";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -59,9 +55,7 @@ export function SettingsContent() {
         <p className="text-label font-semibold uppercase text-primary">
           Account
         </p>
-        <h1 className="mt-2 text-h1 font-semibold">
-          Settings
-        </h1>
+        <h1 className="mt-2 text-h1 font-semibold">Settings</h1>
         <p className="mt-2 text-body leading-6 text-muted-foreground">
           Profile, appearance, memory, and service status.
         </p>
@@ -111,7 +105,10 @@ export function SettingsContent() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Link href="/app/memory" className={buttonVariants({ variant: "outline" })}>
+            <Link
+              href="/app/memory"
+              className={buttonVariants({ variant: "outline" })}
+            >
               Open memory
             </Link>
           </CardContent>

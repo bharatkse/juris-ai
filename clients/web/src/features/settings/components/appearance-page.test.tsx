@@ -35,7 +35,9 @@ describe("Appearance settings", () => {
 
   it("is no longer on General", () => {
     render(<GeneralPage />);
-    expect(screen.getByRole("heading", { level: 1, name: "General" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "General" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "Dark theme" })).toBeNull();
   });
 });

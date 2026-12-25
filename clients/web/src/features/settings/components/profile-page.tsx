@@ -185,7 +185,9 @@ export function ProfilePage() {
             />
           </SettingRow>
           {errors.first_name ? (
-            <p className="pb-3 text-caption text-danger">{errors.first_name.message}</p>
+            <p className="pb-3 text-caption text-danger">
+              {errors.first_name.message}
+            </p>
           ) : null}
           <SettingRow label="Last name" htmlFor="profile-last-name">
             <Input
@@ -238,7 +240,11 @@ export function ProfilePage() {
         </SettingsSection>
         {isDirty ? (
           <div className="sticky bottom-0 mt-4 flex justify-end gap-2 border-t border-border bg-background/95 py-3">
-            <Button type="submit" loading={update.isPending} disabled={disabled}>
+            <Button
+              type="submit"
+              loading={update.isPending}
+              disabled={disabled}
+            >
               Save changes
             </Button>
           </div>

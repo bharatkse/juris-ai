@@ -22,7 +22,8 @@ export function NotificationsPage() {
   const save = useSavePreferences();
   if (!prefs.data) return null;
   return (
-    <SettingsSection level={1}
+    <SettingsSection
+      level={1}
       title={PAGES.notifications.title}
       description="Choose which alerts you get."
     >
@@ -66,7 +67,8 @@ export function IntegrationsPage() {
     enabled: Boolean(repo),
   });
   return (
-    <SettingsSection level={1}
+    <SettingsSection
+      level={1}
       title={PAGES.integrations.title}
       description="Connect other tools to Juris AI."
     >
@@ -93,7 +95,8 @@ export function IntegrationsPage() {
 
 export function PermissionsPage() {
   return (
-    <SettingsSection level={1}
+    <SettingsSection
+      level={1}
       title={PAGES.permissions.title}
       description="Role assignments stay on the server. The app reads what your role allows, but cannot change it."
     >
@@ -106,7 +109,8 @@ export function PermissionsPage() {
 
 export function PrivacyPage() {
   return (
-    <SettingsSection level={1}
+    <SettingsSection
+      level={1}
       title={PAGES.privacy.title}
       description="Export or delete your data."
     >
@@ -147,7 +151,8 @@ export function ApiKeysPage() {
   const [secret, setSecret] = useState<string | null>(null);
 
   return (
-    <SettingsSection level={1}
+    <SettingsSection
+      level={1}
       title={PAGES.apiKeys.title}
       description="Copy a secret when you create it. It is shown only once."
     >
@@ -206,7 +211,11 @@ export function HelpPage() {
     <SettingsSection
       level={1}
       title={PAGES.help.title}
-      description={HELP_DOCUMENTATION_URL ? "Documentation and shortcuts." : "Keyboard shortcuts."}
+      description={
+        HELP_DOCUMENTATION_URL
+          ? "Documentation and shortcuts."
+          : "Keyboard shortcuts."
+      }
     >
       {HELP_DOCUMENTATION_URL ? (
         <SettingRow label="Documentation">
@@ -224,7 +233,9 @@ export function HelpPage() {
         label="Keyboard shortcuts"
         description="Press ? anywhere in the workspace."
       >
-        <kbd className="rounded-md border border-border px-2 py-0.5 text-caption">?</kbd>
+        <kbd className="rounded-md border border-border px-2 py-0.5 text-caption">
+          ?
+        </kbd>
       </SettingRow>
     </SettingsSection>
   );
