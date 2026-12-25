@@ -3,7 +3,9 @@ import { ApiError } from "@/lib/api/errors";
 import type {
   CheckError,
   FallbackReason,
+  PickableModel,
   ProviderModel,
+  ReasoningEffort,
   RoleName,
 } from "./api";
 
@@ -81,7 +83,54 @@ export const FALLBACK_MESSAGE: Record<FallbackReason, string> = {
   model_retired: "the provider no longer offers it",
   model_not_ready: "it isn't ready to use",
   no_ready_model: "its provider has no ready model yet",
+  model_disabled: "your administrator hasn't enabled it",
 };
+
+export const EFFORT_LABEL: Record<ReasoningEffort, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+  max: "Max",
+};
+
+/** The effort select's label for "no effort of my own": "Auto (low)". */
+export function autoEffortLabel(model: PickableModel): string {
+  const auto = model.default_reasoning_effort;
+  return auto ? `Auto (${EFFORT_LABEL[auto].toLowerCase()})` : "Auto";
+}
+
+/** "1M context", "200K context"; null when unknown. */
+export function contextLabel(tokens: number | null | undefined): string | null {
+  if (!tokens) return null;
+  if (tokens >= 1_000_000 && tokens % 1_000_000 === 0)
+    return `${tokens / 1_000_000}M context`;
+  return `${Math.round(tokens / 1000)}K context`;
+}
+
+function dollars(value: number): string {
+  return `$${Number.isInteger(value) ? value : value.toFixed(2)}`;
+}
+
+/** "$2 / $10 per 1M tokens" (input / output); null when not given. */
+export function priceLabel(model: PickableModel): string | null {
+  const input = model.input_price_per_mtok;
+  const output = model.output_price_per_mtok;
+  if (input == null || output == null) return null;
+  return `${dollars(input)} / ${dollars(output)} per 1M tokens`;
+}
+
+/** A model option: "claude-sonnet-5-6 · 1M context · $2 / $10 per 1M tokens". */
+export function modelOptionLabel(model: PickableModel): string {
+  const parts = [model.model];
+  if (model.is_latest) parts.push("Latest");
+  const context = contextLabel(model.context_window);
+  if (context) parts.push(context);
+  const price = priceLabel(model);
+  if (price) parts.push(price);
+  const label = parts.join(" · ");
+  return model.selectable === false ? `${label} (not enabled)` : label;
+}
 
 const MESSAGES: Record<string, string> = {
   SETTINGS_RATE_LIMITED:
@@ -96,7 +145,8 @@ const MESSAGES: Record<string, string> = {
     "The key couldn't be sent securely. Reload the page and try again.",
   LLM_PROVIDER_INVALID: "That provider isn't available.",
   LLM_MODEL_NOT_FOUND: "That model isn't offered any more. Reload the page.",
-  LLM_MODEL_NOT_SELECTABLE: "Only a ready model can be picked.",
+  LLM_MODEL_NOT_SELECTABLE: "That model can't be picked right now.",
+  LLM_KEY_ENTRY_DISABLED: "This provider's key is set on the server.",
 };
 
 /** A plain sentence for a failed request; the server's text is never shown. */
@@ -119,4 +169,5 @@ export const PROVIDER_LABELS: ReadonlyMap<string, string> = new Map([
   ["local", "Local"],
   ["groq", "Groq"],
   ["xai", "Grok (xAI)"],
+  ["anthropic", "Anthropic"],
 ]);

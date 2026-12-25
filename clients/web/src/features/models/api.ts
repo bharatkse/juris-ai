@@ -17,6 +17,9 @@ export type MySettings = Schemas["UserLLMSettingsResponse"];
 export type MyRole = Schemas["UserLLMRoleResponse"];
 export type MyProvider = Schemas["UserLLMProviderResponse"];
 export type PickableModel = Schemas["UserLLMModelResponse"];
+export type ReasoningEffort = NonNullable<
+  Schemas["SetUserLLMRoleRequest"]["reasoning_effort"]
+>;
 
 /** routing: the planner; query: the agents that answer. */
 export type RoleName = "routing" | "query";
@@ -94,13 +97,20 @@ export async function getMySettings(signal?: AbortSignal): Promise<MySettings> {
   return apiFetch<MySettings>(ME, { signal });
 }
 
-/** Pick a ready model for a role; null follows the global default. */
+/**
+ * Pick a ready model for a role; null follows the global default. The
+ * effort is one the model takes, or null for Auto (the model's default).
+ */
 export async function setRole(
   role: RoleName,
   modelId: string | null,
+  reasoningEffort: ReasoningEffort | null = null,
 ): Promise<MySettings> {
   return apiFetch<MySettings>(
     `${ME}/roles/${role}`,
-    jsonRequest({ model_id: modelId }, { method: "PUT" }),
+    jsonRequest(
+      { model_id: modelId, reasoning_effort: reasoningEffort },
+      { method: "PUT" },
+    ),
   );
 }

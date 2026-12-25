@@ -1219,7 +1219,7 @@ export interface components {
              * @description The provider of the llm.query role, which writes the answers.
              * @enum {string}
              */
-            answer_provider: "local" | "groq" | "xai";
+            answer_provider: "local" | "groq" | "xai" | "anthropic";
             /** Memory */
             memory: boolean;
             /**
@@ -1576,7 +1576,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "local" | "groq" | "xai";
+            provider: "local" | "groq" | "xai" | "anthropic";
             /** Model */
             model: string;
             /**
@@ -1584,6 +1584,11 @@ export interface components {
              * @description The global model's id (null: not in the model list).
              */
             model_id?: string | null;
+            /**
+             * Reasoning Effort
+             * @description The reasoning effort it runs at (the role's, the user's pick's, or the model's default); null: none is sent (the provider's own default).
+             */
+            reasoning_effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
         };
         /** EphemeralKeyJwk */
         EphemeralKeyJwk: {
@@ -1717,7 +1722,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "local" | "groq" | "xai";
+            provider: "local" | "groq" | "xai" | "anthropic";
             /**
              * Model
              * @description A model id, or "latest" (the provider's newest ready model).
@@ -1746,7 +1751,7 @@ export interface components {
              * Fallback Reason
              * @description Why it falls back to the local model now: computed on read.
              */
-            fallback_reason?: ("no_key" | "key_invalid" | "model_retired" | "model_not_ready" | "no_ready_model") | null;
+            fallback_reason?: ("no_key" | "key_invalid" | "model_retired" | "model_not_ready" | "no_ready_model" | "model_disabled") | null;
         };
         /** LLMDefaultsResponse */
         LLMDefaultsResponse: {
@@ -1759,7 +1764,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "local" | "groq" | "xai";
+            provider: "local" | "groq" | "xai" | "anthropic";
             /** Label */
             label: string;
             /** Needs Key */
@@ -1785,6 +1790,12 @@ export interface components {
              * @default false
              */
             from_env: boolean;
+            /**
+             * Key Entry
+             * @description Whether a key can be stored here; false: the server's env var only (PUT /keys/{provider} answers 422 LLM_KEY_ENTRY_DISABLED).
+             * @default true
+             */
+            key_entry: boolean;
             /** Updated At */
             updated_at?: string | null;
             /**
@@ -2302,7 +2313,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "local" | "groq" | "xai";
+            provider: "local" | "groq" | "xai" | "anthropic";
             /**
              * Model
              * @description A ready model id, or "latest" (not for local).
@@ -2335,6 +2346,11 @@ export interface components {
              * @description A ready model; null: follow the global default.
              */
             model_id: string | null;
+            /**
+             * Reasoning Effort
+             * @description One of the model's reasoning_efforts; null: Auto (the model's default). Ignored when model_id is null.
+             */
+            reasoning_effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
         };
         /**
          * Source
@@ -2556,6 +2572,37 @@ export interface components {
              * @description The provider's newest ready model ("latest").
              */
             is_latest: boolean;
+            /**
+             * Selectable
+             * @description False: listed but not pickable now (an expensive model your administrator hasn't enabled); PUT answers 422 LLM_MODEL_NOT_SELECTABLE.
+             * @default true
+             */
+            selectable: boolean;
+            /**
+             * Context Window
+             * @description Tokens; null: unknown.
+             */
+            context_window?: number | null;
+            /**
+             * Input Price Per Mtok
+             * @description USD per million input tokens (base rate); null: not shown.
+             */
+            input_price_per_mtok?: number | null;
+            /**
+             * Output Price Per Mtok
+             * @description USD per million output tokens (base rate); null: not shown.
+             */
+            output_price_per_mtok?: number | null;
+            /**
+             * Reasoning Efforts
+             * @description The reasoning efforts you can pick for it; empty: none (no selector).
+             */
+            reasoning_efforts: ("low" | "medium" | "high" | "xhigh" | "max")[];
+            /**
+             * Default Reasoning Effort
+             * @description What "Auto" runs at; null: the provider's default.
+             */
+            default_reasoning_effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
         };
         /** UserLLMProviderResponse */
         UserLLMProviderResponse: {
@@ -2563,7 +2610,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "local" | "groq" | "xai";
+            provider: "local" | "groq" | "xai" | "anthropic";
             /** Label */
             label: string;
             /**
@@ -2571,6 +2618,17 @@ export interface components {
              * @description Local, or its shared key works: its models can be picked.
              */
             usable: boolean;
+            /**
+             * Unavailable Reason
+             * @description Why it isn't usable: no_key (no API key configured) or key_invalid.
+             */
+            unavailable_reason?: ("no_key" | "key_invalid") | null;
+            /**
+             * Key Entry
+             * @description Whether its key is entered in Settings (false: set on the server only).
+             * @default true
+             */
+            key_entry: boolean;
         };
         /** UserLLMRoleResponse */
         UserLLMRoleResponse: {
@@ -2582,13 +2640,13 @@ export interface components {
              * @enum {string}
              */
             source: "user" | "global" | "fallback";
-            /** @description Your pick, in use or not (see fallback_reason); null: none (follow the default), and always null while user picks are off. */
+            /** @description Your pick, in use or not (see fallback_reason); null: none (follow the default), and always null while user picks are off. Its reasoning_effort is the one you picked (null: Auto, the model's default). */
             picked?: components["schemas"]["EffectiveModelResponse"] | null;
             /**
              * Fallback Reason
              * @description Why your pick (or else the default) isn't used: computed on read.
              */
-            fallback_reason?: ("no_key" | "key_invalid" | "model_retired" | "model_not_ready" | "no_ready_model") | null;
+            fallback_reason?: ("no_key" | "key_invalid" | "model_retired" | "model_not_ready" | "no_ready_model" | "model_disabled") | null;
             /** @description What the global default resolves to. */
             default: components["schemas"]["EffectiveModelResponse"];
             /**

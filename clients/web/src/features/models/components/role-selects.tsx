@@ -3,12 +3,15 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
-import type { MyRole, MySettings, RoleName } from "../api";
+import type { MyRole, MySettings, ReasoningEffort, RoleName } from "../api";
 import {
+  autoEffortLabel,
+  EFFORT_LABEL,
   errorMessage,
   FALLBACK_MESSAGE,
   LOCAL_HINT,
   modelName,
+  modelOptionLabel,
   PROVIDER_LABELS,
   ROLE_FIELD,
   ROLE_LABEL,
@@ -21,6 +24,8 @@ import { RoleRow, type Option } from "./role-row";
 export const DEFAULT = "default";
 /** The model select's value while no model is chosen yet. */
 const NONE = "";
+/** The effort select's value for Auto (no effort of the user's: null). */
+const AUTO = "";
 
 export function defaultLabel(role: MyRole): string {
   const name = modelName(
@@ -44,6 +49,17 @@ function fallbackLine(role: MyRole): string | null {
   return `Using ${runs}: ${what} can't be used (${FALLBACK_MESSAGE[reason]}).`;
 }
 
+type Provider = MySettings["providers"][number];
+
+/** "Anthropic (API key not configured)" for a server-side key that's
+ * missing; "(no key)" for one the admin can enter here. */
+export function providerLabel(p: Provider): string {
+  if (p.usable) return p.label;
+  if (p.unavailable_reason === "no_key" && p.key_entry === false)
+    return `${p.label} (API key not configured)`;
+  return `${p.label} (no key)`;
+}
+
 function MyRoleRow({
   role,
   settings,
@@ -63,7 +79,7 @@ function MyRoleRow({
     { value: DEFAULT, label: "Default" },
     ...settings.providers.map((p) => ({
       value: p.provider,
-      label: p.usable ? p.label : `${p.label} (no key)`,
+      label: providerLabel(p),
       // The saved pick's provider stays selectable, so the select can show it.
       disabled: !p.usable && p.provider !== saved,
     })),
@@ -75,7 +91,9 @@ function MyRoleRow({
     const ready = settings.models_by_provider[provider] ?? [];
     models = ready.map((m) => ({
       value: m.id,
-      label: m.is_latest ? `${m.model} · Latest` : m.model,
+      label: modelOptionLabel(m),
+      // A model behind a flag stays visible, so its price can be seen.
+      disabled: m.selectable === false && m.id !== picked?.model_id,
     }));
     const pickId = picked?.model_id ?? null;
     if (picked && picked.provider === provider && pickId) {
@@ -95,9 +113,32 @@ function MyRoleRow({
       });
   }
 
-  function pick(modelId: string | null) {
+  // The effort select: only for the saved pick's model, and only when it
+  // takes an effort; it offers only that model's values, Auto first.
+  let efforts: Option[] | null = null;
+  const pickedModel =
+    picked && picked.provider === provider
+      ? (settings.models_by_provider[provider] ?? []).find(
+          (m) => m.id === picked.model_id,
+        )
+      : undefined;
+  if (pickedModel?.reasoning_efforts?.length) {
+    efforts = [
+      { value: AUTO, label: autoEffortLabel(pickedModel) },
+      ...pickedModel.reasoning_efforts.map((value) => ({
+        value,
+        label: EFFORT_LABEL[value],
+      })),
+    ];
+  }
+  const effort = picked?.reasoning_effort ?? AUTO;
+
+  function pick(
+    modelId: string | null,
+    reasoningEffort: ReasoningEffort | null = null,
+  ) {
     save.mutate(
-      { role, modelId },
+      { role, modelId, reasoningEffort },
       {
         onSuccess: () =>
           toast.success(`${title} saved. It applies from your next question.`),
@@ -122,13 +163,20 @@ function MyRoleRow({
       providers={providers}
       model={model}
       models={models}
+      effort={effort}
+      efforts={efforts}
       disabled={save.isPending}
       onProvider={(value) => {
         setProvider(value);
         if (value === DEFAULT && picked) pick(null);
       }}
       onModel={(value) => {
+        // A new model starts on Auto: its efforts may differ.
         if (value !== NONE && value !== picked?.model_id) pick(value);
+      }}
+      onEffort={(value) => {
+        if (picked?.model_id && value !== effort)
+          pick(picked.model_id, (value || null) as ReasoningEffort | null);
       }}
     >
       <p>{`Default: ${defaultLabel(current)}`}</p>
