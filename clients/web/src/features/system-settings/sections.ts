@@ -24,9 +24,13 @@ export const SECTIONS: readonly SettingsSectionSpec[] = [
     id: "local-llm",
     title: "Local LLM",
     description: "The Ollama server used for local routing.",
+    keys: ["llm.local.base_url", "llm.local.model"],
+  },
+  {
+    id: "local-llm-tuning",
+    title: "Local LLM tuning",
+    description: "How the local model runs: time allowed, context and memory.",
     keys: [
-      "llm.local.base_url",
-      "llm.local.model",
       "llm.local.timeout_s",
       "llm.local.num_ctx",
       "llm.local.keep_alive",
@@ -39,6 +43,21 @@ export const SECTIONS: readonly SettingsSectionSpec[] = [
     description: "Limits on the planning step.",
     keys: ["planner.timeout_s"],
   },
+] as const;
+
+/**
+ * Settings → System's tabs, each a few sections that fit a 1280×800 screen
+ * without scrolling. Every section is in exactly one tab.
+ */
+export const SYSTEM_TABS: readonly {
+  id: string;
+  label: string;
+  sections: readonly string[];
+}[] = [
+  { id: "retrieval", label: "Retrieval", sections: ["rag"] },
+  { id: "routing", label: "Routing", sections: ["routing", "planner"] },
+  { id: "local", label: "Local model", sections: ["local-llm"] },
+  { id: "tuning", label: "Local tuning", sections: ["local-llm-tuning"] },
 ] as const;
 
 const LABELS: Record<string, string> = {

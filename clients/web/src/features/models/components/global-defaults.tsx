@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { useUnsavedChange } from "@/features/settings/unsaved-changes";
+
 import {
   LATEST,
   type Default,
@@ -58,6 +60,7 @@ function DefaultRow({
   const save = useSetDefault();
   // A provider chosen but no model yet: nothing is saved until a model is.
   const [provider, setProvider] = useState<string>(value.provider);
+  useUnsavedChange(provider !== value.provider);
   const labels = new Map(providers.map((p) => [p.provider, p.label]));
   const { title } = ROLE_LABEL[role];
   const reason = value.fallback_reason;

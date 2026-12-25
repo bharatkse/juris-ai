@@ -11,6 +11,8 @@ import {
   LoaderCircle,
   RefreshCw,
   TerminalSquare,
+  ThumbsDown,
+  ThumbsUp,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
@@ -24,11 +26,14 @@ import {
 } from "@/features/chat/answer-basis";
 import { ragAvailable, useCapabilities } from "@/features/capabilities/queries";
 import { CitationChip } from "@/features/citations/components/citation-chip";
+import { PAGE_GUTTER } from "@/components/layout/page-container";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
+import type { AnswerFeedback } from "@/features/chat/feedback";
+import { useAnswerFeedback } from "@/features/chat/feedback";
 import { formatFileSize } from "@/features/chat/files";
 import { shouldVirtualizeMessages } from "@/features/chat/virtualization";
 import type { ChatStreamProgress } from "@/features/chat/stream";
@@ -95,9 +100,10 @@ function WorkingIndicator({
 
   return (
     <div
-      className="flex max-w-xl items-center gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-body text-muted-foreground"
+      className="flex items-center gap-2 py-1 text-caption text-muted-foreground"
       role="status"
       aria-live="polite"
+      data-stream-status=""
     >
       <span className="flex gap-1" aria-hidden="true">
         {[0, 1, 2].map((index) => (
@@ -110,15 +116,11 @@ function WorkingIndicator({
       </span>
       <span>{lifecycleLabel(progress)}</span>
       <span
-        className="ml-auto font-mono text-caption text-muted-foreground"
+        className="font-mono tabular-nums text-muted-foreground/80"
         aria-hidden="true"
       >
         {minutes}:{seconds}
       </span>
-      <span
-        className="inline-block h-4 w-px animate-pulse bg-foreground"
-        aria-hidden="true"
-      />
     </div>
   );
 }
@@ -178,14 +180,25 @@ function StreamingAssistantDraft({
   );
 }
 
-function CopyButton({ text }: { text: string }) {
+/** Hidden until the message is hovered or focused; always shown on touch. */
+const HOVER_ACTION =
+  "opacity-0 transition-opacity duration-fast group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100";
+
+function CopyButton({
+  text,
+  visible = false,
+}: {
+  text: string;
+  /** Shown without hovering (the newest answer). */
+  visible?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon"
-      className="size-7 opacity-0 transition-opacity duration-fast group-focus-within:opacity-100 group-hover:opacity-100"
+      className={cn("size-7", !visible && HOVER_ACTION)}
       aria-label={copied ? "Copied" : "Copy message"}
       onClick={async () => {
         try {
@@ -354,6 +367,77 @@ function TurnStatusNotice({
   );
 }
 
+function AnswerActions({
+  text,
+  latest,
+  retry,
+  feedback,
+  onFeedback,
+}: {
+  text: string;
+  latest: boolean;
+  /** Ask the same question again (the newest finished answer only). */
+  retry?: TurnRetry;
+  feedback?: AnswerFeedback;
+  onFeedback: (value: AnswerFeedback) => void;
+}) {
+  const marks = [
+    { value: "good", label: "Good response", Icon: ThumbsUp },
+    { value: "bad", label: "Bad response", Icon: ThumbsDown },
+  ] as const;
+  return (
+    <div
+      className={cn(
+        "mt-2 flex items-center gap-0.5",
+        !latest && !feedback && HOVER_ACTION,
+      )}
+      role="group"
+      aria-label="Answer actions"
+    >
+      <CopyButton text={text} visible />
+      {retry ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-7"
+          aria-label="Retry"
+          title={retry.hint ?? "Ask this question again"}
+          disabled={retry.disabled}
+          onClick={retry.onRetry}
+        >
+          <RefreshCw
+            strokeWidth={ICON_STROKE}
+            className={ICON_SIZES.chip}
+            aria-hidden="true"
+          />
+        </Button>
+      ) : null}
+      {marks.map(({ value, label, Icon }) => (
+        <Button
+          key={value}
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={cn("size-7", feedback === value && "text-foreground")}
+          aria-label={label}
+          aria-pressed={feedback === value}
+          onClick={() => onFeedback(value)}
+        >
+          <Icon
+            strokeWidth={ICON_STROKE}
+            className={cn(
+              ICON_SIZES.chip,
+              feedback === value && "fill-current",
+            )}
+            aria-hidden="true"
+          />
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 function AssistantMessage({
   message,
   details,
@@ -365,9 +449,16 @@ function AssistantMessage({
   onApprovalDecision,
   onApprovalResume,
   retry,
+  latest = false,
+  feedback,
+  onFeedback,
 }: {
   message: Message;
   retry?: TurnRetry;
+  /** The newest answer: its actions show without hovering. */
+  latest?: boolean;
+  feedback?: AnswerFeedback;
+  onFeedback: (value: AnswerFeedback) => void;
   details?: AssistantAnswerDetails;
   selectedCitation?: number;
   approval?: ApprovalMetadata | null;
@@ -426,7 +517,10 @@ function AssistantMessage({
           </div>
         ) : null}
         {answer.content ? <AssistantMarkdown content={answer.content} /> : null}
-        <TurnStatusNotice message={message} retry={retry} />
+        <TurnStatusNotice
+          message={message}
+          retry={message.status === "failed" ? retry : undefined}
+        />
         {citations.length ? (
           <div className="mt-5 border-t border-border pt-4">
             <p className="mb-2 text-label font-semibold uppercase text-muted-foreground">
@@ -484,7 +578,15 @@ function AssistantMessage({
               : ""}
           </p>
         ) : null}
-        {answer.content ? <CopyButton text={answer.content} /> : null}
+        {answer.content ? (
+          <AnswerActions
+            text={answer.content}
+            latest={latest}
+            retry={message.status === "failed" ? undefined : retry}
+            feedback={feedback}
+            onFeedback={onFeedback}
+          />
+        ) : null}
       </article>
     </div>
   );
@@ -497,7 +599,8 @@ function OperationalMessage({ message }: { message: Message }) {
     <div className="mx-auto flex max-w-2xl items-start gap-2 rounded-md border border-border bg-background px-3 py-2 text-caption leading-5 text-muted-foreground">
       <Icon
         className={cn(ICON_SIZES.chip, "mt-0.5 shrink-0 text-muted-foreground")}
-        aria-hidden="true" strokeWidth={ICON_STROKE}
+        aria-hidden="true"
+        strokeWidth={ICON_STROKE}
       />
       <div>
         <span className="mr-2 text-label font-semibold uppercase">
@@ -560,13 +663,18 @@ export function MessageList({
   retryDisabled?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const endRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const lastMessageId = messages.at(-1)?.id;
   const hasPendingMessage = Boolean(pending);
   const virtualized = shouldVirtualizeMessages(messages.length);
-  const retryTarget = onRetryTurn ? retryableTurn(messages) : null;
+  const retryTarget = onRetryTurn
+    ? retryableTurn(messages, { finished: true })
+    : null;
+  const { feedback, mark } = useAnswerFeedback();
+  const latestAnswerId = messages.findLast(
+    (message) => message.role === "assistant",
+  )?.id;
 
   function retryFor(message: Message): TurnRetry | undefined {
     if (!retryTarget || retryTarget.assistant.id !== message.id)
@@ -595,9 +703,19 @@ export function MessageList({
     enabled: virtualized,
   });
 
+  // Scroll the list itself, never scrollIntoView: that also scrolls every
+  // scrollable ancestor (<main>, the shell, the document, iOS's visual
+  // viewport), which moved the header and composer off screen. Instant, so
+  // a smooth scroll still catching up can't read as the user scrolling up.
+  function scrollToEnd(behavior: ScrollBehavior = "auto") {
+    const element = scrollRef.current;
+    if (element) element.scrollTo({ top: element.scrollHeight, behavior });
+  }
+
   useEffect(() => {
-    if (!stickToBottom.current) return;
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    // Follow new messages and the streaming draft only while at the bottom:
+    // a reader who scrolled up stays where they are.
+    if (stickToBottom.current) scrollToEnd();
   }, [lastMessageId, hasPendingMessage, streamProgress?.draftContent.length]);
 
   async function loadMore() {
@@ -626,6 +744,9 @@ export function MessageList({
       <AssistantMessage
         message={message}
         retry={retryFor(message)}
+        latest={message.id === latestAnswerId && !pending}
+        feedback={feedback[message.id]}
+        onFeedback={(value) => mark(message.id, value)}
         details={answerDetails[message.id]}
         selectedCitation={
           selectedCitation?.messageId === message.id
@@ -659,7 +780,11 @@ export function MessageList({
       role="log"
       aria-label="Conversation messages"
       tabIndex={0}
-      className="relative min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      data-page-gutter=""
+      className={cn(
+        "relative min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        PAGE_GUTTER,
+      )}
       onScroll={() => {
         const el = scrollRef.current;
         if (!el) return;
@@ -668,7 +793,7 @@ export function MessageList({
         setShowJump(distance > 120);
       }}
     >
-      <div className="mx-auto flex min-h-full w-full max-w-chat flex-col px-4 py-6 sm:px-6">
+      <div className="mx-auto flex min-h-full w-full max-w-chat flex-col py-6">
         {hasMore ? (
           <Button
             type="button"
@@ -737,7 +862,6 @@ export function MessageList({
             ) : null}
           </>
         )}
-        <div ref={endRef} aria-hidden="true" />
       </div>
       {showJump ? (
         <Button
@@ -748,10 +872,7 @@ export function MessageList({
           aria-label="Scroll to bottom"
           onClick={() => {
             stickToBottom.current = true;
-            endRef.current?.scrollIntoView({
-              behavior: "smooth",
-              block: "end",
-            });
+            scrollToEnd("smooth");
             setShowJump(false);
           }}
         >

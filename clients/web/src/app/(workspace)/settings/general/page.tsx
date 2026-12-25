@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { GeneralPage } from "@/features/settings/components/general-page";
+import { pageMetadata } from "@/config/pages";
 
-export const metadata: Metadata = { title: "General" };
+export const metadata = pageMetadata("general");
 
 export default function Page() {
   return <GeneralPage />;

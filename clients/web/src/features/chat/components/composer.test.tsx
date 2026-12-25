@@ -13,6 +13,11 @@ vi.mock("@/features/usage/queries", () => ({
   useComposerUsage: () => composerUsage,
 }));
 
+// The model picker has its own tests (e2e); it needs the server's settings.
+vi.mock("@/features/models/components/composer-model-picker", () => ({
+  ComposerModelPicker: () => null,
+}));
+
 const { Composer } = await import("@/features/chat/components/composer");
 
 afterEach(() => {

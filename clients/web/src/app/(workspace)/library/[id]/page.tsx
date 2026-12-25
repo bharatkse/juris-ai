@@ -1,10 +1,13 @@
-"use client";
-
-import { useParams } from "next/navigation";
-
+import { pageMetadata } from "@/config/pages";
 import { DocumentViewer } from "@/features/documents/components/document-viewer";
 
-export default function LibraryDocumentPage() {
-  const params = useParams<{ id: string }>();
-  return <DocumentViewer documentId={params.id} />;
+export const metadata = pageMetadata("document");
+
+export default async function LibraryDocumentPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  return <DocumentViewer documentId={id} />;
 }

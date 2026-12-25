@@ -174,23 +174,37 @@ test("hidden settings pages are off the nav and their URLs are not found", async
   await page.goto("/settings/general");
   const nav = page.getByRole("navigation", { name: "Settings" });
   await expect(nav.getByRole("link", { name: "General" })).toBeVisible();
-  for (const label of ["Notifications", "Integrations", "Permissions", "API keys"]) {
+  for (const label of [
+    "Notifications",
+    "Integrations",
+    "Permissions",
+    "API keys",
+  ]) {
     await expect(nav.getByRole("link", { name: label })).toHaveCount(0);
   }
   await page.goto("/app");
   await page.getByRole("button", { name: /legal researcher/iu }).click();
   const menu = page.getByRole("menu", { name: "Account" });
-  await expect(menu.getByRole("menuitem", { name: "Settings", exact: true })).toBeVisible();
+  await expect(
+    menu.getByRole("menuitem", { name: "Settings", exact: true }),
+  ).toBeVisible();
   for (const label of ["Integrations", "Permissions"]) {
     await expect(menu.getByRole("menuitem", { name: label })).toHaveCount(0);
   }
-  for (const path of ["notifications", "integrations", "permissions", "api-keys"]) {
+  for (const path of [
+    "notifications",
+    "integrations",
+    "permissions",
+    "api-keys",
+  ]) {
     // next dev streams notFound() with status 200, so check the page itself.
     await page.goto(`/settings/${path}`);
     await expect(
       page.getByRole("heading", { name: "Page not found" }),
     ).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Settings" })).toHaveCount(0);
+    await expect(
+      page.getByRole("navigation", { name: "Settings" }),
+    ).toHaveCount(0);
   }
 });
 
@@ -208,10 +222,38 @@ test("memory master-detail", async ({ page }) => {
 
 test("matters create flow", async ({ page }) => {
   await page.goto("/matters");
-  await page.getByRole("button", { name: "New matter" }).click();
-  await page.getByLabel("Matter name").fill("Constitution workspace");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByText("No matters yet")).toBeVisible();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "New matter" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "New matter" });
+  await dialog.getByLabel("Matter name").fill("Constitution workspace");
+  await dialog.getByLabel("Matter description").fill("Article 21 research");
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page).toHaveURL(/\/matters\//u);
+  await expect(
+    page.getByRole("heading", { name: "Constitution workspace" }),
+  ).toBeVisible();
+  await expect(
+    page.locator("#main-content").getByText("Article 21 research"),
+  ).toBeVisible();
+
+  // The new matter is a card on the index, found by its description.
+  await page.goto("/matters");
+  const cards = page.getByRole("list", { name: "Matters" }).getByRole("link");
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText("Constitution workspace");
+  await expect(cards.first()).toContainText("0 documents");
+  await expect(cards.first()).toContainText(
+    /Active (just now|\d+ minutes? ago)/u,
+  );
+  await page.getByLabel("Search matters").fill("article 21");
+  await expect(cards).toHaveCount(1);
+  await page.getByLabel("Search matters").fill("tenancy");
+  await expect(page.getByText("No matters match that search.")).toBeVisible();
+  await page.getByLabel("Search matters").fill("");
+  await cards.first().click();
   await expect(
     page.getByRole("heading", { name: "Constitution workspace" }),
   ).toBeVisible();
@@ -227,6 +269,48 @@ test("matters create flow", async ({ page }) => {
   await expect(page.getByRole("tooltip")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("tooltip")).toHaveCount(0);
+});
+
+test("a matter's details panel collapses on desktop and is a drawer on mobile", async ({
+  page,
+}) => {
+  await page.goto("/matters");
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "New matter" })
+    .click();
+  await page.getByLabel("Matter name").fill("Bail matter");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Bail matter" }),
+  ).toBeVisible();
+
+  const panel = page.locator("[data-matter-panel]");
+  const instructions = panel.getByLabel("Matter instructions");
+  await expect(instructions).toBeVisible();
+  const chats = page.getByRole("heading", { name: "Chats" });
+  // Side by side: the panel starts right of the chats.
+  expect((await panel.boundingBox())!.x).toBeGreaterThan(
+    (await chats.boundingBox())!.x + 300,
+  );
+  const toggle = page.getByRole("button", { name: "Hide details" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await toggle.click();
+  await expect(instructions).toBeHidden();
+  await page.getByRole("button", { name: "Show details" }).click();
+  await expect(instructions).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(instructions).toBeHidden();
+  const details = page.getByRole("button", { name: "Details", exact: true });
+  await details.click();
+  await expect(instructions).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Close matter details" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(instructions).toBeHidden();
+  await expect(details).toBeFocused();
 });
 
 test("pin from conversation menu", async ({ page }) => {
@@ -365,7 +449,7 @@ test("in the rail the mark is the expand control", async ({ page }) => {
   }
 });
 
-test("chats and tasks lists history newest first, without date headings", async ({
+test("chats and tasks lists history newest first, under date headings", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -397,16 +481,17 @@ test("chats and tasks lists history newest first, without date headings", async 
   });
   await page.goto("/app");
   await expect(page.getByText("Chats and tasks")).toBeVisible();
-  for (const heading of [
-    "Recents",
+  const groups = page
+    .getByRole("navigation", { name: "Conversation history" })
+    .getByRole("group");
+  await expect(groups.getByRole("heading")).toHaveText([
     "Today",
     "Yesterday",
-    "Previous 7 days",
-    "Previous 30 days",
     "Older",
-  ]) {
-    await expect(page.getByText(heading, { exact: true })).toHaveCount(0);
-  }
+  ]);
+  await expect(
+    page.getByRole("group", { name: "Yesterday" }).getByRole("link"),
+  ).toHaveText(["Yesterday thread"]);
   const history = page.getByRole("navigation", {
     name: "Conversation history",
   });
@@ -701,6 +786,106 @@ test("library cards, layout toggle, upload, and empty state", async ({
   });
   await expect(page.getByRole("link", { name: "memo.txt" })).toBeVisible();
   await expect(page.getByText("Ready", { exact: true }).first()).toBeVisible();
+});
+
+test("library filters by type, searches, sorts, and pages", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const docs = Array.from({ length: 26 }, (_, index) => ({
+      id: `doc_${index}`,
+      name: `Brief ${String(index).padStart(2, "0")}.pdf`,
+      mime: "application/pdf",
+      size: 1024,
+      created_at: new Date(Date.UTC(2026, 8, 1, index)).toISOString(),
+      status: "ready",
+    }));
+    docs.push({
+      id: "doc_notes",
+      name: "Hearing notes.txt",
+      mime: "text/plain",
+      size: 64,
+      created_at: "2026-09-20T10:00:00Z",
+      status: "ready",
+    });
+    localStorage.setItem(
+      "juris:user_e2e:documents",
+      JSON.stringify({ version: 1, data: docs }),
+    );
+  });
+  await page.goto("/library");
+  const cards = page
+    .getByRole("list", { name: "Documents" })
+    .getByRole("listitem");
+  const filters = page.getByRole("group", { name: "Filter by type" });
+  await expect(filters.getByRole("button")).toHaveText([
+    "All27",
+    "PDF26",
+    "Text1",
+  ]);
+  // 24 a page; the newest first.
+  await expect(cards).toHaveCount(24);
+  await expect(cards.first()).toContainText("Hearing notes.txt");
+  await page.getByRole("button", { name: "Show more (3)" }).click();
+  await expect(cards).toHaveCount(27);
+
+  await filters.getByRole("button", { name: /^Text/u }).click();
+  await expect(filters.getByRole("button", { name: /^Text/u })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(cards).toHaveCount(1);
+  await filters.getByRole("button", { name: /^All/u }).click();
+
+  await page.getByLabel("Search documents").fill("brief 0");
+  await expect(cards).toHaveCount(10);
+  await page.getByLabel("Sort documents").selectOption("name");
+  await expect(cards.first()).toContainText("Brief 00.pdf");
+  await page.getByLabel("Search documents").fill("no such file");
+  await expect(page.getByText("No documents match that search.")).toBeVisible();
+});
+
+test("a library card's menu opens, renames, and downloads", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "juris:user_e2e:documents",
+      JSON.stringify({
+        version: 1,
+        data: [
+          {
+            id: "doc_a",
+            name: "Act.txt",
+            mime: "text/plain",
+            size: 3,
+            created_at: "2026-09-20T10:00:00Z",
+            status: "ready",
+          },
+        ],
+      }),
+    );
+  });
+  await page.goto("/library");
+  await page.getByRole("button", { name: "Actions for Act.txt" }).click();
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
+    "Open",
+    "Rename",
+    "Download",
+    "Add to matter",
+    "Delete",
+  ]);
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByLabel("Document name").fill("Act 2000.txt");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(
+    page.getByRole("link", { name: /Act 2000\.txt/u }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Actions for Act 2000.txt" }).click();
+  await page.getByRole("menuitem", { name: "Download" }).click();
+  // Stored without its bytes, so there is nothing to save yet.
+  await expect(page.getByText("Download isn't available yet.")).toBeVisible();
 });
 
 test("library empty state offers upload", async ({ page }) => {

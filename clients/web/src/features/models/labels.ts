@@ -44,25 +44,7 @@ export function checkMessage(code: CheckError | null | undefined): string {
   return (code && CHECK_MESSAGE[code]) || "the check didn't pass";
 }
 
-const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-const STEPS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
-  ["minute", 60],
-  ["hour", 24],
-  ["day", 30],
-];
-
-/** "just now", "5 minutes ago", "yesterday", … */
-export function timeAgo(iso: string, now: Date = new Date()): string {
-  const seconds = (now.getTime() - new Date(iso).getTime()) / 1000;
-  if (seconds < 60) return "just now";
-  let value = seconds / 60;
-  for (const [unit, size] of STEPS) {
-    if (value < size || unit === "day")
-      return RELATIVE.format(-Math.floor(value), unit);
-    value /= size;
-  }
-  return RELATIVE.format(-Math.floor(value), "day");
-}
+export { timeAgo } from "@/lib/time-ago";
 
 /** Newest first: dated before undated, newer first, then the id descending. */
 export function newestFirst(a: ProviderModel, b: ProviderModel): number {

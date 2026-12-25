@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { HelpPage } from "@/features/settings/components/placeholder-pages";
+import { pageMetadata } from "@/config/pages";
 
-export const metadata: Metadata = { title: "Help" };
+export const metadata = pageMetadata("help");
 
 export default function Page() {
   return <HelpPage />;

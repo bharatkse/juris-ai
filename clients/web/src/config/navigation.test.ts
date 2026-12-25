@@ -24,12 +24,12 @@ describe("navigation config", () => {
       "search",
       "library",
       "matters",
-      "dashboard",
+      "chambers",
     ]);
-    const dashboard = WORK_NAV.find((item) => item.id === "dashboard");
-    expect(dashboard?.href).toBe("/dashboard");
-    expect(dashboard?.match("/dashboard")).toBe(true);
-    expect(dashboard?.match("/app")).toBe(false);
+    const chambers = WORK_NAV.find((item) => item.id === "chambers");
+    expect(chambers?.href).toBe("/chambers");
+    expect(chambers?.match("/chambers")).toBe(true);
+    expect(chambers?.match("/app")).toBe(false);
     expect(SETTINGS_NAV.map((item) => item.id)).toContain("appearance");
     expect(WORK_NAV.find((item) => item.id === "matters")?.href).toBe(
       "/matters",

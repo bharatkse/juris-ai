@@ -1,7 +1,18 @@
 "use client";
 
+import type { ReactNode } from "react";
+
+import { PageHeader } from "@/components/layout/page-header";
+import { PAGES } from "@/config/pages";
 import { useCapabilities } from "@/features/capabilities/queries";
-import { MyUsage } from "@/features/usage/components/my-usage";
+import {
+  SettingsTabs,
+  type SettingsTabSpec,
+} from "@/features/settings/components/settings-tabs";
+import {
+  TodayQuestions,
+  UsageLimits,
+} from "@/features/usage/components/my-usage";
 import { QuotaEditor } from "@/features/usage/components/quota-editor";
 import { UserUsageTable } from "@/features/usage/components/user-usage-table";
 
@@ -14,7 +25,7 @@ function AdminSection({
   id: string;
   title: string;
   description: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <section aria-labelledby={id} className="space-y-3">
@@ -31,21 +42,20 @@ function AdminSection({
   );
 }
 
+/** Settings → Usage: Overview | Today (everyone), Limits | By user (managers). */
 export function UsagePage() {
   const capabilities = useCapabilities();
   const canManage = capabilities.data?.can_manage_settings ?? false;
-
-  return (
-    <div className="space-y-10">
-      <div>
-        <h1 className="text-h1 font-semibold">Usage</h1>
-        <p className="mt-2 text-body leading-6 text-muted-foreground">
-          How much of your daily and weekly allowance you have used.
-        </p>
-      </div>
-      <MyUsage />
-      {canManage ? (
-        <>
+  const tabs: SettingsTabSpec[] = [
+    { id: "overview", label: "Overview", content: () => <UsageLimits /> },
+    { id: "today", label: "Today", content: () => <TodayQuestions /> },
+  ];
+  if (canManage) {
+    tabs.push(
+      {
+        id: "limits",
+        label: "Limits",
+        content: () => (
           <AdminSection
             id="usage-limits-admin"
             title="Usage limits"
@@ -53,6 +63,12 @@ export function UsagePage() {
           >
             <QuotaEditor />
           </AdminSection>
+        ),
+      },
+      {
+        id: "users",
+        label: "By user",
+        content: () => (
           <AdminSection
             id="usage-by-user"
             title="Usage by user"
@@ -60,8 +76,18 @@ export function UsagePage() {
           >
             <UserUsageTable />
           </AdminSection>
-        </>
-      ) : null}
+        ),
+      },
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={PAGES.usage.title}
+        description="How much of your daily and weekly allowance you have used."
+      />
+      <SettingsTabs tabs={tabs} label="Usage sections" idBase="usage" />
     </div>
   );
 }

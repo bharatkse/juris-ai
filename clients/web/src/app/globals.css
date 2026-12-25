@@ -28,6 +28,19 @@ select {
   font: inherit;
 }
 
+/*
+ * Inside the workspace shell (data-shell-ready, set by AppShell) the page
+ * never scrolls: the shell is exactly the viewport and each view scrolls
+ * one region of its own (a page's PageContainer, the conversation's
+ * message list).
+ */
+html[data-shell-ready],
+html[data-shell-ready] body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 .skip-link {
   position: fixed;
   left: 1rem;

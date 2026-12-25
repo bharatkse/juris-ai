@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -12,8 +12,16 @@ import { capabilitiesKeys } from "@/features/capabilities/queries";
 import type { ChatStreamProgress } from "@/features/chat/stream";
 import type { Message } from "@/types/api";
 
+vi.mock("@/features/auth/use-current-user", () => ({
+  useCurrentUser: () => ({ data: { id: "user_feedback" } }),
+}));
+
+const scrollTo = vi.fn();
+
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
+  // jsdom has no Element.scrollTo; the list scrolls itself with it.
+  Element.prototype.scrollTo = scrollTo as unknown as Element["scrollTo"];
 });
 
 afterEach(cleanup);
@@ -112,6 +120,59 @@ describe("MessageList streaming state", () => {
     expect(
       screen.getByText("Updated after checking the answer against the sources"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("MessageList scrolling", () => {
+  function list(draftContent: string) {
+    return (
+      <MessageList
+        messages={[]}
+        pending={{ content: "Question", files: [] }}
+        streamProgress={{ status: "working", phase: "answering", draftContent }}
+        answerDetails={{}}
+        approvalStates={{}}
+        userFiles={{}}
+        onOpenCitations={vi.fn()}
+        onApprovalDecision={vi.fn()}
+      />
+    );
+  }
+
+  it("follows the streaming draft by scrolling the list itself, not its ancestors", () => {
+    scrollTo.mockClear();
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView);
+    scrollIntoView.mockClear();
+    const { rerender } = render(list("First"));
+    const log = screen.getByRole("log", { name: "Conversation messages" });
+    expect(scrollTo.mock.contexts.at(-1)).toBe(log);
+    const calls = scrollTo.mock.calls.length;
+    rerender(list("First words, then more"));
+    expect(scrollTo.mock.calls.length).toBe(calls + 1);
+    expect(scrollTo.mock.calls.at(-1)?.[0]).toMatchObject({ behavior: "auto" });
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("stays put while the reader has scrolled up", () => {
+    const { rerender } = render(list("First"));
+    const log = screen.getByRole("log", { name: "Conversation messages" });
+    Object.defineProperties(log, {
+      scrollHeight: { configurable: true, value: 2000 },
+      clientHeight: { configurable: true, value: 500 },
+      scrollTop: { configurable: true, writable: true, value: 200 },
+    });
+    fireEvent.scroll(log);
+    scrollTo.mockClear();
+    rerender(list("First words, then more"));
+    expect(scrollTo).not.toHaveBeenCalled();
+    // "Scroll to bottom" brings it back and follows again.
+    fireEvent.click(screen.getByRole("button", { name: "Scroll to bottom" }));
+    expect(scrollTo).toHaveBeenLastCalledWith({
+      top: 2000,
+      behavior: "smooth",
+    });
+    rerender(list("First words, then more and more"));
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 2000, behavior: "auto" });
   });
 });
 
@@ -239,7 +300,9 @@ describe("MessageList general-information badge", () => {
     const article = screen.getByRole("article", { name: "Juris AI response" });
     const badge = screen.getByText("General information");
     expect(article.firstElementChild).toContainElement(badge);
-    const tip = screen.getByRole("button", { name: "About general information" });
+    const tip = screen.getByRole("button", {
+      name: "About general information",
+    });
     expect(tip).toHaveAccessibleDescription(
       "No matching passage was found in the library. This answer draws on general legal knowledge and has no citations. Verify it before relying on it.",
     );
@@ -301,9 +364,7 @@ describe("MessageList general-information badge", () => {
   });
 
   it("strips the legacy sentence from a stored answer and badges it", () => {
-    render(
-      list([answer({ content: `${LEGACY_NOT_FOUND_LABEL}\n\n${BODY}` })]),
-    );
+    render(list([answer({ content: `${LEGACY_NOT_FOUND_LABEL}\n\n${BODY}` })]));
     expect(screen.getByText("General information")).toBeInTheDocument();
     expect(screen.getByText(BODY)).toBeInTheDocument();
     expect(
@@ -326,5 +387,85 @@ describe("MessageList general-information badge", () => {
     );
     await user.click(screen.getByRole("button", { name: "Copy message" }));
     expect(writeText).toHaveBeenCalledWith(BODY);
+  });
+});
+
+describe("MessageList answer actions", () => {
+  function row(
+    id: string,
+    role: Message["role"],
+    extra: Partial<Message> = {},
+  ): Message {
+    return {
+      id,
+      conversation_id: "c1",
+      role,
+      status: "complete",
+      content: role === "user" ? `Question ${id}` : `Answer ${id}`,
+      metadata: {},
+      created_at: "2026-09-15T10:00:00Z",
+      ...extra,
+    } as Message;
+  }
+
+  function list(messages: Message[], onRetryTurn = vi.fn()) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, enabled: false } },
+    });
+    return (
+      <QueryClientProvider client={client}>
+        <MessageList
+          messages={messages}
+          answerDetails={{}}
+          approvalStates={{}}
+          userFiles={{}}
+          onOpenCitations={vi.fn()}
+          onApprovalDecision={vi.fn()}
+          onRetryTurn={onRetryTurn}
+        />
+      </QueryClientProvider>
+    );
+  }
+
+  it("asks the newest finished question again from its Retry action only", async () => {
+    const user = userEvent.setup();
+    const onRetryTurn = vi.fn();
+    render(
+      list(
+        [
+          row("u1", "user"),
+          row("a1", "assistant"),
+          row("u2", "user"),
+          row("a2", "assistant"),
+        ],
+        onRetryTurn,
+      ),
+    );
+    const groups = screen.getAllByRole("group", { name: "Answer actions" });
+    expect(groups).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetryTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "u2" }),
+      [],
+    );
+  });
+
+  it("marks an answer good or bad, keeps it on this device, and clears it on a second click", async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    render(list([row("u1", "user"), row("a1", "assistant")]));
+    const good = screen.getByRole("button", { name: "Good response" });
+    await user.click(good);
+    expect(good).toHaveAttribute("aria-pressed", "true");
+    expect(
+      localStorage.getItem("juris:user_feedback:answer-feedback"),
+    ).toContain('"a1":"good"');
+    await user.click(screen.getByRole("button", { name: "Bad response" }));
+    expect(good).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByRole("button", { name: "Bad response" }));
+    expect(
+      localStorage.getItem("juris:user_feedback:answer-feedback"),
+    ).not.toContain("a1");
   });
 });

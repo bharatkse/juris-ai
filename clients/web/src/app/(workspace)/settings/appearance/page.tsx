@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { AppearancePage } from "@/features/settings/components/appearance-page";
+import { pageMetadata } from "@/config/pages";
 
-export const metadata: Metadata = { title: "Appearance" };
+export const metadata = pageMetadata("appearance");
 
 export default function Page() {
   return <AppearancePage />;

@@ -93,7 +93,8 @@ export function UserUsageTable() {
       ) : page ? (
         <div>
           <div
-            className="relative overflow-x-auto"
+            className="relative max-h-96 overflow-auto"
+            data-scroll-table=""
             role="region"
             aria-label="Usage by user"
             tabIndex={0}

@@ -460,7 +460,7 @@ test("a key is added from its row: sent encrypted, the field cleared, its models
   const bodies = recordBodies(page);
   const typed = "gsk_shared-secret-ABCD1234";
 
-  await page.goto("/settings/models");
+  await page.goto("/settings/models?tab=keys");
   const row = page.locator('[data-key-row="groq"]');
   await expect(row.getByText("No key")).toBeVisible();
   await expect(row.getByRole("button", { name: "Refresh models" })).toHaveCount(
@@ -512,7 +512,7 @@ test("a key that can't be one is refused before anything is sent", async ({
 }) => {
   const state = await mockBackend(page);
 
-  await page.goto("/settings/models");
+  await page.goto("/settings/models?tab=keys");
   const row = page.locator('[data-key-row="groq"]');
   await row.getByRole("button", { name: "Add key" }).click();
   await row.getByLabel("Groq API key").fill("has spaces in it");
@@ -531,7 +531,7 @@ test("a key row counts ready models and lists the unavailable ones to re-check",
 }) => {
   const state = await mockBackend(page);
 
-  await page.goto("/settings/models");
+  await page.goto("/settings/models?tab=keys");
   const row = page.locator('[data-key-row="xai"]');
   await expect(row.getByText("••••9f3c")).toBeVisible();
   await expect(row.getByText(/^1 model · synced/)).toBeVisible();
@@ -561,7 +561,7 @@ test("a failed sync and an unreadable key say so on the row", async ({
     api_key_fingerprint: null,
   });
 
-  await page.goto("/settings/models");
+  await page.goto("/settings/models?tab=keys");
   const row = page.locator('[data-key-row="xai"]');
   await expect(row.getByText("Key invalid · Re-enter key")).toBeVisible();
   await expect(row.getByRole("button", { name: "Re-enter" })).toBeVisible();
@@ -575,7 +575,7 @@ test("a manager sets the default for everyone to Grok (xAI) · Latest (auto)", a
 }) => {
   const state = await mockBackend(page);
 
-  await page.goto("/settings/models");
+  await page.goto("/settings/models?tab=defaults");
   const row = page.locator('[data-role-row="default-query"]');
   const provider = row.getByRole("combobox", {
     name: "Answer model: provider",
@@ -601,6 +601,7 @@ test("a manager sets the default for everyone to Grok (xAI) · Latest (auto)", a
   });
   await expect(row.getByText("Now: grok-4.7")).toBeVisible();
   // A user following the default sees it named as latest.
+  await page.getByRole("tab", { name: "My models" }).click();
   await expect(
     page
       .locator('[data-role-row="query"]')
@@ -670,6 +671,64 @@ test("a user picks Groq, then a model; it is saved and used, then back to Defaul
     .toEqual({ model_id: null, reasoning_effort: null });
 });
 
+test("the composer picks the answer model, the same choice as Settings", async ({
+  page,
+}) => {
+  const state = await mockBackend(page, { manager: false });
+  Object.assign(state.providers[1], {
+    key_status: "ready",
+    api_key_fingerprint: "a1b2",
+    models: [
+      model("lpm_gpt", "openai/gpt-oss-120b", "ready", { is_latest: true }),
+    ],
+  });
+  await page.route("**/api/backend/me/usage", (route) =>
+    fulfillJson(route, {
+      daily: { used: 0, resets_at: "2099-01-01T00:00:00Z" },
+      weekly: { used: 0, resets_at: "2099-01-05T00:00:00Z" },
+      today_queries: [],
+      today_query_count: 0,
+    }),
+  );
+
+  await page.goto("/app");
+  const picker = page.getByRole("combobox", { name: "Answer model" });
+  await expect(picker).toHaveValue("default");
+  // One group per provider with a usable key and ready models.
+  await expect(picker.locator('optgroup[label="Groq"] option')).toHaveText([
+    "openai/gpt-oss-120b · Latest",
+  ]);
+  await picker.selectOption({ label: "openai/gpt-oss-120b · Latest" });
+  await expect(
+    page.getByText("Answer model saved. It applies from your next question."),
+  ).toBeVisible();
+  expect(state.writes.at(-1)).toMatchObject({
+    method: "PUT",
+    path: "/roles/query",
+    body: { model_id: "lpm_gpt", reasoning_effort: null },
+  });
+  await expect(picker).toHaveValue("lpm_gpt");
+});
+
+test("without the admin's leave, the composer has no model picker", async ({
+  page,
+}) => {
+  await mockBackend(page, { manager: false, overrides: false });
+  await page.route("**/api/backend/me/usage", (route) =>
+    fulfillJson(route, {
+      daily: { used: 0, resets_at: "2099-01-01T00:00:00Z" },
+      weekly: { used: 0, resets_at: "2099-01-05T00:00:00Z" },
+      today_queries: [],
+      today_query_count: 0,
+    }),
+  );
+  await page.goto("/app");
+  await expect(page.getByLabel("Legal question")).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Answer model" }),
+  ).toHaveCount(0);
+});
+
 test("a pick that is no longer ready is shown as unavailable, with what runs instead", async ({
   page,
 }) => {
@@ -731,7 +790,9 @@ test("with users' picks off, an admin sees the defaults and still sets them and 
     mine.getByText("Your administrator chooses the models."),
   ).toBeVisible();
   await expect(mine.getByRole("combobox")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Defaults" }).click();
   await expect(page.locator('[data-role-row="default-routing"]')).toBeVisible();
+  await page.getByRole("tab", { name: "API keys" }).click();
   await expect(page.locator('[data-key-row="groq"]')).toBeVisible();
 });
 
@@ -810,6 +871,7 @@ test("without the server's key, Anthropic is listed but can't be picked", async 
     }),
   ).toBeDisabled();
   // No key entry for it: the key stays on the server.
+  await page.getByRole("tab", { name: "API keys" }).click();
   const keyRow = page.locator('[data-key-row="anthropic"]');
   await expect(keyRow.getByText("API key not configured")).toBeVisible();
   await expect(keyRow.getByRole("button", { name: "Add key" })).toHaveCount(0);

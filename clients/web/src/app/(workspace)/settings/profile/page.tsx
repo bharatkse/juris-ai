@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { ProfilePage } from "@/features/settings/components/profile-page";
+import { pageMetadata } from "@/config/pages";
 
-export const metadata: Metadata = { title: "Profile" };
+export const metadata = pageMetadata("profile");
 
 export default function Page() {
   return <ProfilePage />;

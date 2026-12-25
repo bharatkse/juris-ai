@@ -206,17 +206,15 @@ test("a member sees their meters and today's questions, and no admin tools", asy
     page.getByRole("progressbar", { name: "Today" }),
   ).toHaveAttribute("aria-valuenow", "20");
   await expect(page.getByText("12,000 tokens · Unlimited")).toBeVisible();
+
+  await page.getByRole("tab", { name: "Today" }).click();
+  await expect(page).toHaveURL(/\?tab=today$/u);
   await expect(page.getByRole("cell", { name: "1,800" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open" })).toHaveAttribute(
     "href",
     "/app/c/conv_1",
   );
-  await expect(page.getByRole("heading", { name: "Usage limits" })).toHaveCount(
-    0,
-  );
-  await expect(
-    page.getByRole("heading", { name: "Usage by user" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("tab")).toHaveText(["Overview", "Today"]);
 });
 
 test("an unlimited user still sees what they used and when it resets", async ({
@@ -241,6 +239,7 @@ test("a locked user's usage is reset from the table, and their meter is 0 again"
   await page.goto("/settings/usage");
   await expect(page.getByText("10,000 of 10,000 tokens")).toBeVisible();
 
+  await page.getByRole("tab", { name: "By user" }).click();
   await page
     .getByRole("button", { name: "Reset usage for member@example.com" })
     .click();
@@ -255,15 +254,16 @@ test("a locked user's usage is reset from the table, and their meter is 0 again"
     "POST /api/backend/admin/usage/users/user_usage/reset daily",
   ]);
   // Every usage query refetches: the meter, and the composer's lock with it.
-  await expect(page.getByText("0 of 10,000 tokens")).toBeVisible();
   await expect(
     page.getByRole("cell", { name: "0 (0%)", exact: true }),
   ).toBeVisible();
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await expect(page.getByText("0 of 10,000 tokens")).toBeVisible();
 });
 
 test("a past window has no reset", async ({ page }) => {
   await mockBackend(page, { admin: true });
-  await page.goto("/settings/usage");
+  await page.goto("/settings/usage?tab=users");
   await expect(
     page.getByRole("button", { name: "Reset usage for member@example.com" }),
   ).toBeVisible();
@@ -278,7 +278,7 @@ test("an admin changes the limits, adds a user limit, and sees usage by user", a
   page,
 }) => {
   const { puts } = await mockBackend(page, { admin: true });
-  await page.goto("/settings/usage");
+  await page.goto("/settings/usage?tab=users");
 
   await expect(
     page.getByRole("heading", { name: "Usage by user" }),
@@ -287,7 +287,10 @@ test("an admin changes the limits, adds a user limit, and sees usage by user", a
     page.getByRole("cell", { name: /^member@example.com/u }),
   ).toBeVisible();
 
+  await page.getByRole("tab", { name: "Limits" }).click();
+  await expect(page).toHaveURL(/\?tab=limits$/u);
   await page.getByLabel("member daily limit").fill("20000");
+  await page.getByText("For one user (0)").click();
   await page.getByRole("button", { name: "Add user limit" }).click();
   await page.getByLabel("User ID").fill("user_heavy");
   await page
@@ -318,7 +321,7 @@ test("an admin changes the limits, adds a user limit, and sees usage by user", a
 
 test("a stale save of the limits shows the conflict", async ({ page }) => {
   const { quota } = await mockBackend(page, { admin: true });
-  await page.goto("/settings/usage");
+  await page.goto("/settings/usage?tab=limits");
   await expect(page.getByLabel("member daily limit")).toHaveValue("10000");
   quota.limits_version = 9; // Someone else saved meanwhile.
 
