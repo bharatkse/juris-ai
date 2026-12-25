@@ -23,10 +23,7 @@ export interface MatterRepository {
   update(id: string, draft: Partial<MatterDraft>): Promise<Matter>;
   delete(id: string): Promise<void>;
   addConversation(matterId: string, conversationId: string): Promise<Matter>;
-  removeConversation(
-    matterId: string,
-    conversationId: string,
-  ): Promise<Matter>;
+  removeConversation(matterId: string, conversationId: string): Promise<Matter>;
   addDocument(matterId: string, documentId: string): Promise<Matter>;
   removeDocument(matterId: string, documentId: string): Promise<Matter>;
 }

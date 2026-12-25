@@ -1,4 +1,7 @@
 import { MatterDetail } from "@/features/matters/components/matters-pages";
+import { pageMetadata } from "@/config/pages";
+
+export const metadata = pageMetadata("matter");
 
 export default async function Page({
   params,

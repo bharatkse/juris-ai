@@ -40,12 +40,9 @@ function requireStorage(): Storage {
 function load(userId: string): Matter[] {
   const storage = requireStorage();
   migrateLegacyMatters(storage, userId);
-  return readVersioned(
-    storage,
-    userStoreKey(userId, FEATURE),
-    [] as Matter[],
-    { version: VERSION },
-  );
+  return readVersioned(storage, userStoreKey(userId, FEATURE), [] as Matter[], {
+    version: VERSION,
+  });
 }
 
 function save(userId: string, matters: Matter[]): void {

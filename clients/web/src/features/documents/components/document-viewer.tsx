@@ -3,9 +3,13 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PAGES } from "@/config/pages";
 import { useDocumentContent, useDocuments } from "@/features/documents/queries";
+import { useDocumentTitle } from "@/lib/use-document-title";
 
 export function DocumentViewer({ documentId }: { documentId: string }) {
   const documents = useDocuments();
@@ -14,6 +18,7 @@ export function DocumentViewer({ documentId }: { documentId: string }) {
     (item) => item.id === documentId,
   );
   const [url, setUrl] = useState<string | null>(null);
+  useDocumentTitle(document?.name);
 
   useEffect(() => {
     const blob = content.data;
@@ -27,12 +32,12 @@ export function DocumentViewer({ documentId }: { documentId: string }) {
   }, [content.data]);
 
   return (
-    <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto px-4 py-8 sm:px-8">
+    <PageContainer>
       <Link
         href="/library"
         className="text-body text-muted-foreground hover:text-foreground"
       >
-        Library
+        {PAGES.library.title}
       </Link>
       {documents.isPending || content.isPending ? (
         <Skeleton className="mt-6 h-96" />
@@ -50,9 +55,7 @@ export function DocumentViewer({ documentId }: { documentId: string }) {
         </div>
       ) : (
         <>
-          <h1 className="mt-3 text-h1 font-semibold">
-            {document.name}
-          </h1>
+          <PageHeader title={document.name} className="mt-3" />
           {url && document.mime === "application/pdf" ? (
             <iframe
               title={document.name}
@@ -76,6 +79,6 @@ export function DocumentViewer({ documentId }: { documentId: string }) {
           )}
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

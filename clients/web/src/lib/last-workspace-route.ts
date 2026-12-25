@@ -1,4 +1,4 @@
-import { renameLegacyMatterPath } from "@/lib/legacy-routes";
+import { renameLegacyPath } from "@/lib/legacy-routes";
 
 /**
  * The last workspace route this tab visited, so Settings → "Back to chat"
@@ -10,7 +10,7 @@ export const DEFAULT_WORKSPACE_ROUTE = "/app";
 
 const WORKSPACE_PREFIXES = [
   "/app",
-  "/dashboard",
+  "/chambers",
   "/library",
   "/documents",
   "/matters",
@@ -38,7 +38,7 @@ export function rememberWorkspaceRoute(path: string): void {
 export function readWorkspaceRoute(): string {
   try {
     const raw = globalThis.sessionStorage?.getItem(LAST_WORKSPACE_ROUTE_KEY);
-    const stored = raw ? renameLegacyMatterPath(raw) : raw;
+    const stored = raw ? renameLegacyPath(raw) : raw;
     return stored && isWorkspaceRoute(stored) ? stored : DEFAULT_WORKSPACE_ROUTE;
   } catch {
     return DEFAULT_WORKSPACE_ROUTE;

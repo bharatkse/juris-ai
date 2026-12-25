@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { useUnsavedChange } from "@/features/settings/unsaved-changes";
+
 import type { MyRole, MySettings, ReasoningEffort, RoleName } from "../api";
 import {
   autoEffortLabel,
@@ -73,6 +75,7 @@ function MyRoleRow({
   const saved = picked ? picked.provider : DEFAULT;
   // A provider chosen but no model yet: nothing is saved until a model is.
   const [provider, setProvider] = useState<string>(saved);
+  useUnsavedChange(provider !== saved);
   const { title } = ROLE_LABEL[role];
 
   const providers: Option[] = [

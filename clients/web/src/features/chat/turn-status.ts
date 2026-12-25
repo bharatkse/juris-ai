@@ -55,12 +55,8 @@ export function turnStatusCopy(
  */
 const NOT_RETRYABLE = new Set(["INPUT_REJECTED"]);
 
-/**
- * The failed turn that may be retried: only the newest assistant row, and
- * only when it failed for a reason a retry can fix. Returns it with the
- * user message that started it.
- */
-export function retryableTurn(
+/** The newest assistant row and the user message that started it. */
+export function latestTurn(
   messages: readonly Message[],
 ): { assistant: Message; user: Message } | null {
   let assistantIndex = -1;
@@ -72,9 +68,6 @@ export function retryableTurn(
   }
   if (assistantIndex < 0) return null;
   const assistant = messages[assistantIndex];
-  if (assistant.status !== "failed") return null;
-  if (assistant.error_code && NOT_RETRYABLE.has(assistant.error_code))
-    return null;
   const user =
     (assistant.parent_message_id
       ? messages.find((item) => item.id === assistant.parent_message_id)
@@ -85,4 +78,27 @@ export function retryableTurn(
       .find((item) => item.role === "user");
   if (!user || user.role !== "user" || !user.content.trim()) return null;
   return { assistant, user };
+}
+
+/**
+ * The turn that may be retried: only the newest assistant row. A failed one
+ * only when it failed for a reason a retry can fix (its notice offers
+ * Retry); a finished one too (`finished`, the answer's Retry action, which
+ * asks the same question again). Returns it with the user message that
+ * started it.
+ */
+export function retryableTurn(
+  messages: readonly Message[],
+  { finished = false }: { finished?: boolean } = {},
+): { assistant: Message; user: Message } | null {
+  const turn = latestTurn(messages);
+  if (!turn) return null;
+  const { assistant } = turn;
+  if (assistant.status === "failed") {
+    if (assistant.error_code && NOT_RETRYABLE.has(assistant.error_code))
+      return null;
+    return turn;
+  }
+  const done = !assistant.status || assistant.status === "complete";
+  return finished && done ? turn : null;
 }

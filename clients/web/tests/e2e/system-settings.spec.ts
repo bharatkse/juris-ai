@@ -173,8 +173,9 @@ test("an admin changes a setting and resets it to its default", async ({ page })
   await authenticate(page);
   await mockBackend(page);
 
-  await page.goto("/settings/system");
+  await page.goto("/settings/system?tab=routing");
   await expect(page.getByRole("heading", { name: "System", level: 1 })).toBeVisible();
+  await expect(page.getByRole("tab", { selected: true })).toHaveText(["Routing"]);
 
   const row = page.locator('[data-setting="planner.timeout_s"]');
   await expect(row.getByText("Environment")).toBeVisible();
@@ -188,7 +189,9 @@ test("an admin changes a setting and resets it to its default", async ({ page })
   await expect(row.getByText("Default")).toBeVisible();
 
   // Locked and restart-only settings say so.
+  await page.getByRole("tab", { name: "Local model" }).click();
   await expect(page.locator('[data-setting="llm.local.model"]').getByText("Locked")).toBeVisible();
+  await page.getByRole("tab", { name: "Retrieval" }).click();
   await expect(
     page.locator('[data-setting="rag.preload"]').getByText("Restart required"),
   ).toBeVisible();
@@ -215,7 +218,7 @@ test("a stale write shows the conflict instead of saving", async ({ page }) => {
   await authenticate(page);
   const backend = await mockBackend(page);
 
-  await page.goto("/settings/system");
+  await page.goto("/settings/system?tab=routing");
   const row = page.locator('[data-setting="planner.timeout_s"]');
   await expect(row.getByText("Environment")).toBeVisible();
 

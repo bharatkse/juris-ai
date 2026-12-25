@@ -118,6 +118,7 @@ export const adminSettings = [
     value_type: "enum",
     choices: ["default", "local"],
   }),
+  setting("llm.local.base_url", "http://localhost:11434"),
   setting("llm.local.model", "qwen3:8b", { locked: true }),
   // Settings → Models reads this through /capabilities; the System page doesn't list it.
   setting("llm.user_overrides_enabled", true, { source: "db", version: 1 }),

@@ -9,7 +9,7 @@ describe("getSafeNextPath", () => {
     );
     expect(getSafeNextPath("/settings/memory")).toBe("/settings/memory");
     expect(getSafeNextPath("/matters/abc")).toBe("/matters/abc");
-    expect(getSafeNextPath("/dashboard")).toBe("/dashboard");
+    expect(getSafeNextPath("/chambers")).toBe("/chambers");
   });
 
   it.each([

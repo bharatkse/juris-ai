@@ -113,4 +113,19 @@ describe("retryableTurn", () => {
       ])?.assistant.id,
     ).toBe("a1");
   });
+
+  it("with finished, also offers the newest finished answer, not a streaming one", () => {
+    const done = [
+      message("u1", "user"),
+      message("a1", "assistant", "complete"),
+    ];
+    expect(retryableTurn(done)).toBeNull();
+    expect(retryableTurn(done, { finished: true })?.user.id).toBe("u1");
+    expect(
+      retryableTurn(
+        [message("u1", "user"), message("a1", "assistant", "streaming")],
+        { finished: true },
+      ),
+    ).toBeNull();
+  });
 });

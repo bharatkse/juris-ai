@@ -11,6 +11,7 @@ import {
   usePreferencesPersistence,
   useSavePreferences,
 } from "@/features/preferences/queries";
+import { PAGES } from "@/config/pages";
 
 export function GeneralPage() {
   const prefs = usePreferences();
@@ -20,7 +21,7 @@ export function GeneralPage() {
   return (
     <SettingsSection
       level={1}
-      title="General"
+      title={PAGES.general.title}
       description="Language and time zone for this device."
       info={
         persistence === "local" ? (

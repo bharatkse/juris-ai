@@ -40,6 +40,10 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   colorScheme: "light dark",
+  // The on-screen keyboard shrinks the layout (and 100dvh) instead of
+  // covering it, so the composer stays above it (Chrome; Safari:
+  // useKeyboardViewport).
+  interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: THEME_BROWSER_COLORS.light },
     { media: "(prefers-color-scheme: dark)", color: THEME_BROWSER_COLORS.dark },

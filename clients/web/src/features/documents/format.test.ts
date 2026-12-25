@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  filterByType,
   filterDocuments,
   formatBytes,
   sortDocuments,
+  typeFilters,
 } from "@/features/documents/format";
 import type { LibraryDocument } from "@/features/documents/types";
 
@@ -39,5 +41,24 @@ describe("library formatting", () => {
     ]);
     expect(formatBytes(512)).toBe("512 B");
     expect(formatBytes(2048)).toBe("2 KB");
+  });
+
+  it("offers a filter per file type in the library, most common first", () => {
+    const mixed: LibraryDocument[] = [
+      ...documents,
+      {
+        id: "n",
+        name: "Notes.txt",
+        mime: "text/plain",
+        size: 10,
+        created_at: "2026-09-11T00:00:00Z",
+      },
+    ];
+    expect(typeFilters(mixed)).toEqual([
+      { label: "PDF", count: 2 },
+      { label: "Text", count: 1 },
+    ]);
+    expect(filterByType(mixed, "Text").map((item) => item.id)).toEqual(["n"]);
+    expect(filterByType(mixed, null)).toHaveLength(3);
   });
 });

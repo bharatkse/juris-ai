@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { MemoryWorkspace } from "@/features/memory/components/memory-workspace";
+import { pageMetadata } from "@/config/pages";
 
-export const metadata: Metadata = { title: "Memory" };
+export const metadata = pageMetadata("memory");
 
 export default async function Page({
   params,

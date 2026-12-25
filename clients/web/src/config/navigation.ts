@@ -6,6 +6,7 @@ import {
   Brain,
   Cpu,
   CircleHelp,
+  Download,
   FileText,
   FolderInput,
   FolderKanban,
@@ -36,6 +37,7 @@ import {
 } from "lucide-react";
 
 import { HIDDEN_SETTINGS_PAGE_IDS } from "@/config/hidden-pages";
+import { PAGES } from "@/config/pages";
 import type { Capabilities } from "@/features/auth/capabilities";
 
 /** Stroke for every lucide icon (lint-enforced; the logo mark is the one exception). */
@@ -63,7 +65,7 @@ export const ICONS = {
   search: Search,
   library: BookOpen,
   matters: FolderKanban,
-  dashboard: LayoutDashboard,
+  chambers: LayoutDashboard,
   conversation: MessageSquare,
   pinned: Pin,
   unpin: PinOff,
@@ -92,6 +94,7 @@ export const ICONS = {
   grid: LayoutGrid,
   list: List,
   upload: Upload,
+  download: Download,
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -101,7 +104,7 @@ export function navIcon(name: IconName): LucideIcon {
 }
 
 export interface WorkNavItem {
-  id: "new-chat" | "search" | "library" | "matters" | "dashboard";
+  id: "new-chat" | "search" | "library" | "matters" | "chambers";
   label: string;
   icon: IconName;
   href?: string;
@@ -127,7 +130,7 @@ export const WORK_NAV: readonly WorkNavItem[] = [
   },
   {
     id: "library",
-    label: "Library",
+    label: PAGES.library.title,
     icon: "library",
     href: "/library",
     match: (pathname) =>
@@ -139,18 +142,18 @@ export const WORK_NAV: readonly WorkNavItem[] = [
   },
   {
     id: "matters",
-    label: "Matters",
+    label: PAGES.matters.title,
     icon: "matters",
     href: "/matters",
     match: (pathname) =>
       pathname === "/matters" || pathname.startsWith("/matters/"),
   },
   {
-    id: "dashboard",
-    label: "Dashboard",
-    icon: "dashboard",
-    href: "/dashboard",
-    match: (pathname) => pathname === "/dashboard",
+    id: "chambers",
+    label: PAGES.chambers.title,
+    icon: "chambers",
+    href: "/chambers",
+    match: (pathname) => pathname === "/chambers",
   },
 ] as const;
 
@@ -184,62 +187,62 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
   {
     id: "profile",
     href: "/settings/profile",
-    label: "Profile",
+    label: PAGES.profile.title,
     icon: "profile",
   },
   {
     id: "general",
     href: "/settings/general",
-    label: "General",
+    label: PAGES.general.title,
     icon: "settings",
   },
   {
     id: "appearance",
     href: "/settings/appearance",
-    label: "Appearance",
+    label: PAGES.appearance.title,
     icon: "appearance",
   },
-  { id: "memory", href: "/settings/memory", label: "Memory", icon: "memory" },
+  { id: "memory", href: "/settings/memory", label: PAGES.memory.title, icon: "memory" },
   {
     id: "notifications",
     href: "/settings/notifications",
-    label: "Notifications",
+    label: PAGES.notifications.title,
     icon: "notifications",
   },
   {
     id: "integrations",
     href: "/settings/integrations",
-    label: "Integrations",
+    label: PAGES.integrations.title,
     icon: "integrations",
   },
   {
     id: "permissions",
     href: "/settings/permissions",
-    label: "Permissions",
+    label: PAGES.permissions.title,
     icon: "permissions",
   },
   {
     id: "privacy",
     href: "/settings/privacy",
-    label: "Data & privacy",
+    label: PAGES.privacy.title,
     icon: "privacy",
   },
-  { id: "usage", href: "/settings/usage", label: "Usage", icon: "usage" },
-  { id: "models", href: "/settings/models", label: "Models", icon: "models" },
+  { id: "usage", href: "/settings/usage", label: PAGES.usage.title, icon: "usage" },
+  { id: "models", href: "/settings/models", label: PAGES.models.title, icon: "models" },
   {
     id: "api-keys",
     href: "/settings/api-keys",
-    label: "API keys",
+    label: PAGES.apiKeys.title,
     icon: "apiKeys",
   },
   {
     id: "system",
     href: "/settings/system",
-    label: "System",
+    label: PAGES.system.title,
     icon: "system",
   },
-  { id: "help", href: "/settings/help", label: "Help", icon: "help" },
-  { id: "admin", href: "/settings/admin", label: "Admin", icon: "admin" },
+  { id: "help", href: "/settings/help", label: PAGES.help.title, icon: "help" },
+  { id: "admin", href: "/settings/admin", label: PAGES.admin.title, icon: "admin" },
 ] as const;
 
 /** Hidden settings pages: see `config/hidden-pages.ts` (also read by middleware). */

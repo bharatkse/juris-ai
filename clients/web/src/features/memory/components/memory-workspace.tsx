@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Copy, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { PageHeader } from "@/components/layout/page-header";
+import { PAGES } from "@/config/pages";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -130,17 +132,14 @@ export function MemoryWorkspace({ selectedId }: { selectedId?: string }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <div className="flex items-center gap-1">
-          <h1 className="text-h1 font-semibold">Memory</h1>
-          {persistence === "local" ? (
+      <PageHeader
+        {...PAGES.memory}
+        info={
+          persistence === "local" ? (
             <InfoTip label="Where memories are stored" text={COPY.memoryStorage} />
-          ) : null}
-        </div>
-        <p className="mt-2 text-body leading-6 text-muted-foreground">
-          Facts the assistant can reuse across conversations.
-        </p>
-      </div>
+          ) : null
+        }
+      />
 
       {settings.error && !settings.data ? (
         <Alert tone="error">

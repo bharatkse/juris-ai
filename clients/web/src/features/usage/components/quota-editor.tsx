@@ -23,6 +23,7 @@ import {
 } from "@/features/usage/queries";
 import type { QuotaWindow } from "@/features/usage/types";
 import { ApiError } from "@/lib/api/errors";
+import { useUnsavedChange } from "@/features/settings/unsaved-changes";
 
 function saveError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -72,10 +73,21 @@ export function QuotaEditor() {
   const update = useUpdateQuotaSettings();
   const [draft, setDraft] = useState<QuotaDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Edited since the limits last loaded or saved: switching tabs asks first.
+  const [touched, setTouched] = useState(false);
+  useUnsavedChange(touched);
 
   useEffect(() => {
-    if (settings.data) setDraft(toDraft(settings.data));
+    if (settings.data) {
+      setDraft(toDraft(settings.data));
+      setTouched(false);
+    }
   }, [settings.data]);
+
+  function edit(next: Parameters<typeof setDraft>[0]) {
+    setTouched(true);
+    setDraft(next);
+  }
 
   if (settings.isPending) {
     return <p className="py-4 text-body text-muted-foreground">Loading…</p>;
@@ -92,7 +104,7 @@ export function QuotaEditor() {
   const disabled = locked || update.isPending;
 
   function setLimit(key: string, patch: Partial<RoleLimitDraft>) {
-    setDraft(
+    edit(
       (value) =>
         value && {
           ...value,
@@ -103,7 +115,7 @@ export function QuotaEditor() {
     );
   }
   function setOverride(key: string, patch: Partial<UserOverrideDraft>) {
-    setDraft(
+    edit(
       (value) =>
         value && {
           ...value,
@@ -201,7 +213,7 @@ export function QuotaEditor() {
                     <TrashButton
                       label={`Remove ${row.role || "role"} limits`}
                       onClick={() =>
-                        setDraft(
+                        edit(
                           (value) =>
                             value && {
                               ...value,
@@ -223,7 +235,7 @@ export function QuotaEditor() {
           variant="outline"
           size="sm"
           onClick={() =>
-            setDraft(
+            edit(
               (value) =>
                 value && {
                   ...value,
@@ -244,114 +256,124 @@ export function QuotaEditor() {
         </Button>
       </fieldset>
 
-      <fieldset className="space-y-2" disabled={disabled}>
-        <legend className="text-body font-medium text-foreground">
-          For one user
-        </legend>
-        <p className="text-caption text-muted-foreground">
-          Replaces the user&apos;s role limit for that window.
-        </p>
-        {draft.overrides.length ? (
-          <table className="w-full text-left text-body">
-            <thead className="text-caption text-muted-foreground">
-              <tr>
-                <th scope="col" className="py-1 pr-2 font-medium">
-                  User ID
-                </th>
-                <th scope="col" className="py-1 pr-2 font-medium">
-                  Window
-                </th>
-                <th scope="col" className="py-1 pr-2 font-medium">
-                  Limit
-                </th>
-                <th scope="col" className="w-8 py-1">
-                  <span className="sr-only">Remove</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {draft.overrides.map((row) => (
-                <tr key={row.key}>
-                  <td className="py-1 pr-2">
-                    <Input
-                      aria-label="User ID"
-                      value={row.userId}
-                      onChange={(event) =>
-                        setOverride(row.key, { userId: event.target.value })
-                      }
-                    />
-                  </td>
-                  <td className="py-1 pr-2">
-                    <Select
-                      aria-label="Window"
-                      value={row.window}
-                      onChange={(event) =>
-                        setOverride(row.key, {
-                          window: event.target.value as QuotaWindow,
-                        })
-                      }
-                    >
-                      <option value="daily">Daily</option>
-                      <option value="weekly">Weekly</option>
-                    </Select>
-                  </td>
-                  <td className="py-1 pr-2">
-                    <Input
-                      aria-label="User limit"
-                      inputMode="numeric"
-                      placeholder="No limit"
-                      value={row.limit}
-                      onChange={(event) =>
-                        setOverride(row.key, { limit: event.target.value })
-                      }
-                    />
-                  </td>
-                  <td className="py-1">
-                    <TrashButton
-                      label="Remove user limit"
-                      onClick={() =>
-                        setDraft(
-                          (value) =>
-                            value && {
-                              ...value,
-                              overrides: value.overrides.filter(
-                                (item) => item.key !== row.key,
-                              ),
-                            },
-                        )
-                      }
-                    />
-                  </td>
+      {/* Collapsed by default: the list grows with every user given a
+          limit, and the Limits tab has to fit the screen. */}
+      <details data-user-limits="">
+        <summary className="cursor-pointer rounded-md text-body font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {`For one user (${draft.overrides.length})`}
+        </summary>
+        <fieldset className="mt-2 space-y-2" disabled={disabled}>
+          <legend className="sr-only">For one user</legend>
+          <p className="text-caption text-muted-foreground">
+            Replaces the user&apos;s role limit for that window.
+          </p>
+          {draft.overrides.length ? (
+            <table className="w-full text-left text-body">
+              <thead className="text-caption text-muted-foreground">
+                <tr>
+                  <th scope="col" className="py-1 pr-2 font-medium">
+                    User ID
+                  </th>
+                  <th scope="col" className="py-1 pr-2 font-medium">
+                    Window
+                  </th>
+                  <th scope="col" className="py-1 pr-2 font-medium">
+                    Limit
+                  </th>
+                  <th scope="col" className="w-8 py-1">
+                    <span className="sr-only">Remove</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : null}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            setDraft(
-              (value) =>
-                value && {
-                  ...value,
-                  overrides: [
-                    ...value.overrides,
-                    { key: draftKey(), userId: "", window: "daily", limit: "" },
-                  ],
-                },
-            )
-          }
-        >
-          <Plus
-            className={ICON_SIZES.chip}
-            strokeWidth={ICON_STROKE}
-            aria-hidden="true"
-          />
-          Add user limit
-        </Button>
-      </fieldset>
+              </thead>
+              <tbody>
+                {draft.overrides.map((row) => (
+                  <tr key={row.key}>
+                    <td className="py-1 pr-2">
+                      <Input
+                        aria-label="User ID"
+                        value={row.userId}
+                        onChange={(event) =>
+                          setOverride(row.key, { userId: event.target.value })
+                        }
+                      />
+                    </td>
+                    <td className="py-1 pr-2">
+                      <Select
+                        aria-label="Window"
+                        value={row.window}
+                        onChange={(event) =>
+                          setOverride(row.key, {
+                            window: event.target.value as QuotaWindow,
+                          })
+                        }
+                      >
+                        <option value="daily">Daily</option>
+                        <option value="weekly">Weekly</option>
+                      </Select>
+                    </td>
+                    <td className="py-1 pr-2">
+                      <Input
+                        aria-label="User limit"
+                        inputMode="numeric"
+                        placeholder="No limit"
+                        value={row.limit}
+                        onChange={(event) =>
+                          setOverride(row.key, { limit: event.target.value })
+                        }
+                      />
+                    </td>
+                    <td className="py-1">
+                      <TrashButton
+                        label="Remove user limit"
+                        onClick={() =>
+                          edit(
+                            (value) =>
+                              value && {
+                                ...value,
+                                overrides: value.overrides.filter(
+                                  (item) => item.key !== row.key,
+                                ),
+                              },
+                          )
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              edit(
+                (value) =>
+                  value && {
+                    ...value,
+                    overrides: [
+                      ...value.overrides,
+                      {
+                        key: draftKey(),
+                        userId: "",
+                        window: "daily",
+                        limit: "",
+                      },
+                    ],
+                  },
+              )
+            }
+          >
+            <Plus
+              className={ICON_SIZES.chip}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
+            Add user limit
+          </Button>
+        </fieldset>
+      </details>
 
       {error ? (
         <p role="alert" className="text-body text-danger">
@@ -368,6 +390,7 @@ export function QuotaEditor() {
             setError(null);
             void settings.refetch().then((result) => {
               if (result.data) setDraft(toDraft(result.data));
+              setTouched(false);
             });
           }}
         >

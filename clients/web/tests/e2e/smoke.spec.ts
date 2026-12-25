@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { Page, Route } from "@playwright/test";
 
 import { expect, test } from "../support/api-guard";
@@ -105,6 +107,17 @@ test("login reaches the authenticated workspace", async ({ page }) => {
   );
   await page.route("**/api/backend/me/usage", (route) =>
     fulfillJson(route, unlimitedUsage),
+  );
+  // The composer asks whether users may pick their model.
+  await page.route("**/api/backend/capabilities", (route) =>
+    fulfillJson(route, {
+      rag: "enabled",
+      routing_provider: "default",
+      answer_provider: "groq",
+      memory: true,
+      can_manage_settings: false,
+      llm_user_overrides: false,
+    }),
   );
 
   await page.goto("/login");
@@ -381,6 +394,84 @@ test("approves an inline action and appends the resumed message", async ({
 
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
   await expect(page.getByText("The approved action completed.")).toBeVisible();
+});
+
+test("Stop ends a streaming turn, and the status line shows its progress", async ({
+  page,
+}) => {
+  await authenticate(page);
+  // A real open stream: one progress event, then nothing until it's stopped.
+  // (A request held in a route handler doesn't see the page abort it.)
+  let closed = false;
+  let streams = 0;
+  const server = createServer((request, response) => {
+    streams += 1;
+    response.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache",
+    });
+    response.write(
+      `event: progress\ndata: ${JSON.stringify({ phase: "planning", elapsed_ms: 400 })}\n\n`,
+    );
+    request.on("close", () => {
+      closed = true;
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+
+  try {
+    await page.route("**/api/backend/**", async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname.replace("/api/backend", "");
+      if (path === "/conversations") {
+        await fulfillJson(route, conversationPage([conversation]));
+        return;
+      }
+      if (path === `/conversations/${conversation.id}`) {
+        await fulfillJson(route, conversation);
+        return;
+      }
+      if (path === `/conversations/${conversation.id}/messages`) {
+        await fulfillJson(route, messagePage([]));
+        return;
+      }
+      if (path === "/chat/stream" && request.method() === "POST") {
+        await route.continue({ url: `http://127.0.0.1:${port}/stream` });
+        return;
+      }
+      await route.fulfill({ status: 404, body: "Unhandled mock route" });
+    });
+
+    await page.goto(`/app/c/${conversation.id}`);
+    await page.getByLabel("Legal question").fill("Explain Article 21");
+    await page.getByRole("button", { name: "Send" }).click();
+
+    const status = page.locator("[data-stream-status]");
+    await expect(status).toContainText("Planning the research…");
+    const stop = page.getByRole("button", { name: "Stop" });
+    await expect(stop).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send" })).toHaveCount(0);
+
+    await stop.click();
+    await expect(
+      page.getByText(
+        "Generation stopped. Your message and attachments are ready to resend.",
+      ),
+    ).toBeVisible();
+    await expect(status).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+    await expect(page.getByLabel("Legal question")).toHaveValue(
+      "Explain Article 21",
+    );
+    await expect.poll(() => closed).toBe(true);
+    // Stopping never sends the question again.
+    await page.waitForTimeout(500);
+    expect(streams).toBe(1);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test("general-information answers show a badge, not the old sentence", async ({

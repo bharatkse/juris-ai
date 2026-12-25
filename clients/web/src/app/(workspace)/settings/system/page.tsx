@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { SystemSettingsPage } from "@/features/system-settings/components/system-settings-page";
+import { pageMetadata } from "@/config/pages";
 
-export const metadata: Metadata = { title: "System" };
+export const metadata = pageMetadata("system");
 
 export default function Page() {
   return <SystemSettingsPage />;

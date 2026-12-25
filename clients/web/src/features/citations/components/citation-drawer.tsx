@@ -81,7 +81,13 @@ export function CitationDrawer({
   }, [selectedIndex]);
 
   const body = (
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto">
+        <div
+          className={cn(
+            "space-y-6",
+            // Embedded in SidePanel, whose body is the one scroller.
+            !embedded && "min-h-0 flex-1 overflow-y-auto",
+          )}
+        >
           {citations.length ? (
             <ol className="space-y-3" aria-label="Citations">
               {citations.map((citation, index) => {

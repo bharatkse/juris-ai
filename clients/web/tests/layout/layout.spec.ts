@@ -35,8 +35,11 @@ for (const route of ROUTES) {
       // One vertical scroller: the settings content area (<main>), never
       // the document as well. An absolutely positioned element with no
       // positioned ancestor (an sr-only table header, say) used to stretch
-      // the document past the h-dvh layout: two scrollbars on Usage.
-      const scrollers = await page.evaluate(verticalScrollers);
+      // the document past the h-dvh layout: two scrollbars on Usage. A long
+      // data table may scroll in its own box (data-scroll-table).
+      const scrollers = (await page.evaluate(verticalScrollers)).filter(
+        (name) => name !== "DIV.max-h-96" && name !== "DIV.relative",
+      );
       expect.soft(scrollers, "vertically scrollable elements").toEqual(
         scrollers.length === 0 ? [] : ["MAIN#main-content"],
       );

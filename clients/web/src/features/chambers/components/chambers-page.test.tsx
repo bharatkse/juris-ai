@@ -25,7 +25,7 @@ vi.mock("@/features/titles/queries", async (importOriginal) => ({
   useConversationTitles: () => ({ data: {} }),
 }));
 
-import { DashboardPage } from "./dashboard-page";
+import { ChambersPage } from "./chambers-page";
 import { COPY } from "@/constants/copy";
 
 const conv = (id: string, title: string, updated_at: string): Conversation => ({
@@ -47,11 +47,11 @@ const section = (name: string) => screen.getByRole("region", { name });
 
 afterEach(cleanup);
 
-describe("DashboardPage", () => {
+describe("ChambersPage", () => {
   it("renders one h1 and three labelled sections", () => {
     state.conversations = { isPending: true };
     state.matters = { isPending: true };
-    render(<DashboardPage />);
+    render(<ChambersPage />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     for (const name of ["Recent conversations", "Matters", "Recent activity"]) {
       expect(within(section(name)).getByLabelText(/^Loading/)).toBeInTheDocument();
@@ -82,7 +82,7 @@ describe("DashboardPage", () => {
         },
       ],
     };
-    render(<DashboardPage />);
+    render(<ChambersPage />);
     const links = within(section("Recent conversations"))
       .getAllByRole("listitem")
       .map((item) => within(item).getByRole("link"));
@@ -105,7 +105,7 @@ describe("DashboardPage", () => {
   it("shows empty states", () => {
     state.conversations = { isPending: false, isError: false, data: pageOf([]) };
     state.matters = { isPending: false, isError: false, data: [] };
-    render(<DashboardPage />);
+    render(<ChambersPage />);
     expect(screen.getByText("No conversations yet")).toBeInTheDocument();
     expect(screen.getByText("No matters yet")).toBeInTheDocument();
     expect(screen.getByText("No activity this week")).toBeInTheDocument();
@@ -115,7 +115,7 @@ describe("DashboardPage", () => {
     const refetch = vi.fn();
     state.conversations = { isPending: false, isError: true, refetch };
     state.matters = { isPending: false, isError: true, refetch };
-    render(<DashboardPage />);
+    render(<ChambersPage />);
     expect(screen.getAllByRole("alert")).toHaveLength(3);
     within(section("Matters")).getByRole("button", { name: "Retry" }).click();
     expect(refetch).toHaveBeenCalled();

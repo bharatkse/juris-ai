@@ -88,7 +88,8 @@ function TodayQueries({
   }
   return (
     <div
-      className="overflow-x-auto py-2"
+      className="max-h-96 overflow-auto py-2"
+      data-scroll-table=""
       role="region"
       aria-label="Today's questions"
       tabIndex={0}
@@ -144,52 +145,64 @@ function TodayQueries({
   );
 }
 
-export function MyUsage() {
+/** Loading and error states shared by the Usage tabs; the data otherwise. */
+function useUsageData() {
   const usage = useMyUsage();
-
   if (usage.isPending) {
-    return <p className="text-body text-muted-foreground">Loading…</p>;
+    return {
+      fallback: <p className="text-body text-muted-foreground">Loading…</p>,
+    };
   }
   if (usage.isError) {
-    return (
-      <p role="alert" className="text-body text-danger">
-        Your usage could not be loaded. Try again shortly.
-      </p>
-    );
+    return {
+      fallback: (
+        <p role="alert" className="text-body text-danger">
+          Your usage could not be loaded. Try again shortly.
+        </p>
+      ),
+    };
   }
-  const data = usage.data;
+  return { data: usage.data };
+}
+
+/** Usage → Overview: the daily and weekly meters. */
+export function UsageLimits() {
+  const { data, fallback } = useUsageData();
+  if (!data) return fallback;
   return (
-    <div className="space-y-10">
-      <section aria-labelledby="usage-limits" className="space-y-3">
-        <div>
-          <h2 id="usage-limits" className="text-h2 font-semibold">
-            Your limits
-          </h2>
-          <p className="mt-1 text-body text-muted-foreground">
-            Answers from hosted models count toward these limits. Each one
-            starts over at the time shown.
-          </p>
-        </div>
-        <div className="rounded-lg border border-border bg-surface px-4">
-          <Meter id="usage-meter-daily" label="Today" meter={data.daily} />
-          <Meter
-            id="usage-meter-weekly"
-            label="This week"
-            meter={data.weekly}
-          />
-        </div>
-      </section>
-      <section aria-labelledby="usage-today" className="space-y-3">
-        <h2 id="usage-today" className="text-h2 font-semibold">
-          Today&apos;s questions
+    <section aria-labelledby="usage-limits" className="space-y-3">
+      <div>
+        <h2 id="usage-limits" className="text-h2 font-semibold">
+          Your limits
         </h2>
-        <div className="rounded-lg border border-border bg-surface px-4">
-          <TodayQueries
-            queries={data.today_queries}
-            total={data.today_query_count}
-          />
-        </div>
-      </section>
-    </div>
+        <p className="mt-1 text-body text-muted-foreground">
+          Answers from hosted models count toward these limits. Each one starts
+          over at the time shown.
+        </p>
+      </div>
+      <div className="rounded-lg border border-border bg-surface px-4">
+        <Meter id="usage-meter-daily" label="Today" meter={data.daily} />
+        <Meter id="usage-meter-weekly" label="This week" meter={data.weekly} />
+      </div>
+    </section>
+  );
+}
+
+/** Usage → Today: today's questions, the table scrolling in its own box. */
+export function TodayQuestions() {
+  const { data, fallback } = useUsageData();
+  if (!data) return fallback;
+  return (
+    <section aria-labelledby="usage-today" className="space-y-3">
+      <h2 id="usage-today" className="text-h2 font-semibold">
+        Today&apos;s questions
+      </h2>
+      <div className="rounded-lg border border-border bg-surface px-4">
+        <TodayQueries
+          queries={data.today_queries}
+          total={data.today_query_count}
+        />
+      </div>
+    </section>
   );
 }

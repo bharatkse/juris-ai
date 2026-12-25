@@ -15,14 +15,16 @@ import {
   useSavePreferences,
 } from "@/features/preferences/queries";
 import { useQuery } from "@tanstack/react-query";
+import { PAGES } from "@/config/pages";
 
 export function NotificationsPage() {
   const prefs = usePreferences();
   const save = useSavePreferences();
   if (!prefs.data) return null;
   return (
-    <SettingsSection level={1}
-      title="Notifications"
+    <SettingsSection
+      level={1}
+      title={PAGES.notifications.title}
       description="Choose which alerts you get."
     >
       <SettingRow label="Product updates">
@@ -65,8 +67,9 @@ export function IntegrationsPage() {
     enabled: Boolean(repo),
   });
   return (
-    <SettingsSection level={1}
-      title="Integrations"
+    <SettingsSection
+      level={1}
+      title={PAGES.integrations.title}
       description="Connect other tools to Juris AI."
     >
       {list.data && list.data.length === 0 ? (
@@ -92,8 +95,9 @@ export function IntegrationsPage() {
 
 export function PermissionsPage() {
   return (
-    <SettingsSection level={1}
-      title="Permissions"
+    <SettingsSection
+      level={1}
+      title={PAGES.permissions.title}
       description="Role assignments stay on the server. The app reads what your role allows, but cannot change it."
     >
       <p className="py-6 text-body text-muted-foreground">
@@ -105,8 +109,9 @@ export function PermissionsPage() {
 
 export function PrivacyPage() {
   return (
-    <SettingsSection level={1}
-      title="Data & privacy"
+    <SettingsSection
+      level={1}
+      title={PAGES.privacy.title}
       description="Export or delete your data."
     >
       <SettingRow
@@ -146,8 +151,9 @@ export function ApiKeysPage() {
   const [secret, setSecret] = useState<string | null>(null);
 
   return (
-    <SettingsSection level={1}
-      title="API keys"
+    <SettingsSection
+      level={1}
+      title={PAGES.apiKeys.title}
       description="Copy a secret when you create it. It is shown only once."
     >
       <div className="flex gap-2 py-4">
@@ -204,8 +210,12 @@ export function HelpPage() {
   return (
     <SettingsSection
       level={1}
-      title="Help"
-      description={HELP_DOCUMENTATION_URL ? "Documentation and shortcuts." : "Keyboard shortcuts."}
+      title={PAGES.help.title}
+      description={
+        HELP_DOCUMENTATION_URL
+          ? "Documentation and shortcuts."
+          : "Keyboard shortcuts."
+      }
     >
       {HELP_DOCUMENTATION_URL ? (
         <SettingRow label="Documentation">
@@ -223,7 +233,9 @@ export function HelpPage() {
         label="Keyboard shortcuts"
         description="Press ? anywhere in the workspace."
       >
-        <kbd className="rounded-md border border-border px-2 py-0.5 text-caption">?</kbd>
+        <kbd className="rounded-md border border-border px-2 py-0.5 text-caption">
+          ?
+        </kbd>
       </SettingRow>
     </SettingsSection>
   );
@@ -231,7 +243,7 @@ export function HelpPage() {
 
 export function AdminPage() {
   return (
-    <SettingsSection level={1} title="Admin">
+    <SettingsSection level={1} title={PAGES.admin.title}>
       <p className="py-6 text-body text-muted-foreground">
         Admin tools are coming soon.
       </p>

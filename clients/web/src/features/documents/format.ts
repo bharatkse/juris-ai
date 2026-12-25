@@ -65,3 +65,36 @@ export function sortDocuments(
   );
   return next;
 }
+
+export interface TypeFilter {
+  label: string;
+  count: number;
+}
+
+/** The file types in the library, most common first (the filter chips). */
+export function typeFilters(
+  documents: readonly LibraryDocument[],
+): TypeFilter[] {
+  const counts = new Map<string, number>();
+  for (const document of documents) {
+    const label = fileTypeLabel(document.mime, document.name);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([label, count]) => ({ label, count }))
+    .sort(
+      (left, right) =>
+        right.count - left.count || left.label.localeCompare(right.label),
+    );
+}
+
+/** `type` null keeps every document. */
+export function filterByType(
+  documents: readonly LibraryDocument[],
+  type: string | null,
+): LibraryDocument[] {
+  if (!type) return [...documents];
+  return documents.filter(
+    (document) => fileTypeLabel(document.mime, document.name) === type,
+  );
+}

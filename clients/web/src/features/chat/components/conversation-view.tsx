@@ -6,9 +6,11 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, MessageSquareOff, RefreshCw } from "lucide-react";
 
 import { Composer } from "@/features/chat/components/composer";
+import { ConversationHeader } from "@/features/chat/components/conversation-header";
 import { MessageList } from "@/features/chat/components/message-list";
 import { ChatErrorBanner } from "@/features/chat/components/quota-banner";
 import { chatErrorMessage, logChatError } from "@/features/chat/error-copy";
+import { PAGE_GUTTER } from "@/components/layout/page-container";
 import { SidePanel } from "@/components/layout/side-panel";
 import { CitationDrawer } from "@/features/citations/components/citation-drawer";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -40,16 +42,27 @@ function ConversationLoading() {
       aria-busy="true"
       aria-label="Loading conversation"
     >
-      <div className="mx-auto min-h-0 w-full max-w-chat flex-1 space-y-7 overflow-hidden px-4 py-8 sm:px-6">
-        <div className="flex justify-end">
-          <Skeleton className="h-20 w-2/3 max-w-lg" />
-        </div>
-        <Skeleton className="h-44 w-5/6 max-w-2xl" />
-        <div className="flex justify-end">
-          <Skeleton className="h-16 w-1/2 max-w-md" />
+      <div
+        data-page-gutter=""
+        className={cn("min-h-0 flex-1 overflow-hidden", PAGE_GUTTER)}
+      >
+        <div className="mx-auto w-full max-w-chat space-y-7 py-6">
+          <div className="flex justify-end">
+            <Skeleton className="h-20 w-2/3 max-w-lg" />
+          </div>
+          <Skeleton className="h-44 w-5/6 max-w-2xl" />
+          <div className="flex justify-end">
+            <Skeleton className="h-16 w-1/2 max-w-md" />
+          </div>
         </div>
       </div>
-      <div className="shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4">
+      <div
+        data-page-gutter=""
+        className={cn(
+          "shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2",
+          PAGE_GUTTER,
+        )}
+      >
         <div className="mx-auto w-full max-w-chat">
           <Skeleton className="h-28 rounded-xl" />
           <LegalDisclaimer className="mx-auto mt-2 max-w-xl justify-center text-center" />
@@ -333,6 +346,7 @@ export function ConversationView({
   return (
     <div className="flex h-full min-h-0 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <ConversationHeader conversationId={conversationId} />
         <MessageList
           messages={messages}
           pending={pending}
@@ -376,7 +390,10 @@ export function ConversationView({
         {send.error instanceof ApiError &&
         !send.isPending &&
         send.error.usageLimit === undefined ? (
-          <div className="shrink-0 bg-background px-3 pt-2 sm:px-4">
+          <div
+            data-page-gutter=""
+            className={cn("shrink-0 bg-background pt-2", PAGE_GUTTER)}
+          >
             <div className="mx-auto max-w-chat">
               <ChatErrorBanner
                 error={send.error}

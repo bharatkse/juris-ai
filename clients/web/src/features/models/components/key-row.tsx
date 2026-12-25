@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
+import { useUnsavedChange } from "@/features/settings/unsaved-changes";
 
 import type { Provider, UnavailableModel } from "../api";
 import { apiKeyProblem, encryptCredential } from "../encrypt-credential";
@@ -93,6 +94,9 @@ export function KeyRow({ provider }: { provider: Provider }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [encrypting, setEncrypting] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  // Whether the field holds text, never the text itself.
+  const [typed, setTyped] = useState(false);
+  useUnsavedChange(editing && typed);
   const loadKey = useKeyEncryptionLoader();
   const save = useSetProviderKey();
   const remove = useRemoveProviderKey();
@@ -118,6 +122,7 @@ export function KeyRow({ provider }: { provider: Provider }) {
     // Read once, clear the field before anything else can go wrong.
     const plaintext = field.value;
     field.value = "";
+    setTyped(false);
     setProblem(null);
     setEncrypting(true);
     const body = await loadKey()
@@ -150,6 +155,7 @@ export function KeyRow({ provider }: { provider: Provider }) {
 
   function cancel() {
     if (input.current) input.current.value = "";
+    setTyped(false);
     setProblem(null);
     setEditing(false);
   }
@@ -274,6 +280,7 @@ export function KeyRow({ provider }: { provider: Provider }) {
               placeholder={`Paste the ${name} API key`}
               aria-invalid={problem ? true : undefined}
               aria-describedby={`${id}-help`}
+              onInput={(event) => setTyped(event.currentTarget.value !== "")}
               disabled={busy}
               data-1p-ignore
               data-lpignore="true"

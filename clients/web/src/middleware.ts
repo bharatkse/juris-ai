@@ -39,7 +39,7 @@ export const config = {
     "/app/:path*",
     "/settings/:path*",
     "/matters/:path*",
-    "/dashboard",
+    "/chambers",
     "/library",
     "/documents",
   ],
