@@ -671,6 +671,64 @@ test("a user picks Groq, then a model; it is saved and used, then back to Defaul
     .toEqual({ model_id: null, reasoning_effort: null });
 });
 
+test("the composer picks the answer model, the same choice as Settings", async ({
+  page,
+}) => {
+  const state = await mockBackend(page, { manager: false });
+  Object.assign(state.providers[1], {
+    key_status: "ready",
+    api_key_fingerprint: "a1b2",
+    models: [
+      model("lpm_gpt", "openai/gpt-oss-120b", "ready", { is_latest: true }),
+    ],
+  });
+  await page.route("**/api/backend/me/usage", (route) =>
+    fulfillJson(route, {
+      daily: { used: 0, resets_at: "2099-01-01T00:00:00Z" },
+      weekly: { used: 0, resets_at: "2099-01-05T00:00:00Z" },
+      today_queries: [],
+      today_query_count: 0,
+    }),
+  );
+
+  await page.goto("/app");
+  const picker = page.getByRole("combobox", { name: "Answer model" });
+  await expect(picker).toHaveValue("default");
+  // One group per provider with a usable key and ready models.
+  await expect(picker.locator('optgroup[label="Groq"] option')).toHaveText([
+    "openai/gpt-oss-120b · Latest",
+  ]);
+  await picker.selectOption({ label: "openai/gpt-oss-120b · Latest" });
+  await expect(
+    page.getByText("Answer model saved. It applies from your next question."),
+  ).toBeVisible();
+  expect(state.writes.at(-1)).toMatchObject({
+    method: "PUT",
+    path: "/roles/query",
+    body: { model_id: "lpm_gpt", reasoning_effort: null },
+  });
+  await expect(picker).toHaveValue("lpm_gpt");
+});
+
+test("without the admin's leave, the composer has no model picker", async ({
+  page,
+}) => {
+  await mockBackend(page, { manager: false, overrides: false });
+  await page.route("**/api/backend/me/usage", (route) =>
+    fulfillJson(route, {
+      daily: { used: 0, resets_at: "2099-01-01T00:00:00Z" },
+      weekly: { used: 0, resets_at: "2099-01-05T00:00:00Z" },
+      today_queries: [],
+      today_query_count: 0,
+    }),
+  );
+  await page.goto("/app");
+  await expect(page.getByLabel("Legal question")).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Answer model" }),
+  ).toHaveCount(0);
+});
+
 test("a pick that is no longer ready is shown as unavailable, with what runs instead", async ({
   page,
 }) => {

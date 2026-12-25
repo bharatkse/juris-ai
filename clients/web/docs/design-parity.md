@@ -20,7 +20,7 @@
 | Share | No API | Hidden | OK |
 | Library | Hidden behind flags | `/library` sidebar entry + honest empty/local UI | Fixed |
 | Sidebar toggle | Mouse only; collapsed rail flashed expanded on load | ⌘/Ctrl+B (ignored under a dialog); pre-paint rail from `sidebar-script.tsx` | Fixed |
-| Chat history groups | Today and Older unlabeled | No date headings; one list, newest first | Fixed |
+| Chat history groups | Today and Older unlabeled | Labelled groups: Today, Yesterday, Previous 7 days, Older (newest first inside each) | Fixed |
 | Mobile drawer | Closed drawer reachable by Tab; focus not moved | `inert` while closed; focus in on open, back to the opener on close | Fixed |
 | Rename / Move dialogs | Non-modal `<dialog open>` | `FormDialog` (`showModal`, Esc, labelled) | Fixed |
 | Conversation header menu | Hand-rolled, no keyboard | `RowMenu` toolbar variant: arrows, Home/End, Esc, outside click | Fixed |
@@ -42,6 +42,7 @@
 | Library layout toggle | Selected = outline button, other = ghost; misaligned with Sort | One segmented control (`aria-pressed`), 40px high like the Sort select | Fixed |
 | Library gallery | Auto-fill grid, search beside the sort, no type filter or paging, date only | Search and Upload in the header; type chips from the real file types; 1/2/3/4 columns; cards lift on hover, "Added X ago", Download in the menu; skeleton cards; "Show more" by 24 | Fixed |
 | Matters layout | One-column list; detail page one long column | Searchable, sortable card grid (Recent activity, Name, Created); detail has chats + composer on the left and a collapsible details panel (a drawer below `lg`) | Fixed |
+| Chat layout | Boxed progress card; history without date headings; Copy only; composer max 192px, at the bottom of an empty chat | One scroll area (the message list); subtle stream status line; Today / Yesterday / Previous 7 days / Older; Copy, Retry and Good/Bad (device-local) under answers; composer up to 40% of the viewport with an answer-model picker; empty chat centres greeting, composer and 4 chips | Fixed |
 | Type scale | Raw Tailwind sizes (`text-2xl` titles 24px, `text-lg`/`text-xl` dialog and markdown headings, `text-[11px]`, `text-[17px]`) off the token scale | Tailwind `fontSize` is generated from `docs/design/tokens.json` and replaces the default scale: `text-display`, `text-h1` (22), `text-h2` (16), `text-body` (14/22), `text-body-serif`, `text-caption`, `text-label` (12, 0.04em, uppercase) | Fixed |
 | Hero sizes | No tokens for the landing, auth and empty-chat headlines | Added to `tokens.json`, current sizes kept: `text-hero` 60 (landing from sm), `text-hero-sm` 36 (landing under sm, empty chat from sm), `text-display-lg` 30 (auth panel, empty chat under sm), `text-lead` 18 (landing lead) | Fixed |
 | Headings | Settings sections all `h1` (Profile had three); conversation page had none | One `h1` per page: `PageHeader` or `SettingsSection level={1}` for the page title, `h2` for other sections; on `/app/c/{id}` the conversation header's title is the `h1`. Each name is shown once, from `config/pages.ts` (JA-133) | Fixed |

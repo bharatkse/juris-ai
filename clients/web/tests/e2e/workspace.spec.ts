@@ -449,7 +449,7 @@ test("in the rail the mark is the expand control", async ({ page }) => {
   }
 });
 
-test("chats and tasks lists history newest first, without date headings", async ({
+test("chats and tasks lists history newest first, under date headings", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -481,16 +481,17 @@ test("chats and tasks lists history newest first, without date headings", async 
   });
   await page.goto("/app");
   await expect(page.getByText("Chats and tasks")).toBeVisible();
-  for (const heading of [
-    "Recents",
+  const groups = page
+    .getByRole("navigation", { name: "Conversation history" })
+    .getByRole("group");
+  await expect(groups.getByRole("heading")).toHaveText([
     "Today",
     "Yesterday",
-    "Previous 7 days",
-    "Previous 30 days",
     "Older",
-  ]) {
-    await expect(page.getByText(heading, { exact: true })).toHaveCount(0);
-  }
+  ]);
+  await expect(
+    page.getByRole("group", { name: "Yesterday" }).getByRole("link"),
+  ).toHaveText(["Yesterday thread"]);
   const history = page.getByRole("navigation", {
     name: "Conversation history",
   });

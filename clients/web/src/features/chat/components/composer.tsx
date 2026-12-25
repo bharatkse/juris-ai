@@ -22,10 +22,16 @@ import {
   validateChatMessage,
 } from "@/features/chat/files";
 import type { SendMessageInput } from "@/features/chat/queries";
+import { ComposerModelPicker } from "@/features/models/components/composer-model-picker";
 import { UsageNotice } from "@/features/usage/components/usage-notice";
 import { useComposerUsage } from "@/features/usage/queries";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 import { cn } from "@/lib/utils";
+
+/** The textarea's tallest, as a share of the viewport (`max-h-[40dvh]`). */
+const MAX_HEIGHT_SHARE = 0.4;
+/** On a very short screen it still shows a few lines. */
+const MIN_MAX_HEIGHT = 96;
 
 export function Composer({
   initialPrompt = "",
@@ -84,7 +90,8 @@ export function Composer({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    const max = 8 * 24;
+    // Grows with the text up to 40% of the viewport, then scrolls inside.
+    const max = Math.max(MIN_MAX_HEIGHT, window.innerHeight * MAX_HEIGHT_SHARE);
     el.style.height = `${Math.min(el.scrollHeight, max)}px`;
   }, [message]);
 
@@ -167,7 +174,7 @@ export function Composer({
 
         <div
           className={cn(
-            "rounded-xl border border-border bg-surface p-3 shadow-sm transition-colors duration-fast focus-within:border-primary/50",
+            "rounded-3xl border border-border bg-surface px-4 py-3 shadow-sm transition-colors duration-fast focus-within:border-primary/50",
             dragging && "border-primary bg-hover ring-2 ring-ring/20",
           )}
           onDragEnter={(event) => {
@@ -237,7 +244,7 @@ export function Composer({
               maxLength={MAX_CHAT_MESSAGE_LENGTH}
               rows={1}
               aria-describedby={sending ? "composer-sending-hint" : undefined}
-              className="max-h-[192px] min-h-[44px] w-full resize-none overflow-y-auto bg-transparent px-1 py-2 text-body leading-6 text-foreground outline-none placeholder:text-muted-foreground"
+              className="max-h-[max(6rem,40dvh)] min-h-[44px] w-full resize-none overflow-y-auto bg-transparent px-1 py-2 text-body leading-6 text-foreground outline-none placeholder:text-muted-foreground"
               placeholder="Ask a legal question or attach a contract…"
               aria-label="Legal question"
             />
@@ -274,9 +281,14 @@ export function Composer({
                   aria-hidden="true"
                 />
               </Button>
+              <ComposerModelPicker disabled={sending} />
             </div>
+            {/* Separate keys: Stop must not become the Send element. A stop
+                settles before the click's default action, and a reused
+                element is type="submit" by then, so the form re-sent. */}
             {sending && onStop ? (
               <Button
+                key="stop"
                 type="button"
                 size="icon"
                 className="size-8 rounded-full"
@@ -291,6 +303,7 @@ export function Composer({
               </Button>
             ) : (
               <Button
+                key="send"
                 type="submit"
                 size="icon"
                 className="size-8 rounded-full"

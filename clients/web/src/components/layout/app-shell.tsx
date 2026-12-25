@@ -12,6 +12,7 @@ import { Menu } from "lucide-react";
 
 import { ConversationSidebar } from "@/components/layout/conversation-sidebar";
 import { ProfileMenu } from "@/components/layout/profile-menu";
+import { useKeyboardViewport } from "@/components/layout/use-keyboard-viewport";
 import { WorkspaceHotkeys } from "@/components/layout/workspace-hotkeys";
 import { Button } from "@/components/ui/button";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
@@ -37,6 +38,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const user = useCurrentUser();
+  useKeyboardViewport();
 
   // Before paint: adopt the stored rail state, then release the pre-paint
   // rail from sidebar-script.tsx (globals.css keys off data-shell-ready).
@@ -105,7 +107,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [toggleCollapsed]);
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background">
+    // --app-height: the visible height while an on-screen keyboard is up
+    // (useKeyboardViewport); otherwise the dynamic viewport height.
+    <div className="flex h-[var(--app-height,100dvh)] overflow-hidden bg-background">
       <WorkspaceHotkeys />
       <ConversationSidebar
         open={sidebarOpen}

@@ -68,10 +68,11 @@ export function useDefaults(enabled = true) {
   });
 }
 
-export function useMySettings() {
+export function useMySettings(enabled = true) {
   return useQuery({
     queryKey: modelsKeys.mine(),
     queryFn: ({ signal }) => getMySettings(signal),
+    enabled,
   });
 }
 

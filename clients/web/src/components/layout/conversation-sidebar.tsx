@@ -62,6 +62,7 @@ import {
 import { userStoreKey } from "@/lib/local-store";
 import { useMediaQuery } from "@/lib/use-media-query";
 import type { Conversation, User } from "@/types/api";
+import { groupByDate } from "@/features/conversations/date-groups";
 import { cn } from "@/lib/utils";
 
 function ConversationListSkeleton() {
@@ -548,63 +549,75 @@ export function ConversationSidebar({
               </div>
             ) : (
               <div className="space-y-0.5">
-                {visibleConversations.map((conversation) => {
-                  const href = `/app/c/${conversation.id}`;
-                  const pinTarget: PinItem = {
-                    type: "conversation",
-                    id: conversation.id,
-                  };
-                  return (
-                    <ConversationRow
-                      key={conversation.id}
-                      href={href}
-                      title={titleOf(conversation)}
-                      active={pathname === href}
-                      onClick={onClose}
-                      menuOpen={menuFor === conversation.id}
-                      onMenuOpenChange={(next) =>
-                        setMenuFor(next ? conversation.id : null)
-                      }
-                      actions={[
-                        {
-                          icon: isPinned(pinItems, pinTarget)
-                            ? ICONS.unpin
-                            : ICONS.pinned,
-                          label: isPinned(pinItems, pinTarget)
-                            ? "Unpin"
-                            : "Pin",
-                          onClick: () => {
-                            void togglePin.mutateAsync(pinTarget);
-                          },
-                        },
-                        {
-                          icon: ICONS.rename,
-                          label: "Rename",
-                          onClick: () => {
-                            setRenameTarget(conversation);
-                            setRenameValue(titleOf(conversation));
-                          },
-                        },
-                        {
-                          icon: ICONS.moveToMatter,
-                          label: "Move to matter",
-                          onClick: () => {
-                            setMoveTarget(conversation);
-                            setMoveMatterId(matters.data?.[0]?.id ?? "");
-                          },
-                        },
-                        {
-                          icon: ICONS.delete,
-                          label: "Delete",
-                          danger: true,
-                          onClick: () => {
-                            setArchiveTarget(conversation);
-                          },
-                        },
-                      ]}
-                    />
-                  );
-                })}
+                {groupByDate(visibleConversations).map((group) => (
+                  <div
+                    key={group.label}
+                    role="group"
+                    aria-label={group.label}
+                    className="space-y-0.5"
+                  >
+                    <h3 className="px-2.5 pb-1 pt-3 text-caption font-medium text-sidebar-muted first:pt-1">
+                      {group.label}
+                    </h3>
+                    {group.items.map((conversation) => {
+                      const href = `/app/c/${conversation.id}`;
+                      const pinTarget: PinItem = {
+                        type: "conversation",
+                        id: conversation.id,
+                      };
+                      return (
+                        <ConversationRow
+                          key={conversation.id}
+                          href={href}
+                          title={titleOf(conversation)}
+                          active={pathname === href}
+                          onClick={onClose}
+                          menuOpen={menuFor === conversation.id}
+                          onMenuOpenChange={(next) =>
+                            setMenuFor(next ? conversation.id : null)
+                          }
+                          actions={[
+                            {
+                              icon: isPinned(pinItems, pinTarget)
+                                ? ICONS.unpin
+                                : ICONS.pinned,
+                              label: isPinned(pinItems, pinTarget)
+                                ? "Unpin"
+                                : "Pin",
+                              onClick: () => {
+                                void togglePin.mutateAsync(pinTarget);
+                              },
+                            },
+                            {
+                              icon: ICONS.rename,
+                              label: "Rename",
+                              onClick: () => {
+                                setRenameTarget(conversation);
+                                setRenameValue(titleOf(conversation));
+                              },
+                            },
+                            {
+                              icon: ICONS.moveToMatter,
+                              label: "Move to matter",
+                              onClick: () => {
+                                setMoveTarget(conversation);
+                                setMoveMatterId(matters.data?.[0]?.id ?? "");
+                              },
+                            },
+                            {
+                              icon: ICONS.delete,
+                              label: "Delete",
+                              danger: true,
+                              onClick: () => {
+                                setArchiveTarget(conversation);
+                              },
+                            },
+                          ]}
+                        />
+                      );
+                    })}
+                  </div>
+                ))}
 
                 {canToggleHistory ? (
                   <button

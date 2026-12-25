@@ -14,6 +14,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("@/features/usage/queries", () => ({
   useComposerUsage: () => ({ locked: null, warning: null }),
 }));
+vi.mock("@/features/models/components/composer-model-picker", () => ({
+  ComposerModelPicker: () => null,
+}));
 vi.mock("@/features/conversations/queries", () => ({
   useCreateConversation: () => ({ mutateAsync, isPending: false }),
 }));
