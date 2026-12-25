@@ -8,8 +8,14 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
-ReasoningEffort = Literal["low", "medium", "high"]
-REASONING_EFFORTS: tuple[ReasoningEffort, ...] = ("low", "medium", "high")
+# Every value any provider takes. Which ones a model accepts is its catalog
+# entry's reasoning_efforts (config/model_catalog.py): Groq and xAI take
+# low|medium|high; Anthropic's Claude models also xhigh and max (sent as
+# output_config.effort).
+ReasoningEffort = Literal["low", "medium", "high", "xhigh", "max"]
+REASONING_EFFORTS: tuple[ReasoningEffort, ...] = ("low", "medium", "high", "xhigh", "max")
+# What a model takes when its catalog entry doesn't say (Groq, xAI).
+BASIC_REASONING_EFFORTS: tuple[ReasoningEffort, ...] = ("low", "medium", "high")
 
 
 class LLMTask(StrEnum):
