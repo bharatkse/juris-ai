@@ -15,6 +15,7 @@ import logging
 
 import pytest
 
+from adapters.clients.llm.anthropic import AnthropicClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.xai import XAIClient
 from core.deadline import deadline_within
@@ -79,11 +80,19 @@ def _groq(base_url: str, monkeypatch: pytest.MonkeyPatch) -> GroqClient:
     )
 
 
+def _anthropic(base_url: str) -> AnthropicClient:
+    return AnthropicClient(
+        credentials=StaticCredentialStore({LLMProviderEnum.ANTHROPIC: "sk-ant-key"}),
+        model="claude-sonnet-5-6",
+        base_url=base_url,
+    )
+
+
 def _cancel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if getattr(r, "operation", None) == "llm_call_cancelled"]
 
 
-@pytest.mark.parametrize("provider", ["xai", "groq"])
+@pytest.mark.parametrize("provider", ["xai", "groq", "anthropic"])
 async def test_the_turn_deadline_closes_the_http_request_and_logs_it(
     provider: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -91,7 +100,13 @@ async def test_the_turn_deadline_closes_the_http_request_and_logs_it(
 ) -> None:
     silent = _SilentProvider()
     async with silent as base_url:
-        client = _xai(base_url) if provider == "xai" else _groq(base_url, monkeypatch)
+        client = (
+            _xai(base_url)
+            if provider == "xai"
+            else _anthropic(base_url)
+            if provider == "anthropic"
+            else _groq(base_url, monkeypatch)
+        )
 
         with deadline_within(0.5), pytest.raises(ClientTimeoutError):
             await client.generate(request=build_llm_request())

@@ -26,7 +26,7 @@ QuotaWindow = Literal["daily", "weekly"]
 QUOTA_WINDOWS: tuple[QuotaWindow, ...] = ("daily", "weekly")
 
 # Providers whose calls count toward a user's quota.
-QUOTA_PROVIDERS = frozenset({"groq", "xai"})
+QUOTA_PROVIDERS = frozenset({"groq", "xai", "anthropic"})
 
 # Share of a window's limit at which a chat response carries usage_warning.
 WARNING_FRACTION = 0.8

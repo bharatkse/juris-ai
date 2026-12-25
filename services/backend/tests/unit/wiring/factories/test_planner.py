@@ -202,7 +202,7 @@ def test_an_env_planner_timeout_logs_a_startup_warning(caplog: pytest.LogCapture
     (record,) = (r for r in caplog.records if r.levelno == logging.WARNING)
     assert record.getMessage() == (
         "PLANNER_TIMEOUT_S=45 replaces the local provider's planner timeout (120 s); "
-        "hosted providers keep their own (groq 30 s, xai 30 s)."
+        "hosted providers keep their own (groq 30 s, xai 30 s, anthropic 30 s)."
     )
     assert record.operation == "planner_timeout_override"
 

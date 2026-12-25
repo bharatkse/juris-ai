@@ -27,7 +27,7 @@ class Capabilities:
     rag: str
     routing_provider: str
     # The provider of the llm.query role, which writes the answers
-    # (local | groq | xai; core/llm_roles.py).
+    # (local | groq | xai | anthropic; core/llm_roles.py).
     answer_provider: str
     # Saved memory needs embeddings, so it follows rag.enabled.
     memory: bool
