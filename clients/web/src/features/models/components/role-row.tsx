@@ -8,8 +8,9 @@ export type Option = { value: string; label: string; disabled?: boolean };
 
 /**
  * One role: a provider select and, next to it, a model select (left out
- * when ``models`` is null), with lines of help under them. Side by side on
- * a wide screen, stacked on a narrow one.
+ * when ``models`` is null) and a reasoning-effort select (left out when
+ * ``efforts`` is null: the model takes none), with lines of help under
+ * them. Side by side on a wide screen, stacked on a narrow one.
  */
 export function RoleRow({
   title,
@@ -18,9 +19,12 @@ export function RoleRow({
   providers,
   model,
   models,
+  effort = "",
+  efforts = null,
   disabled,
   onProvider,
   onModel,
+  onEffort,
   children,
 }: {
   title: string;
@@ -29,9 +33,12 @@ export function RoleRow({
   providers: readonly Option[];
   model: string;
   models: readonly Option[] | null;
+  effort?: string;
+  efforts?: readonly Option[] | null;
   disabled: boolean;
   onProvider: (value: string) => void;
   onModel: (value: string) => void;
+  onEffort?: (value: string) => void;
   children?: ReactNode;
 }) {
   const id = useId();
@@ -76,6 +83,26 @@ export function RoleRow({
               onChange={(event) => onModel(event.target.value)}
             >
               {models.map((option) => (
+                <option
+                  key={option.value}
+                  value={option.value}
+                  disabled={option.disabled}
+                >
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          {efforts ? (
+            <Select
+              aria-label={`${title}: reasoning effort`}
+              className="w-full sm:w-36"
+              value={effort}
+              disabled={disabled}
+              aria-describedby={`${id}-help`}
+              onChange={(event) => onEffort?.(event.target.value)}
+            >
+              {efforts.map((option) => (
                 <option
                   key={option.value}
                   value={option.value}

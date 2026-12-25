@@ -97,18 +97,19 @@ A role's value is a JSON object:
 
 | Field | Meaning |
 |---|---|
-| `provider` | `local`, `groq` or `xai` |
+| `provider` | `local`, `groq`, `xai` or `anthropic` |
 | `model` | a `ready` model of the provider's model list, `"latest"` (the provider's newest ready model, re-resolved every turn; not for local), or the local default model ([Model list](#model-list)). `PUT /settings/llm/defaults/{role}` checks this; the generic `PUT /admin/settings/{key}` (for the tuning fields) doesn't, and a model that can't be used falls back on read |
 | `temperature` | optional, 0 to 2. Set: replaces the caller's temperature. Unset: the caller's is kept. |
 | `max_tokens` | optional, 1 to 131072. A cap: the smaller of the caller's output limit and this one applies. |
-| `reasoning_effort` | optional, `low`, `medium` or `high`. Sent only when the catalog marks the model `supports_reasoning_effort` and lists the value in its `reasoning_efforts`; otherwise dropped. Unset: the model's catalog `default_reasoning_effort` (`low` for every hosted model that takes one), set when the turn's roles are resolved, so `GET /me/settings/llm` shows it; else the provider's default. A value the role sets always wins. Bootstrap: `LLM_ROUTING_REASONING_EFFORT` (default `low`), `LLM_QUERY_REASONING_EFFORT` (default unset). |
+| `reasoning_effort` | optional, `low`, `medium`, `high`, `xhigh` or `max` (the last two: Claude models only). Sent only when the catalog marks the model `supports_reasoning_effort` and lists the value in its `reasoning_efforts`; otherwise dropped. Unset: the model's catalog `default_reasoning_effort` (`low` for every hosted model that takes one), set when the turn's roles are resolved, so `GET /me/settings/llm` shows it; else the provider's default. A value the role sets always wins. Bootstrap: `LLM_ROUTING_REASONING_EFFORT` (default `low`), `LLM_QUERY_REASONING_EFFORT` (default unset). |
 
 **Bootstrap values.** With no row in `system_settings`, a role comes from
 env: `LLM_ROUTING_PROVIDER` and `LLM_QUERY_PROVIDER` (both default
 `local`, so a fresh install runs on the local `qwen3:8b` with no key). The model is `LLM_ROUTING_MODEL` / `LLM_QUERY_MODEL`, or,
 when that is unset, the provider's default model: `LLM_LOCAL_MODEL`,
-`GROQ_MODEL` or `XAI_MODEL` (default `grok-4.7`). `XAI_MODEL` is only that
-default. It doesn't turn xAI on or off.
+`GROQ_MODEL`, `XAI_MODEL` (default `grok-4.7`) or `ANTHROPIC_MODEL`
+(default `claude-sonnet-5-6`). These are only defaults. They don't turn a
+provider on or off.
 
 **The catalog.** `LLM_MODEL_CATALOG` (env, JSON object; default in
 `config/model_catalog.py`) records what known models can do. A role may
@@ -130,7 +131,20 @@ each `AgentDecision` against a JSON schema. Default:
 | `xai` | `grok-4.3` | yes | yes | `low`, `medium` (xAI: `high` from 4.5) | `low` |
 | `xai` | `grok-4.20-0309-reasoning` | yes | yes | never (xAI doesn't document it for this model) | -- |
 | `xai` | `grok-4.20-0309-non-reasoning` | yes | no | never | -- |
+| `anthropic` | `claude-sonnet-5-6`, `claude-haiku-5-5` | yes | yes | `low`, `medium`, `high`, `xhigh`, `max` | `low` |
+| `anthropic` | `claude-opus-5-6`, `claude-fable-5-2` (cost-gated, below) | yes | yes | `low`, `medium`, `high`, `xhigh`, `max` | `low` |
 | `local` | `qwen3:8b`, `qwen3:4b` | yes | no | never | -- |
+
+Catalog entries also carry `input_price_per_mtok` / `output_price_per_mtok`
+(USD per million tokens, shown in the model picker; Claude: Sonnet 5.6
+2/10, Haiku 5.5 0.10/0.50 up to 100k prompt tokens, Opus 5.6 4/20, Fable
+5.2 8/40) and `cost_gated`. A cost-gated model is listed to users but can't
+be picked (422 `LLM_MODEL_NOT_SELECTABLE`) until
+`LLM_COST_GATED_MODELS_ENABLED=true`; a stored pick of one falls back with
+`fallback_reason` `model_disabled`. The flag gates user picks only, not the
+admin's global defaults. A user's pick may carry its own
+`reasoning_effort` (one of the model's values; null = Auto, the catalog
+default).
 
 A model the catalog doesn't list is never sent `reasoning_effort`. Why
 `low`: at xAI's default (`high`) one `grok-4.7` agent decision took longer
@@ -167,12 +181,12 @@ logs a warning.
 Each provider in `LLM_PROVIDERS` (env, JSON object; default in
 `config/llm_providers.py`) carries four bounds, in seconds:
 
-| Field | Local | Groq | xAI | What it bounds |
-|---|---|---|---|---|
-| `planner_timeout_s` | 120 | 30 | 30 | the planner call, from the provider the turn's `llm.routing` resolved to |
-| `agent_budget_s` | 300 | 50 | 90 | an agent's whole execution (`AgentExecutionBudget`), from the provider the turn's `llm.query` resolved to; never more than `turn_deadline_s` (refused at startup) |
-| `check_timeout_s` | 60 | 10 | 10 | one model check or key test |
-| `turn_deadline_s` | 300 | 90 | 120 | one chat turn, end to end: the longest of the providers the turn uses; at most 180 for a hosted provider (refused at startup) |
+| Field | Local | Groq | xAI | Anthropic | What it bounds |
+|---|---|---|---|---|---|
+| `planner_timeout_s` | 120 | 30 | 30 | 30 | the planner call, from the provider the turn's `llm.routing` resolved to |
+| `agent_budget_s` | 300 | 50 | 90 | 50 | an agent's whole execution (`AgentExecutionBudget`), from the provider the turn's `llm.query` resolved to; never more than `turn_deadline_s` (refused at startup) |
+| `check_timeout_s` | 60 | 10 | 10 | 10 | one model check or key test |
+| `turn_deadline_s` | 300 | 90 | 120 | 90 | one chat turn, end to end: the longest of the providers the turn uses; at most 180 for a hosted provider (refused at startup) |
 
 The hosted values fit a reasoning model at `reasoning_effort` `low`: 30 s
 to plan, and an agent budget no more than the turn less the plan. xAI gets
@@ -192,7 +206,7 @@ this, a `PLANNER_TIMEOUT_S=45` left in `.env` from local-planner tuning let
 a hosted reasoning model plan for 19 s of a 60 s turn.
 
 **HTTP transport timeouts** are separate from all of the above. Every
-hosted call (Groq, xAI) is sent with its own: `LLM_HTTP_CONNECT_TIMEOUT_S`
+hosted call (Groq, xAI, Anthropic) is sent with its own: `LLM_HTTP_CONNECT_TIMEOUT_S`
 (10), `LLM_HTTP_READ_TIMEOUT_S` (90: the longest wait for a non-streamed
 answer, which a reasoning model sends only once it is done) and
 `LLM_HTTP_STREAM_IDLE_TIMEOUT_S` (30: the longest gap between two
@@ -255,6 +269,12 @@ reserved output tokens). Grok budgets:
 - Output: 8192 tokens (see "Output cap" below). **Unverified**: xAI
   doesn't state a maximum output for any of these models; 8192 is our
   cap, not their limit.
+
+Claude budgets: a 1M context window and a 128K maximum output on all four
+models (Anthropic's model pages), a 100,000-token prompt cap (Haiku 5.5's
+price doubles past 100k prompt tokens) and a 16,384-token output cap.
+Thinking counts toward that cap, so it is sized for thinking plus a
+drafted document; the time bound below still applies first.
 
 **Output cap per model.** An agent decision is sent with `max_tokens` (xAI:
 `max_completion_tokens`) equal to the role model's `max_output_tokens`,
@@ -795,7 +815,7 @@ model that answered, so a local verdict is never served as a Groq one.
 
 ## Provider API keys
 
-Hosted providers (Groq, xAI) read their API key on every call through
+Hosted providers (Groq, xAI, Anthropic) read their API key on every call through
 `EncryptedCredentialStore` (`adapters/credentials/encrypted_store.py`).
 No client object holds a key, so a changed key applies on the next call
 without a restart. Local needs no key.
@@ -804,7 +824,12 @@ without a restart. Local needs no key.
 
 1. The key stored in `llm_provider_settings` (one row per provider; set in
    Settings → Models by anyone with `manage_settings`).
-2. The provider's env var: `GROQ_API_KEY`, `XAI_API_KEY`.
+2. The provider's env var: `GROQ_API_KEY`, `XAI_API_KEY`,
+   `ANTHROPIC_API_KEY`. Anthropic's key is server-side only (its provider
+   has `key_entry: false`): Settings → Models shows whether it is set and
+   offers no field, and `PUT /settings/llm/keys/anthropic` is refused with
+   422 `LLM_KEY_ENTRY_DISABLED`. Without it the provider is off: no models
+   are listed or synced, and startup carries on.
 3. None: the call fails before any request is sent, with 503
    `LLM_CREDENTIAL_MISSING`. In a chat turn the agent answers with its
    "provider unavailable" sentence and the planner fails over, as for any
@@ -936,6 +961,58 @@ partial parse.
 | `XAI_API_KEY` | Bootstrap key; a stored key wins over it. |
 | `XAI_BASE_URL` | Default `https://api.x.ai/v1`. |
 | `LLM_HTTP_*_TIMEOUT_S` | Per-call transport timeouts, shared with Groq (see [Provider timeouts](#provider-timeouts)). `XAI_TIMEOUT_S` is gone. |
+
+### Anthropic (Claude)
+
+`AnthropicClient` (`adapters/clients/llm/anthropic.py`) calls the Messages
+API (`POST /v1/messages`, `anthropic-version: 2026-10-21`) over plain
+httpx, not the `anthropic` SDK: the SDK (1.x and later) is built on its
+own HTTP stack, which would bypass our transport timeouts, the
+cancellation that closes the connection, and the deadline-bounded retries
+the other hosted clients share.
+
+- **Request.** Every SYSTEM message goes into the top-level `system`
+  field; the rest are `messages`. `max_tokens` is always sent (4096 when
+  the caller gives none). The role's effort is sent as
+  `output_config.effort`. No `temperature`/`top_p` (rejected by this API
+  version) and no `thinking` field: thinking is adaptive and on by default
+  on these models, and counts toward `max_tokens`.
+- **Structured output** uses `output_config.format` (`json_schema`), not
+  forced tool use, which the 5.x models refuse. The schema is adapted to
+  Anthropic's strict subset: every object closed, `oneOf` as `anyOf`,
+  unsupported keywords (numeric bounds, patterns, `minItems` above 1)
+  moved into the description and checked by our own validation after
+  decoding. A free-form object field (an agent tool call's `parameters`,
+  a plan step's `arguments`) would be forced empty by a closed schema, so
+  it is sent as a JSON-encoded string and decoded back before validation.
+- **Stop reasons.** `max_tokens` on a structured call is
+  `ClientOutputTruncatedError` (logged `llm_output_truncated`, not
+  retried). `refusal` is a `ClientProviderError` (logged
+  `anthropic_refusal`, nothing of the answer kept).
+- **Errors** keep only provider, model, status, error type and the
+  `request-id` header, raised `from None`. 429 is rate-limited, 529 and
+  5xx unavailable; 408/409/429/5xx/529 and connection failures are retried
+  within the deadline, honouring `retry-after` and `x-should-retry: false`.
+  400/401/403/404/413 are not retried. A read timeout isn't retried.
+- **Tokens.** The `LLM call tokens` line carries input, output, thinking
+  (`output_tokens_details.thinking_tokens`), cache read and cache write
+  tokens, effort, model and latency. Prompt tokens include cached ones.
+- **Prompt caching** (`ANTHROPIC_PROMPT_CACHING`, off): puts
+  `cache_control` on the last system block, so a repeated system prompt
+  is read from cache at a tenth of the input price. Prompts shorter than
+  the model's minimum cacheable length aren't cached. Its effect on our
+  traffic hasn't been measured.
+- **Model list** comes from `GET /v1/models`, narrowed to the catalog's
+  Anthropic models (`catalog_only`), so a new Claude model needs a catalog
+  entry (price, budget) before users see it.
+
+| Env var | Meaning |
+|---|---|
+| `ANTHROPIC_API_KEY` | Secret, server-side only (env or secrets manager); never logged. Unset: provider off. |
+| `ANTHROPIC_BASE_URL` | Default `https://api.anthropic.com`. |
+| `ANTHROPIC_MODEL` | Default model for a role set to provider `anthropic` with no model (default `claude-sonnet-5-6`). |
+| `ANTHROPIC_PROMPT_CACHING` | `false` by default; see above. |
+| `LLM_COST_GATED_MODELS_ENABLED` | `false` by default: Opus 5.6 and Fable 5.2 are listed but users can't pick them. |
 
 
 ## Model list

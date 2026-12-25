@@ -24,6 +24,18 @@ turn's roles are resolved, application/services/user_llm_settings.py).
 Planning and an agent's decision are short structured answers; at xAI's
 default "high", grok-4.7 used more than 41 s for one agent decision and
 the turn ran out of time (trace 8ea8df88, 2026-12-16).
+- Anthropic (platform.claude.com/docs/en/about-claude/models/overview,
+  /build-with-claude/effort, /about-claude/pricing; read 2026-12-25):
+  claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2 and
+  claude-haiku-5-5 all take output_config.effort low|medium|high|xhigh|max
+  (API default medium, high on Fable 5.2) and output_config.format
+  json_schema (structured outputs). Thinking is adaptive (always on, except
+  Haiku 5.5 where it is on by default) and counts toward max_tokens, so the
+  output cap leaves room for it (config/model_budget.py). 1M context,
+  128K max output each. Opus and Fable are cost_gated (users can't pick
+  them until LLM_COST_GATED_MODELS_ENABLED). Prices are the base
+  per-million-token rates (Haiku 5.5's for prompts up to 100k tokens;
+  $0.50/$2.50 beyond).
 - Local (Ollama): the local client enforces the schema while decoding.
   Thinking is llm.local.think, not reasoning_effort.
 """
@@ -34,7 +46,7 @@ from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from core.dto.inference import REASONING_EFFORTS, ReasoningEffort
+from core.dto.inference import BASIC_REASONING_EFFORTS, REASONING_EFFORTS, ReasoningEffort
 from core.enums import GroqModelEnum, LLMMODELEnum
 
 
@@ -51,10 +63,17 @@ class ModelCapabilities(BaseModel):
     # then is a role's reasoning_effort sent.
     supports_reasoning_effort: bool = False
     # The values the model accepts; a role's value outside them is not sent.
-    reasoning_efforts: tuple[ReasoningEffort, ...] = REASONING_EFFORTS
+    reasoning_efforts: tuple[ReasoningEffort, ...] = BASIC_REASONING_EFFORTS
     # What a role with no reasoning_effort of its own runs at (None: the
     # provider's default). Never overrides a value a role sets.
     default_reasoning_effort: ReasoningEffort | None = None
+    # USD per million tokens (base rate, no caching), for the model picker's
+    # price hint; None: not shown (local, or not stated here).
+    input_price_per_mtok: float | None = None
+    output_price_per_mtok: float | None = None
+    # Expensive: listed, but users can pick it only while
+    # LLM_COST_GATED_MODELS_ENABLED (application/services/user_llm_settings.py).
+    cost_gated: bool = False
 
     @model_validator(mode="after")
     def _default_effort_is_accepted(self) -> ModelCapabilities:
@@ -85,6 +104,21 @@ _REASONING_WITH_EFFORT = ModelCapabilities(
 )
 
 
+def _claude(
+    input_price: float, output_price: float, *, cost_gated: bool = False
+) -> ModelCapabilities:
+    return ModelCapabilities(
+        supports_structured_output=True,
+        reasoning=True,
+        supports_reasoning_effort=True,
+        reasoning_efforts=REASONING_EFFORTS,
+        default_reasoning_effort="low",
+        input_price_per_mtok=input_price,
+        output_price_per_mtok=output_price,
+        cost_gated=cost_gated,
+    )
+
+
 def default_model_catalog() -> dict[str, dict[str, ModelCapabilities]]:
     return {
         "groq": {
@@ -106,6 +140,12 @@ def default_model_catalog() -> dict[str, dict[str, ModelCapabilities]]:
                 supports_structured_output=True, reasoning=True
             ),
             "grok-4.20-0309-non-reasoning": _STRUCTURED,
+        },
+        "anthropic": {
+            "claude-sonnet-5-6": _claude(2.0, 10.0),
+            "claude-haiku-5-5": _claude(0.10, 0.50),
+            "claude-opus-5-6": _claude(4.0, 20.0, cost_gated=True),
+            "claude-fable-5-2": _claude(8.0, 40.0, cost_gated=True),
         },
         "local": {
             LLMMODELEnum.QWEN3_8B.value: _STRUCTURED,

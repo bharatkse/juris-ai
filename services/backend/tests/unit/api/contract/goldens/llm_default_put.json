@@ -1,5 +1,5 @@
 {
   "status": 200,
   "content_type": "application/json",
-  "body": "{\"success\":true,\"data\":{\"routing\":{\"provider\":\"local\",\"model\":\"qwen3:8b\",\"source\":\"db\",\"locked\":false,\"version\":3,\"updated_at\":\"2026-01-02T03:04:05.678901Z\",\"effective\":{\"provider\":\"local\",\"model\":\"qwen3:8b\",\"model_id\":\"lpm_77777777777777777777777777777777\"}},\"query\":{\"provider\":\"xai\",\"model\":\"latest\",\"source\":\"db\",\"locked\":false,\"version\":3,\"updated_at\":\"2026-01-02T03:04:05.678901Z\",\"effective\":{\"provider\":\"xai\",\"model\":\"grok-4.7\",\"model_id\":\"lpm_88888888888888888888888888888888\"}}},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
+  "body": "{\"success\":true,\"data\":{\"routing\":{\"provider\":\"local\",\"model\":\"qwen3:8b\",\"source\":\"db\",\"locked\":false,\"version\":3,\"updated_at\":\"2026-01-02T03:04:05.678901Z\",\"effective\":{\"provider\":\"local\",\"model\":\"qwen3:8b\",\"model_id\":\"lpm_77777777777777777777777777777777\",\"reasoning_effort\":\"low\"}},\"query\":{\"provider\":\"xai\",\"model\":\"latest\",\"source\":\"db\",\"locked\":false,\"version\":3,\"updated_at\":\"2026-01-02T03:04:05.678901Z\",\"effective\":{\"provider\":\"xai\",\"model\":\"grok-4.7\",\"model_id\":\"lpm_88888888888888888888888888888888\"}}},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
 }

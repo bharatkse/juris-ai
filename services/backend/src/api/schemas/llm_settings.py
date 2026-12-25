@@ -15,7 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-RoleProvider = Literal["local", "groq", "xai"]
+RoleProvider = Literal["local", "groq", "xai", "anthropic"]
 ModelCheckErrorCode = Literal[
     "model_not_found",
     "structured_output_unsupported",
@@ -24,9 +24,10 @@ ModelCheckErrorCode = Literal[
     "timeout",
     "provider_error",
 ]
+ReasoningEffortValue = Literal["low", "medium", "high", "xhigh", "max"]
 ModelStatus = Literal["needs_check", "ready", "failed", "retired"]
 FallbackReason = Literal[
-    "no_key", "key_invalid", "model_retired", "model_not_ready", "no_ready_model"
+    "no_key", "key_invalid", "model_retired", "model_not_ready", "no_ready_model", "model_disabled"
 ]
 
 
@@ -66,6 +67,11 @@ class LLMProviderResponse(BaseModel):
         default=None, description="The stored key's last 4 characters."
     )
     from_env: bool = Field(default=False, description="Backed by the server's env var.")
+    key_entry: bool = Field(
+        default=True,
+        description="Whether a key can be stored here; false: the server's env var only "
+        "(PUT /keys/{provider} answers 422 LLM_KEY_ENTRY_DISABLED).",
+    )
     updated_at: datetime | None = None
     last_synced_at: datetime | None = Field(
         default=None, description="When its model list was last fetched (or tried)."
@@ -86,6 +92,11 @@ class EffectiveModelResponse(BaseModel):
     model: str
     model_id: str | None = Field(
         default=None, description="The global model's id (null: not in the model list)."
+    )
+    reasoning_effort: ReasoningEffortValue | None = Field(
+        default=None,
+        description="The reasoning effort it runs at (the role's, the user's pick's, or the "
+        "model's default); null: none is sent (the provider's own default).",
     )
 
 
@@ -171,7 +182,8 @@ class UserLLMRoleResponse(BaseModel):
     picked: EffectiveModelResponse | None = Field(
         default=None,
         description="Your pick, in use or not (see fallback_reason); null: none (follow the "
-        "default), and always null while user picks are off.",
+        "default), and always null while user picks are off. Its reasoning_effort is the one "
+        "you picked (null: Auto, the model's default).",
     )
     fallback_reason: FallbackReason | None = Field(
         default=None,
@@ -185,12 +197,39 @@ class UserLLMProviderResponse(BaseModel):
     provider: RoleProvider
     label: str
     usable: bool = Field(description="Local, or its shared key works: its models can be picked.")
+    unavailable_reason: Literal["no_key", "key_invalid"] | None = Field(
+        default=None,
+        description="Why it isn't usable: no_key (no API key configured) or key_invalid.",
+    )
+    key_entry: bool = Field(
+        default=True,
+        description="Whether its key is entered in Settings (false: set on the server only).",
+    )
 
 
 class UserLLMModelResponse(BaseModel):
     id: str
     model: str
     is_latest: bool = Field(description='The provider\'s newest ready model ("latest").')
+    selectable: bool = Field(
+        default=True,
+        description="False: listed but not pickable now (an expensive model your "
+        "administrator hasn't enabled); PUT answers 422 LLM_MODEL_NOT_SELECTABLE.",
+    )
+    context_window: int | None = Field(default=None, description="Tokens; null: unknown.")
+    input_price_per_mtok: float | None = Field(
+        default=None, description="USD per million input tokens (base rate); null: not shown."
+    )
+    output_price_per_mtok: float | None = Field(
+        default=None, description="USD per million output tokens (base rate); null: not shown."
+    )
+    reasoning_efforts: list[ReasoningEffortValue] = Field(
+        default_factory=list,
+        description="The reasoning efforts you can pick for it; empty: none (no selector).",
+    )
+    default_reasoning_effort: ReasoningEffortValue | None = Field(
+        default=None, description='What "Auto" runs at; null: the provider\'s default.'
+    )
 
 
 class UserLLMSettingsResponse(BaseModel):
@@ -211,3 +250,8 @@ class SetUserLLMRoleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model_id: str | None = Field(description="A ready model; null: follow the global default.")
+    reasoning_effort: ReasoningEffortValue | None = Field(
+        default=None,
+        description="One of the model's reasoning_efforts; null: Auto (the model's default). "
+        "Ignored when model_id is null.",
+    )

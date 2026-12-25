@@ -21,6 +21,10 @@ import {
 } from "../queries";
 
 function keyState(provider: Provider): string {
+  if (provider.key_entry === false)
+    return provider.key_status === "ready"
+      ? "Set by the server"
+      : "API key not configured";
   if (provider.key_status === "invalid") return "Key invalid · Re-enter key";
   if (provider.key_status !== "ready") return "No key";
   return provider.api_key_fingerprint
@@ -98,6 +102,8 @@ export function KeyRow({ provider }: { provider: Provider }) {
   const invalid = provider.key_status === "invalid";
   const stored = provider.api_key_fingerprint != null || invalid;
   const keyless = provider.key_status !== "ready";
+  // false: the key lives on the server only (ANTHROPIC_API_KEY); no form.
+  const keyEntry = provider.key_entry !== false;
   const unavailable = provider.unavailable;
 
   async function submit(event: React.FormEvent) {
@@ -167,7 +173,7 @@ export function KeyRow({ provider }: { provider: Provider }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {editing ? null : (
+          {editing || !keyEntry ? null : (
             <Button
               size="sm"
               variant="outline"
@@ -176,7 +182,7 @@ export function KeyRow({ provider }: { provider: Provider }) {
               {invalid ? "Re-enter" : stored ? "Replace" : "Add key"}
             </Button>
           )}
-          {stored ? (
+          {stored && keyEntry ? (
             <Button
               size="sm"
               variant="ghost"
@@ -218,6 +224,12 @@ export function KeyRow({ provider }: { provider: Provider }) {
           </p>
         )}
       </div>
+
+      {keyEntry ? null : (
+        <p className="mt-1 text-caption text-muted-foreground">
+          {`Set on the server: ${provider.provider.toUpperCase()}_API_KEY. Not entered here.`}
+        </p>
+      )}
 
       {provider.last_sync_error && provider.last_synced_at ? (
         <p className="mt-1 text-caption text-danger">

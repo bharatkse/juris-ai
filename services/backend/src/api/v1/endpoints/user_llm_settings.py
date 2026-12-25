@@ -9,6 +9,8 @@ Every route acts on the caller only; there is no user id in a path.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends
 
 from adapters.persistence.sqlalchemy.models.user import User
@@ -29,9 +31,15 @@ from application.services.user_llm_settings import (
     UserLLMSettingsView,
     UserRoleView,
 )
+from core.llm_models import KeyStatusEnum
 from core.models.response import ApiResponseModel
 
 router = APIRouter(prefix="/me/settings/llm", tags=["Settings"])
+
+_UNAVAILABLE: dict[KeyStatusEnum, Literal["no_key", "key_invalid"]] = {
+    KeyStatusEnum.NONE: "no_key",
+    KeyStatusEnum.INVALID: "key_invalid",
+}
 
 
 def _role(view: UserRoleView) -> UserLLMRoleResponse:
@@ -41,7 +49,10 @@ def _role(view: UserRoleView) -> UserLLMRoleResponse:
         source=role.source.value,
         picked=(
             EffectiveModelResponse(
-                provider=view.picked.provider, model=view.picked.model, model_id=view.picked.id
+                provider=view.picked.provider,
+                model=view.picked.model,
+                model_id=view.picked.id,
+                reasoning_effort=view.picked_reasoning_effort,
             )
             if view.picked is not None
             else None
@@ -59,14 +70,28 @@ def _settings(view: UserLLMSettingsView) -> UserLLMSettingsResponse:
         answer=_role(view.answer),
         providers=[
             UserLLMProviderResponse(
-                provider=provider.provider, label=provider.label, usable=provider.usable
+                provider=provider.provider,
+                label=provider.label,
+                usable=provider.usable,
+                unavailable_reason=_UNAVAILABLE.get(provider.unavailable_reason)
+                if provider.unavailable_reason is not None
+                else None,
+                key_entry=provider.key_entry,
             )
             for provider in view.providers
         ],
         models_by_provider={
             provider: [
                 UserLLMModelResponse(
-                    id=item.model.id, model=item.model.model, is_latest=item.is_latest
+                    id=item.model.id,
+                    model=item.model.model,
+                    is_latest=item.is_latest,
+                    selectable=item.selectable,
+                    context_window=item.info.context_window,
+                    input_price_per_mtok=item.info.input_price_per_mtok,
+                    output_price_per_mtok=item.info.output_price_per_mtok,
+                    reasoning_efforts=list(item.info.reasoning_efforts),
+                    default_reasoning_effort=item.info.default_reasoning_effort,
                 )
                 for item in models
             ]
@@ -98,5 +123,10 @@ async def set_my_llm_role(
     current_user: User = Depends(get_current_user),
     service: UserLLMSettingsService = Depends(get_user_llm_settings_service),
 ) -> ApiResponse:
-    view = await service.set_role(user_id=current_user.id, role=role, model_id=request.model_id)
+    view = await service.set_role(
+        user_id=current_user.id,
+        role=role,
+        model_id=request.model_id,
+        reasoning_effort=request.reasoning_effort,
+    )
     return ApiResponse(data=_settings(view))
