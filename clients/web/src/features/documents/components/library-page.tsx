@@ -24,16 +24,19 @@ import { useCurrentUser } from "@/features/auth/use-current-user";
 import { DocumentThumbnail } from "@/features/documents/components/document-thumbnail";
 import {
   fileTypeLabel,
+  filterByType,
   filterDocuments,
   formatBytes,
   formatUploadDate,
   sortDocuments,
+  typeFilters,
   type LibraryLayout,
   type LibrarySort,
 } from "@/features/documents/format";
 import {
   useAddDocument,
   useDocuments,
+  useDownloadDocument,
   useRemoveDocument,
   useRenameDocument,
 } from "@/features/documents/queries";
@@ -51,9 +54,14 @@ import {
   writeVersioned,
   browserStorage,
 } from "@/lib/local-store";
+import { timeAgo } from "@/lib/time-ago";
 import { cn } from "@/lib/utils";
 
 const LAYOUT_FEATURE = "library-layout";
+/** Cards shown at first, and added by each "Show more". */
+export const LIBRARY_PAGE_SIZE = 24;
+/** 1 column on a phone, then 2, 3 and 4. */
+const GRID_COLUMNS = "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
 
 function readLayout(userId?: string): LibraryLayout {
   const storage = browserStorage();
@@ -84,6 +92,9 @@ export function LibraryPage() {
   const [layout, setLayout] = useState<LibraryLayout>("grid");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<LibrarySort>("recent");
+  const [type, setType] = useState<string | null>(null);
+  const [shown, setShown] = useState(LIBRARY_PAGE_SIZE);
+  const download = useDownloadDocument();
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<LibraryDocument | null>(
     null,
@@ -117,30 +128,60 @@ export function LibraryPage() {
         file,
       })
       .catch((error: unknown) =>
-        toast.error(error instanceof Error ? error.message : "Could not upload."),
+        toast.error(
+          error instanceof Error ? error.message : "Could not upload.",
+        ),
       );
   }
 
+  const all = documents.data ?? [];
+  const types = typeFilters(all);
+  // A type that is gone (its last file deleted) falls back to all.
+  const activeType = types.some((item) => item.label === type) ? type : null;
   const items = sortDocuments(
-    filterDocuments(documents.data ?? [], search),
+    filterByType(filterDocuments(all, search), activeType),
     sort,
   );
+  const visible = items.slice(0, shown);
+
+  // A new search, filter or sort starts from the first page again.
+  useEffect(() => {
+    setShown(LIBRARY_PAGE_SIZE);
+  }, [search, activeType, sort]);
+
+  function save(document: LibraryDocument) {
+    void download(document)
+      .then((saved) => {
+        if (!saved) toast.error("Download isn't available yet.");
+      })
+      .catch(() => toast.error("Could not download."));
+  }
 
   return (
     <PageContainer>
       <PageHeader
         {...PAGES.library}
         actions={
-          <FileButton
-            inputLabel="Upload"
-            loading={add.isPending}
-            onFile={upload}
-          >
-            {add.isPending ? null : (
-              <NavIcon icon={ICONS.upload} size="inline" />
-            )}
-            {add.isPending ? "Uploading…" : "Upload"}
-          </FileButton>
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <Input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search documents"
+              aria-label="Search documents"
+              className="min-w-0 flex-1 sm:w-64 sm:flex-none"
+            />
+            <FileButton
+              inputLabel="Upload"
+              loading={add.isPending}
+              onFile={upload}
+            >
+              {add.isPending ? null : (
+                <NavIcon icon={ICONS.upload} size="inline" />
+              )}
+              {add.isPending ? "Uploading…" : "Upload"}
+            </FileButton>
+          </div>
         }
       />
 
@@ -156,14 +197,44 @@ export function LibraryPage() {
       ) : null}
 
       <div className="mt-6 flex flex-wrap items-center gap-2">
-        <Input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search documents"
-          aria-label="Search documents"
-          className="max-w-xs"
-        />
-        <label className="flex items-center gap-2 text-body text-muted-foreground">
+        {types.length > 1 ? (
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Filter by type"
+          >
+            {[{ label: null, count: all.length }, ...types].map((item) => {
+              const pressed = activeType === item.label;
+              return (
+                <button
+                  key={item.label ?? "all"}
+                  type="button"
+                  aria-pressed={pressed}
+                  onClick={() => setType(item.label)}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-body transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    pressed
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-surface text-foreground hover:bg-hover",
+                  )}
+                >
+                  {item.label ?? "All"}
+                  <span
+                    className={cn(
+                      "text-caption",
+                      pressed
+                        ? "text-primary-foreground/80"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {item.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        <label className="ml-auto flex items-center gap-2 text-body text-muted-foreground">
           Sort
           <Select
             value={sort}
@@ -175,7 +246,7 @@ export function LibraryPage() {
           </Select>
         </label>
         <div
-          className="ml-auto inline-flex h-10 items-center gap-0.5 rounded-md border border-border bg-surface p-[3px]"
+          className="inline-flex h-10 items-center gap-0.5 rounded-md border border-border bg-surface p-[3px]"
           role="group"
           aria-label="Library layout"
         >
@@ -202,15 +273,19 @@ export function LibraryPage() {
 
       {documents.isPending ? (
         <div
-          className="mt-6 grid gap-4"
-          style={{
-            gridTemplateColumns:
-              "repeat(auto-fill, minmax(min(100%, 200px), 1fr))",
-          }}
+          className={cn("mt-6 grid gap-4", GRID_COLUMNS)}
+          role="status"
           aria-label="Loading library"
         >
-          {Array.from({ length: 6 }, (_, index) => (
-            <Skeleton key={index} className="aspect-[4/3]" />
+          {Array.from({ length: 8 }, (_, index) => (
+            <div
+              key={index}
+              className="rounded-lg border border-border bg-surface p-3"
+            >
+              <Skeleton className="aspect-[4/3]" />
+              <Skeleton className="mt-3 h-4 w-3/4" />
+              <Skeleton className="mt-2 h-3 w-1/2" />
+            </div>
           ))}
         </div>
       ) : documents.isError ? (
@@ -233,7 +308,7 @@ export function LibraryPage() {
             Retry
           </Button>
         </div>
-      ) : (documents.data ?? []).length === 0 ? (
+      ) : all.length === 0 ? (
         <EmptyState
           className="mt-8"
           icon={ICONS.library}
@@ -256,120 +331,144 @@ export function LibraryPage() {
           No documents match that search.
         </p>
       ) : (
-        <ul
-          className={cn(
-            "mt-6",
-            layout === "grid" && "grid gap-4",
-            layout === "list" && "flex flex-col gap-3",
-          )}
-          style={
-            layout === "grid"
-              ? {
-                  gridTemplateColumns:
-                    "repeat(auto-fill, minmax(min(100%, 200px), 1fr))",
-                }
-              : undefined
-          }
-        >
-          {items.map((document) => {
-            const status = document.status ?? "ready";
-            return (
-              <li key={document.id} className="min-w-0">
-                <article
-                  className={cn(
-                    "group relative rounded-lg border border-border bg-surface",
-                    layout === "list" && "flex items-center gap-3 p-2",
-                    layout === "grid" && "flex h-full flex-col",
-                  )}
-                >
-                  <Link
-                    href={`/library/${document.id}`}
+        <>
+          <ul
+            aria-label="Documents"
+            className={cn(
+              "mt-6",
+              layout === "grid" && cn("grid gap-4", GRID_COLUMNS),
+              layout === "list" && "flex flex-col gap-3",
+            )}
+          >
+            {visible.map((document) => {
+              const status = document.status ?? "ready";
+              return (
+                <li key={document.id} className="min-w-0">
+                  <article
                     className={cn(
-                      "min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      layout === "grid" && "flex flex-1 flex-col p-3",
-                      layout === "list" &&
-                        "flex min-w-0 flex-1 items-center gap-3",
+                      "group relative rounded-lg border border-border bg-surface transition-[border-color,box-shadow,transform] duration-150 focus-within:border-foreground/25 hover:border-foreground/25 hover:shadow-md motion-reduce:transition-none",
+                      layout === "grid" &&
+                        "hover:-translate-y-0.5 motion-reduce:hover:translate-y-0",
+                      layout === "list" && "flex items-center gap-3 p-2",
+                      layout === "grid" && "flex h-full flex-col",
                     )}
                   >
-                    <div className={cn(layout === "list" && "w-24 shrink-0")}>
-                      <DocumentThumbnail document={document} />
-                    </div>
-                    <div
-                      className={cn("min-w-0", layout === "grid" && "mt-3")}
+                    <Link
+                      href={`/library/${document.id}`}
+                      className={cn(
+                        "min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        layout === "grid" && "flex flex-1 flex-col p-3",
+                        layout === "list" &&
+                          "flex min-w-0 flex-1 items-center gap-3",
+                      )}
                     >
-                      <p className="line-clamp-2 text-body font-medium">
-                        {document.name}
-                      </p>
-                      <p className="mt-1 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-                        <span className="rounded-md border border-border px-1.5 py-0.5">
-                          {fileTypeLabel(document.mime, document.name)}
-                        </span>
-                        <span>{formatBytes(document.size)}</span>
-                        <span>{formatUploadDate(document.created_at)}</span>
-                        <span
+                      <div className={cn(layout === "list" && "w-24 shrink-0")}>
+                        <DocumentThumbnail document={document} />
+                      </div>
+                      <div
+                        className={cn("min-w-0", layout === "grid" && "mt-3")}
+                      >
+                        <p
                           className={cn(
-                            "rounded-md px-1.5 py-0.5",
-                            status === "failed" && "bg-danger/10 text-danger",
-                            status === "processing" &&
-                              "bg-hover text-foreground",
-                            status === "ready" &&
-                              "bg-success/10 text-success",
+                            "line-clamp-2 text-body font-medium",
+                            layout === "grid" && "pr-8",
                           )}
+                          title={document.name}
                         >
-                          {statusLabel(status)}
-                        </span>
-                      </p>
+                          {document.name}
+                        </p>
+                        <p className="mt-1 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+                          <span className="rounded-md border border-border px-1.5 py-0.5">
+                            {fileTypeLabel(document.mime, document.name)}
+                          </span>
+                          <span>{formatBytes(document.size)}</span>
+                          <time
+                            dateTime={document.created_at}
+                            title={formatUploadDate(document.created_at)}
+                          >
+                            Added {timeAgo(document.created_at)}
+                          </time>
+                          <span
+                            className={cn(
+                              "rounded-md px-1.5 py-0.5",
+                              status === "failed" && "bg-danger/10 text-danger",
+                              status === "processing" &&
+                                "bg-hover text-foreground",
+                              status === "ready" &&
+                                "bg-success/10 text-success",
+                            )}
+                          >
+                            {statusLabel(status)}
+                          </span>
+                        </p>
+                      </div>
+                    </Link>
+                    <div
+                      className={cn(
+                        "absolute right-2 top-2 z-10",
+                        layout === "list" && "static",
+                      )}
+                    >
+                      <RowMenu
+                        label={document.name}
+                        open={menuFor === document.id}
+                        onOpenChange={(next) =>
+                          setMenuFor(next ? document.id : null)
+                        }
+                        actions={[
+                          {
+                            icon: ICONS.library,
+                            label: "Open",
+                            onClick: () =>
+                              router.push(`/library/${document.id}`),
+                          },
+                          {
+                            icon: ICONS.rename,
+                            label: "Rename",
+                            onClick: () => {
+                              setRenameTarget(document);
+                              setRenameValue(document.name);
+                            },
+                          },
+                          {
+                            icon: ICONS.download,
+                            label: "Download",
+                            onClick: () => save(document),
+                          },
+                          {
+                            icon: ICONS.moveToMatter,
+                            label: "Add to matter",
+                            onClick: () => {
+                              setMatterTarget(document);
+                              setMatterId(matters.data?.[0]?.id ?? "");
+                            },
+                          },
+                          {
+                            icon: ICONS.delete,
+                            label: "Delete",
+                            danger: true,
+                            onClick: () => setDeleteTarget(document),
+                          },
+                        ]}
+                      />
                     </div>
-                  </Link>
-                  <div
-                    className={cn(
-                      "absolute right-2 top-2",
-                      layout === "list" && "static",
-                    )}
-                  >
-                    <RowMenu
-                      label={document.name}
-                      open={menuFor === document.id}
-                      onOpenChange={(next) =>
-                        setMenuFor(next ? document.id : null)
-                      }
-                      actions={[
-                        {
-                          icon: ICONS.library,
-                          label: "Open",
-                          onClick: () =>
-                            router.push(`/library/${document.id}`),
-                        },
-                        {
-                          icon: ICONS.rename,
-                          label: "Rename",
-                          onClick: () => {
-                            setRenameTarget(document);
-                            setRenameValue(document.name);
-                          },
-                        },
-                        {
-                          icon: ICONS.moveToMatter,
-                          label: "Add to matter",
-                          onClick: () => {
-                            setMatterTarget(document);
-                            setMatterId(matters.data?.[0]?.id ?? "");
-                          },
-                        },
-                        {
-                          icon: ICONS.delete,
-                          label: "Delete",
-                          danger: true,
-                          onClick: () => setDeleteTarget(document),
-                        },
-                      ]}
-                    />
-                  </div>
-                </article>
-              </li>
-            );
-          })}
-        </ul>
+                  </article>
+                </li>
+              );
+            })}
+          </ul>
+          {items.length > visible.length ? (
+            <div className="mt-6 flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShown((count) => count + LIBRARY_PAGE_SIZE)}
+              >
+                Show more ({items.length - visible.length})
+              </Button>
+            </div>
+          ) : null}
+        </>
       )}
 
       <ConfirmDialog

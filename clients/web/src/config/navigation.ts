@@ -6,6 +6,7 @@ import {
   Brain,
   Cpu,
   CircleHelp,
+  Download,
   FileText,
   FolderInput,
   FolderKanban,
@@ -93,6 +94,7 @@ export const ICONS = {
   grid: LayoutGrid,
   list: List,
   upload: Upload,
+  download: Download,
 } as const;
 
 export type IconName = keyof typeof ICONS;

@@ -69,6 +69,27 @@ export function useDocumentContent(id: string) {
   });
 }
 
+/** Fetches a document's bytes (cached with the viewer's) and saves them. */
+export function useDownloadDocument() {
+  const queryClient = useQueryClient();
+  const { repo } = useRepo();
+  return async (document: { id: string; name: string }): Promise<boolean> => {
+    if (!repo) return false;
+    const blob = await queryClient.fetchQuery({
+      queryKey: [...documentKeys.all, "content", document.id] as const,
+      queryFn: () => repo.content(document.id),
+    });
+    if (!blob) return false;
+    const url = URL.createObjectURL(blob);
+    const link = window.document.createElement("a");
+    link.href = url;
+    link.download = document.name;
+    link.click();
+    URL.revokeObjectURL(url);
+    return true;
+  };
+}
+
 export function useRemoveDocument() {
   const queryClient = useQueryClient();
   const { repo } = useRepo();
