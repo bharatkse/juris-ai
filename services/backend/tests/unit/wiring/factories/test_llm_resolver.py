@@ -279,7 +279,8 @@ async def test_a_role_changed_mid_turn_applies_from_the_next_turn(
 
 
 def test_the_store_and_the_transport_key_derive_from_the_app_secret() -> None:
-    settings = _settings(XAI_API_KEY=SecretStr("xai-env"))
+    # GROQ_API_KEY pinned unset: the DB suites read the developer's .env.
+    settings = _settings(XAI_API_KEY=SecretStr("xai-env"), GROQ_API_KEY=None)
     store = build_credential_store(settings=settings)
 
     sealed = store.seal(LLMProviderEnum.XAI, SecretStr("xai-0123456789"))

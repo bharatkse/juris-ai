@@ -148,6 +148,14 @@ def test_rag_off_needs_general_knowledge_answers() -> None:
 
 def test_precedence_db_over_env_over_default() -> None:
     settings = _settings(llm={"PLANNER_TIMEOUT_S": 45.0})
+    # Not the developer's .env (the DB suites run tests/unit with it read):
+    # a value there for llm.local.num_ctx would count as "env".
+    settings.llm = LLMSettings(
+        _env_file=None,
+        PLANNER_FAILOVER_PROVIDER="groq",
+        PLANNER_TIMEOUT_S=45.0,
+        SEARXNG_BASE_URL="http://searxng.test",
+    )
 
     resolved = resolve(
         settings=settings,
