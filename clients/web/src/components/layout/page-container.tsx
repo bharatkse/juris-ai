@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * The left/right padding of every workspace page (the dashboard's): 16px,
+ * The left/right padding of every workspace page (Chambers'): 16px,
  * 32px from `sm`. Full-bleed views (the conversation) put it on their own
  * content edges so text lines up with every other page, and mark those
  * elements `data-page-gutter` (the layout suite checks both).

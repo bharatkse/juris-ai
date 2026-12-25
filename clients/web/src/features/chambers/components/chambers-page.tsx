@@ -17,10 +17,10 @@ import { PAGES } from "@/config/pages";
 import {
   activityByDay,
   ACTIVITY_DAYS,
-  DASHBOARD_MATTER_LIMIT,
-  DASHBOARD_RECENT_LIMIT,
+  CHAMBERS_MATTER_LIMIT,
+  CHAMBERS_RECENT_LIMIT,
   sortByUpdated,
-} from "@/features/dashboard/activity";
+} from "@/features/chambers/activity";
 import {
   flattenConversations,
   formatRelativeTime,
@@ -34,7 +34,7 @@ import {
 import { displayTitle, useConversationTitles } from "@/features/titles/queries";
 import { cn } from "@/lib/utils";
 
-export function DashboardPage() {
+export function ChambersPage() {
   const conversations = useConversations();
   const titles = useConversationTitles();
   const matters = useMatters();
@@ -49,10 +49,10 @@ export function DashboardPage() {
 
   return (
     <PageContainer>
-      <PageHeader {...PAGES.dashboard} />
+      <PageHeader {...PAGES.chambers} />
 
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
-        <DashboardSection
+        <ChambersSection
           title="Recent conversations"
           action={
             <Link
@@ -79,7 +79,7 @@ export function DashboardPage() {
             />
           ) : (
             <ul className="divide-y divide-border">
-              {chats.slice(0, DASHBOARD_RECENT_LIMIT).map((chat) => {
+              {chats.slice(0, CHAMBERS_RECENT_LIMIT).map((chat) => {
                 const title = displayTitle(chat.id, chat.title, titles.data);
                 return (
                   <li key={chat.id}>
@@ -103,9 +103,9 @@ export function DashboardPage() {
               })}
             </ul>
           )}
-        </DashboardSection>
+        </ChambersSection>
 
-        <DashboardSection
+        <ChambersSection
           title="Matters"
           info={
             matterPersistence === "local" ? (
@@ -140,7 +140,7 @@ export function DashboardPage() {
             />
           ) : (
             <ul className="divide-y divide-border">
-              {matterList.slice(0, DASHBOARD_MATTER_LIMIT).map((matter) => (
+              {matterList.slice(0, CHAMBERS_MATTER_LIMIT).map((matter) => (
                 <li key={matter.id}>
                   <Link
                     href={`/matters/${encodeURIComponent(matter.id)}`}
@@ -161,9 +161,9 @@ export function DashboardPage() {
               ))}
             </ul>
           )}
-        </DashboardSection>
+        </ChambersSection>
 
-        <DashboardSection
+        <ChambersSection
           title="Recent activity"
           className="lg:col-span-2"
           hint={
@@ -192,7 +192,7 @@ export function DashboardPage() {
           ) : (
             <ActivityBars days={activity} />
           )}
-        </DashboardSection>
+        </ChambersSection>
       </div>
     </PageContainer>
   );
@@ -202,7 +202,7 @@ function countLabel(count: number, noun: string): string {
   return `${count} ${count === 1 ? noun : `${noun}s`}`;
 }
 
-function DashboardSection({
+function ChambersSection({
   title,
   info,
   hint,

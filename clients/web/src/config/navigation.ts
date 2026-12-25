@@ -64,7 +64,7 @@ export const ICONS = {
   search: Search,
   library: BookOpen,
   matters: FolderKanban,
-  dashboard: LayoutDashboard,
+  chambers: LayoutDashboard,
   conversation: MessageSquare,
   pinned: Pin,
   unpin: PinOff,
@@ -102,7 +102,7 @@ export function navIcon(name: IconName): LucideIcon {
 }
 
 export interface WorkNavItem {
-  id: "new-chat" | "search" | "library" | "matters" | "dashboard";
+  id: "new-chat" | "search" | "library" | "matters" | "chambers";
   label: string;
   icon: IconName;
   href?: string;
@@ -147,11 +147,11 @@ export const WORK_NAV: readonly WorkNavItem[] = [
       pathname === "/matters" || pathname.startsWith("/matters/"),
   },
   {
-    id: "dashboard",
-    label: PAGES.dashboard.title,
-    icon: "dashboard",
-    href: "/dashboard",
-    match: (pathname) => pathname === "/dashboard",
+    id: "chambers",
+    label: PAGES.chambers.title,
+    icon: "chambers",
+    href: "/chambers",
+    match: (pathname) => pathname === "/chambers",
   },
 ] as const;
 

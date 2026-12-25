@@ -83,7 +83,7 @@ reaches a live backend.
 
 ### Layout suite (`tests/layout/`)
 
-Every route (the 29 in `navigation.ts` plus `/dashboard` and
+Every route (the 29 in `navigation.ts` plus `/chambers` and
 `/settings/appearance`) at 1440, 1024 and 390, light and dark, against a
 production build served by `next start` on port 3140 (built into
 `.next-layout`, so a dev server or another build can't swap the chunks
@@ -98,7 +98,7 @@ mid-run). It checks:
 - each route has exactly one h1;
 - axe finds no serious or critical issues;
 - screenshot baselines match (`__screenshots__/`: 1440 and 390 in light,
-  plus dark for app, chat, library, dashboard and settings).
+  plus dark for app, chat, library, chambers and settings).
 
 ```bash
 make web-layout-test    # the suite, inside mcr.microsoft.com/playwright at the locked version
@@ -147,7 +147,7 @@ Work, settings, and profile menus are typed in `src/config/navigation.ts`. Rows 
 | `/library` (`/app/documents`, `/documents` redirect)                                                                            | Chat sidebar      |
 | `/app/approvals`                                                                                                                | Chat sidebar      |
 | `/matters`, `/matters/{id}`                                                                                                   | Chat sidebar      |
-| `/dashboard`                                                                                                                    | Chat sidebar      |
+| `/chambers`                                                                                                                     | Chat sidebar      |
 | `/settings/{profile,general,appearance,memory,privacy,usage,models,system,help,admin}` | Settings nav only |
 | `/settings/memory/{id}`                                                                                                         | Memory detail     |
 
@@ -173,7 +173,7 @@ Notifications, Integrations, Permissions and API keys are hidden until they have
 
 Matters were called Projects. `/projects` and `/projects/{id}` redirect (308) to `/matters`; the local store moves `juris:{userId}:projects` to `…:matters` on first read, and pins (v2) rename type `project` to `matter`. The proposed HTTP API keeps the `projects` name (`/api/backend/projects`; the pins adapter maps the type on the wire). `NEXT_PUBLIC_FEATURE_MATTERS_BACKEND` replaces `NEXT_PUBLIC_FEATURE_PROJECTS_BACKEND`, which is still read as a fallback.
 
-Matters (list, detail and the dashboard card) show an info icon: “Matters are stored in this browser for now and won't sync to other devices.” Library shows no storage note. The same info icon appears where a setting really is browser-only: General (preferences), the profile photo, and Memory when its backend is `local`. Proposed OpenAPI-style shapes are in [`docs/api-requests/`](docs/api-requests/). Design-parity notes: [docs/design-parity.md](docs/design-parity.md).
+Matters (list, detail and the Chambers card) show an info icon: “Matters are stored in this browser for now and won't sync to other devices.” Library shows no storage note. The same info icon appears where a setting really is browser-only: General (preferences), the profile photo, and Memory when its backend is `local`. Proposed OpenAPI-style shapes are in [`docs/api-requests/`](docs/api-requests/). Design-parity notes: [docs/design-parity.md](docs/design-parity.md).
 
 A hook blocks edits to `clients/web/.env.example`; copy the `NEXT_PUBLIC_FEATURE_*` table above into `.env.local` and pass the same names as Docker **build args**.
 
@@ -269,10 +269,10 @@ Primary and accent are tokens only; do not edit components to rebrand.
 ## Layout
 
 - **Shell** (`src/components/layout/app-shell.tsx`): `h-dvh`, left sidebar ~260px; below 768px a slim top bar with the sidebar button and the profile menu only (no page title).
-- **Page names** (`src/config/pages.ts`): each page's name is said once, in the content area: `PageHeader` (`src/components/layout/page-header.tsx`) or `SettingsSection level={1}` renders the `h1` from `PAGES`, the route's `page.tsx` sets the document title with `pageMetadata(id)` ("Dashboard | Juris AI"), and the sidebar and settings nav labels read the same names. A name that comes with the data (a conversation, a matter, a document) sets the document title with `useDocumentTitle`. The conversation's title and its actions (Pin, memory) sit in `ConversationHeader` above the message list.
-- **Sidebar** (`conversation-sidebar.tsx`): New chat, Search, Library, Matters, and Dashboard as matching `NavItem` rows. Matters opens `/matters`; Dashboard opens `/dashboard`. Pinned stays visible and collapsible. Chats and tasks preview 8 items, then Show more. The list is newest first with no date headings. Each conversation row has a message icon. Only that list scrolls; the profile block stays pinned. Row menus portal to the right of the “…” button. The logo is a row like the nav rows (mark in the icon column, links to `/app`). The sidebar collapses to an icon rail on desktop, where the mark alone is the expand button (tooltip "Juris AI"; ⌘/Ctrl+B also toggles) and becomes an overlay drawer below 768px. New chat navigates to `/app` and does not POST a conversation.
-- **Dashboard** (`/dashboard`): recent conversations (`GET /conversations`, newest `updated_at` first), device-local matters (with the storage info icon), and a 7-day activity list counted from conversation `updated_at` only (a chat counts once, on its last active day; with more than one page of chats it says how many it is based on). Each section has loading, empty, and error states. Usage numbers live on `/settings/usage`, not here. Sign-in still lands on `/app`.
+- **Page names** (`src/config/pages.ts`): each page's name is said once, in the content area: `PageHeader` (`src/components/layout/page-header.tsx`) or `SettingsSection level={1}` renders the `h1` from `PAGES`, the route's `page.tsx` sets the document title with `pageMetadata(id)` ("Chambers | Juris AI"), and the sidebar and settings nav labels read the same names. A name that comes with the data (a conversation, a matter, a document) sets the document title with `useDocumentTitle`. The conversation's title and its actions (Pin, memory) sit in `ConversationHeader` above the message list.
+- **Sidebar** (`conversation-sidebar.tsx`): New chat, Search, Library, Matters, and Chambers as matching `NavItem` rows. Matters opens `/matters`; Chambers opens `/chambers`. Pinned stays visible and collapsible. Chats and tasks preview 8 items, then Show more. The list is newest first with no date headings. Each conversation row has a message icon. Only that list scrolls; the profile block stays pinned. Row menus portal to the right of the “…” button. The logo is a row like the nav rows (mark in the icon column, links to `/app`). The sidebar collapses to an icon rail on desktop, where the mark alone is the expand button (tooltip "Juris AI"; ⌘/Ctrl+B also toggles) and becomes an overlay drawer below 768px. New chat navigates to `/app` and does not POST a conversation.
+- **Chambers** (`/chambers`, formerly Dashboard; `/dashboard` redirects): recent conversations (`GET /conversations`, newest `updated_at` first), device-local matters (with the storage info icon), and a 7-day activity list counted from conversation `updated_at` only (a chat counts once, on its last active day; with more than one page of chats it says how many it is based on). Each section has loading, empty, and error states. Usage numbers live on `/settings/usage`, not here. Sign-in still lands on `/app`.
 - **Library** (`/library`): responsive document cards with a persisted grid/list toggle, search, sort, upload, and ingestion status. Thumbnails use `thumbnail_url` when the API sends one, otherwise a client-side first-page render for PDFs the browser already has, otherwise a file-type icon. Missing HTTP thumbnail and download routes are listed under Backend gaps.
 - **Chat** (`features/chat/components/`): `max-w-chat` column; assistant prose without a bubble; user bubble `max-w-[80%]`; composer rounded ~24px with circular Send / Stop.
 - **Panel** (`side-panel.tsx`): resizable right rail on desktop, full-screen sheet on mobile (citations / sources).
-- **Pages**: every workspace page (Dashboard, Library, a document, Matters, a matter, Approvals, every Settings page) sits in `PageContainer` (`src/components/layout/page-container.tsx`): `max-w-5xl` (`PAGE_MAX_WIDTH`), the dashboard's padding `px-4 sm:px-8` (`PAGE_GUTTER`, 16px then 32px from 640px), `py-8`, and its own vertical scroller (Settings: `scroll={false}`, the layout's `<main>` scrolls). No page sets its own padding or max-width. Full-bleed views (the conversation, `/app`, the composer) put `PAGE_GUTTER` on their content edges and mark them `data-page-gutter`; the chat column keeps `max-w-chat` inside it. `tests/layout/consistency.spec.ts` checks the padding on every main page at 375 and 1280px.
+- **Pages**: every workspace page (Chambers, Library, a document, Matters, a matter, Approvals, every Settings page) sits in `PageContainer` (`src/components/layout/page-container.tsx`): `max-w-5xl` (`PAGE_MAX_WIDTH`), Chambers' padding `px-4 sm:px-8` (`PAGE_GUTTER`, 16px then 32px from 640px), `py-8`, and its own vertical scroller (Settings: `scroll={false}`, the layout's `<main>` scrolls). No page sets its own padding or max-width. Full-bleed views (the conversation, `/app`, the composer) put `PAGE_GUTTER` on their content edges and mark them `data-page-gutter`; the chat column keeps `max-w-chat` inside it. `tests/layout/consistency.spec.ts` checks the padding on every main page at 375 and 1280px.

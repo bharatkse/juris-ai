@@ -27,7 +27,7 @@ export const ROUTES: readonly RouteCase[] = [
   { path: "/library/doc1", name: "library-document", workspace: true },
   { path: "/matters", name: "matters", workspace: true },
   { path: "/matters/p1", name: "matter", workspace: true },
-  { path: "/dashboard", name: "dashboard", workspace: true, dark: true },
+  { path: "/chambers", name: "chambers", workspace: true, dark: true },
   { path: "/settings", name: "settings" },
   { path: "/settings/profile", name: "settings-profile", dark: true },
   { path: "/settings/general", name: "settings-general" },

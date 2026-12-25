@@ -11,7 +11,7 @@ const nextConfig = {
     config.resolve.alias.encoding = false;
     return config;
   },
-  // Projects were renamed Matters: keep old links and bookmarks working.
+  // Renamed routes: keep old links and bookmarks working.
   async redirects() {
     return [
       { source: "/projects", destination: "/matters", permanent: true },
@@ -20,6 +20,8 @@ const nextConfig = {
         destination: "/matters/:path*",
         permanent: true,
       },
+      // Dashboard was renamed Chambers.
+      { source: "/dashboard", destination: "/chambers", permanent: true },
     ];
   },
   async headers() {

@@ -24,8 +24,8 @@ export const PAGES = {
     description:
       "Approvals appear in your chat when the assistant needs your go-ahead.",
   },
-  dashboard: {
-    title: "Dashboard",
+  chambers: {
+    title: "Chambers",
     description: "Your recent chats, matters and activity.",
   },
   library: { title: "Library" },
@@ -63,7 +63,7 @@ export function documentTitle(title: string): string {
   return `${title} | ${APP_NAME}`;
 }
 
-/** `export const metadata = pageMetadata("dashboard")` in a route's page.tsx. */
+/** `export const metadata = pageMetadata("chambers")` in a route's page.tsx. */
 export function pageMetadata(id: PageId): Metadata {
   return { title: { absolute: documentTitle(PAGES[id].title) } };
 }

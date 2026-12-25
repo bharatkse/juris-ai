@@ -41,7 +41,7 @@ import {
   SIDEBAR_HISTORY_PREVIEW_COUNT,
 } from "@/config/sidebar";
 import { defaultCapabilities } from "@/features/auth/capabilities";
-import { sortByUpdated } from "@/features/dashboard/activity";
+import { sortByUpdated } from "@/features/chambers/activity";
 import {
   flattenConversations,
   isListedConversation,
