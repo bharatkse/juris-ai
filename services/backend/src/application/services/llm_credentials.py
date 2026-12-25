@@ -54,7 +54,11 @@ from core.exceptions.client import (
     ClientRateLimitError,
     ClientTimeoutError,
 )
-from core.exceptions.credentials import LLMCredentialMissingError, LLMProviderInvalidError
+from core.exceptions.credentials import (
+    LLMCredentialMissingError,
+    LLMKeyEntryDisabledError,
+    LLMProviderInvalidError,
+)
 from core.llm_models import ListedModel, ModelCheckErrorEnum
 
 if TYPE_CHECKING:
@@ -199,6 +203,8 @@ class LLMCredentialService(BaseService):
         """Store a key sent from the UI as the provider's shared key, replacing any."""
 
         target = keyed_provider(provider, self._providers)
+        if not self._providers[provider].key_entry:
+            raise LLMKeyEntryDisabledError(provider=provider)
         self._limiter.check(actor_user_id)
         api_key = open_transport_credential(
             self._transport, envelope=envelope, provider=target.value, now=self._clock()

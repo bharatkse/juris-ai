@@ -5,6 +5,8 @@ model pages (context window) and stay under its 2x-price prompt tier.
 
 from __future__ import annotations
 
+import pytest
+
 from config.model_budget import default_model_budgets, models_without_budget
 from config.model_catalog import default_model_catalog
 
@@ -42,3 +44,14 @@ def test_a_documented_lower_maximum_wins_over_the_drafting_cap(monkeypatch) -> N
     budgets = model_budget.default_model_budgets()
     assert budgets["grok-4.3"].max_output_tokens == 4000
     assert budgets["grok-4.7"].max_output_tokens == 8192
+
+
+@pytest.mark.parametrize(
+    "model", ["claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-6", "claude-fable-5-2"]
+)
+def test_a_claude_model_s_cap_holds_thinking_and_a_drafted_document(model: str) -> None:
+    budget = default_model_budgets()[model]
+    assert budget.context_window == 1_000_000
+    # Thinking shares max_tokens: room for it plus a ~3.2k-token draft.
+    assert budget.max_output_tokens >= 8_192
+    assert budget.input_budget == 100_000

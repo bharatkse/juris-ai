@@ -31,6 +31,63 @@ const GPT = {
   model: "openai/gpt-oss-120b",
   model_id: "lpm_gpt",
 } as const;
+const SONNET = {
+  provider: "anthropic",
+  model: "claude-sonnet-5-6",
+  model_id: "lpm_sonnet",
+} as const;
+const CLAUDE_MODELS = [
+  {
+    id: "lpm_sonnet",
+    model: "claude-sonnet-5-6",
+    is_latest: false,
+    selectable: true,
+    context_window: 1_000_000,
+    input_price_per_mtok: 2,
+    output_price_per_mtok: 10,
+    reasoning_efforts: ["low", "medium", "high", "xhigh", "max"],
+    default_reasoning_effort: "low",
+  },
+  {
+    id: "lpm_opus",
+    model: "claude-opus-5-6",
+    is_latest: false,
+    selectable: false,
+    context_window: 1_000_000,
+    input_price_per_mtok: 4,
+    output_price_per_mtok: 20,
+    reasoning_efforts: ["low", "medium", "high", "xhigh", "max"],
+    default_reasoning_effort: "low",
+  },
+] as const;
+
+function withClaude(overrides: Partial<MySettings> = {}): MySettings {
+  const base = settings();
+  return {
+    ...base,
+    providers: [
+      ...base.providers,
+      {
+        provider: "anthropic",
+        label: "Anthropic",
+        usable: true,
+        key_entry: false,
+      },
+    ],
+    models_by_provider: {
+      ...base.models_by_provider,
+      anthropic: CLAUDE_MODELS.map((m) => ({
+        ...m,
+        reasoning_efforts: [...m.reasoning_efforts],
+      })),
+    },
+    ...overrides,
+  };
+}
+
+const effortSelect = (title: string) =>
+  screen.queryByRole("combobox", { name: `${title}: reasoning effort` });
+
 const GROK_OLD = {
   provider: "xai",
   model: "grok-4.20-0309-non-reasoning",
@@ -53,15 +110,35 @@ function settings(overrides: Partial<MySettings> = {}): MySettings {
     planning: role(),
     answer: role(),
     providers: [
-      { provider: "local", label: "Local", usable: true },
-      { provider: "groq", label: "Groq", usable: true },
-      { provider: "xai", label: "Grok (xAI)", usable: false },
+      { provider: "local", label: "Local", usable: true, key_entry: true },
+      { provider: "groq", label: "Groq", usable: true, key_entry: true },
+      { provider: "xai", label: "Grok (xAI)", usable: false, key_entry: true },
     ],
     models_by_provider: {
-      local: [{ id: "lpm_local", model: "qwen3:8b", is_latest: false }],
+      local: [
+        {
+          id: "lpm_local",
+          model: "qwen3:8b",
+          is_latest: false,
+          selectable: true,
+          reasoning_efforts: [],
+        },
+      ],
       groq: [
-        { id: "lpm_gpt", model: "openai/gpt-oss-120b", is_latest: true },
-        { id: "lpm_gpt20", model: "openai/gpt-oss-20b", is_latest: false },
+        {
+          id: "lpm_gpt",
+          model: "openai/gpt-oss-120b",
+          is_latest: true,
+          selectable: true,
+          reasoning_efforts: [],
+        },
+        {
+          id: "lpm_gpt20",
+          model: "openai/gpt-oss-20b",
+          is_latest: false,
+          selectable: true,
+          reasoning_efforts: [],
+        },
       ],
       xai: [],
     },
@@ -151,7 +228,7 @@ describe("RoleSelects", () => {
       target: { value: "lpm_gpt20" },
     });
     await waitFor(() =>
-      expect(api.setRole).toHaveBeenCalledWith("query", "lpm_gpt20"),
+      expect(api.setRole).toHaveBeenCalledWith("query", "lpm_gpt20", null),
     );
   });
 
@@ -167,7 +244,7 @@ describe("RoleSelects", () => {
     });
     expect(modelSelect("Planning model")).not.toBeInTheDocument();
     await waitFor(() =>
-      expect(api.setRole).toHaveBeenCalledWith("routing", null),
+      expect(api.setRole).toHaveBeenCalledWith("routing", null, null),
     );
   });
 
@@ -236,6 +313,108 @@ describe("RoleSelects", () => {
         "Using Local · qwen3:8b: the default can't be used (its provider has no ready model yet).",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("RoleSelects with Anthropic", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "setRole").mockResolvedValue(settings());
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("lists Claude models with context and price; a gated one is disabled", () => {
+    show(withClaude());
+    fireEvent.change(providerSelect("Answer model"), {
+      target: { value: "anthropic" },
+    });
+
+    const model = modelSelect("Answer model")!;
+    expect(texts(model)).toEqual([
+      "Choose a model",
+      "claude-sonnet-5-6 · 1M context · $2 / $10 per 1M tokens",
+      "claude-opus-5-6 · 1M context · $4 / $20 per 1M tokens (not enabled)",
+    ]);
+    expect(
+      within(model).getByRole("option", { name: /claude-opus-5-6/ }),
+    ).toBeDisabled();
+    // No effort select until a model is saved.
+    expect(effortSelect("Answer model")).not.toBeInTheDocument();
+  });
+
+  it("says the server has no key for an env-only provider", () => {
+    show(
+      withClaude({
+        providers: [
+          { provider: "local", label: "Local", usable: true, key_entry: true },
+          {
+            provider: "anthropic",
+            label: "Anthropic",
+            usable: false,
+            unavailable_reason: "no_key",
+            key_entry: false,
+          },
+        ],
+      }),
+    );
+
+    const option = within(providerSelect("Answer model")).getByRole("option", {
+      name: "Anthropic (API key not configured)",
+    });
+    expect(option).toBeDisabled();
+  });
+
+  it("offers the picked model's efforts, Auto (low) first, and saves one", async () => {
+    show(
+      withClaude({
+        answer: role({ source: "user", effective: SONNET, picked: SONNET }),
+      }),
+    );
+
+    const effort = effortSelect("Answer model")!;
+    expect(effort).toHaveValue("");
+    expect(texts(effort)).toEqual([
+      "Auto (low)",
+      "Low",
+      "Medium",
+      "High",
+      "Extra high",
+      "Max",
+    ]);
+    fireEvent.change(effort, { target: { value: "high" } });
+    await waitFor(() =>
+      expect(api.setRole).toHaveBeenCalledWith("query", "lpm_sonnet", "high"),
+    );
+  });
+
+  it("shows a saved effort, and Auto puts it back to null", async () => {
+    show(
+      withClaude({
+        answer: role({
+          source: "user",
+          effective: { ...SONNET, reasoning_effort: "medium" },
+          picked: { ...SONNET, reasoning_effort: "medium" },
+        }),
+      }),
+    );
+
+    expect(effortSelect("Answer model")).toHaveValue("medium");
+    fireEvent.change(effortSelect("Answer model")!, { target: { value: "" } });
+    await waitFor(() =>
+      expect(api.setRole).toHaveBeenCalledWith("query", "lpm_sonnet", null),
+    );
+  });
+
+  it("has no effort select for a model that takes none", () => {
+    show(
+      settings({
+        answer: role({ source: "user", effective: GPT, picked: GPT }),
+      }),
+    );
+
+    expect(effortSelect("Answer model")).not.toBeInTheDocument();
   });
 });
 

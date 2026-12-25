@@ -37,6 +37,7 @@ function provider(overrides: Partial<Provider>): Provider {
     needs_key: false,
     models_url: "https://example.com",
     from_env: false,
+    key_entry: true,
     ready_count: 0,
     unavailable: [],
     models: [],

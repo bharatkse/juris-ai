@@ -23,6 +23,7 @@ import {
   type KeyEncryption,
   type Provider,
   type ProviderName,
+  type ReasoningEffort,
   type RoleName,
   type SetProviderKey,
 } from "./api";
@@ -126,8 +127,11 @@ export function useSetDefault() {
 export function useSetRole() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { role: RoleName; modelId: string | null }) =>
-      setRole(input.role, input.modelId),
+    mutationFn: (input: {
+      role: RoleName;
+      modelId: string | null;
+      reasoningEffort?: ReasoningEffort | null;
+    }) => setRole(input.role, input.modelId, input.reasoningEffort ?? null),
     onSuccess: (settings) =>
       queryClient.setQueryData(modelsKeys.mine(), settings),
   });

@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import SecretStr
 
+from adapters.clients.llm.anthropic import AnthropicClient
 from adapters.clients.llm.base import LLM_ROLE_METADATA_KEY, LLMClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
@@ -278,7 +279,8 @@ async def test_a_role_changed_mid_turn_applies_from_the_next_turn(
 
 
 def test_the_store_and_the_transport_key_derive_from_the_app_secret() -> None:
-    settings = _settings(XAI_API_KEY=SecretStr("xai-env"))
+    # GROQ_API_KEY pinned unset: the DB suites read the developer's .env.
+    settings = _settings(XAI_API_KEY=SecretStr("xai-env"), GROQ_API_KEY=None)
     store = build_credential_store(settings=settings)
 
     sealed = store.seal(LLMProviderEnum.XAI, SecretStr("xai-0123456789"))
@@ -508,6 +510,48 @@ def test_the_hosted_clients_get_the_configured_transport_timeouts() -> None:
     xai = resolver.client_for(LLMProviderEnum.XAI, "grok-4.7")
     assert groq._timeouts == expected
     assert xai._timeouts == expected
+
+
+def test_an_anthropic_role_gets_an_anthropic_client_with_the_settings() -> None:
+    store = StaticCredentialStore()
+    settings = _settings(ANTHROPIC_BASE_URL="https://proxy.example", ANTHROPIC_PROMPT_CACHING=True)
+    resolver = build_llm_resolver(settings=settings, credentials=store)
+
+    client = resolver.client_for(LLMProviderEnum.ANTHROPIC, "claude-sonnet-5-6")
+
+    assert isinstance(client, AnthropicClient)
+    assert client.model == "claude-sonnet-5-6"
+    assert client._credentials is store
+    assert str(client._http.base_url).rstrip("/") == "https://proxy.example"
+    assert client._caching() is True
+    assert client._timeouts == llm_http_timeouts(settings)
+
+
+async def test_anthropic_s_model_list_is_narrowed_to_the_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def list_models(self: LLMClient) -> list[ListedModel]:
+        return [
+            ListedModel(model="claude-sonnet-5-6"),
+            ListedModel(model="claude-3-haiku-20240307"),
+            ListedModel(model="claude-haiku-5-5"),
+        ]
+
+    monkeypatch.setattr(AnthropicClient, "list_models", list_models)
+    settings = _settings()
+    resolver = build_llm_resolver(settings=settings, credentials=StaticCredentialStore())
+    checker = ResolverModelChecker(
+        resolver=resolver, settings=settings, local_base_url=lambda: None
+    )
+
+    listed = await checker.list_models(LLMProviderEnum.ANTHROPIC)
+
+    assert [item.model for item in listed] == ["claude-sonnet-5-6", "claude-haiku-5-5"]
+
+
+def test_the_credential_store_reads_the_anthropic_env_key() -> None:
+    store = build_credential_store(settings=_settings(ANTHROPIC_API_KEY="sk-ant-env"))
+    assert store._env_keys[LLMProviderEnum.ANTHROPIC].get_secret_value() == "sk-ant-env"
 
 
 def test_the_default_transport_timeouts() -> None:

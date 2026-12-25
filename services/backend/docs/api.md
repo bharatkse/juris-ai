@@ -1010,13 +1010,13 @@ per provider; users don't store their own.
 
 | Method | Endpoint | Description |
 | :----: | -------- | ----------- |
-|  `GET`   | `/settings/llm/providers` | Every provider: `{provider, label, needs_key, models_url, key_status?, api_key_fingerprint?, from_env, updated_at?, last_synced_at?, last_sync_error?, ready_count, unavailable, models}` (`key_status` null for local; `ready_count` its `ready` models; `unavailable` its `needs_check` and `failed` ones, `{id, model, status, status_detail?}`, retired left out) |
+|  `GET`   | `/settings/llm/providers` | Every provider: `{provider, label, needs_key, key_entry, models_url, key_status?, api_key_fingerprint?, from_env, updated_at?, last_synced_at?, last_sync_error?, ready_count, unavailable, models}` (`key_status` null for local; `ready_count` its `ready` models; `unavailable` its `needs_check` and `failed` ones, `{id, model, status, status_detail?}`, retired left out). `key_entry` false: the key is server-side only (Anthropic: `ANTHROPIC_API_KEY`), with no entry here |
 |  `POST`  | `/settings/llm/providers/{provider}/sync` | "Refresh models": fetch the provider's model list now. Returns the provider once the list is applied (or the fetch failed: see `last_sync_error`); new models are checked after, in the background |
 |  `POST`  | `/settings/llm/models/{model_id}/check` | "Re-check": check a model again, in the background. Returns its provider. `404` `LLM_MODEL_NOT_FOUND` for an unknown or retired model |
-|  `GET`   | `/settings/llm/defaults` | Both role defaults (`routing`, `query`): `{provider, model, source, locked, version, updated_at?, effective, fallback_reason?}`. `model` is a model id or `"latest"`; `effective` (`{provider, model, model_id?}`) is what it resolves to now |
+|  `GET`   | `/settings/llm/defaults` | Both role defaults (`routing`, `query`): `{provider, model, source, locked, version, updated_at?, effective, fallback_reason?}`. `model` is a model id or `"latest"`; `effective` (`{provider, model, model_id?, reasoning_effort?}`) is what it resolves to now |
 |  `PUT`   | `/settings/llm/defaults/{role}` | `role` is `routing` or `query`. Body `{provider, model}`: a `ready` model, `"latest"` (not for local) or the local default model. `422` `LLM_MODEL_NOT_SELECTABLE` for a model that isn't ready, `422` `SETTINGS_INVALID_VALUE` for `"latest"` on local or a provider with no usable key. Returns both defaults |
 |  `GET`   | `/settings/llm/key-encryption` | The transport key: `{kid, alg: "ECDH-ES+A256GCM", public_key_jwk}` (a P-256 JWK) |
-|  `PUT`   | `/settings/llm/keys/{provider}` | Body `{kid, epk_jwk, iv, ciphertext}` (the browser's ephemeral P-256 public key, the 12-byte IV and the AES-GCM ciphertext, base64url): set the provider's key, then fetch its model list in the background. Returns the provider as in the list. `422` `CREDENTIAL_TRANSPORT_KEY_INVALID` (with a `reason`) for a payload that doesn't open, names another provider, is stale or holds an unusable key; `422` `LLM_PROVIDER_INVALID` for local or an unknown provider |
+|  `PUT`   | `/settings/llm/keys/{provider}` | Body `{kid, epk_jwk, iv, ciphertext}` (the browser's ephemeral P-256 public key, the 12-byte IV and the AES-GCM ciphertext, base64url): set the provider's key, then fetch its model list in the background. Returns the provider as in the list. `422` `CREDENTIAL_TRANSPORT_KEY_INVALID` (with a `reason`) for a payload that doesn't open, names another provider, is stale or holds an unusable key; `422` `LLM_PROVIDER_INVALID` for local or an unknown provider; `422` `LLM_KEY_ENTRY_DISABLED` for a provider whose key is server-side only (`key_entry` false) |
 | `DELETE` | `/settings/llm/keys/{provider}` | Remove the stored key (the env key applies again, if set). The provider's models stay listed; a role on them falls back (`no_key`) until a key is back. Returns the provider |
 |  `POST`  | `/settings/llm/keys/{provider}/test` | Check the key in use (stored, else env) by listing the provider's models: `{ok, latency_ms, error_code?}` |
 
@@ -1051,20 +1051,21 @@ caller's settings, as `GET` does:
 
 | Method | Endpoint | Description |
 | :----: | -------- | ----------- |
-|  `GET`   | `/me/settings/llm` | `{overrides_enabled, planning, answer, providers, models_by_provider}`. `planning` and `answer` are the roles (below); `providers` is every provider, `{provider, label, usable}` (`usable`: local, or its shared key works); `models_by_provider` maps each provider to the models the caller can pick, `{id, model, is_latest}` (`ready`, its key usable), newest first. Never calls a provider |
-|  `PUT`   | `/me/settings/llm/roles/{role}` | `role` is `routing` or `query`. Body `{model_id}`: a `ready` model, or `null` to follow the global default. `404` `LLM_MODEL_NOT_FOUND` for an unknown id, `422` `LLM_MODEL_NOT_SELECTABLE` for a model that isn't ready |
+|  `GET`   | `/me/settings/llm` | `{overrides_enabled, planning, answer, providers, models_by_provider}`. `planning` and `answer` are the roles (below); `providers` is every provider, `{provider, label, usable, unavailable_reason?, key_entry}` (`usable`: local, or its shared key works; else `unavailable_reason` `no_key` or `key_invalid`; `key_entry` false: the key is set on the server, so no key means "API key not configured"); `models_by_provider` maps each provider to the models the caller can see, `{id, model, is_latest, selectable, context_window?, input_price_per_mtok?, output_price_per_mtok?, reasoning_efforts, default_reasoning_effort?}` (`ready`, its key usable; `selectable` false: cost-gated and not enabled; prices in USD per million tokens; `reasoning_efforts` the values the model takes, empty when none), newest first. Never calls a provider |
+|  `PUT`   | `/me/settings/llm/roles/{role}` | `role` is `routing` or `query`. Body `{model_id, reasoning_effort?}`: a `ready` model, or `null` to follow the global default; `reasoning_effort` one of the model's `reasoning_efforts`, or `null` (Auto: the model's default). `404` `LLM_MODEL_NOT_FOUND` for an unknown id, `422` `LLM_MODEL_NOT_SELECTABLE` for a model that isn't ready or is cost-gated and not enabled, `422` `SETTINGS_INVALID_VALUE` for an effort the model doesn't take |
 
 A role is `{effective, source, picked?, fallback_reason?, default,
-default_is_latest}`. `effective` (`{provider, model, model_id?}`) is what
-the caller's turns run with: their pick (`source` `user`), else the global
+default_is_latest}`. `effective` (`{provider, model, model_id?, reasoning_effort?}`) is what
+the caller's turns run with (`reasoning_effort`: the effort sent, null when none is): their pick (`source` `user`), else the global
 default (`global`; `default` is what it resolves to, `default_is_latest`
 whether it is set to `"latest"`), else the local default model
-(`fallback`). `picked` (`{provider, model, model_id}`) is the caller's
-pick, kept while it can't be used (it is then not in `models_by_provider`),
+(`fallback`). `picked` (`{provider, model, model_id, reasoning_effort?}`) is the caller's
+pick (`reasoning_effort` theirs, null for Auto), kept while it can't be used (it is then not in `models_by_provider`),
 and
 `fallback_reason` says why the first link was skipped: `no_key`,
 `key_invalid` (the stored key can't be opened), `model_retired`,
-`model_not_ready` or `no_ready_model` (`"latest"` with no ready model). It is
+`model_not_ready`, `no_ready_model` (`"latest"` with no ready model) or
+`model_disabled` (a cost-gated model while it isn't enabled). It is
 computed on every read and every turn; a pick that can't be used never fails
 a turn.
 

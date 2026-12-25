@@ -31,6 +31,13 @@ long answer. At xAI's default effort ("high") grok-4.7 planned in 19 s
 and one agent decision ran past the 41 s left of a 60 s turn (trace
 8ea8df88, 2026-12-16); at "low" it planned in 6.5 s. Each HTTP call has its own transport timeouts
 (LLM_HTTP_*_TIMEOUT_S, config/llm.py), separate from these.
+Anthropic (Claude): every listed model thinks adaptively (always on for
+Sonnet/Opus 5.6 and Fable 5.2, on by default for Haiku 5.5) and is sent
+output_config.effort "low" unless a role sets one. Started at Groq's
+90 s / 30 s / 50 s; raise only on measured need (JA-126 replay). Its key
+is server-side only (ANTHROPIC_API_KEY): key_entry False, so Settings ->
+Models never stores one. catalog_only: Anthropic's model list includes
+every older Claude model; only the catalog's are added and checked.
 Local is slow without a GPU (qwen3:8b on CPU, measured 2026-12-15: planner
 28-56 s, an agent decision 66-117 s, a whole turn 99-176 s), so its
 defaults are far longer.
@@ -56,6 +63,12 @@ class LLMProviderInfo(BaseModel):
     agent_budget_s: float = Field(default=50.0, gt=0)
     check_timeout_s: float = Field(default=10.0, gt=0)
     turn_deadline_s: float = Field(default=90.0, ge=10, le=300)
+    # Whether an admin may store the provider's key from Settings -> Models.
+    # False: the env var (or the deployment's secrets) only.
+    key_entry: bool = True
+    # Only the models LLM_MODEL_CATALOG lists for this provider are taken
+    # from its model list (the rest are never added, so never checked).
+    catalog_only: bool = False
 
     @model_validator(mode="after")
     def _budgets_fit_the_turn(self) -> LLMProviderInfo:
@@ -106,5 +119,16 @@ def default_llm_providers() -> dict[str, LLMProviderInfo]:
             planner_timeout_s=30.0,
             agent_budget_s=90.0,
             turn_deadline_s=120.0,
+        ),
+        "anthropic": LLMProviderInfo(
+            label="Anthropic",
+            base_url="https://api.anthropic.com",
+            needs_key=True,
+            models_url="https://platform.claude.com/docs/en/about-claude/models/overview",
+            planner_timeout_s=30.0,
+            agent_budget_s=50.0,
+            turn_deadline_s=90.0,
+            key_entry=False,
+            catalog_only=True,
         ),
     }

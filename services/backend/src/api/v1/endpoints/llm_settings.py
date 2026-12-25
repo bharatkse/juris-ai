@@ -47,7 +47,10 @@ router = APIRouter(prefix="/settings/llm", tags=["Admin settings"])
 
 def effective_model(role: EffectiveRole) -> EffectiveModelResponse:
     return EffectiveModelResponse(
-        provider=role.config.provider, model=role.config.model, model_id=role.model_id
+        provider=role.config.provider,
+        model=role.config.model,
+        model_id=role.model_id,
+        reasoning_effort=role.config.reasoning_effort,
     )
 
 
@@ -61,6 +64,7 @@ def _provider(view: ProviderModelsView) -> LLMProviderResponse:
         key_status=key.key_status.value if key is not None else None,
         api_key_fingerprint=key.fingerprint if key is not None else None,
         from_env=key.from_env if key is not None else False,
+        key_entry=provider.info.key_entry,
         updated_at=key.updated_at if key is not None else None,
         last_synced_at=view.last_synced_at,
         last_sync_error=view.last_sync_error,

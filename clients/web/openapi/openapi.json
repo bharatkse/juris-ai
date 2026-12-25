@@ -4016,7 +4016,8 @@
             "enum": [
               "local",
               "groq",
-              "xai"
+              "xai",
+              "anthropic"
             ],
             "title": "Answer Provider",
             "description": "The provider of the llm.query role, which writes the answers."
@@ -4662,7 +4663,8 @@
             "enum": [
               "local",
               "groq",
-              "xai"
+              "xai",
+              "anthropic"
             ],
             "title": "Provider"
           },
@@ -4681,6 +4683,25 @@
             ],
             "title": "Model Id",
             "description": "The global model's id (null: not in the model list)."
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort",
+            "description": "The reasoning effort it runs at (the role's, the user's pick's, or the model's default); null: none is sent (the provider's own default)."
           }
         },
         "type": "object",
@@ -5006,7 +5027,8 @@
             "enum": [
               "local",
               "groq",
-              "xai"
+              "xai",
+              "anthropic"
             ],
             "title": "Provider"
           },
@@ -5059,7 +5081,8 @@
                   "key_invalid",
                   "model_retired",
                   "model_not_ready",
-                  "no_ready_model"
+                  "no_ready_model",
+                  "model_disabled"
                 ]
               },
               {
@@ -5104,7 +5127,8 @@
             "enum": [
               "local",
               "groq",
-              "xai"
+              "xai",
+              "anthropic"
             ],
             "title": "Provider"
           },
@@ -5155,6 +5179,12 @@
             "title": "From Env",
             "description": "Backed by the server's env var.",
             "default": false
+          },
+          "key_entry": {
+            "type": "boolean",
+            "title": "Key Entry",
+            "description": "Whether a key can be stored here; false: the server's env var only (PUT /keys/{provider} answers 422 LLM_KEY_ENTRY_DISABLED).",
+            "default": true
           },
           "updated_at": {
             "anyOf": [
@@ -5229,6 +5259,7 @@
           "needs_key",
           "models_url",
           "from_env",
+          "key_entry",
           "ready_count",
           "unavailable",
           "models"
@@ -6360,7 +6391,8 @@
             "enum": [
               "local",
               "groq",
-              "xai"
+              "xai",
+              "anthropic"
             ],
             "title": "Provider"
           },
@@ -6427,6 +6459,25 @@
             ],
             "title": "Model Id",
             "description": "A ready model; null: follow the global default."
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort",
+            "description": "One of the model's reasoning_efforts; null: Auto (the model's default). Ignored when model_id is null."
           }
         },
         "additionalProperties": false,
@@ -6954,13 +7005,91 @@
             "type": "boolean",
             "title": "Is Latest",
             "description": "The provider's newest ready model (\"latest\")."
+          },
+          "selectable": {
+            "type": "boolean",
+            "title": "Selectable",
+            "description": "False: listed but not pickable now (an expensive model your administrator hasn't enabled); PUT answers 422 LLM_MODEL_NOT_SELECTABLE.",
+            "default": true
+          },
+          "context_window": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Window",
+            "description": "Tokens; null: unknown."
+          },
+          "input_price_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Price Per Mtok",
+            "description": "USD per million input tokens (base rate); null: not shown."
+          },
+          "output_price_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Price Per Mtok",
+            "description": "USD per million output tokens (base rate); null: not shown."
+          },
+          "reasoning_efforts": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            },
+            "type": "array",
+            "title": "Reasoning Efforts",
+            "description": "The reasoning efforts you can pick for it; empty: none (no selector)."
+          },
+          "default_reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Reasoning Effort",
+            "description": "What \"Auto\" runs at; null: the provider's default."
           }
         },
         "type": "object",
         "required": [
           "id",
           "model",
-          "is_latest"
+          "is_latest",
+          "selectable",
+          "reasoning_efforts"
         ],
         "title": "UserLLMModelResponse"
       },
@@ -6971,7 +7100,8 @@
             "enum": [
               "local",
               "groq",
-              "xai"
+              "xai",
+              "anthropic"
             ],
             "title": "Provider"
           },
@@ -6983,13 +7113,36 @@
             "type": "boolean",
             "title": "Usable",
             "description": "Local, or its shared key works: its models can be picked."
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_key",
+                  "key_invalid"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason",
+            "description": "Why it isn't usable: no_key (no API key configured) or key_invalid."
+          },
+          "key_entry": {
+            "type": "boolean",
+            "title": "Key Entry",
+            "description": "Whether its key is entered in Settings (false: set on the server only).",
+            "default": true
           }
         },
         "type": "object",
         "required": [
           "provider",
           "label",
-          "usable"
+          "usable",
+          "key_entry"
         ],
         "title": "UserLLMProviderResponse"
       },
@@ -7018,7 +7171,7 @@
                 "type": "null"
               }
             ],
-            "description": "Your pick, in use or not (see fallback_reason); null: none (follow the default), and always null while user picks are off."
+            "description": "Your pick, in use or not (see fallback_reason); null: none (follow the default), and always null while user picks are off. Its reasoning_effort is the one you picked (null: Auto, the model's default)."
           },
           "fallback_reason": {
             "anyOf": [
@@ -7029,7 +7182,8 @@
                   "key_invalid",
                   "model_retired",
                   "model_not_ready",
-                  "no_ready_model"
+                  "no_ready_model",
+                  "model_disabled"
                 ]
               },
               {
@@ -7089,7 +7243,8 @@
               "enum": [
                 "local",
                 "groq",
-                "xai"
+                "xai",
+                "anthropic"
               ]
             },
             "type": "object",

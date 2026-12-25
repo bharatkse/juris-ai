@@ -192,6 +192,7 @@ async function mockBackend(
       query: { provider: "local", model: "qwen3:8b", version: 0 },
     } as Record<string, Json>,
     picks: { routing: null, query: null } as Record<string, string | null>,
+    efforts: { routing: null, query: null } as Record<string, string | null>,
     opened: [] as Json[],
     writes: [] as { method: string; path: string; body: unknown }[],
   };
@@ -210,6 +211,8 @@ async function mockBackend(
           provider: p.provider,
           model: m.model,
           is_latest: m.is_latest,
+          // What the picker shows: price, context, efforts, the cost flag.
+          info: (m.info ?? {}) as Json,
         })),
     );
   const anyModel = (id: string | null) =>
@@ -290,7 +293,10 @@ async function mockBackend(
       };
       const pick = overrides ? state.picks[name] : null;
       const usableModel = ready().find((m) => m.id === pick);
-      const picked = anyModel(pick);
+      const found = anyModel(pick);
+      const picked = found
+        ? { ...found, reasoning_effort: state.efforts[name] }
+        : found;
       if (usableModel)
         return {
           ...base,
@@ -315,7 +321,14 @@ async function mockBackend(
       for (const p of state.providers)
         byProvider[String(p.provider)] = ready()
           .filter((m) => m.provider === p.provider)
-          .map((m) => ({ id: m.id, model: m.model, is_latest: m.is_latest }));
+          .map((m) => ({
+            id: m.id,
+            model: m.model,
+            is_latest: m.is_latest,
+            selectable: true,
+            reasoning_efforts: [],
+            ...m.info,
+          }));
     return {
       overrides_enabled: overrides,
       planning: role("routing"),
@@ -324,6 +337,12 @@ async function mockBackend(
         provider: p.provider,
         label: p.label,
         usable: usable(String(p.provider)),
+        unavailable_reason: usable(String(p.provider))
+          ? null
+          : p.key_status === "invalid"
+            ? "key_invalid"
+            : "no_key",
+        key_entry: p.key_entry ?? true,
       })),
       models_by_provider: byProvider,
     };
@@ -422,6 +441,8 @@ async function mockBackend(
           }),
         });
       state.picks[role[1]] = (body!.model_id as string | null) ?? null;
+      state.efforts[role[1]] =
+        (body!.reasoning_effort as string | null) ?? null;
       return fulfillJson(route, mine());
     }
     return route.fallback();
@@ -646,7 +667,7 @@ test("a user picks Groq, then a model; it is saved and used, then back to Defaul
   await expect(model_).toHaveCount(0);
   await expect
     .poll(() => state.writes.at(-1)?.body)
-    .toEqual({ model_id: null });
+    .toEqual({ model_id: null, reasoning_effort: null });
 });
 
 test("a pick that is no longer ready is shown as unavailable, with what runs instead", async ({
@@ -730,4 +751,122 @@ test("without the admin's leave, a user has no Models link, and the page names t
     page.getByText("Your administrator chooses the models."),
   ).toBeVisible();
   await expect(page.getByRole("combobox")).toHaveCount(0);
+});
+
+// -- Anthropic ---------------------------------------------------------------------
+
+const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+function anthropic(keyStatus: "none" | "ready"): Json {
+  return {
+    provider: "anthropic",
+    label: "Anthropic",
+    needs_key: true,
+    key_entry: false,
+    models_url: "https://platform.claude.com/docs/en/about-claude/models",
+    key_status: keyStatus,
+    from_env: keyStatus === "ready",
+    // The server lists no models for a provider without its key.
+    models:
+      keyStatus === "ready"
+        ? [
+            model("lpm_sonnet", "claude-sonnet-5-6", "ready", {
+              info: {
+                context_window: 1_000_000,
+                input_price_per_mtok: 2,
+                output_price_per_mtok: 10,
+                reasoning_efforts: CLAUDE_EFFORTS,
+                default_reasoning_effort: "low",
+              },
+            }),
+            model("lpm_opus", "claude-opus-5-6", "ready", {
+              info: {
+                selectable: false,
+                context_window: 1_000_000,
+                input_price_per_mtok: 4,
+                output_price_per_mtok: 20,
+                reasoning_efforts: CLAUDE_EFFORTS,
+                default_reasoning_effort: "low",
+              },
+            }),
+          ]
+        : [],
+  };
+}
+
+test("without the server's key, Anthropic is listed but can't be picked", async ({
+  page,
+}) => {
+  const state = await mockBackend(page);
+  state.providers.push(anthropic("none"));
+
+  await page.goto("/settings/models");
+  const provider = page
+    .locator('[data-role-row="query"]')
+    .getByRole("combobox", { name: "Answer model: provider" });
+  await expect(
+    provider.getByRole("option", {
+      name: "Anthropic (API key not configured)",
+    }),
+  ).toBeDisabled();
+  // No key entry for it: the key stays on the server.
+  const keyRow = page.locator('[data-key-row="anthropic"]');
+  await expect(keyRow.getByText("API key not configured")).toBeVisible();
+  await expect(keyRow.getByRole("button", { name: "Add key" })).toHaveCount(0);
+});
+
+test("a user picks Claude Sonnet, then a reasoning effort; both are saved", async ({
+  page,
+}) => {
+  const state = await mockBackend(page, { manager: false });
+  state.providers.push(anthropic("ready"));
+
+  await page.goto("/settings/models");
+  const row = page.locator('[data-role-row="query"]');
+  const provider = row.getByRole("combobox", {
+    name: "Answer model: provider",
+  });
+  const model_ = row.getByRole("combobox", { name: "Answer model: model" });
+  const effort = row.getByRole("combobox", {
+    name: "Answer model: reasoning effort",
+  });
+
+  await provider.selectOption("anthropic");
+  await expect(model_.getByRole("option")).toHaveText([
+    "Choose a model",
+    "claude-sonnet-5-6 · 1M context · $2 / $10 per 1M tokens",
+    "claude-opus-5-6 · 1M context · $4 / $20 per 1M tokens (not enabled)",
+  ]);
+  await expect(
+    model_.getByRole("option", { name: /claude-opus-5-6/ }),
+  ).toBeDisabled();
+  await expect(effort).toHaveCount(0);
+
+  await model_.selectOption("lpm_sonnet");
+  await expect(
+    page.getByText("Answer model saved. It applies from your next question."),
+  ).toBeVisible();
+  expect(state.writes.at(-1)).toMatchObject({
+    method: "PUT",
+    path: "/roles/query",
+    body: { model_id: "lpm_sonnet", reasoning_effort: null },
+  });
+
+  await expect(effort).toHaveValue("");
+  await expect(effort.getByRole("option")).toHaveText([
+    "Auto (low)",
+    "Low",
+    "Medium",
+    "High",
+    "Extra high",
+    "Max",
+  ]);
+  await effort.selectOption("high");
+  await expect
+    .poll(() => state.writes.at(-1)?.body)
+    .toEqual({ model_id: "lpm_sonnet", reasoning_effort: "high" });
+
+  await page.reload();
+  await expect(model_).toHaveValue("lpm_sonnet");
+  await expect(effort).toHaveValue("high");
 });

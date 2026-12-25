@@ -5,7 +5,7 @@ LLM resolver composition.
   failover) and local clients, the internal client (judges, summarization,
   memory extraction: Groq with a usable key, else local), and a factory that
   builds a hosted client per (provider, model) the first time an LLM role
-  names it (xAI is only ever built that way).
+  names it (xAI and Anthropic are only ever built that way).
 - RoleLLMResolver / RoleBoundLLMClient: the LLM roles (core/llm_roles.py).
   The planner and the agents are given a RoleBoundLLMClient, which on
   every call reads the turn's pinned runtime config
@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict
 
+from adapters.clients.llm.anthropic import AnthropicClient
 from adapters.clients.llm.base import LLM_ROLE_METADATA_KEY, LLMClient
 from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
@@ -79,6 +80,7 @@ def build_credential_store(*, settings: Settings) -> EncryptedCredentialStore:
         env_keys={
             LLMProviderEnum.GROQ: settings.llm.GROQ_API_KEY,
             LLMProviderEnum.XAI: settings.llm.XAI_API_KEY,
+            LLMProviderEnum.ANTHROPIC: settings.llm.ANTHROPIC_API_KEY,
         },
         ttl_seconds=settings.features.RUNTIME_SETTINGS_TTL_S,
     )
@@ -120,7 +122,7 @@ _CHECK_REQUEST = LLMRequestDTO(
 class ResolverModelChecker:
     """
     Lists a provider's models and checks one (application/services/
-    llm_model_sync.py): Groq/xAI GET /models with the shared key, Ollama
+    llm_model_sync.py): Groq/xAI/Anthropic GET /models with the shared key, Ollama
     /api/tags; a check is the model listed, then a tiny structured call
     (the planner and the agents only call generate_structured()). The call
     goes through the pooled client, so it is recorded in usage like any
@@ -139,6 +141,14 @@ class ResolverModelChecker:
         self._list_with = {
             LLMProviderEnum.GROQ: str(settings.llm.GROQ_MODEL),
             LLMProviderEnum.XAI: settings.llm.XAI_MODEL,
+            LLMProviderEnum.ANTHROPIC: settings.llm.ANTHROPIC_MODEL,
+        }
+        # Providers whose list is narrowed to the catalog's models
+        # (LLMProviderInfo.catalog_only): Anthropic lists every older Claude.
+        self._catalog_only = {
+            LLMProviderEnum(name): frozenset(settings.llm.LLM_MODEL_CATALOG.get(name, {}))
+            for name, info in settings.llm.LLM_PROVIDERS.items()
+            if info.catalog_only
         }
 
     async def list_models(self, provider: LLMProviderEnum) -> list[ListedModel]:
@@ -156,9 +166,13 @@ class ResolverModelChecker:
         if provider not in self._list_with:
             raise ClientConfigurationError(message=f"No model list for '{provider.value}'.")
         client = self._resolver.client_for(provider, self._list_with[provider])
-        if not isinstance(client, GroqClient | XAIClient):
+        if not isinstance(client, GroqClient | XAIClient | AnthropicClient):
             raise ClientConfigurationError(message=f"No model list for '{provider.value}'.")
-        return await client.list_models()
+        listed = await client.list_models()
+        allowed = self._catalog_only.get(provider)
+        if allowed is None:
+            return listed
+        return [item for item in listed if item.model in allowed]
 
     async def check(self, provider: LLMProviderEnum, model: str) -> None:
         names = {item.model for item in await self.list_models(provider)}
@@ -231,6 +245,14 @@ def build_llm_resolver(
                 model=model,
                 base_url=settings.llm.XAI_BASE_URL,
                 timeouts=timeouts,
+            )
+        if provider is LLMProviderEnum.ANTHROPIC:
+            return AnthropicClient(
+                credentials=store,
+                model=model,
+                base_url=settings.llm.ANTHROPIC_BASE_URL,
+                timeouts=timeouts,
+                prompt_caching=settings.llm.ANTHROPIC_PROMPT_CACHING,
             )
         raise ClientConfigurationError(message=f"No hosted LLM client for '{provider.value}'.")
 

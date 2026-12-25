@@ -92,6 +92,9 @@ class RoleFallbackEnum(StrEnum):
     MODEL_RETIRED = "model_retired"  # the provider no longer lists it
     MODEL_NOT_READY = "model_not_ready"  # not checked yet, its check failed, or unknown
     NO_READY_MODEL = "no_ready_model"  # "latest", and the provider has no ready model
+    # A user's pick of a cost-gated model while those are off
+    # (LLM_COST_GATED_MODELS_ENABLED); never a global default's reason.
+    MODEL_DISABLED = "model_disabled"
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +152,7 @@ def resolve_role(
     pick_id: str | None,
     catalog: ModelCatalog,
     keys: KeyStatuses,
+    disabled: frozenset[tuple[str, str]] = frozenset(),
 ) -> EffectiveRole:
     """
     The role a turn runs with: the user's pick (``pick_id``; None: no pick,
@@ -159,11 +163,17 @@ def resolve_role(
     no longer exists counts as no pick. The global role's tuning
     (temperature, max tokens, reasoning effort) is kept whatever model
     runs. Never fails, never calls a provider: database and key state only.
+    ``disabled``: (provider, model) pairs a user may not run (cost-gated
+    while those are off); a pick of one falls back with MODEL_DISABLED.
     """
 
     reason: RoleFallbackEnum | None = None
     if pick_id is not None and (picked := catalog.get(pick_id)) is not None:
-        reason = _unusable(picked, keys)
+        reason = (
+            RoleFallbackEnum.MODEL_DISABLED
+            if (picked.provider, picked.model) in disabled
+            else _unusable(picked, keys)
+        )
         if reason is None:
             return EffectiveRole(
                 config=replace(role, provider=picked.provider, model=picked.model),

@@ -223,13 +223,14 @@ async def test_with_no_pick_both_roles_follow_the_global_default(factory, user) 
         ("local", "Local", True),
         ("groq", "Groq", True),
         ("xai", "Grok (xAI)", False),
+        ("anthropic", "Anthropic", False),
     ]
     # Per provider, every ready model it can pick, newest first (no dates
     # here: the model id descending); not the unchecked one, none for xai.
     assert {
         provider: [item.model.id for item in models]
         for provider, models in view.models_by_provider.items()
-    } == {"local": ["lpm_local"], "groq": ["lpm_qwen", "lpm_gpt"], "xai": []}
+    } == {"local": ["lpm_local"], "groq": ["lpm_qwen", "lpm_gpt"], "xai": [], "anthropic": []}
 
 
 async def test_models_are_listed_newest_first_with_latest_marked(factory, user) -> None:
@@ -412,36 +413,73 @@ async def test_a_miss_reads_the_database_and_caches_even_no_picks(factory, user)
     async with factory() as session:
         picks = await UserRolePicks(cache=cache).read(session, user)
 
-    assert picks == {"routing": None, "query": None}
-    assert cache.values[picks_cache_key(user)] == {"routing": None, "query": None}
+    assert picks == {"routing": None, "query": None, "routing_effort": None, "query_effort": None}
+    assert cache.values[picks_cache_key(user)] == {
+        "routing": None,
+        "query": None,
+        "routing_effort": None,
+        "query_effort": None,
+    }
     assert cache.ttls[picks_cache_key(user)] == PICKS_TTL_S
 
 
 async def test_a_hit_does_not_read_the_database(user) -> None:
-    cache = _Cache(values={picks_cache_key(user): {"routing": "lpm_gpt", "query": None}})
+    cache = _Cache(
+        values={
+            picks_cache_key(user): {
+                "routing": "lpm_gpt",
+                "query": None,
+                "routing_effort": None,
+                "query_effort": None,
+            }
+        }
+    )
 
     class _NoDatabase:
         async def execute(self, *args: Any, **kwargs: Any) -> Any:
             raise AssertionError("the database was read on a hit")
 
     picks = await UserRolePicks(cache=cache).read(_NoDatabase(), user)  # type: ignore[arg-type]
-    assert picks == {"routing": "lpm_gpt", "query": None}
+    assert picks == {
+        "routing": "lpm_gpt",
+        "query": None,
+        "routing_effort": None,
+        "query_effort": None,
+    }
+
+
+async def test_a_cached_value_without_efforts_is_a_miss(factory, user) -> None:
+    # Cached before efforts existed: read again from the database.
+    cache = _Cache(values={picks_cache_key(user): {"routing": "lpm_gpt", "query": None}})
+    async with factory() as session:
+        picks = await UserRolePicks(cache=cache).read(session, user)
+    assert picks == {"routing": None, "query": None, "routing_effort": None, "query_effort": None}
 
 
 async def test_a_malformed_cached_value_is_a_miss(factory, user) -> None:
     cache = _Cache(values={picks_cache_key(user): {"query": 3}})
     async with factory() as session:
         picks = await UserRolePicks(cache=cache).read(session, user)
-    assert picks == {"routing": None, "query": None}
+    assert picks == {"routing": None, "query": None, "routing_effort": None, "query_effort": None}
 
 
 async def test_a_pick_is_written_through_after_the_commit(factory, user) -> None:
     cache = _Cache()
     await _pick(factory, user, "routing", "lpm_gpt", cache=cache)
-    assert cache.values[picks_cache_key(user)] == {"routing": "lpm_gpt", "query": None}
+    assert cache.values[picks_cache_key(user)] == {
+        "routing": "lpm_gpt",
+        "query": None,
+        "routing_effort": None,
+        "query_effort": None,
+    }
 
     await _pick(factory, user, "routing", None, cache=cache)
-    assert cache.values[picks_cache_key(user)] == {"routing": None, "query": None}
+    assert cache.values[picks_cache_key(user)] == {
+        "routing": None,
+        "query": None,
+        "routing_effort": None,
+        "query_effort": None,
+    }
 
 
 async def test_with_redis_down_reads_and_writes_use_the_database(factory, user) -> None:

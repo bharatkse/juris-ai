@@ -22,7 +22,7 @@ describe("model settings messages", () => {
       errorMessage(apiError("CREDENTIAL_TRANSPORT_KEY_INVALID"), "x"),
     ).toMatch(/sent securely/);
     expect(errorMessage(apiError("LLM_MODEL_NOT_SELECTABLE"), "x")).toMatch(
-      /ready model/,
+      /can't be picked/,
     );
     expect(errorMessage(apiError("SOMETHING_NEW"), "Could not save.")).toBe(
       "Could not save.",

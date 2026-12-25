@@ -82,6 +82,7 @@ def build_llm_model_objects(
             catalog=catalog,
             providers=providers,
             model_capabilities=settings.llm.LLM_MODEL_CATALOG,
+            cost_gated_enabled=settings.llm.LLM_COST_GATED_MODELS_ENABLED,
         ),
         picks=UserRolePicks(cache=picks_cache(cache)),
         sync=LLMModelSyncService(

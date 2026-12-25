@@ -98,3 +98,52 @@ def test_grok_4_3_does_not_take_high() -> None:
 def test_a_default_effort_the_model_does_not_take_is_refused(fields: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         ModelCapabilities(supports_structured_output=True, **fields)
+
+
+# -- Anthropic (JA-126) ---------------------------------------------------------
+
+
+def test_anthropic_starts_at_groq_s_timeouts_with_its_key_server_side_only() -> None:
+    anthropic = default_llm_providers()["anthropic"]
+    assert anthropic.label == "Anthropic"
+    assert anthropic.needs_key is True
+    assert (anthropic.turn_deadline_s, anthropic.planner_timeout_s, anthropic.agent_budget_s) == (
+        90.0,
+        30.0,
+        50.0,
+    )
+    # No UI key entry; only the catalog's models are taken from its list.
+    assert anthropic.key_entry is False and anthropic.catalog_only is True
+    assert all(
+        info.key_entry and not info.catalog_only
+        for name, info in default_llm_providers().items()
+        if name != "anthropic"
+    )
+
+
+def test_the_claude_models_take_every_effort_and_default_to_low() -> None:
+    claude = default_model_catalog()["anthropic"]
+    assert set(claude) == {
+        "claude-sonnet-5-6",
+        "claude-haiku-5-5",
+        "claude-opus-5-6",
+        "claude-fable-5-2",
+    }
+    for entry in claude.values():
+        assert entry.supports_structured_output and entry.supports_reasoning_effort
+        assert entry.reasoning_efforts == ("low", "medium", "high", "xhigh", "max")
+        assert entry.default_reasoning_effort == "low"
+        assert entry.input_price_per_mtok and entry.output_price_per_mtok
+    # Sonnet and Haiku on by default; Opus and Fable behind the cost flag.
+    assert {model for model, entry in claude.items() if entry.cost_gated} == {
+        "claude-opus-5-6",
+        "claude-fable-5-2",
+    }
+
+
+def test_groq_and_xai_still_take_only_low_medium_high() -> None:
+    catalog = default_model_catalog()
+    for provider in ("groq", "xai"):
+        for entry in catalog[provider].values():
+            assert not entry.accepts_reasoning_effort("xhigh")
+            assert not entry.accepts_reasoning_effort("max")

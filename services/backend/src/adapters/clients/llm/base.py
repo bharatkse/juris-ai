@@ -51,7 +51,7 @@ log = get_logger(__name__)
 LLM_ROLE_METADATA_KEY = "llm_role"
 
 # finish_reason values meaning the model hit max_tokens (OpenAI-style
-# "length", as Groq and xAI send; "max_tokens" by some others).
+# "length", as Groq and xAI send; "max_tokens" as Anthropic's stop_reason).
 _OUTPUT_CAP_FINISH_REASONS = frozenset({"length", "max_tokens"})
 
 T = TypeVar(
@@ -296,6 +296,10 @@ class LLMClient(ABC):
                         # Hidden reasoning, part of completion_tokens (None:
                         # not a reasoning model, or the provider didn't say).
                         "reasoning_tokens": response.usage.reasoning_tokens,
+                        # Prompt-cache reads/writes, part of prompt_tokens
+                        # (None: the provider doesn't report them).
+                        "cache_read_tokens": response.usage.cache_read_tokens,
+                        "cache_write_tokens": response.usage.cache_write_tokens,
                         "reasoning_effort": request.inference.reasoning_effort,
                         "max_tokens": request.inference.max_output_tokens,
                         "duration_ms": round((time.perf_counter() - start) * 1000),

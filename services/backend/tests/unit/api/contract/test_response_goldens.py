@@ -83,6 +83,7 @@ from application.services.system_settings import SettingView
 from application.services.token_quota_reset import QuotaWindowReset
 from application.services.token_usage_report import MyTokenUsage, UserTokenTotal
 from application.services.user_llm_settings import (
+    ModelInfo,
     PickableModel,
     UserLLMSettingsView,
     UserProviderView,
@@ -144,15 +145,24 @@ INTENDED_CHANGES: dict[str, str] = {
     # and whether each can be picked, the pick as {provider, model,
     # model_id} (was picked_model_id), and overrides_enabled (the GET
     # answers while picks are off, with the defaults only).
-    "me_llm_get": "models_by_provider, providers, picked, overrides_enabled",
-    "me_llm_role_put": "models_by_provider, providers, picked, overrides_enabled",
     # feature/JA-122: each provider's key row shows its ready count and the
     # models that aren't ready (additive).
-    "llm_providers": "ready_count and unavailable added",
-    "llm_provider_sync": "ready_count and unavailable added",
-    "llm_model_check": "ready_count and unavailable added",
-    "llm_key_put": "ready_count and unavailable added",
-    "llm_key_delete": "ready_count and unavailable added",
+    # feature/JA-126 (Anthropic): additive. Providers carry key_entry (false:
+    # the key is server-side only); an effective/picked model its
+    # reasoning_effort; /me/settings/llm the providers' unavailable_reason
+    # and key_entry, and each model's selectable, context window, prices
+    # and the reasoning efforts it takes. The fixture adds Anthropic.
+    "llm_providers": "ready_count and unavailable added (JA-122); key_entry added (JA-126)",
+    "llm_provider_sync": "ready_count and unavailable added (JA-122); key_entry added (JA-126)",
+    "llm_model_check": "ready_count and unavailable added (JA-122); key_entry added (JA-126)",
+    "llm_key_put": "ready_count and unavailable added (JA-122); key_entry added (JA-126)",
+    "llm_key_delete": "ready_count and unavailable added (JA-122); key_entry added (JA-126)",
+    "llm_defaults_get": "effective.reasoning_effort added",
+    "llm_default_put": "effective.reasoning_effort added",
+    "me_llm_get": "models_by_provider, providers, picked, overrides_enabled (JA-122); "
+    "reasoning efforts, model info, provider availability, Anthropic (JA-126)",
+    "me_llm_role_put": "models_by_provider, providers, picked, overrides_enabled (JA-122); "
+    "reasoning efforts, model info, provider availability, Anthropic (JA-126)",
 }
 
 FROZEN = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
@@ -567,6 +577,21 @@ GROK_FAST = CatalogModel(
 LOCAL_MODEL = CatalogModel(
     id=LOCAL_MODEL_ID, provider="local", model="qwen3:8b", status=ModelStatusEnum.READY
 )
+SONNET = CatalogModel(
+    id="lpm_" + "a" * 32,
+    provider="anthropic",
+    model="claude-sonnet-5-6",
+    status=ModelStatusEnum.READY,
+    provider_created_at=FROZEN,
+)
+OPUS = CatalogModel(
+    id="lpm_" + "b" * 32,
+    provider="anthropic",
+    model="claude-opus-5-6",
+    status=ModelStatusEnum.READY,
+    provider_created_at=FROZEN,
+)
+_CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
 def _effective(model: CatalogModel, tuning: LLMRoleConfig, **extra: Any) -> EffectiveRole:
@@ -710,13 +735,44 @@ def _user_llm_settings_view(*, picked: bool) -> UserLLMSettingsView:
         ),
         providers=(
             UserProviderView(provider="local", label="Local", usable=True),
-            UserProviderView(provider="groq", label="Groq", usable=False),
+            UserProviderView(
+                provider="groq",
+                label="Groq",
+                usable=False,
+                unavailable_reason=KeyStatusEnum.NONE,
+            ),
             UserProviderView(provider="xai", label="Grok (xAI)", usable=True),
+            UserProviderView(provider="anthropic", label="Anthropic", usable=True, key_entry=False),
         ),
         models_by_provider={
-            "local": (PickableModel(LOCAL_MODEL, False),),
+            "local": (PickableModel(LOCAL_MODEL, False, ModelInfo(context_window=32_768)),),
             "groq": (),
             "xai": (PickableModel(GROK, True),),
+            "anthropic": (
+                PickableModel(
+                    SONNET,
+                    True,
+                    ModelInfo(
+                        context_window=1_000_000,
+                        input_price_per_mtok=2.0,
+                        output_price_per_mtok=10.0,
+                        reasoning_efforts=_CLAUDE_EFFORTS,
+                        default_reasoning_effort="low",
+                    ),
+                ),
+                PickableModel(
+                    OPUS,
+                    False,
+                    ModelInfo(
+                        context_window=1_000_000,
+                        input_price_per_mtok=4.0,
+                        output_price_per_mtok=20.0,
+                        reasoning_efforts=_CLAUDE_EFFORTS,
+                        default_reasoning_effort="low",
+                    ),
+                    selectable=False,
+                ),
+            ),
         },
     )
 

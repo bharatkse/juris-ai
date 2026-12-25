@@ -13,6 +13,7 @@ from core.constants import (
     ERROR_CREDENTIAL_TRANSPORT_KEY_INVALID,
     ERROR_LLM_CREDENTIAL_INVALID,
     ERROR_LLM_CREDENTIAL_MISSING,
+    ERROR_LLM_KEY_ENTRY_DISABLED,
     ERROR_LLM_MODEL_NOT_FOUND,
     ERROR_LLM_MODEL_NOT_SELECTABLE,
     ERROR_LLM_PROVIDER_INVALID,
@@ -104,6 +105,22 @@ class LLMProviderInvalidError(AppError):
     def __init__(self, *, provider: str) -> None:
         super().__init__(
             f"{provider!r} is not a provider that takes an API key.",
+            details={"provider": provider[:32]},
+        )
+
+
+class LLMKeyEntryDisabledError(AppError):
+    """
+    The provider's key is server-side only (LLMProviderInfo.key_entry
+    False, e.g. Anthropic: ANTHROPIC_API_KEY): it can't be stored from the UI.
+    """
+
+    status_code = HTTP_422_UNPROCESSABLE_ENTITY
+    error_code = ERROR_LLM_KEY_ENTRY_DISABLED
+
+    def __init__(self, *, provider: str) -> None:
+        super().__init__(
+            f"{provider!r} takes its API key from the server's environment only.",
             details={"provider": provider[:32]},
         )
 

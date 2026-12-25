@@ -78,8 +78,15 @@ class LLMTokenUsageDTO:
     total_tokens: int
 
     # completion_tokens_details.reasoning_tokens, when the provider sends
-    # it (xAI's and Groq's reasoning models); None when absent.
+    # it (xAI's and Groq's reasoning models; Anthropic's
+    # output_tokens_details.thinking_tokens); None when absent.
     reasoning_tokens: int | None = None
+
+    # Prompt-cache tokens, part of prompt_tokens (Anthropic's
+    # cache_read_input_tokens / cache_creation_input_tokens); None when the
+    # provider doesn't report them.
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
 
 
 @dataclass(slots=True, frozen=True)

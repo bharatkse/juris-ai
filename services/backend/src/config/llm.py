@@ -212,6 +212,28 @@ class LLMSettings(BaseAppSettings):
     XAI_BASE_URL: str = "https://api.x.ai/v1"
     XAI_MODEL: str = "grok-4.7"
 
+    # Anthropic (Claude), the Messages API over plain httpx
+    # (adapters/clients/llm/anthropic.py). Server-side only: the key comes
+    # from this env var (or the deployment's secrets), never from the UI;
+    # Settings -> Models refuses to store one (LLMProviderInfo.key_entry).
+    # Without it the provider is off: its models can't be picked and a role
+    # naming it falls back (no_key); startup only warns. ANTHROPIC_MODEL is
+    # the default model of a role bootstrapped to provider anthropic.
+    ANTHROPIC_API_KEY: SecretStr | None = None
+    ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
+    ANTHROPIC_MODEL: str = "claude-sonnet-5-6"
+    # Mark the stable system prompt (the leading SYSTEM messages) with
+    # cache_control, so repeated planner/agent calls read it from the
+    # prompt cache. Off by default: a cache write costs 1.25x the input
+    # price and only pays back when the same prefix is sent again within
+    # the cache lifetime (5 min); a prompt under the model's minimum
+    # cacheable length is silently not cached.
+    ANTHROPIC_PROMPT_CACHING: bool = False
+    # The catalog's cost-gated models (Claude Opus, Fable: cost_gated in
+    # config/model_catalog.py) are listed but can't be picked by users
+    # until this is on. An admin may still make one the global default.
+    LLM_COST_GATED_MODELS_ENABLED: bool = False
+
     # Transport timeouts of every hosted LLM HTTP call (Groq, xAI), set per
     # request (adapters/clients/llm/http_timeouts.py). Separate from the
     # turn's deadline (LLM_PROVIDERS turn_deadline_s), which cancels a call
@@ -265,12 +287,12 @@ class LLMSettings(BaseAppSettings):
     # an admin stores llm.routing / llm.query. A role's model defaults to
     # its provider's default (GROQ_MODEL, XAI_MODEL, LLM_LOCAL_MODEL).
     # Defaults: both on the local model, so a fresh deployment needs no key.
-    LLM_ROUTING_PROVIDER: Literal["local", "groq", "xai"] = "local"
+    LLM_ROUTING_PROVIDER: Literal["local", "groq", "xai", "anthropic"] = "local"
     LLM_ROUTING_MODEL: str | None = None
     # Sent only to a model that takes it (catalog supports_reasoning_effort).
     # Planning is a short structured decision: low by default.
     LLM_ROUTING_REASONING_EFFORT: ReasoningEffort | None = "low"
-    LLM_QUERY_PROVIDER: Literal["local", "groq", "xai"] = "local"
+    LLM_QUERY_PROVIDER: Literal["local", "groq", "xai", "anthropic"] = "local"
     LLM_QUERY_MODEL: str | None = None
     # None: the provider's default for the model.
     LLM_QUERY_REASONING_EFFORT: ReasoningEffort | None = None
@@ -299,6 +321,7 @@ class LLMSettings(BaseAppSettings):
         defaults = {
             "groq": str(self.GROQ_MODEL),
             "xai": self.XAI_MODEL,
+            "anthropic": self.ANTHROPIC_MODEL,
             "local": str(self.LLM_LOCAL_MODEL),
         }
         return defaults[provider]

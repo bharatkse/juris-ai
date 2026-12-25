@@ -56,6 +56,24 @@ def _xai_output_cap(model: str) -> int:
     )
 
 
+# Anthropic (platform.claude.com/docs/en/about-claude/models/overview, read
+# 2026-12-25): every catalog Claude model has a 1M context and 128K max
+# output.
+_CLAUDE_MODELS = ("claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-6", "claude-fable-5-2")
+_CLAUDE_CONTEXT_WINDOW = 1_000_000
+# One request's prompt: far below the window. A turn's prompt is a few
+# thousand tokens; this only bounds a runaway history or upload, and
+# keeps Haiku 5.5 under its 100k-token price step.
+_CLAUDE_REQUEST_CAP = 100_000
+# max_tokens of a Claude agent decision. Thinking counts toward it, so it
+# must hold the reasoning and the answer: a drafted rent agreement is
+# ~3.2k tokens of JSON (2026-12-16), and at effort "low" the thinking is
+# typically a few hundred to a couple of thousand tokens. 16384 leaves
+# room for both; time (the 50 s agent budget) bounds a draft before this.
+# Non-streamed calls stay well under the SDK-recommended ~16k ceiling.
+_CLAUDE_OUTPUT_CAP = 16_384
+
+
 class ModelTokenBudget(BaseModel):
     """What one model may be sent."""
 
@@ -95,8 +113,14 @@ def default_model_budgets() -> dict[str, ModelTokenBudget]:
         )
         for model, window in _XAI_CONTEXT_WINDOWS.items()
     }
+    claude = ModelTokenBudget(
+        context_window=_CLAUDE_CONTEXT_WINDOW,
+        max_request_tokens=_CLAUDE_REQUEST_CAP,
+        max_output_tokens=_CLAUDE_OUTPUT_CAP,
+    )
     return {
         **xai,
+        **dict.fromkeys(_CLAUDE_MODELS, claude),
         GroqModelEnum.GPT_OSS_120B.value: groq,
         GroqModelEnum.GPT_OSS_20B.value: groq,
         GroqModelEnum.LLAMA_3_1_8B.value: groq,

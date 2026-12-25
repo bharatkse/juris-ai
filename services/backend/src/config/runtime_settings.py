@@ -53,7 +53,7 @@ _DURATION = re.compile(r"^-?\d+(\.\d+)?(ms|s|m|h)?$")
 # Largest JSON value a write may carry (bytes of its repr).
 MAX_VALUE_CHARS = 2048
 # Providers an LLM role (core/llm_roles.py) may name.
-LLM_ROLE_PROVIDERS = ("local", "groq", "xai")
+LLM_ROLE_PROVIDERS = ("local", "groq", "xai", "anthropic")
 _LLM_ROLE_FIELDS = frozenset({"provider", "model", "temperature", "max_tokens", "reasoning_effort"})
 _MAX_ROLE_TOKENS = 131_072
 # quota.limits / quota.user_overrides: a window's limit is a whole number of
