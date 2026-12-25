@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react";
 
+import { PageHeader } from "@/components/layout/page-header";
+import { PAGES } from "@/config/pages";
 import { useCapabilities } from "@/features/capabilities/queries";
 
 import { errorMessage } from "../labels";
@@ -62,12 +64,10 @@ export function ModelsPage() {
 
   return (
     <div className="space-y-10">
-      <div>
-        <h1 className="text-h1 font-semibold">Models</h1>
-        <p className="mt-2 text-body leading-6 text-muted-foreground">
-          Which models plan and answer your questions.
-        </p>
-      </div>
+      <PageHeader
+        title={PAGES.models.title}
+        description="Which models plan and answer your questions."
+      />
       {mine.isError ? (
         <Failed
           error={mine.error}

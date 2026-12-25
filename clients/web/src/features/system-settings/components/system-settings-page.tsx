@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { PageHeader } from "@/components/layout/page-header";
+import { PAGES } from "@/config/pages";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -256,12 +258,10 @@ export function SystemSettingsPage() {
   }
   if (!canManage) {
     return (
-      <div className="space-y-2">
-        <h1 className="text-h1 font-semibold">System</h1>
-        <p className="text-body text-muted-foreground">
-          Only administrators can manage system settings.
-        </p>
-      </div>
+      <PageHeader
+        title={PAGES.system.title}
+        description="Only administrators can manage system settings."
+      />
     );
   }
 
@@ -269,12 +269,10 @@ export function SystemSettingsPage() {
 
   return (
     <div className="space-y-10">
-      <div>
-        <h1 className="text-h1 font-semibold">System</h1>
-        <p className="mt-2 text-body leading-6 text-muted-foreground">
-          Runtime settings for every user. Most apply to the next request without a restart.
-        </p>
-      </div>
+      <PageHeader
+        title={PAGES.system.title}
+        description="Runtime settings for every user. Most apply to the next request without a restart."
+      />
       {settings.isError ? (
         <p role="alert" className="text-body text-danger">
           {errorMessage(settings.error)}

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import { PAGE_GUTTER } from "@/components/layout/page-container";
 import { Button } from "@/components/ui/button";
 import { Composer } from "@/features/chat/components/composer";
 import { handOffFirstMessage } from "@/features/chat/first-message";
@@ -13,6 +14,7 @@ import {
   starterConversationTitle,
 } from "@/features/chat/starters";
 import { useCreateConversation } from "@/features/conversations/queries";
+import { cn } from "@/lib/utils";
 
 export function EmptyWorkspace() {
   const router = useRouter();
@@ -54,7 +56,13 @@ export function EmptyWorkspace() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4">
+      <div
+        data-page-gutter=""
+        className={cn(
+          "flex min-h-0 flex-1 flex-col items-center justify-center",
+          PAGE_GUTTER,
+        )}
+      >
         <div className="w-full max-w-chat text-center">
           <h1 className="font-serif text-display-lg font-medium text-foreground sm:text-hero-sm">
             What do you want to work on?

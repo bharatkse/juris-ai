@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-row";
 import { Switch } from "@/components/ui/switch";
 import { useTheme } from "@/features/theme/provider";
+import { PAGES } from "@/config/pages";
 
 export function AppearancePage() {
   const { theme, setTheme, resolvedTheme } = useTheme();
@@ -22,7 +23,7 @@ export function AppearancePage() {
   return (
     <SettingsSection
       level={1}
-      title="Appearance"
+      title={PAGES.appearance.title}
       description="How Juris AI looks in this browser."
     >
       <SettingRow

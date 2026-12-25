@@ -1,4 +1,7 @@
 import { ConversationView } from "@/features/chat/components/conversation-view";
+import { pageMetadata } from "@/config/pages";
+
+export const metadata = pageMetadata("conversation");
 
 export default async function ConversationPage({
   params,

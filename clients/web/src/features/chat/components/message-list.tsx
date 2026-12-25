@@ -24,6 +24,7 @@ import {
 } from "@/features/chat/answer-basis";
 import { ragAvailable, useCapabilities } from "@/features/capabilities/queries";
 import { CitationChip } from "@/features/citations/components/citation-chip";
+import { PAGE_GUTTER } from "@/components/layout/page-container";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -659,7 +660,11 @@ export function MessageList({
       role="log"
       aria-label="Conversation messages"
       tabIndex={0}
-      className="relative min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      data-page-gutter=""
+      className={cn(
+        "relative min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        PAGE_GUTTER,
+      )}
       onScroll={() => {
         const el = scrollRef.current;
         if (!el) return;
@@ -668,7 +673,7 @@ export function MessageList({
         setShowJump(distance > 120);
       }}
     >
-      <div className="mx-auto flex min-h-full w-full max-w-chat flex-col px-4 py-6 sm:px-6">
+      <div className="mx-auto flex min-h-full w-full max-w-chat flex-col py-6">
         {hasMore ? (
           <Button
             type="button"

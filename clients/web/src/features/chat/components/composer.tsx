@@ -9,6 +9,7 @@ import {
 } from "react";
 import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react";
 
+import { PAGE_GUTTER } from "@/components/layout/page-container";
 import { LegalDisclaimer } from "@/components/legal-disclaimer";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ export function Composer({
   onSend,
   onStop,
   centered = false,
+  inset = true,
 }: {
   initialPrompt?: string;
   expectsFile?: boolean;
@@ -46,6 +48,8 @@ export function Composer({
   onSend: (input: SendMessageInput) => Promise<boolean | void>;
   onStop?: () => void;
   centered?: boolean;
+  /** Pad with the page gutter (full-bleed views); false inside a PageContainer. */
+  inset?: boolean;
 }) {
   const usage = useComposerUsage();
   const blocked = sendBlocked || usage.locked !== null;
@@ -125,8 +129,10 @@ export function Composer({
 
   return (
     <div
+      data-page-gutter={inset ? "" : undefined}
       className={cn(
-        "shrink-0 bg-background px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4",
+        "shrink-0 bg-background pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2",
+        inset && PAGE_GUTTER,
         centered && "pt-4",
       )}
     >

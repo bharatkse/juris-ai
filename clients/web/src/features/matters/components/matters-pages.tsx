@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { FolderKanban, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -38,6 +40,8 @@ import {
 import { displayTitle, useConversationTitles } from "@/features/titles/queries";
 import { NavIcon } from "@/components/layout/nav-item";
 import { COPY } from "@/constants/copy";
+import { PAGES } from "@/config/pages";
+import { useDocumentTitle } from "@/lib/use-document-title";
 import { ICONS, ICON_SIZES, ICON_STROKE } from "@/config/navigation";
 
 export function MattersIndex() {
@@ -46,28 +50,25 @@ export function MattersIndex() {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="mx-auto h-full w-full max-w-3xl overflow-y-auto px-4 py-8 sm:px-8">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-1">
-            <h1 className="text-h1 font-semibold">Matters</h1>
-            {persistence === "local" ? (
-              <InfoTip label="Where matters are stored" text={COPY.matterStorage} />
-            ) : null}
-          </div>
-          <p className="mt-2 text-body text-muted-foreground">
-            Group chats, instructions, and knowledge.
-          </p>
-        </div>
-        <Button type="button" onClick={() => setOpen(true)}>
-          <Plus
-            className={ICON_SIZES.inline}
-            strokeWidth={ICON_STROKE}
-            aria-hidden="true"
-          />
-          New matter
-        </Button>
-      </div>
+    <PageContainer>
+      <PageHeader
+        {...PAGES.matters}
+        info={
+          persistence === "local" ? (
+            <InfoTip label="Where matters are stored" text={COPY.matterStorage} />
+          ) : null
+        }
+        actions={
+          <Button type="button" onClick={() => setOpen(true)}>
+            <Plus
+              className={ICON_SIZES.inline}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
+            New matter
+          </Button>
+        }
+      />
 
       {matters.isPending ? (
         <div className="mt-6 space-y-3">
@@ -118,7 +119,7 @@ export function MattersIndex() {
       )}
 
       <MatterCreateDialog open={open} onOpenChange={setOpen} />
-    </div>
+    </PageContainer>
   );
 }
 
@@ -140,17 +141,18 @@ export function MatterDetail({ matterId }: { matterId: string }) {
   const [instructions, setInstructions] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const creatingChat = useRef(false);
+  useDocumentTitle(matter.data?.name);
 
   if (matter.isPending) {
     return (
-      <div className="p-8">
+      <PageContainer>
         <Skeleton className="h-10 w-64" />
-      </div>
+      </PageContainer>
     );
   }
   if (matter.error || !matter.data) {
     return (
-      <div className="p-8">
+      <PageContainer>
         <h1 className="text-h1 font-semibold">Matter not found</h1>
         <Link
           href="/matters"
@@ -158,7 +160,7 @@ export function MatterDetail({ matterId }: { matterId: string }) {
         >
           Back to matters
         </Link>
-      </div>
+      </PageContainer>
     );
   }
 
@@ -174,9 +176,11 @@ export function MatterDetail({ matterId }: { matterId: string }) {
   const pinned = isPinned(pins.data ?? [], { type: "matter", id: data.id });
 
   return (
-    <div className="mx-auto h-full w-full max-w-3xl overflow-y-auto px-4 py-8 sm:px-8">
-      <div className="flex items-start justify-between gap-3">
-        <div>
+    <PageContainer>
+      <PageHeader
+        title={data.name}
+        description={data.description || undefined}
+        above={
           <div className="mb-1 flex items-center gap-2 text-muted-foreground">
             <FolderKanban
               className={ICON_SIZES.inline}
@@ -184,47 +188,43 @@ export function MatterDetail({ matterId }: { matterId: string }) {
               aria-hidden="true"
             />
             <Link href="/matters" className="text-body hover:underline">
-              Matters
+              {PAGES.matters.title}
             </Link>
           </div>
-          <div className="flex items-center gap-1">
-            <h1 className="text-h1 font-semibold">{data.name}</h1>
-            {persistence === "local" ? (
-              <InfoTip label="Where matters are stored" text={COPY.matterStorage} />
-            ) : null}
+        }
+        info={
+          persistence === "local" ? (
+            <InfoTip label="Where matters are stored" text={COPY.matterStorage} />
+          ) : null
+        }
+        actions={
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void togglePin.mutateAsync({ type: "matter", id: data.id })
+              }
+            >
+              {pinned ? "Unpin" : "Pin"}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="Delete matter"
+              onClick={() => setConfirmDelete(true)}
+            >
+              <Trash2
+                className={ICON_SIZES.inline}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+            </Button>
           </div>
-          {data.description ? (
-            <p className="mt-2 text-body text-muted-foreground">
-              {data.description}
-            </p>
-          ) : null}
-        </div>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              void togglePin.mutateAsync({ type: "matter", id: data.id })
-            }
-          >
-            {pinned ? "Unpin" : "Pin"}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-label="Delete matter"
-            onClick={() => setConfirmDelete(true)}
-          >
-            <Trash2
-              className={ICON_SIZES.inline}
-              strokeWidth={ICON_STROKE}
-              aria-hidden="true"
-            />
-          </Button>
-        </div>
-      </div>
+        }
+      />
 
       <section className="mt-8">
         <h2 className="text-body font-semibold">Instructions</h2>
@@ -357,6 +357,7 @@ export function MatterDetail({ matterId }: { matterId: string }) {
           <Composer
             sending={createConversation.isPending}
             centered
+            inset={false}
             onSend={async ({ message }) => {
               if (creatingChat.current) return false;
               creatingChat.current = true;
@@ -395,6 +396,6 @@ export function MatterDetail({ matterId }: { matterId: string }) {
           router.push("/matters");
         }}
       />
-    </div>
+    </PageContainer>
   );
 }

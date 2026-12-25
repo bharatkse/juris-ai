@@ -5,12 +5,15 @@ import { useId, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 
 import { NavIcon } from "@/components/layout/nav-item";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InfoTip } from "@/components/ui/info-tip";
 import { COPY } from "@/constants/copy";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ICON_SIZES, ICON_STROKE, ICONS } from "@/config/navigation";
+import { PAGES } from "@/config/pages";
 import {
   activityByDay,
   ACTIVITY_DAYS,
@@ -45,158 +48,153 @@ export function DashboardPage() {
   const partial = conversations.hasNextPage === true;
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8">
-        <h1 className="text-h1 font-semibold">Dashboard</h1>
-        <p className="mt-2 text-body text-muted-foreground">
-          Your recent chats, matters and activity.
-        </p>
+    <PageContainer>
+      <PageHeader {...PAGES.dashboard} />
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-2">
-          <DashboardSection
-            title="Recent conversations"
-            action={
-              <Link
-                href="/app"
-                className={buttonVariants({ variant: "ghost", size: "sm" })}
-              >
-                New chat
-              </Link>
-            }
-          >
-            {conversations.isPending ? (
-              <RowSkeletons label="Loading conversations" />
-            ) : conversations.isError ? (
-              <SectionError
-                message="Could not load conversations."
-                onRetry={() => void conversations.refetch()}
-              />
-            ) : chats.length === 0 ? (
-              <SectionEmpty
-                icon={ICONS.conversation}
-                title="No conversations yet"
-                body="Questions you ask appear here."
-                action={{ href: "/app", label: "Start a chat" }}
-              />
-            ) : (
-              <ul className="divide-y divide-border">
-                {chats.slice(0, DASHBOARD_RECENT_LIMIT).map((chat) => {
-                  const title = displayTitle(chat.id, chat.title, titles.data);
-                  return (
-                    <li key={chat.id}>
-                      <Link
-                        href={`/app/c/${encodeURIComponent(chat.id)}`}
-                        className="flex min-w-0 items-center gap-3 px-4 py-3 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                      >
-                        <NavIcon icon={ICONS.conversation} size="inline" />
-                        <span className="min-w-0 flex-1 truncate text-body" title={title}>
-                          {title}
-                        </span>
-                        <time
-                          dateTime={chat.updated_at}
-                          className="shrink-0 text-caption text-muted-foreground"
-                        >
-                          {formatRelativeTime(chat.updated_at)}
-                        </time>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </DashboardSection>
-
-          <DashboardSection
-            title="Matters"
-            info={
-              matterPersistence === "local" ? (
-                <InfoTip
-                  label="Where matters are stored"
-                  text={COPY.matterStorage}
-                />
-              ) : null
-            }
-            action={
-              <Link
-                href="/matters"
-                className={buttonVariants({ variant: "ghost", size: "sm" })}
-              >
-                All matters
-              </Link>
-            }
-          >
-            {matters.isPending ? (
-              <RowSkeletons label="Loading matters" />
-            ) : matters.isError ? (
-              <SectionError
-                message="Could not load matters."
-                onRetry={() => void matters.refetch()}
-              />
-            ) : matterList.length === 0 ? (
-              <SectionEmpty
-                icon={ICONS.matters}
-                title="No matters yet"
-                body="Group chats, instructions and documents in a matter."
-                action={{ href: "/matters", label: "Go to matters" }}
-              />
-            ) : (
-              <ul className="divide-y divide-border">
-                {matterList.slice(0, DASHBOARD_MATTER_LIMIT).map((matter) => (
-                  <li key={matter.id}>
+      <div className="mt-8 grid gap-6 lg:grid-cols-2">
+        <DashboardSection
+          title="Recent conversations"
+          action={
+            <Link
+              href="/app"
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              New chat
+            </Link>
+          }
+        >
+          {conversations.isPending ? (
+            <RowSkeletons label="Loading conversations" />
+          ) : conversations.isError ? (
+            <SectionError
+              message="Could not load conversations."
+              onRetry={() => void conversations.refetch()}
+            />
+          ) : chats.length === 0 ? (
+            <SectionEmpty
+              icon={ICONS.conversation}
+              title="No conversations yet"
+              body="Questions you ask appear here."
+              action={{ href: "/app", label: "Start a chat" }}
+            />
+          ) : (
+            <ul className="divide-y divide-border">
+              {chats.slice(0, DASHBOARD_RECENT_LIMIT).map((chat) => {
+                const title = displayTitle(chat.id, chat.title, titles.data);
+                return (
+                  <li key={chat.id}>
                     <Link
-                      href={`/matters/${encodeURIComponent(matter.id)}`}
+                      href={`/app/c/${encodeURIComponent(chat.id)}`}
                       className="flex min-w-0 items-center gap-3 px-4 py-3 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
-                      <NavIcon icon={ICONS.matters} size="inline" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-body" title={matter.name}>
-                          {matter.name}
-                        </span>
-                        <span className="block text-caption text-muted-foreground">
-                          {countLabel(matter.conversation_ids.length, "chat")} ·{" "}
-                          {countLabel(matter.document_ids.length, "document")}
-                        </span>
+                      <NavIcon icon={ICONS.conversation} size="inline" />
+                      <span className="min-w-0 flex-1 truncate text-body" title={title}>
+                        {title}
                       </span>
+                      <time
+                        dateTime={chat.updated_at}
+                        className="shrink-0 text-caption text-muted-foreground"
+                      >
+                        {formatRelativeTime(chat.updated_at)}
+                      </time>
                     </Link>
                   </li>
-                ))}
-              </ul>
-            )}
-          </DashboardSection>
+                );
+              })}
+            </ul>
+          )}
+        </DashboardSection>
 
-          <DashboardSection
-            title="Recent activity"
-            className="lg:col-span-2"
-            hint={
-              <p className="text-caption text-muted-foreground">
-                Chats by the day they were last active, past {ACTIVITY_DAYS}{" "}
-                days.
-                {partial
-                  ? ` Based on your ${chats.length} most recent chats.`
-                  : null}
-              </p>
-            }
-          >
-            {conversations.isPending ? (
-              <RowSkeletons label="Loading activity" />
-            ) : conversations.isError ? (
-              <SectionError
-                message="Could not load activity."
-                onRetry={() => void conversations.refetch()}
+        <DashboardSection
+          title="Matters"
+          info={
+            matterPersistence === "local" ? (
+              <InfoTip
+                label="Where matters are stored"
+                text={COPY.matterStorage}
               />
-            ) : activity.every((day) => day.count === 0) ? (
-              <SectionEmpty
-                icon={ICONS.usage}
-                title="No activity this week"
-                body={`Chats you use in the past ${ACTIVITY_DAYS} days appear here.`}
-              />
-            ) : (
-              <ActivityBars days={activity} />
-            )}
-          </DashboardSection>
-        </div>
+            ) : null
+          }
+          action={
+            <Link
+              href="/matters"
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              All matters
+            </Link>
+          }
+        >
+          {matters.isPending ? (
+            <RowSkeletons label="Loading matters" />
+          ) : matters.isError ? (
+            <SectionError
+              message="Could not load matters."
+              onRetry={() => void matters.refetch()}
+            />
+          ) : matterList.length === 0 ? (
+            <SectionEmpty
+              icon={ICONS.matters}
+              title="No matters yet"
+              body="Group chats, instructions and documents in a matter."
+              action={{ href: "/matters", label: "Go to matters" }}
+            />
+          ) : (
+            <ul className="divide-y divide-border">
+              {matterList.slice(0, DASHBOARD_MATTER_LIMIT).map((matter) => (
+                <li key={matter.id}>
+                  <Link
+                    href={`/matters/${encodeURIComponent(matter.id)}`}
+                    className="flex min-w-0 items-center gap-3 px-4 py-3 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    <NavIcon icon={ICONS.matters} size="inline" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-body" title={matter.name}>
+                        {matter.name}
+                      </span>
+                      <span className="block text-caption text-muted-foreground">
+                        {countLabel(matter.conversation_ids.length, "chat")} ·{" "}
+                        {countLabel(matter.document_ids.length, "document")}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DashboardSection>
+
+        <DashboardSection
+          title="Recent activity"
+          className="lg:col-span-2"
+          hint={
+            <p className="text-caption text-muted-foreground">
+              Chats by the day they were last active, past {ACTIVITY_DAYS}{" "}
+              days.
+              {partial
+                ? ` Based on your ${chats.length} most recent chats.`
+                : null}
+            </p>
+          }
+        >
+          {conversations.isPending ? (
+            <RowSkeletons label="Loading activity" />
+          ) : conversations.isError ? (
+            <SectionError
+              message="Could not load activity."
+              onRetry={() => void conversations.refetch()}
+            />
+          ) : activity.every((day) => day.count === 0) ? (
+            <SectionEmpty
+              icon={ICONS.usage}
+              title="No activity this week"
+              body={`Chats you use in the past ${ACTIVITY_DAYS} days appear here.`}
+            />
+          ) : (
+            <ActivityBars days={activity} />
+          )}
+        </DashboardSection>
       </div>
-    </div>
+    </PageContainer>
   );
 }
 

@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
-
 import { ModelsPage } from "@/features/models/components/models-page";
+import { pageMetadata } from "@/config/pages";
 
-export const metadata: Metadata = { title: "Models" };
+export const metadata = pageMetadata("models");
 
 export default function Page() {
   return <ModelsPage />;

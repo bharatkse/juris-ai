@@ -1,5 +1,7 @@
 "use client";
 
+import { PageHeader } from "@/components/layout/page-header";
+import { PAGES } from "@/config/pages";
 import { useCapabilities } from "@/features/capabilities/queries";
 import { MyUsage } from "@/features/usage/components/my-usage";
 import { QuotaEditor } from "@/features/usage/components/quota-editor";
@@ -37,12 +39,10 @@ export function UsagePage() {
 
   return (
     <div className="space-y-10">
-      <div>
-        <h1 className="text-h1 font-semibold">Usage</h1>
-        <p className="mt-2 text-body leading-6 text-muted-foreground">
-          How much of your daily and weekly allowance you have used.
-        </p>
-      </div>
+      <PageHeader
+        title={PAGES.usage.title}
+        description="How much of your daily and weekly allowance you have used."
+      />
       <MyUsage />
       {canManage ? (
         <>

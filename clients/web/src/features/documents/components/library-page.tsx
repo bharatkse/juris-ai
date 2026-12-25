@@ -7,6 +7,8 @@ import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { NavIcon } from "@/components/layout/nav-item";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
 import { RowMenu } from "@/components/layout/row-menu";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -17,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ICONS, ICON_SIZES, ICON_STROKE } from "@/config/navigation";
+import { PAGES } from "@/config/pages";
 import { useCurrentUser } from "@/features/auth/use-current-user";
 import { DocumentThumbnail } from "@/features/documents/components/document-thumbnail";
 import {
@@ -124,10 +127,10 @@ export function LibraryPage() {
   );
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-h1 font-semibold">Library</h1>
+    <PageContainer>
+      <PageHeader
+        {...PAGES.library}
+        actions={
           <FileButton
             inputLabel="Upload"
             loading={add.isPending}
@@ -138,236 +141,236 @@ export function LibraryPage() {
             )}
             {add.isPending ? "Uploading…" : "Upload"}
           </FileButton>
+        }
+      />
+
+      {add.isPending ? (
+        <div
+          className="mt-4 h-1 overflow-hidden rounded-full bg-hover"
+          role="progressbar"
+          aria-label="Upload progress"
+          aria-valuetext="Uploading"
+        >
+          <div className="h-full w-1/3 animate-pulse bg-primary motion-reduce:animate-none" />
         </div>
+      ) : null}
 
-        {add.isPending ? (
-          <div
-            className="mt-4 h-1 overflow-hidden rounded-full bg-hover"
-            role="progressbar"
-            aria-label="Upload progress"
-            aria-valuetext="Uploading"
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        <Input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search documents"
+          aria-label="Search documents"
+          className="max-w-xs"
+        />
+        <label className="flex items-center gap-2 text-body text-muted-foreground">
+          Sort
+          <Select
+            value={sort}
+            aria-label="Sort documents"
+            onChange={(event) => setSort(event.target.value as LibrarySort)}
           >
-            <div className="h-full w-1/3 animate-pulse bg-primary motion-reduce:animate-none" />
-          </div>
-        ) : null}
-
-        <div className="mt-6 flex flex-wrap items-center gap-2">
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search documents"
-            aria-label="Search documents"
-            className="max-w-xs"
-          />
-          <label className="flex items-center gap-2 text-body text-muted-foreground">
-            Sort
-            <Select
-              value={sort}
-              aria-label="Sort documents"
-              onChange={(event) => setSort(event.target.value as LibrarySort)}
-            >
-              <option value="recent">Recent</option>
-              <option value="name">Name</option>
-            </Select>
-          </label>
-          <div
-            className="ml-auto inline-flex h-10 items-center gap-0.5 rounded-md border border-border bg-surface p-[3px]"
-            role="group"
-            aria-label="Library layout"
-          >
-            {(
-              [
-                { value: "grid", label: "Grid", icon: ICONS.grid },
-                { value: "list", label: "List", icon: ICONS.list },
-              ] as const
-            ).map((option) => (
-              <Button
-                key={option.value}
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={option.label}
-                aria-pressed={layout === option.value}
-                onClick={() => persistLayout(option.value)}
-              >
-                <NavIcon icon={option.icon} size="menu" />
-              </Button>
-            ))}
-          </div>
-        </div>
-
-        {documents.isPending ? (
-          <div
-            className="mt-6 grid gap-4"
-            style={{
-              gridTemplateColumns:
-                "repeat(auto-fill, minmax(min(100%, 200px), 1fr))",
-            }}
-            aria-label="Loading library"
-          >
-            {Array.from({ length: 6 }, (_, index) => (
-              <Skeleton key={index} className="aspect-[4/3]" />
-            ))}
-          </div>
-        ) : documents.isError ? (
-          <div className="mt-8">
-            <p className="text-body text-muted-foreground">
-              Could not load your library.
-            </p>
+            <option value="recent">Recent</option>
+            <option value="name">Name</option>
+          </Select>
+        </label>
+        <div
+          className="ml-auto inline-flex h-10 items-center gap-0.5 rounded-md border border-border bg-surface p-[3px]"
+          role="group"
+          aria-label="Library layout"
+        >
+          {(
+            [
+              { value: "grid", label: "Grid", icon: ICONS.grid },
+              { value: "list", label: "List", icon: ICONS.list },
+            ] as const
+          ).map((option) => (
             <Button
+              key={option.value}
               type="button"
               variant="ghost"
-              size="sm"
-              className="mt-2"
-              onClick={() => void documents.refetch()}
+              size="icon-sm"
+              aria-label={option.label}
+              aria-pressed={layout === option.value}
+              onClick={() => persistLayout(option.value)}
             >
-              <RefreshCw
-                className={ICON_SIZES.inline}
-                strokeWidth={ICON_STROKE}
-                aria-hidden="true"
-              />
-              Retry
+              <NavIcon icon={option.icon} size="menu" />
             </Button>
-          </div>
-        ) : (documents.data ?? []).length === 0 ? (
-          <EmptyState
-            className="mt-8"
-            icon={ICONS.library}
-            title="No documents yet"
-            body="Upload a file to keep it in your library."
-            action={
-              <FileButton
-                variant="outline"
-                size="sm"
-                inputLabel="Upload a document"
-                loading={add.isPending}
-                onFile={upload}
-              >
-                Upload
-              </FileButton>
-            }
-          />
-        ) : items.length === 0 ? (
-          <p className="mt-8 text-body text-muted-foreground">
-            No documents match that search.
+          ))}
+        </div>
+      </div>
+
+      {documents.isPending ? (
+        <div
+          className="mt-6 grid gap-4"
+          style={{
+            gridTemplateColumns:
+              "repeat(auto-fill, minmax(min(100%, 200px), 1fr))",
+          }}
+          aria-label="Loading library"
+        >
+          {Array.from({ length: 6 }, (_, index) => (
+            <Skeleton key={index} className="aspect-[4/3]" />
+          ))}
+        </div>
+      ) : documents.isError ? (
+        <div className="mt-8">
+          <p className="text-body text-muted-foreground">
+            Could not load your library.
           </p>
-        ) : (
-          <ul
-            className={cn(
-              "mt-6",
-              layout === "grid" && "grid gap-4",
-              layout === "list" && "flex flex-col gap-3",
-            )}
-            style={
-              layout === "grid"
-                ? {
-                    gridTemplateColumns:
-                      "repeat(auto-fill, minmax(min(100%, 200px), 1fr))",
-                  }
-                : undefined
-            }
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mt-2"
+            onClick={() => void documents.refetch()}
           >
-            {items.map((document) => {
-              const status = document.status ?? "ready";
-              return (
-                <li key={document.id} className="min-w-0">
-                  <article
+            <RefreshCw
+              className={ICON_SIZES.inline}
+              strokeWidth={ICON_STROKE}
+              aria-hidden="true"
+            />
+            Retry
+          </Button>
+        </div>
+      ) : (documents.data ?? []).length === 0 ? (
+        <EmptyState
+          className="mt-8"
+          icon={ICONS.library}
+          title="No documents yet"
+          body="Upload a file to keep it in your library."
+          action={
+            <FileButton
+              variant="outline"
+              size="sm"
+              inputLabel="Upload a document"
+              loading={add.isPending}
+              onFile={upload}
+            >
+              Upload
+            </FileButton>
+          }
+        />
+      ) : items.length === 0 ? (
+        <p className="mt-8 text-body text-muted-foreground">
+          No documents match that search.
+        </p>
+      ) : (
+        <ul
+          className={cn(
+            "mt-6",
+            layout === "grid" && "grid gap-4",
+            layout === "list" && "flex flex-col gap-3",
+          )}
+          style={
+            layout === "grid"
+              ? {
+                  gridTemplateColumns:
+                    "repeat(auto-fill, minmax(min(100%, 200px), 1fr))",
+                }
+              : undefined
+          }
+        >
+          {items.map((document) => {
+            const status = document.status ?? "ready";
+            return (
+              <li key={document.id} className="min-w-0">
+                <article
+                  className={cn(
+                    "group relative rounded-lg border border-border bg-surface",
+                    layout === "list" && "flex items-center gap-3 p-2",
+                    layout === "grid" && "flex h-full flex-col",
+                  )}
+                >
+                  <Link
+                    href={`/library/${document.id}`}
                     className={cn(
-                      "group relative rounded-lg border border-border bg-surface",
-                      layout === "list" && "flex items-center gap-3 p-2",
-                      layout === "grid" && "flex h-full flex-col",
+                      "min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      layout === "grid" && "flex flex-1 flex-col p-3",
+                      layout === "list" &&
+                        "flex min-w-0 flex-1 items-center gap-3",
                     )}
                   >
-                    <Link
-                      href={`/library/${document.id}`}
-                      className={cn(
-                        "min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        layout === "grid" && "flex flex-1 flex-col p-3",
-                        layout === "list" &&
-                          "flex min-w-0 flex-1 items-center gap-3",
-                      )}
-                    >
-                      <div className={cn(layout === "list" && "w-24 shrink-0")}>
-                        <DocumentThumbnail document={document} />
-                      </div>
-                      <div
-                        className={cn("min-w-0", layout === "grid" && "mt-3")}
-                      >
-                        <p className="line-clamp-2 text-body font-medium">
-                          {document.name}
-                        </p>
-                        <p className="mt-1 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-                          <span className="rounded-md border border-border px-1.5 py-0.5">
-                            {fileTypeLabel(document.mime, document.name)}
-                          </span>
-                          <span>{formatBytes(document.size)}</span>
-                          <span>{formatUploadDate(document.created_at)}</span>
-                          <span
-                            className={cn(
-                              "rounded-md px-1.5 py-0.5",
-                              status === "failed" && "bg-danger/10 text-danger",
-                              status === "processing" &&
-                                "bg-hover text-foreground",
-                              status === "ready" &&
-                                "bg-success/10 text-success",
-                            )}
-                          >
-                            {statusLabel(status)}
-                          </span>
-                        </p>
-                      </div>
-                    </Link>
-                    <div
-                      className={cn(
-                        "absolute right-2 top-2",
-                        layout === "list" && "static",
-                      )}
-                    >
-                      <RowMenu
-                        label={document.name}
-                        open={menuFor === document.id}
-                        onOpenChange={(next) =>
-                          setMenuFor(next ? document.id : null)
-                        }
-                        actions={[
-                          {
-                            icon: ICONS.library,
-                            label: "Open",
-                            onClick: () =>
-                              router.push(`/library/${document.id}`),
-                          },
-                          {
-                            icon: ICONS.rename,
-                            label: "Rename",
-                            onClick: () => {
-                              setRenameTarget(document);
-                              setRenameValue(document.name);
-                            },
-                          },
-                          {
-                            icon: ICONS.moveToMatter,
-                            label: "Add to matter",
-                            onClick: () => {
-                              setMatterTarget(document);
-                              setMatterId(matters.data?.[0]?.id ?? "");
-                            },
-                          },
-                          {
-                            icon: ICONS.delete,
-                            label: "Delete",
-                            danger: true,
-                            onClick: () => setDeleteTarget(document),
-                          },
-                        ]}
-                      />
+                    <div className={cn(layout === "list" && "w-24 shrink-0")}>
+                      <DocumentThumbnail document={document} />
                     </div>
-                  </article>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+                    <div
+                      className={cn("min-w-0", layout === "grid" && "mt-3")}
+                    >
+                      <p className="line-clamp-2 text-body font-medium">
+                        {document.name}
+                      </p>
+                      <p className="mt-1 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+                        <span className="rounded-md border border-border px-1.5 py-0.5">
+                          {fileTypeLabel(document.mime, document.name)}
+                        </span>
+                        <span>{formatBytes(document.size)}</span>
+                        <span>{formatUploadDate(document.created_at)}</span>
+                        <span
+                          className={cn(
+                            "rounded-md px-1.5 py-0.5",
+                            status === "failed" && "bg-danger/10 text-danger",
+                            status === "processing" &&
+                              "bg-hover text-foreground",
+                            status === "ready" &&
+                              "bg-success/10 text-success",
+                          )}
+                        >
+                          {statusLabel(status)}
+                        </span>
+                      </p>
+                    </div>
+                  </Link>
+                  <div
+                    className={cn(
+                      "absolute right-2 top-2",
+                      layout === "list" && "static",
+                    )}
+                  >
+                    <RowMenu
+                      label={document.name}
+                      open={menuFor === document.id}
+                      onOpenChange={(next) =>
+                        setMenuFor(next ? document.id : null)
+                      }
+                      actions={[
+                        {
+                          icon: ICONS.library,
+                          label: "Open",
+                          onClick: () =>
+                            router.push(`/library/${document.id}`),
+                        },
+                        {
+                          icon: ICONS.rename,
+                          label: "Rename",
+                          onClick: () => {
+                            setRenameTarget(document);
+                            setRenameValue(document.name);
+                          },
+                        },
+                        {
+                          icon: ICONS.moveToMatter,
+                          label: "Add to matter",
+                          onClick: () => {
+                            setMatterTarget(document);
+                            setMatterId(matters.data?.[0]?.id ?? "");
+                          },
+                        },
+                        {
+                          icon: ICONS.delete,
+                          label: "Delete",
+                          danger: true,
+                          onClick: () => setDeleteTarget(document),
+                        },
+                      ]}
+                    />
+                  </div>
+                </article>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
@@ -501,6 +504,6 @@ export function LibraryPage() {
           </form>
         )}
       </FormDialog>
-    </div>
+    </PageContainer>
   );
 }

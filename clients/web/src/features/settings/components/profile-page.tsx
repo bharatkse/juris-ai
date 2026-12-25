@@ -29,6 +29,7 @@ import {
 } from "@/features/preferences/queries";
 import { ApiError } from "@/lib/api/errors";
 import { getInitials } from "@/lib/utils";
+import { PAGES } from "@/config/pages";
 
 const fields = new Set<keyof ProfileValues>([
   "first_name",
@@ -93,7 +94,7 @@ export function ProfilePage() {
     <div className="space-y-10">
       <SettingsSection
         level={1}
-        title="Profile"
+        title={PAGES.profile.title}
         description="How you appear in this workspace."
       >
         <SettingRow
