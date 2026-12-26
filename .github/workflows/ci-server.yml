@@ -174,6 +174,67 @@ jobs:
       working-directory: services/backend
     secrets: inherit
 
+  # ============================================================================
+  # Repo-root tests (Claude hooks, release scripts, setup.sh) and the web client
+  # ============================================================================
+
+  repo-root-tests:
+    needs: ci-setup
+    name: Repo-root Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python and Poetry
+        uses: ./.github/actions/setup-python-poetry
+        with:
+          python-version: ${{ needs.ci-setup.outputs.python-version }}
+          poetry-groups: "--only=dev"
+          working-directory: services/backend
+
+      - name: Run repo-root tests
+        run: services/backend/.venv/bin/python -m pytest tests -q
+
+  web:
+    needs: ci-setup
+    name: Web Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: clients/web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
   # ===========================================================================
   # Coverage Validation
   # ===========================================================================
@@ -183,11 +244,12 @@ jobs:
     uses: ./.github/workflows/codecov-validation.yaml
 
   # ===========================================================================
-  # Smoke + E2E (real Postgres/Redis) -- merges to develop only
+  # Smoke + E2E (real Postgres/Redis) -- on merges to develop; on pull
+  # requests integration-tests.yaml runs by itself
   # ===========================================================================
 
-  # Too slow for every PR push, so it runs after the merge, on the commit
-  # that will become the release candidate. Starts alongside the fast gates.
+  # Again after the merge, on the commit that will become the release
+  # candidate. Starts alongside the fast gates.
   integration-tests:
     name: Smoke + E2E Tests
     needs:
@@ -199,8 +261,6 @@ jobs:
     uses: ./.github/workflows/integration-tests.yaml
     with:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
-      working-directory: services/backend
-    secrets: inherit
 
   # ===========================================================================
   # Image publishing and releases: build once on develop, promote on main.
