@@ -27,11 +27,19 @@ from adapters.persistence.sqlalchemy.models.knowledge_sources import KnowledgeSo
 from adapters.persistence.sqlalchemy.repositories.rag_retrieval import (
     RAGRetrievalRepository,
 )
-from adapters.persistence.sqlalchemy.session import dispose_engine, session_factory
+from adapters.persistence.sqlalchemy.session import (
+    admin_engine,
+    dispose_engine,
+    engine,
+    session_factory,
+)
 from application.services.knowledge_chunk_indexing import KnowledgeIndexingService
 from application.services.offline_ingestion import OfflineIngestionService
-from config.settings import get_settings
-from tests.db_guard import NonDisposableDatabaseError, require_disposable_database
+from tests.db_guard import (
+    NonDisposableDatabaseError,
+    NotPostgresError,
+    require_test_postgres,
+)
 from wiring.factories.rag import build_content_sanitizer, build_keyword_store, build_vector_store
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -52,13 +60,14 @@ SMOKE_SOURCE_PREFIX = "ksrc_smoke_"
 def _disposable_database_only() -> None:
     """
     These tests write to and clean up a real database: stop the run before
-    any test starts unless it is a disposable test database
+    any test starts unless it is Postgres and a disposable test database
     (tests/db_guard.py).
     """
 
     try:
-        require_disposable_database(get_settings().database.DB_NAME, purpose="the smoke suite")
-    except NonDisposableDatabaseError as exc:
+        for database_engine in (engine, admin_engine):
+            require_test_postgres(database_engine, purpose="the smoke suite")
+    except (NonDisposableDatabaseError, NotPostgresError) as exc:
         pytest.exit(str(exc), returncode=3)
 
 

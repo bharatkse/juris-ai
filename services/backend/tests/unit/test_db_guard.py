@@ -8,6 +8,7 @@ database name, which for SQLite is the file name.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -19,9 +20,11 @@ from tests.db_guard import (
     DESTRUCTIVE_SQL,
     PATTERN_ENV,
     NonDisposableDatabaseError,
+    NotPostgresError,
     install_destructive_sql_guard,
     is_disposable,
     require_disposable_database,
+    require_test_postgres,
 )
 
 
@@ -46,6 +49,20 @@ def test_the_pattern_is_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert is_disposable("ci_scratch_7")
     assert not is_disposable("juris_ai_test")
+
+
+def test_the_suites_refuse_a_database_that_is_not_postgres() -> None:
+    # The unit suite's own engine: SQLite, though DB_NAME ends in _test.
+    with pytest.raises(NotPostgresError, match="needs Postgres.*sqlite.*TEST_READS_DOTENV=1"):
+        require_test_postgres(engine, purpose="the e2e suite")
+
+
+@pytest.mark.parametrize(("database", "allowed"), [("juris_ai_test", True), ("juris_ai", False)])
+def test_a_postgres_engine_still_needs_a_disposable_database(database: str, allowed: bool) -> None:
+    postgres = create_async_engine(f"postgresql+asyncpg://user:pw@localhost/{database}")
+
+    with nullcontext() if allowed else pytest.raises(NonDisposableDatabaseError, match=database):
+        require_test_postgres(postgres, purpose="the e2e suite")
 
 
 def test_the_suites_refuse_the_dev_database() -> None:

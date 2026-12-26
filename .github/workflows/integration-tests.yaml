@@ -8,26 +8,30 @@ name: Integration Tests
 # app connects as. LLM and outbound MCP calls are mocked by the tests
 # themselves; the RAG smoke tests download the embedding/reranker models.
 #
-# Called from ci-server.yml on merges to develop only (too slow for every
-# PR push).
+# Runs on every pull request into develop, and is called from ci-server.yml
+# on the merge itself, where publishing waits for it. The PR trigger is here
+# and not in ci-server.yml, which also runs on title and label edits: each of
+# those cancels the run before it. No repository secret is used.
 
 on:
+  pull_request:
+    branches:
+      - develop
+    types:
+      - opened
+      - reopened
+      - synchronize
   workflow_call:
     inputs:
       python-version:
         required: true
         type: string
-      working-directory:
-        required: false
-        type: string
-        default: services/backend
-    secrets:
-      SECRET_KEY:
-        required: true
-      JWT_SECRET_KEY:
-        required: true
-      GROQ_API_KEY:
-        required: true
+
+# Not github.workflow: in a called workflow that is the caller's name, and
+# sharing its group would make the two wait for each other.
+concurrency:
+  group: integration-tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -78,6 +82,10 @@ jobs:
           --health-retries=20
 
     env:
+      # Without it services/backend/conftest.py replaces every setting below
+      # with the unit suite's dummies, SQLite included. There is no .env here:
+      # what isn't set below has its default.
+      TEST_READS_DOTENV: "1"
       ENVIRONMENT: development
       RAG_ENABLED: ${{ matrix.rag_enabled }}
       DB_HOST: localhost
@@ -89,9 +97,11 @@ jobs:
       APP_DB_PASSWORD: juris_ai_app_password
       REDIS_HOST: localhost
       REDIS_PORT: 6379
-      SECRET_KEY: ${{ secrets.SECRET_KEY }}
-      JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      # Dummies, never a real key: the tests mock every LLM call.
+      SECRET_KEY: ci-secret-key-not-a-real-secret
+      JWT_SECRET_KEY: ci-jwt-secret-key-not-a-real-secret
+      GROQ_API_KEY: ci-groq-key-not-a-real-key
+      LANGSMITH_TRACING: "false"
       SEARXNG_BASE_URL: "http://localhost"
       RAGAS_DO_NOT_TRACK: "true"
       # Same as the Makefile's `export PYTHONPATH`: migrations/env.py imports
@@ -105,8 +115,8 @@ jobs:
       - name: Setup Python and Poetry
         uses: ./.github/actions/setup-python-poetry
         with:
-          python-version: ${{ inputs.python-version }}
-          working-directory: ${{ inputs.working-directory }}
+          python-version: ${{ inputs.python-version || '3.11.9' }}
+          working-directory: services/backend
 
       # Same SQL as the local stack's first-boot hook (and `make
       # db-setup-role`). Must run before migrations: it sets the default
@@ -121,7 +131,7 @@ jobs:
             psql -v ON_ERROR_STOP=1 -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME"
 
       - name: Run database migrations
-        working-directory: ${{ inputs.working-directory }}
+        working-directory: services/backend
         run: poetry run alembic upgrade head
 
       - name: Cache Hugging Face models
@@ -138,7 +148,7 @@ jobs:
       # session ends) must not leak into the e2e tests. The e2e step runs
       # even when smoke fails, so one run reports both.
       - name: Run smoke tests
-        working-directory: ${{ inputs.working-directory }}
+        working-directory: services/backend
         run: |
           poetry run pytest tests/smoke \
             -p no:cacheprovider \
@@ -148,7 +158,7 @@ jobs:
 
       - name: Run e2e tests
         if: ${{ !cancelled() }}
-        working-directory: ${{ inputs.working-directory }}
+        working-directory: services/backend
         run: |
           poetry run pytest tests/e2e \
             -m "not timing" \
@@ -161,7 +171,7 @@ jobs:
       # other test's load shares the runner with them.
       - name: Run timing tests
         if: ${{ !cancelled() }}
-        working-directory: ${{ inputs.working-directory }}
+        working-directory: services/backend
         run: |
           poetry run pytest tests/e2e \
             -m timing \
@@ -171,7 +181,7 @@ jobs:
 
       - name: Test summary
         if: always()
-        working-directory: ${{ inputs.working-directory }}
+        working-directory: services/backend
         run: |
           python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           import xml.etree.ElementTree as ET
@@ -208,7 +218,7 @@ jobs:
         with:
           name: integration-test-results-rag-${{ matrix.rag_enabled }}
           path: |
-            ${{ inputs.working-directory }}/smoke-results.xml
-            ${{ inputs.working-directory }}/e2e-results.xml
-            ${{ inputs.working-directory }}/timing-results.xml
+            services/backend/smoke-results.xml
+            services/backend/e2e-results.xml
+            services/backend/timing-results.xml
           if-no-files-found: ignore
