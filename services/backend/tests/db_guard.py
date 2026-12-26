@@ -5,9 +5,9 @@ On 2026-12-07 an e2e cleanup that deleted every compliance_log row ran
 against the shared dev database (docs/debug/2026-12-07-compliance-log-
 data-loss.md). Two layers keep that from happening again, both test-only:
 
-- require_disposable_database(): the e2e and smoke suites refuse to start
-  unless the configured database's name is disposable (pytest.exit before
-  any test runs).
+- require_test_postgres(): the e2e and smoke suites refuse to start unless
+  the app's engines connect to Postgres, on a database whose name is
+  disposable (pytest.exit before any test runs).
 - install_destructive_sql_guard(): a SQLAlchemy listener on the app's
   engines (tests/conftest.py) that refuses DELETE / TRUNCATE / DROP /
   ALTER TABLE ... DISABLE TRIGGER on a connection to any other database.
@@ -47,6 +47,10 @@ class NonDisposableDatabaseError(RuntimeError):
     """A destructive test operation aimed at a database that isn't disposable."""
 
 
+class NotPostgresError(RuntimeError):
+    """A database suite started without a Postgres database."""
+
+
 def disposable_pattern() -> str:
     return os.environ.get(PATTERN_ENV) or DEFAULT_PATTERN
 
@@ -63,6 +67,23 @@ def require_disposable_database(database: str | None, *, purpose: str) -> None:
             "Run tests through the Makefile targets, which use the test database "
             "(`make test-db` creates it)."
         )
+
+
+def require_test_postgres(engine: AsyncEngine | Engine, *, purpose: str) -> None:
+    """
+    Refuse unless ``engine`` is Postgres on a disposable database. It reads the
+    engine, not DB_NAME: under the unit suite's settings DB_NAME looks fine
+    while the engine is SQLite, and every test then fails on its own.
+    """
+
+    backend = engine.url.get_backend_name()
+    if backend != "postgresql":
+        raise NotPostgresError(
+            f"Refusing {purpose}: it needs Postgres, but the app's engine is {backend}. "
+            "The unit suite's dummy settings are in use: set TEST_READS_DOTENV=1, as the "
+            "Makefile targets and integration-tests.yaml do (docs/testing.md)."
+        )
+    require_disposable_database(engine.url.database, purpose=purpose)
 
 
 def install_destructive_sql_guard(engine: AsyncEngine | Engine) -> None:

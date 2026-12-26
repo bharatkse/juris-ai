@@ -35,7 +35,7 @@ Everything runs in GitHub Actions; nobody pushes images or tags by hand.
 Nothing is published unless **all** CI gates pass: actionlint, code quality
 (pre-commit + ruff), type check (mypy), backend unit tests, and coverage
 config validation. On a merge to `develop`, the smoke and e2e suites (real
-Postgres and Redis) must pass too. The image scan is an additional gate on
+Postgres and Redis) must pass too; they also run on every PR into `develop`. The image scan is an additional gate on
 the build.
 
 ## 1. Develop: build once, as a release candidate
@@ -64,7 +64,7 @@ rc.
 
 ### Smoke and e2e tests on develop
 
-Merges to `develop` also run `services/backend/tests/smoke` and `services/backend/tests/e2e`
+PRs into `develop`, and the merges themselves, run `services/backend/tests/smoke` and `services/backend/tests/e2e`
 ([`integration-tests.yaml`](../../.github/workflows/integration-tests.yaml))
 against service containers matching the local stack: `pgvector/pgvector:pg16`
 with the restricted app role created by the same SQL as
