@@ -32,8 +32,10 @@ from httpx import ASGITransport, AsyncClient
 from juris_rag import Chunk, HybridRetriever, RetrievalResult
 
 from adapters.clients.llm.base import LLMClient
-from adapters.clients.llm.groq import GroqClient  # noqa: F401 -- registers the subclass
 from adapters.clients.llm.local import LocalLLMClient  # noqa: F401 -- registers the subclass
+from adapters.clients.llm.openai_compatible import (
+    OpenAICompatibleClient,  # noqa: F401 -- registers the subclass
+)
 from adapters.persistence.sqlalchemy.session import dispose_engine
 from agentic.guardrails.harmful_content import RESPONSE_TAG
 from config.settings import get_settings

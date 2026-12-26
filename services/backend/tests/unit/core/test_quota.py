@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from core import quota
 from core.quota import (
     QuotaLimit,
     QuotaStatus,
@@ -79,6 +80,16 @@ def test_only_remote_calls_made_for_a_user_count(
     provider: str, user_id: str | None, counts: bool
 ) -> None:
     assert counts_toward_quota(provider=provider, user_id=user_id) is counts
+
+
+def test_the_installed_exemptions_decide_not_the_provider_s_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(quota, "_exempt", lambda: frozenset({"basement"}))
+    assert not counts_toward_quota(provider="basement", user_id="user_1")
+    assert counts_toward_quota(provider="local", user_id="user_1")
+    # One the spec no longer has: counted, never silently free.
+    assert counts_toward_quota(provider="retired", user_id="user_1")
 
 
 ROLE_LIMITS = {

@@ -309,7 +309,7 @@ class BaseAgent:
         """
         Output tokens to reserve (and send as max_tokens) for a decision.
 
-        The model's own max_output_tokens (config/model_budget.py), capped
+        The model's own max_output_tokens (llm_providers.yaml), capped
         by the policy's default (LLM_MAX_OUTPUT_TOKENS) when one is set.
         Not a flat DEFAULT_RESERVED_OUTPUT_TOKENS: that capped grok-4.7 at
         2048 whatever its budget said, and a drafted rent agreement (~3.2k

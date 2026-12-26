@@ -14,7 +14,7 @@ from adapters.clients.llm.local import LocalLLMClient
 from config.llm import LLMSettings
 from config.settings import get_settings
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
-from core.enums import LLMProviderEnum, MessageRoleEnum
+from core.enums import MessageRoleEnum
 from core.llm_roles import LLMRoleEnum
 from wiring.factories.agents import build_agent_llm_client
 from wiring.factories.llm_resolver import RoleBoundLLMClient, build_llm_resolver
@@ -48,7 +48,7 @@ def test_without_local_failover_agents_use_the_query_role() -> None:
     assert isinstance(client, RoleBoundLLMClient)
     assert client.role is LLMRoleEnum.QUERY
     # The default query role is the local model: the static local client.
-    assert client._roles.get(LLMRoleEnum.QUERY) is resolver.get(LLMProviderEnum.LOCAL)
+    assert client._roles.get(LLMRoleEnum.QUERY) is resolver.get("local")
 
 
 def test_with_local_failover_agents_use_the_query_role_then_the_local_model() -> None:

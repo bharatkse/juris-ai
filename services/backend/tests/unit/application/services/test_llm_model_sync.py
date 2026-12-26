@@ -33,7 +33,6 @@ from adapters.persistence.sqlalchemy.models.llm_provider_sync_state import LLMPr
 from application.services.llm_model_sync import LLMModelSyncService, RunOutcomeEnum
 from config.llm_providers import default_llm_providers
 from core.credentials import KeyUse
-from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientAuthenticationError, ClientRateLimitError
 from core.exceptions.credentials import LLMCredentialMissingError
 from core.llm_models import ListedModel, ModelNotListedError
@@ -83,12 +82,12 @@ class _Provider:
     contexts: list[object] = field(default_factory=list)
     clock: _Clock | None = None
 
-    async def list_models(self, provider: LLMProviderEnum) -> list[ListedModel]:
+    async def list_models(self, provider: str) -> list[ListedModel]:
         if isinstance(self.listing, BaseException):
             raise self.listing
         return list(self.listing)
 
-    async def check(self, provider: LLMProviderEnum, model: str) -> None:
+    async def check(self, provider: str, model: str) -> None:
         self.checked.append(model)
         self.contexts.append(current_request_context())
         if self.clock is not None:
@@ -96,7 +95,7 @@ class _Provider:
         # One structured call, recorded as a real client would.
         _record_call(
             request=build_llm_request(),
-            provider=provider.value,
+            provider=provider,
             model=model,
             usage=None,
             status="ok",
@@ -286,7 +285,7 @@ async def test_refresh_returns_after_the_sync_and_checks_after(factory) -> None:
     provider = _Provider(listing=_listed("a"))
     original = provider.check
 
-    async def slow_check(name: LLMProviderEnum, model: str) -> None:
+    async def slow_check(name: str, model: str) -> None:
         await release.wait()
         await original(name, model)
 

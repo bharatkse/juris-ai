@@ -23,14 +23,12 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from adapters.clients.llm.base import LLMClient
-from adapters.clients.llm.groq import GroqClient
-from adapters.clients.llm.xai import XAIClient
 from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.persistence.sqlalchemy.models.llm_provider_setting import LLMProviderSetting
 from adapters.security.credential_crypto import SealedCredential, StorageCipher
-from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientAuthenticationError
 from tests.builders.adapters.clients.llm import build_llm_request
+from tests.unit.fixtures.adapters.clients.hosted import hosted_client
 
 PLAINTEXT = "sk-redaction-canary-7f3a9c"
 
@@ -62,7 +60,7 @@ async def sealed_store(
 ) -> AsyncIterator[tuple[EncryptedCredentialStore, list[SealedCredential]]]:
     factory = async_sessionmaker(engine, expire_on_commit=False)
     cipher = StorageCipher(app_secret=SecretStr("redaction-test-app-secret-0123"))
-    providers = [LLMProviderEnum.GROQ.value, LLMProviderEnum.XAI.value]
+    providers = ["groq", "xai"]
     sealed = [cipher.encrypt(p, PLAINTEXT.encode()) for p in providers]
     rows = [
         LLMProviderSetting(
@@ -88,15 +86,11 @@ async def sealed_store(
 
 
 def _groq(store: EncryptedCredentialStore, status: int) -> LLMClient:
-    client = GroqClient(credentials=store, model="m")
-    client._client._client._transport = _responder(status)
-    return client
+    return hosted_client("groq", _responder(status), credentials=store)
 
 
 def _xai(store: EncryptedCredentialStore, status: int) -> LLMClient:
-    client = XAIClient(credentials=store, model="m", base_url="https://api.x.ai/v1")
-    client._http = httpx.AsyncClient(base_url="https://api.x.ai/v1", transport=_responder(status))
-    return client
+    return hosted_client("xai", _responder(status), credentials=store)
 
 
 def _forbidden(sealed: list[SealedCredential]) -> list[str]:

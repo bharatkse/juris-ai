@@ -2,7 +2,7 @@
 The global model list (llm_provider_models), kept in step with each
 provider's own: LLMModelSyncService.
 
-- A run, per provider: sync (fetch the provider's model list: Groq/xAI
+- A run, per provider: sync (fetch the provider's model list: hosted
   GET /models with the shared key, Ollama /api/tags; drop non-chat models
   by LLM_MODEL_EXCLUDE_PATTERNS; add new ones as needs_check, retire the
   ones no longer listed), then check every needs_check model, one at a
@@ -47,8 +47,7 @@ from adapters.persistence.sqlalchemy.repositories.llm_provider_sync_state import
     LLMProviderSyncStateRepository,
 )
 from application.services.llm_credentials import check_error
-from config.llm_providers import LLMProviderInfo
-from core.enums import LLMProviderEnum
+from config.llm_providers import ProviderSpec
 from core.exceptions.client import ClientError
 from core.exceptions.credentials import LLMCredentialMissingError
 from core.llm_models import (
@@ -67,13 +66,13 @@ _MINUTE = 60.0
 
 
 class ModelLister(Protocol):
-    async def list_models(self, provider: LLMProviderEnum) -> list[ListedModel]:
+    async def list_models(self, provider: str) -> list[ListedModel]:
         """The provider's model list; raises a sanitized client error."""
         ...
 
 
 class ModelChecker(Protocol):
-    async def check(self, provider: LLMProviderEnum, model: str) -> None:
+    async def check(self, provider: str, model: str) -> None:
         """Raises ModelNotListedError or a client error; returns when the model works."""
         ...
 
@@ -104,7 +103,7 @@ class LLMModelSyncService:
         lister: ModelLister,
         checker: ModelChecker,
         lock: RunnerLock,
-        providers: Mapping[str, LLMProviderInfo],
+        providers: Mapping[str, ProviderSpec],
         exclude_patterns: Sequence[str],
         on_changed: Callable[[str], None],
         checks_per_minute: int = CHECKS_PER_MINUTE,
@@ -128,7 +127,7 @@ class LLMModelSyncService:
     async def run(self, provider: str, *, sync: bool = True) -> SyncResult:
         """Sync (unless ``sync`` is False), then check every needs_check model."""
 
-        return await self._run(LLMProviderEnum(provider), sync=sync, synced=None)
+        return await self._run(provider, sync=sync, synced=None)
 
     async def run_all(self, *, sync: bool = True) -> dict[str, SyncResult]:
         """Every provider at once (startup, the CLI): providers don't share a runner."""
@@ -145,13 +144,13 @@ class LLMModelSyncService:
         """
 
         synced: asyncio.Future[SyncResult] = asyncio.get_running_loop().create_future()
-        self._spawn(self._run(LLMProviderEnum(provider), sync=True, synced=synced))
+        self._spawn(self._run(provider, sync=True, synced=synced))
         return await synced
 
     def start(self, provider: str, *, sync: bool = True) -> None:
         """Run in the background (a key was set, a model re-check asked for)."""
 
-        self._spawn(self._run(LLMProviderEnum(provider), sync=sync, synced=None))
+        self._spawn(self._run(provider, sync=sync, synced=None))
 
     def start_all(self) -> None:
         """Every provider in the background (startup)."""
@@ -186,18 +185,18 @@ class LLMModelSyncService:
 
     async def _run(
         self,
-        provider: LLMProviderEnum,
+        provider: str,
         *,
         sync: bool,
         synced: asyncio.Future[SyncResult] | None,
     ) -> SyncResult:
         result = SyncResult(outcome=RunOutcomeEnum.SKIPPED)
         try:
-            async with self._lock.hold(provider.value) as held:
+            async with self._lock.hold(provider) as held:
                 if not held:
                     logger.info(
                         "Model list run skipped: another worker is running this provider.",
-                        extra={"operation": "llm_model_sync", "provider": provider.value},
+                        extra={"operation": "llm_model_sync", "provider": provider},
                     )
                     return result
                 if sync:
@@ -210,8 +209,8 @@ class LLMModelSyncService:
             if synced is not None and not synced.done():
                 synced.set_result(result)
 
-    async def _sync(self, provider: LLMProviderEnum) -> SyncResult:
-        info = self._providers[provider.value]
+    async def _sync(self, provider: str) -> SyncResult:
+        info = self._providers[provider]
         try:
             async with asyncio.timeout(info.check_timeout_s):
                 listed = await self._lister.list_models(provider)
@@ -219,14 +218,14 @@ class LLMModelSyncService:
             error = check_error(exc)
             async with self._session_factory() as session:
                 await LLMProviderSyncStateRepository(session=session).record(
-                    provider=provider.value, at=self._now(), error=error.value
+                    provider=provider, at=self._now(), error=error.value
                 )
                 await session.commit()
             logger.warning(
                 "Model list sync failed; the models are unchanged.",
                 extra={
                     "operation": "llm_model_sync",
-                    "provider": provider.value,
+                    "provider": provider,
                     "error_code": error.value,
                 },
             )
@@ -236,19 +235,19 @@ class LLMModelSyncService:
         async with self._session_factory() as session:
             models = LLMProviderModelRepository(session=session)
             added, retired = await models.apply_listing(
-                provider=provider.value, listed=chat_models, now=self._now()
+                provider=provider, listed=chat_models, now=self._now()
             )
             await LLMProviderSyncStateRepository(session=session).record(
-                provider=provider.value, at=self._now(), error=None
+                provider=provider, at=self._now(), error=None
             )
-            await models.notify_changed(provider=provider.value)
+            await models.notify_changed(provider=provider)
             await session.commit()
-        self._on_changed(provider.value)
+        self._on_changed(provider)
         logger.info(
             "Model list synced.",
             extra={
                 "operation": "llm_model_sync",
-                "provider": provider.value,
+                "provider": provider,
                 "listed": len(listed),
                 "excluded": len(listed) - len(chat_models),
                 "added": added,
@@ -257,14 +256,12 @@ class LLMModelSyncService:
         )
         return SyncResult(outcome=RunOutcomeEnum.SYNCED, added=added, retired=retired)
 
-    async def _drain(self, provider: LLMProviderEnum) -> None:
+    async def _drain(self, provider: str) -> None:
         """Check the provider's needs_check models, oldest first, at the global pace."""
 
         while True:
             async with self._session_factory() as session:
-                row = await LLMProviderModelRepository(session=session).next_to_check(
-                    provider.value
-                )
+                row = await LLMProviderModelRepository(session=session).next_to_check(provider)
                 if row is None:
                     return
                 model_id, model = row.id, row.model
@@ -275,25 +272,25 @@ class LLMModelSyncService:
                 await models.set_status(
                     model_id, status=status, detail=detail, checked_at=self._now()
                 )
-                await models.notify_changed(provider=provider.value)
+                await models.notify_changed(provider=provider)
                 await session.commit()
-            self._on_changed(provider.value)
+            self._on_changed(provider)
             logger.info(
                 "Model checked.",
                 extra={
                     "operation": "llm_model_check",
-                    "provider": provider.value,
+                    "provider": provider,
                     "status": status.value,
                     "status_detail": detail,
                 },
             )
 
-    async def _pace(self, provider: LLMProviderEnum) -> None:
+    async def _pace(self, provider: str) -> None:
         """Wait until fewer than checks_per_minute of the provider's checks are in the last minute."""
 
         async with self._session_factory() as session:
             recent = await LLMProviderModelRepository(session=session).checks_since(
-                provider.value, since=self._now() - timedelta(seconds=_MINUTE)
+                provider, since=self._now() - timedelta(seconds=_MINUTE)
             )
         if len(recent) < self._checks_per_minute:
             return
@@ -302,11 +299,9 @@ class LLMModelSyncService:
         if wait > 0:
             await self._sleep(wait)
 
-    async def _check(
-        self, provider: LLMProviderEnum, model: str
-    ) -> tuple[ModelStatusEnum, str | None]:
+    async def _check(self, provider: str, model: str) -> tuple[ModelStatusEnum, str | None]:
         try:
-            async with asyncio.timeout(self._providers[provider.value].check_timeout_s):
+            async with asyncio.timeout(self._providers[provider].check_timeout_s):
                 await self._checker.check(provider, model)
         except ModelNotListedError:
             return ModelStatusEnum.FAILED, ModelCheckErrorEnum.MODEL_NOT_FOUND.value

@@ -196,9 +196,9 @@ counters, committed separately) and flushes what is queued on shutdown;
 a full queue or failed write is dropped with a metric, never an error. A
 resumed turn binds the original turn's request id (`RequestContext.turn_id`),
 so its calls add to that query. Conversation summarization is recorded
-too (it runs inside the request). Only remote calls (`core.quota.QUOTA_PROVIDERS`)
-made for a user count toward the daily and weekly quotas
-(`core/quota.py`); the meter keeps that share (`UsageMeter.quota_tokens`)
+too (it runs inside the request). Only calls to a provider other than `local` (`core/quota.py`)
+made for a user count toward the daily and weekly quotas;
+the meter keeps that share (`UsageMeter.quota_tokens`)
 for the turn-end warning, which `ChatService` computes from the
 turn-start read without a second read. The background memory-extraction
 call runs in a task that inherits the request context, so it is recorded

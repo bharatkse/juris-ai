@@ -3,6 +3,7 @@ import { ApiError } from "@/lib/api/errors";
 import type {
   CheckError,
   FallbackReason,
+  MySettings,
   PickableModel,
   ProviderModel,
   ReasoningEffort,
@@ -27,8 +28,6 @@ export const ROLE_LABEL: Record<
     description: "Researches and writes the answers.",
   },
 };
-
-export const LOCAL_HINT = "Can be slow without a GPU.";
 
 const CHECK_MESSAGE: Record<CheckError, string> = {
   model_not_found: "not listed by the provider any more",
@@ -102,9 +101,9 @@ export function priceLabel(model: PickableModel): string | null {
   return `${dollars(input)} / ${dollars(output)} per 1M tokens`;
 }
 
-/** A model option: "claude-sonnet-5-6 · 1M context · $2 / $10 per 1M tokens". */
+/** A model option: "model-name · 1M context · $2 / $10 per 1M tokens". */
 export function modelOptionLabel(model: PickableModel): string {
-  const parts = [model.model];
+  const parts = [model.label];
   if (model.is_latest) parts.push("Latest");
   const context = contextLabel(model.context_window);
   if (context) parts.push(context);
@@ -137,19 +136,28 @@ export function errorMessage(error: unknown, fallback: string): string {
   return MESSAGES[error.code] ?? fallback;
 }
 
-/** "Groq · openai/gpt-oss-120b" */
+/**
+ * A model as "provider · model", by the names the server gives them; an id
+ * the server doesn't list (a retired model) is shown as it is.
+ */
 export function modelName(
-  labels: ReadonlyMap<string, string>,
-  provider: string,
-  model: string,
+  providers: readonly { provider: string; label: string }[],
+  models: readonly { model: string; label: string }[] | undefined,
+  choice: { provider: string; model: string },
 ): string {
-  return `${labels.get(provider) ?? provider} · ${model}`;
+  const provider = providers.find((p) => p.provider === choice.provider);
+  const model = models?.find((m) => m.model === choice.model);
+  return `${provider?.label ?? choice.provider} · ${model?.label ?? choice.model}`;
 }
 
-/** The providers' display names, kept in step with config/llm_providers.py. */
-export const PROVIDER_LABELS: ReadonlyMap<string, string> = new Map([
-  ["local", "Local"],
-  ["groq", "Groq"],
-  ["xai", "Grok (xAI)"],
-  ["anthropic", "Anthropic"],
-]);
+/** modelName() over a user's own settings. */
+export function myModelName(
+  settings: Pick<MySettings, "providers" | "models_by_provider">,
+  choice: { provider: string; model: string },
+): string {
+  return modelName(
+    settings.providers,
+    settings.models_by_provider[choice.provider],
+    choice,
+  );
+}

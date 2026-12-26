@@ -22,6 +22,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from core.constants import ADMIN_USER_ROLE, DEFAULT_USER_ROLE, READER_USER_ROLE
+from core.dto.inference import ReasoningEffort
+from core.llm_models import LOCAL_PROVIDER
 from core.llm_roles import LLMRoleConfig
 from core.quota import QuotaLimit
 
@@ -31,6 +33,22 @@ _DEFAULT_QUOTA_LIMITS = {
     READER_USER_ROLE: _DEFAULT_QUOTA,
     ADMIN_USER_ROLE: QuotaLimit(),
 }
+
+
+# The local model of a RuntimeConfig built without one: the provider spec's,
+# set when config/llm.py is imported (core can't read config).
+_default_local_model = "unconfigured"
+
+
+def set_default_local_model(model: str) -> None:
+    global _default_local_model
+    _default_local_model = model
+
+
+def _local_role(reasoning_effort: ReasoningEffort | None = None) -> LLMRoleConfig:
+    return LLMRoleConfig(
+        provider=LOCAL_PROVIDER, model=_default_local_model, reasoning_effort=reasoning_effort
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +61,7 @@ class RuntimeConfig:
     routing_provider: str = "default"
     routing_local_fallback_to_remote: bool = False
     local_base_url: str | None = None
-    local_model: str = "qwen3:8b"
+    local_model: str = field(default_factory=lambda: _default_local_model)
     local_timeout_s: float = 300.0
     local_num_ctx: int = 32_768
     local_keep_alive: str | None = "30m"
@@ -58,10 +76,8 @@ class RuntimeConfig:
     chat_turn_lifecycle: bool = False
     # LLM roles (core/llm_roles.py): the planner's primary model and the
     # agents' model. Defaults: both on the local model (no key needed).
-    llm_routing: LLMRoleConfig = LLMRoleConfig(
-        provider="local", model="qwen3:8b", reasoning_effort="low"
-    )
-    llm_query: LLMRoleConfig = LLMRoleConfig(provider="local", model="qwen3:8b")
+    llm_routing: LLMRoleConfig = field(default_factory=lambda: _local_role("low"))
+    llm_query: LLMRoleConfig = field(default_factory=_local_role)
     # Whether users' own model picks apply (core/llm_roles.py resolve_role).
     llm_user_overrides_enabled: bool = True
     # Token quotas (core/quota.py): per role, and per user over the role's.

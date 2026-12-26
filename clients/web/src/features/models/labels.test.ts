@@ -50,6 +50,8 @@ describe("model settings messages", () => {
     const model = (name: string, created: string | null) => ({
       id: name,
       model: name,
+      label: name,
+      roles: ["routing" as const, "query" as const],
       status: "ready" as const,
       is_latest: false,
       provider_created_at: created,

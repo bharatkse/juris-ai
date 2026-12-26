@@ -9,7 +9,8 @@ from __future__ import annotations
 import asyncio
 import time
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TypeVar
@@ -28,6 +29,7 @@ from core.dto.clients.llm import (
     LLMTokenUsageDTO,
 )
 from core.exceptions.client import (
+    ClientConfigurationError,
     ClientInvalidResponseError,
     ClientOutputTruncatedError,
     ClientTimeoutError,
@@ -51,8 +53,8 @@ log = get_logger(__name__)
 LLM_ROLE_METADATA_KEY = "llm_role"
 
 # finish_reason values meaning the model hit max_tokens (OpenAI-style
-# "length", as Groq and xAI send; "max_tokens" as Anthropic's stop_reason).
-_OUTPUT_CAP_FINISH_REASONS = frozenset({"length", "max_tokens"})
+# "length"; "max_tokens" as a stop_reason).
+OUTPUT_CAP_FINISH_REASONS = frozenset({"length", "max_tokens"})
 
 T = TypeVar(
     "T",
@@ -69,6 +71,25 @@ def listed_model(model_id: str, created: object) -> ListedModel:
         else None
     )
     return ListedModel(model=model_id, created_at=at)
+
+
+def log_truncated(
+    response: LLMResponseDTO, *, request: LLMRequestDTO, response_model: str | None = None
+) -> None:
+    log.warning(
+        "Structured response cut off at the output cap.",
+        extra={
+            "operation": "llm_output_truncated",
+            "provider": response.provider,
+            "model": response.model,
+            "response_model": response_model,
+            "finish_reason": response.finish_reason,
+            "max_tokens": request.inference.max_output_tokens,
+            "completion_tokens": response.usage.completion_tokens if response.usage else None,
+            "reasoning_tokens": response.usage.reasoning_tokens if response.usage else None,
+            "content_chars": len(response.content),
+        },
+    )
 
 
 def _record_call(
@@ -166,6 +187,24 @@ class LLMClient(ABC):
         """
 
         return None
+
+    async def validate_key(self) -> None:
+        """
+        Whether the provider takes the current key: returns, or raises the
+        error of a failed call. Listing the models needs a key and uses no
+        tokens.
+        """
+
+        await self.list_models()
+
+    async def list_models(self) -> list[ListedModel]:
+        """
+        The models the provider offers with its current key (no tokens
+        used). Raises the same sanitized ClientError as a call. Not retried;
+        the caller bounds the time.
+        """
+
+        raise ClientConfigurationError(message=f"No model list for '{self.provider}'.")
 
     async def generate(
         self,
@@ -283,27 +322,12 @@ class LLMClient(ABC):
             # The request's total, for the user's token quota
             # (core.usage; read by AIOrchestrator).
             if response is not None and response.usage is not None:
-                # What the provider counted against its per-request cap:
-                # the prompt plus the completion it was allowed to use.
-                log.info(
-                    "LLM call tokens.",
-                    extra={
-                        "operation": "llm_call_tokens",
-                        "provider": response.provider,
-                        "model": response.model,
-                        "prompt_tokens": response.usage.prompt_tokens,
-                        "completion_tokens": response.usage.completion_tokens,
-                        # Hidden reasoning, part of completion_tokens (None:
-                        # not a reasoning model, or the provider didn't say).
-                        "reasoning_tokens": response.usage.reasoning_tokens,
-                        # Prompt-cache reads/writes, part of prompt_tokens
-                        # (None: the provider doesn't report them).
-                        "cache_read_tokens": response.usage.cache_read_tokens,
-                        "cache_write_tokens": response.usage.cache_write_tokens,
-                        "reasoning_effort": request.inference.reasoning_effort,
-                        "max_tokens": request.inference.max_output_tokens,
-                        "duration_ms": round((time.perf_counter() - start) * 1000),
-                    },
+                self._log_tokens(
+                    request,
+                    provider=response.provider,
+                    model=response.model,
+                    usage=response.usage,
+                    started=start,
                 )
                 record_llm_usage(
                     provider=response.provider,
@@ -314,6 +338,38 @@ class LLMClient(ABC):
                     key_source=key_use.source.value if key_use.source is not None else None,
                 )
 
+    def _log_tokens(
+        self,
+        request: LLMRequestDTO,
+        *,
+        provider: str,
+        model: str,
+        usage: LLMTokenUsageDTO,
+        started: float,
+    ) -> None:
+        # What the provider counted against its per-request cap: the prompt
+        # plus the completion it was allowed to use.
+        log.info(
+            "LLM call tokens.",
+            extra={
+                "operation": "llm_call_tokens",
+                "provider": provider,
+                "model": model,
+                "prompt_tokens": usage.prompt_tokens,
+                "completion_tokens": usage.completion_tokens,
+                # Hidden reasoning, part of completion_tokens (None: not a
+                # reasoning model, or the provider didn't say).
+                "reasoning_tokens": usage.reasoning_tokens,
+                # Prompt-cache reads/writes, part of prompt_tokens (None:
+                # the provider doesn't report them).
+                "cache_read_tokens": usage.cache_read_tokens,
+                "cache_write_tokens": usage.cache_write_tokens,
+                "reasoning_effort": request.inference.reasoning_effort,
+                "max_tokens": request.inference.max_output_tokens,
+                "duration_ms": round((time.perf_counter() - started) * 1000),
+            },
+        )
+
     async def _generate_within_deadline(
         self,
         *,
@@ -322,7 +378,7 @@ class LLMClient(ABC):
         """
         Run _generate(), cancelling it when the turn deadline is already set.
 
-        Provider SDKs retry on their own (Groq sleeps through a 429).
+        A client waits out a 429 before retrying.
         That sleep is inside this call, so a deadline_within() around
         the caller does not stop it, and the lifecycle then drops the
         late decision. wait_for cancels the sleep when the clock is up.
@@ -360,7 +416,7 @@ class LLMClient(ABC):
         remaining: float | None,
     ) -> None:
         log.warning(
-            "LLM call cancelled before it answered; its HTTP request was closed.",
+            "LLM call cancelled before it finished; its HTTP request was closed.",
             extra={
                 "operation": "llm_call_cancelled",
                 "provider": self.provider,
@@ -403,7 +459,7 @@ class LLMClient(ABC):
 
         The provider is asked for response_model's own schema, or for the
         narrower request.response_schema when the client sends it
-        (sends_response_schema: GroqClient behind GROQ_SEND_RESPONSE_SCHEMA).
+        (sends_response_schema: the send_response_schema adapter option).
         LocalLLMClient enforces request.response_schema while decoding by
         its own path. Either way the output is validated into
         response_model.
@@ -444,27 +500,10 @@ class LLMClient(ABC):
             )
 
         except ValidationError as exc:
-            if response.finish_reason in _OUTPUT_CAP_FINISH_REASONS:
+            if response.finish_reason in OUTPUT_CAP_FINISH_REASONS:
                 # Cut off at max_tokens, not a wrong answer: say so, so the
-                # cap (config/model_budget.py) is what gets looked at.
-                log.warning(
-                    "Structured response cut off at the output cap.",
-                    extra={
-                        "operation": "llm_output_truncated",
-                        "provider": response.provider,
-                        "model": response.model,
-                        "response_model": response_model.__name__,
-                        "finish_reason": response.finish_reason,
-                        "max_tokens": request.inference.max_output_tokens,
-                        "completion_tokens": (
-                            response.usage.completion_tokens if response.usage else None
-                        ),
-                        "reasoning_tokens": (
-                            response.usage.reasoning_tokens if response.usage else None
-                        ),
-                        "content_chars": len(response.content),
-                    },
-                )
+                # cap (the model's max_output_tokens) is what gets looked at.
+                log_truncated(response, request=request, response_model=response_model.__name__)
                 raise ClientOutputTruncatedError() from exc
             log.exception(
                 "Failed to validate structured response using '%s'. " "Provider='%s', model='%s'.",
@@ -498,16 +537,35 @@ class LLMClient(ABC):
         """
 
         started = time.perf_counter()
+        remaining = remaining_seconds()
+        finished = False
         usage: LLMTokenUsageDTO | None = None
         status: LLMCallStatus = "error"
         key_use = KeyUse()
         try:
-            async for chunk in self._stream_noting_key(request=request, key_use=key_use):
-                if chunk.usage is not None:
-                    usage = chunk.usage
-                yield chunk
+            async with aclosing(
+                self._stream_noting_key(request=request, key_use=key_use)
+            ) as chunks:
+                async for chunk in chunks:
+                    if chunk.usage is not None:
+                        usage = chunk.usage
+                    finished = finished or chunk.is_final
+                    yield chunk
             status = "ok"
+        except (asyncio.CancelledError, GeneratorExit):
+            # Cancelled, or closed by a consumer that stopped reading.
+            if not finished:
+                self._log_cut_off(request, start=started, cause="cancelled", remaining=remaining)
+            raise
         finally:
+            if usage is not None:
+                self._log_tokens(
+                    request,
+                    provider=self.provider,
+                    model=request.inference.model or self.model,
+                    usage=usage,
+                    started=started,
+                )
             _record_call(
                 request=request,
                 provider=self.provider,
@@ -520,7 +578,7 @@ class LLMClient(ABC):
 
     async def _stream_noting_key(
         self, *, request: LLMRequestDTO, key_use: KeyUse
-    ) -> AsyncIterator[LLMStreamChunkDTO]:
+    ) -> AsyncGenerator[LLMStreamChunkDTO, None]:
         """
         _stream() with its key source noted on ``key_use``. The key is read
         before the first chunk, so the note is set around each step only:
@@ -528,18 +586,24 @@ class LLMClient(ABC):
         """
 
         stream = self._stream(request=request)
-        while True:
-            with record_key_use() as step:
-                try:
-                    chunk = await anext(stream)
-                except StopAsyncIteration:
-                    return
-                finally:
-                    # Also when the step raised: a failed stream keeps the
-                    # source its client noted before failing.
-                    if step.source is not None:
-                        key_use.source = step.source
-            yield chunk
+        try:
+            while True:
+                with record_key_use() as step:
+                    try:
+                        chunk = await anext(stream)
+                    except StopAsyncIteration:
+                        return
+                    finally:
+                        # Also when the step raised: a failed stream keeps the
+                        # source its client noted before failing.
+                        if step.source is not None:
+                            key_use.source = step.source
+                yield chunk
+        finally:
+            # A consumer that stops early: closes the response now, not
+            # whenever the generator is collected.
+            if isinstance(stream, AsyncGenerator):
+                await stream.aclose()
 
     def _stream(
         self,

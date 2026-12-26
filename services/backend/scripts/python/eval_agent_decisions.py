@@ -71,12 +71,12 @@ DATASET_PATH = (
     / "legal_retrieval_gold_v2.json"
 )
 
-# GROQ_SEND_RESPONSE_SCHEMA per arm.
+# The hosted provider's send_response_schema option, per arm.
 ARMS = {"A": "false", "B": "true"}
 
 # Planner sources a turn can record.
 PLANNER_OLLAMA = "ollama"
-PLANNER_GROQ_FAILOVER = "groq-failover"
+PLANNER_HOSTED_FAILOVER = "hosted-failover"
 PLANNER_FAILED = "failed"
 
 # Failover rates further apart than this make the arms incomparable.
@@ -407,7 +407,7 @@ def verdicts(a: dict[str, Any], b: dict[str, Any]) -> dict[str, str]:
 
     return {
         "A20": (
-            "adopt the enum schema on Groq (GROQ_SEND_RESPONSE_SCHEMA=true)"
+            "adopt the enum schema on the hosted provider (send_response_schema: true)"
             if a20_ok
             else "close: measured, not adopted; Groq keeps the plain schema"
         ),
@@ -565,7 +565,11 @@ async def _live_runner(
     Not unit-tested: it needs the live Groq key and an ingested corpus.
     """
 
-    os.environ["GROQ_SEND_RESPONSE_SCHEMA"] = ARMS[arm]
+    from config.llm_providers import llm_spec
+    from core.llm_models import LOCAL_PROVIDER
+
+    hosted = llm_spec().entry(llm_spec().defaults.internal.provider)
+    os.environ[hosted.options_env["send_response_schema"]] = ARMS[arm]
     # The script's own app instance: its per-minute request limit would
     # otherwise pace the run.
     os.environ.setdefault("RATE_LIMIT_REQUESTS_PER_MINUTE", "100000")
@@ -574,7 +578,7 @@ async def _live_runner(
     from juris_rag import HybridRetriever
     from juris_rag.evaluation import evidence_in_text
 
-    from adapters.clients.llm.groq import GroqClient
+    from adapters.clients.llm.http_client import BaseLLMClient
     from adapters.clients.llm.local import LocalLLMClient
     from adapters.observability.metrics import metrics
     from adapters.persistence.sqlalchemy.session import dispose_engine
@@ -616,10 +620,10 @@ async def _live_runner(
     real_record_llm_call = metrics.record_llm_call
 
     def on_llm_call(*, provider: str, model: str, duration: float, usage: Any) -> None:
-        if provider == "local" and current["planner"] == PLANNER_FAILED:
+        if provider == LOCAL_PROVIDER and current["planner"] == PLANNER_FAILED:
             # The only local LLM call (LLM_LOCAL=none) is the planner's.
             current["planner"] = PLANNER_OLLAMA
-        if provider == "groq" and usage is not None:
+        if provider == hosted.id and usage is not None:
             current["tokens"] += usage.total_tokens
             if current["in_failover"]:
                 current["failover_tokens"] += usage.total_tokens
@@ -634,16 +638,16 @@ async def _live_runner(
     metrics.record_llm_call = on_llm_call  # type: ignore[method-assign]
     metrics.record_orchestration_fallback = on_fallback  # type: ignore[method-assign]
 
-    real_generate = GroqClient._generate
+    real_generate = BaseLLMClient._generate
 
-    async def watched_generate(self: GroqClient, *, request: Any) -> Any:
+    async def watched_generate(self: BaseLLMClient, *, request: Any) -> Any:
         try:
             return await real_generate(self, request=request)
         except ClientRateLimitError:
             current["rate_limited"] = True
             raise
 
-    GroqClient._generate = watched_generate  # type: ignore[method-assign]
+    BaseLLMClient._generate = watched_generate  # type: ignore[method-assign]
 
     real_within_timeout = LLMPlanGenerator._generate_within_timeout
 
@@ -667,7 +671,7 @@ async def _live_runner(
             current["planner"] = PLANNER_FAILED
             raise
         else:
-            current["planner"] = PLANNER_GROQ_FAILOVER
+            current["planner"] = PLANNER_HOSTED_FAILOVER
             return plan
         finally:
             current["in_failover"] = False

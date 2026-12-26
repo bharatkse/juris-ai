@@ -115,12 +115,12 @@ class HarmfulContentJudge:
         try:
             raw = await self._judge(prompt)
         except Exception as exc:
-            # Neither Groq nor the local model answered the judge (the
+            # Neither the hosted nor the local model answered the judge (the
             # internal client tried both). Safety wasn't established, and a
             # refusal would read as a verdict, so the turn fails with a clear
             # 503 instead. CancelledError is a BaseException and propagates.
             logger.warning(
-                "Harmful-content judge unavailable on Groq and the local model; failing the turn.",
+                "Harmful-content judge unavailable on the hosted and the local model; failing the turn.",
                 extra={"operation": "harmful_content_judge", "error_type": type(exc).__name__},
             )
             raise OutputScreeningUnavailableError() from None

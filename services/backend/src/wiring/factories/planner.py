@@ -28,9 +28,9 @@ from agentic.planning.prompts.planning import PlanningPromptBuilder
 from agentic.planning.templates import PlanTemplateRegistry
 from agentic.planning.validator import ExecutionPlanValidator
 from agentic.policy.agent_policy import DatabaseAgentPolicyProvider
-from config.llm_providers import LLMProviderInfo
+from config.llm_providers import ProviderSpec
 from config.settings import Settings, get_settings
-from core.enums import LLMProviderEnum
+from core.llm_models import LOCAL_PROVIDER
 from core.llm_roles import LLMRoleEnum
 from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer, RegistryContainer
@@ -39,7 +39,7 @@ from wiring.factories.llm_resolver import RoleBoundLLMClient, RoleLLMResolver
 log = get_logger(__name__)
 
 
-def planner_timeout_s(config: RuntimeConfig, providers: Mapping[str, LLMProviderInfo]) -> float:
+def planner_timeout_s(config: RuntimeConfig, providers: Mapping[str, ProviderSpec]) -> float:
     """
     The planner call's bound this turn: the planner_timeout_s of the
     provider the routing role resolved to (after the user's own choice and
@@ -51,7 +51,7 @@ def planner_timeout_s(config: RuntimeConfig, providers: Mapping[str, LLMProvider
     """
 
     provider = config.llm_routing.provider
-    if config.planner_timeout_s is not None and provider == LLMProviderEnum.LOCAL:
+    if config.planner_timeout_s is not None and provider == LOCAL_PROVIDER:
         return config.planner_timeout_s
     return providers[provider].planner_timeout_s
 
@@ -65,7 +65,7 @@ def warn_planner_timeout_override(settings: Settings) -> bool:
 
     explicit = settings.llm.PLANNER_TIMEOUT_S
     providers = settings.llm.LLM_PROVIDERS
-    local = providers[LLMProviderEnum.LOCAL].planner_timeout_s
+    local = providers[LOCAL_PROVIDER].planner_timeout_s
     if explicit is None or explicit == local:
         return False
     log.warning(
@@ -76,7 +76,7 @@ def warn_planner_timeout_override(settings: Settings) -> bool:
         ", ".join(
             f"{name} {info.planner_timeout_s:g} s"
             for name, info in providers.items()
-            if name != LLMProviderEnum.LOCAL
+            if name != LOCAL_PROVIDER
         ),
         extra={
             "operation": "planner_timeout_override",
@@ -129,7 +129,8 @@ def _failover_client(*, clients: ClientContainer, settings: Settings) -> LLMClie
 
     if not settings.llm.PLANNER_FAILOVER_PROVIDER:
         return None
-    return clients.llm_resolver.get(LLMProviderEnum(settings.llm.PLANNER_FAILOVER_PROVIDER))
+    provider = settings.llm.PLANNER_FAILOVER_PROVIDER
+    return clients.llm_resolver.client_for(provider, settings.llm.default_model_for(provider))
 
 
 def create_planner(
@@ -156,8 +157,8 @@ def create_planner(
         template_registry=PlanTemplateRegistry(),
         llm_planner=LLMPlanGenerator(
             # The llm.routing role's model (default: local first, so
-            # planning costs no Groq quota, which the agents share; review
-            # R18, measured 2026-09-30). Groq is the failover when it is
+            # planning costs no hosted quota, which the agents share; review
+            # R18, measured 2026-09-30). The hosted provider is the failover when it is
             # down, slow past its provider's planner timeout, or errors;
             # PLANNER_FAILOVER_PROVIDER="" turns that off.
             # routing.provider=local (runtime settings) keeps planning on the

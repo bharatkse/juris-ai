@@ -11,11 +11,14 @@ its last 4 characters.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-RoleProvider = Literal["local", "groq", "xai", "anthropic"]
+# A provider id of the server's provider list, which decides what exists:
+# not an enum, so clients take the ids and labels from these responses.
+RoleProvider = Annotated[str, Field(max_length=32, description="A provider id.")]
+RoleName = Literal["routing", "query"]
 ModelCheckErrorCode = Literal[
     "model_not_found",
     "structured_output_unsupported",
@@ -34,6 +37,8 @@ FallbackReason = Literal[
 class ProviderModelResponse(BaseModel):
     id: str
     model: str = Field(description="The provider's model id.")
+    label: str = Field(description="Its name to show (the model id when it has no other).")
+    roles: list[RoleName] = Field(description="The roles it may be the default of.")
     status: ModelStatus = Field(
         description="needs_check (being checked), ready (pickable), failed (see status_detail), "
         "retired (the provider no longer lists it)."
@@ -58,6 +63,11 @@ class LLMProviderResponse(BaseModel):
     label: str
     needs_key: bool
     models_url: str = Field(description="Where the provider lists its model ids.")
+    hint: str | None = Field(default=None, description="One line to show beside it.")
+    supports_latest: bool = Field(description='Whether "latest" can be a default\'s model.')
+    key_env: str | None = Field(
+        default=None, description="The server env var that can hold its key; null: none."
+    )
     key_status: Literal["none", "ready", "invalid"] | None = Field(
         default=None,
         description="The shared key (null for a provider that takes none): none, ready "
@@ -205,11 +215,22 @@ class UserLLMProviderResponse(BaseModel):
         default=True,
         description="Whether its key is entered in Settings (false: set on the server only).",
     )
+    key_env: str | None = Field(
+        default=None, description="The server env var that can hold its key; null: none."
+    )
+    hint: str | None = Field(default=None, description="One line to show beside it.")
+    supports_latest: bool = Field(description='Whether "latest" can be a default\'s model.')
 
 
 class UserLLMModelResponse(BaseModel):
     id: str
     model: str
+    label: str = Field(description="Its name to show (the model id when it has no other).")
+    roles: list[RoleName] = Field(description="The roles you can pick it for.")
+    supports_structured_output: bool = Field(description="Answers in a given JSON schema.")
+    reasoning: bool | None = Field(
+        default=None, description="Reasons before answering; null: unknown."
+    )
     is_latest: bool = Field(description='The provider\'s newest ready model ("latest").')
     selectable: bool = Field(
         default=True,
@@ -217,6 +238,9 @@ class UserLLMModelResponse(BaseModel):
         "administrator hasn't enabled); PUT answers 422 LLM_MODEL_NOT_SELECTABLE.",
     )
     context_window: int | None = Field(default=None, description="Tokens; null: unknown.")
+    max_output_tokens: int | None = Field(
+        default=None, description="Most tokens one answer may take; null: unknown."
+    )
     input_price_per_mtok: float | None = Field(
         default=None, description="USD per million input tokens (base rate); null: not shown."
     )

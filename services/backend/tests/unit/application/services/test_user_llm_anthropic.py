@@ -29,7 +29,6 @@ from application.services.user_llm_settings import (
 )
 from config.llm_providers import default_llm_providers
 from config.model_catalog import default_model_catalog
-from core.enums import LLMProviderEnum
 from core.exceptions.credentials import LLMModelNotSelectableError
 from core.exceptions.settings import SettingValidationError
 from core.llm_models import CatalogModel, KeyStatusEnum, ModelCatalog, ModelStatusEnum
@@ -40,7 +39,7 @@ from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 from wiring.llm_turn_config import UserTurnConfig
 
 LOCAL_ROLE = LLMRoleConfig(provider="local", model="qwen3:8b")
-ANTHROPIC_KEY = {LLMProviderEnum.ANTHROPIC: "sk-ant-test-0000"}
+ANTHROPIC_KEY = {"anthropic": "sk-ant-test-0000"}
 
 SONNET = CatalogModel(
     id="lpm_sonnet", provider="anthropic", model="claude-sonnet-5-6", status=ModelStatusEnum.READY
@@ -93,7 +92,7 @@ async def user(factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[str]:
         await session.commit()
 
 
-def _resolver(*, keys: dict[LLMProviderEnum, str] | None, gated: bool) -> UserRoleResolver:
+def _resolver(*, keys: dict[str, str] | None, gated: bool) -> UserRoleResolver:
     return UserRoleResolver(
         keys=StaticCredentialStore(ANTHROPIC_KEY if keys is None else keys),
         catalog=_Catalog(),
@@ -104,7 +103,7 @@ def _resolver(*, keys: dict[LLMProviderEnum, str] | None, gated: bool) -> UserRo
 
 
 def _service(
-    session: AsyncSession, *, keys: dict[LLMProviderEnum, str] | None = None, gated: bool = False
+    session: AsyncSession, *, keys: dict[str, str] | None = None, gated: bool = False
 ) -> UserLLMSettingsService:
     return UserLLMSettingsService(
         session,

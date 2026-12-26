@@ -83,7 +83,7 @@ class CaseSearchTool(Tool):
 
 def _llm(*decisions: AgentDecision) -> MagicMock:
     client = MagicMock(spec=LLMClient)
-    client.model = get_settings().llm.GROQ_MODEL
+    client.model = get_settings().llm.default_model_for("groq")
     client.generate_structured = AsyncMock(side_effect=list(decisions))
     return client
 

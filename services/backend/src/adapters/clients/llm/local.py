@@ -1,22 +1,24 @@
 """
-Local LLM client.
+The adapter for the local model server, Ollama (its own SDK and API).
 
-Provides an LLMClient implementation for local LLM inference
-through Ollama.
+It serves the reserved keyless provider: URL, model, timeout, context size
+and thinking are the llm.local.* runtime settings, read on every call.
 """
 
 from __future__ import annotations
 
 import re
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 from ollama import AsyncClient
+from pydantic import BaseModel, ConfigDict, Field
 
 from adapters.clients.llm.base import LLMClient
+from adapters.clients.llm.registry import AdapterContext, register_adapter
 from adapters.observability.logger import get_logger
 from core.credentials import KeySourceEnum, note_key_source
 from core.dto.clients.llm import (
@@ -34,17 +36,10 @@ from core.exceptions.client import (
     ClientTimeoutError,
     ProviderErrorDetail,
 )
+from core.llm_models import LOCAL_PROVIDER, ListedModel
+from core.runtime_config import RuntimeConfig
 
 log = get_logger(__name__)
-
-# Qwen3's native context window (per its published model config), used
-# for both models this client serves (qwen3:4b, qwen3:8b). Ollama's own
-# default num_ctx is 2048 regardless of what a model natively supports
-# -- explicitly requesting Qwen3's real window here is what makes that
-# window actually usable, rather than silently capping every request at
-# 2048. agentic/agents/prompts/token_budget.py's MODEL_CONTEXT_WINDOWS
-# imports this same constant so the two can never drift apart.
-QWEN3_NUM_CTX = 32_768
 
 # Qwen3 can still emit a reasoning block with think=False (older Ollama
 # builds ignore the flag); it is never part of the answer or the JSON.
@@ -86,15 +81,52 @@ class LocalLLMOptions:
     model: str
     timeout_s: float | None = None
     connect_timeout_s: float | None = None
-    num_ctx: int = QWEN3_NUM_CTX
+    # Always sent: Ollama's own default is 2048 whatever the model supports.
+    num_ctx: int = 32_768
     keep_alive: str | None = None
     think: bool = False
 
 
+def local_llm_options(config: RuntimeConfig, *, connect_timeout_s: float | None) -> LocalLLMOptions:
+    """The Ollama call options for one request's runtime config."""
+
+    return LocalLLMOptions(
+        base_url=config.local_base_url,
+        model=config.local_model,
+        timeout_s=config.local_timeout_s,
+        connect_timeout_s=connect_timeout_s,
+        num_ctx=config.local_num_ctx,
+        keep_alive=config.local_keep_alive,
+        think=config.local_think,
+    )
+
+
+class OllamaAdapterOptions(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    connect_timeout_s: float = Field(default=3.0, gt=0)
+
+
+@register_adapter("ollama")
 class LocalLLMClient(LLMClient):
     """
     Local LLM implementation using Ollama.
     """
+
+    options_model: ClassVar[type[BaseModel]] = OllamaAdapterOptions
+
+    @classmethod
+    def from_context(cls, context: AdapterContext) -> LocalLLMClient:
+        options = OllamaAdapterOptions.model_validate(dict(context.options))
+        return cls(
+            base_url=context.base_url,
+            model=context.model,
+            options=lambda: local_llm_options(
+                context.runtime(), connect_timeout_s=options.connect_timeout_s
+            ),
+            list_timeout_seconds=context.spec.check_timeout_s,
+            headers=context.spec.extra_headers,
+        )
 
     def __init__(
         self,
@@ -104,6 +136,8 @@ class LocalLLMClient(LLMClient):
         keep_alive: str | None = None,
         connect_timeout_seconds: float | None = None,
         options: Callable[[], LocalLLMOptions] | None = None,
+        list_timeout_seconds: float = 60.0,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         # Fixed options (tests, scripts) unless ``options`` is given, which
         # is read on every call (runtime settings): a new base URL, model,
@@ -115,6 +149,9 @@ class LocalLLMClient(LLMClient):
             keep_alive=keep_alive,
         )
         self._options_fn: Callable[[], LocalLLMOptions] = options or (lambda: fixed)
+        self._list_timeout_s = list_timeout_seconds
+        # The spec's extra_headers.
+        self._headers = dict(headers or {})
         # One ollama AsyncClient per (base URL, timeouts), made on first use.
         self._clients: dict[tuple[str | None, float | None, float | None], AsyncClient] = {}
 
@@ -146,12 +183,23 @@ class LocalLLMClient(LLMClient):
                 if options.timeout_s is not None or options.connect_timeout_s is not None
                 else None
             )
-            client = AsyncClient(host=options.base_url, timeout=timeout)
+            client = AsyncClient(host=options.base_url, timeout=timeout, headers=self._headers)
             self._clients[key] = client
         return client
 
     def _request_options(self, options: LocalLLMOptions) -> dict[str, Any]:
         return {"num_ctx": options.num_ctx}
+
+    async def list_models(self) -> list[ListedModel]:
+        """The models pulled on the server. No dates: Ollama's are pull times."""
+
+        base_url = self.options().base_url
+        if not base_url:
+            raise ClientConnectionError(message="No local model server is configured.")
+        names = await list_ollama_models(
+            base_url=base_url, timeout_seconds=self._list_timeout_s, headers=self._headers
+        )
+        return [ListedModel(model=name) for name in names]
 
     async def warm_up(self, *, model: str | None = None) -> None:
         """
@@ -180,7 +228,7 @@ class LocalLLMClient(LLMClient):
     def provider(
         self,
     ) -> str:
-        return "local"
+        return LOCAL_PROVIDER
 
     @property
     def model(
@@ -488,7 +536,13 @@ class OllamaProbeResult:
     error: str | None = None
 
 
-async def probe_ollama(*, base_url: str, model: str, timeout_seconds: float) -> OllamaProbeResult:
+async def probe_ollama(
+    *,
+    base_url: str,
+    model: str,
+    timeout_seconds: float,
+    headers: Mapping[str, str] | None = None,
+) -> OllamaProbeResult:
     """
     Check an Ollama server answers and has ``model`` pulled: one GET
     /api/tags, timed. Used by the admin "test connection" action; saves
@@ -497,7 +551,7 @@ async def probe_ollama(*, base_url: str, model: str, timeout_seconds: float) -> 
 
     started = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+        async with httpx.AsyncClient(timeout=timeout_seconds, headers=headers) as client:
             response = await client.get(f"{base_url.rstrip('/')}/api/tags")
             response.raise_for_status()
             names = {item.get("name") for item in response.json().get("models", [])}
@@ -518,7 +572,9 @@ async def probe_ollama(*, base_url: str, model: str, timeout_seconds: float) -> 
     )
 
 
-async def list_ollama_models(*, base_url: str, timeout_seconds: float) -> list[str]:
+async def list_ollama_models(
+    *, base_url: str, timeout_seconds: float, headers: Mapping[str, str] | None = None
+) -> list[str]:
     """
     The models pulled on an Ollama server: one GET /api/tags (no model
     loaded). Raises ClientConnectionError (no server text) when it can't
@@ -526,7 +582,7 @@ async def list_ollama_models(*, base_url: str, timeout_seconds: float) -> list[s
     """
 
     try:
-        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+        async with httpx.AsyncClient(timeout=timeout_seconds, headers=headers) as client:
             response = await client.get(f"{base_url.rstrip('/')}/api/tags")
             response.raise_for_status()
             items = response.json().get("models", [])

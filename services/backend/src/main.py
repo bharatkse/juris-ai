@@ -330,7 +330,6 @@ async def lifespan(
             app.state.model_checker = ResolverModelChecker(
                 resolver=clients.llm_resolver,
                 settings=settings,
-                local_base_url=lambda: runtime_settings.current().local_base_url,
             )
             # The global model list, the users' role picks (cached in Redis)
             # and the resolver a turn and the settings APIs share (pick,

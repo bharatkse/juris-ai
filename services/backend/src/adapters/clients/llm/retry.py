@@ -1,8 +1,8 @@
 """
-Deadline-aware retry waits for hosted LLM providers (Groq, xAI).
+Deadline-aware retry waits for hosted LLM providers.
 
 Retries are done by the clients, not their SDKs: an SDK sleeps through any
-retry-after (19 s observed from Groq on 2026-12-04) whether or not the
+retry-after (19 s observed on 2026-12-04) whether or not the
 turn has that long left. Here a wait is taken only if it, plus one useful
 attempt, fits in core.deadline.remaining_seconds(). Which errors are
 retryable stays with each client; this module only decides how long to
@@ -50,7 +50,7 @@ def retry_wait(
     Seconds to wait before retry number attempt + 1, or None when the
     retry budget or the deadline is used up (the caller re-raises).
 
-    ``immediate``: retry with no wait (a sampling failure such as Groq's
+    ``immediate``: retry with no wait (a sampling failure such as a
     json_validate_failed). Otherwise retry-after when the provider sent
     it, else BACKOFF_SECONDS.
     """

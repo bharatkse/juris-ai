@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from adapters.persistence.sqlalchemy.mixins import generate_prefixed_uuid_pk
 from adapters.persistence.sqlalchemy.models.llm_call_token_usage import LLMCallTokenUsage
 from adapters.persistence.sqlalchemy.repositories.base import BaseRepository
-from core.quota import QUOTA_PROVIDERS
+from core.quota import quota_exempt_providers
 from core.token_usage import LLMCallTokenUsageDTO
 
 
@@ -28,7 +28,7 @@ class QueryTokenUsage:
     request_id: str
     conversation_id: str | None
     total_tokens: int
-    # The part that counts toward the quota (remote providers, deployment keys).
+    # The part that counts toward the quota (its provider isn't exempt).
     quota_tokens: int
     # The part on the user's own API key: recorded, not counted.
     created_at: datetime
@@ -85,7 +85,7 @@ class LLMCallTokenUsageRepository(BaseRepository[LLMCallTokenUsage]):
         tokens = func.coalesce(table.total_tokens, 0)
         first_call = func.min(table.created_at)
         # core.quota.quota_call, in SQL.
-        counted = table.provider.in_(QUOTA_PROVIDERS)
+        counted = table.provider.not_in(quota_exempt_providers())
         queries = (
             select(
                 table.request_id,

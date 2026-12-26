@@ -12,7 +12,6 @@ from adapters.clients.llm.base import LLMClient
 from agentic.agents.legal import LegalAgent
 from agentic.tools.retrieval import RetrieverTool
 from config.settings import get_settings
-from core.enums import LLMProviderEnum
 
 settings = get_settings()
 
@@ -27,8 +26,8 @@ def mock_llm_client() -> LLMClient:
         spec=LLMClient,
     )
 
-    client.provider = LLMProviderEnum.GROQ.value
-    client.model = settings.llm.GROQ_MODEL
+    client.provider = "groq"
+    client.model = settings.llm.default_model_for("groq")
 
     client.run = AsyncMock()
     client.generate = AsyncMock()

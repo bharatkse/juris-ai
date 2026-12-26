@@ -8,8 +8,6 @@ from core.enums import (
     CacheBackendEnum,
     EnvironmentEnum,
     GenderEnum,
-    GroqModelEnum,
-    LLMProviderEnum,
     MessageRoleEnum,
     SortOrderEnum,
 )
@@ -65,28 +63,6 @@ def test_sort_order_values() -> None:
     assert SortOrderEnum.DESC == "desc"
 
 
-def test_llm_provider_values() -> None:
-    """
-    It should expose the supported LLM providers.
-    """
-
-    assert LLMProviderEnum.GROQ == "groq"
-    assert LLMProviderEnum.OPENAI == "openai"
-    assert LLMProviderEnum.ANTHROPIC == "anthropic"
-    assert LLMProviderEnum.OLLAMA == "ollama"
-
-
-def test_groq_model_values() -> None:
-    """
-    It should expose the supported Groq models.
-    """
-
-    assert GroqModelEnum.LLAMA_3_1_8B == "llama-3.1-8b-instant"
-    assert GroqModelEnum.LLAMA_3_3_70B == "llama-3.3-70b-versatile"
-    assert GroqModelEnum.GPT_OSS_120B == "openai/gpt-oss-120b"
-    assert GroqModelEnum.GPT_OSS_20B == "openai/gpt-oss-20b"
-
-
 def test_enums_are_strings() -> None:
     """
     It should serialize enum members as strings.
@@ -94,11 +70,6 @@ def test_enums_are_strings() -> None:
 
     assert isinstance(
         MessageRoleEnum.USER,
-        str,
-    )
-
-    assert isinstance(
-        LLMProviderEnum.GROQ,
         str,
     )
 

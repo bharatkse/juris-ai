@@ -15,28 +15,22 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from pydantic import SecretStr
 
 from adapters.security.credential_crypto import (
-    TRANSPORT_CONTENT_INFO,
-    TRANSPORT_CONTENT_SALT,
     TransportEnvelope,
     TransportKey,
     open_transport_credential,
 )
 from core.credentials import TRANSPORT_MAX_AGE_SECONDS
 from core.exceptions.credentials import CredentialTransportKeyError, LLMCredentialValueError
+from tests.unit.fixtures.adapters.credentials import seal_for_transport
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "crypto"
 WEBCRYPTO = json.loads((FIXTURES / "ecies_webcrypto.json").read_text())
@@ -57,39 +51,8 @@ def _seal(
     provider: str = "xai",
     iat: float = NOW,
 ) -> TransportEnvelope:
-    """What the browser sends, made here with the same scheme."""
-
-    jwk = key.public_jwk()
-    server = ec.EllipticCurvePublicKey.from_encoded_point(
-        ec.SECP256R1(),
-        b"\x04"
-        + base64.urlsafe_b64decode(jwk["x"] + "==")
-        + base64.urlsafe_b64decode(jwk["y"] + "=="),
-    )
-    ephemeral = ec.generate_private_key(ec.SECP256R1())
-    shared = ephemeral.exchange(ec.ECDH(), server)
-    aes = HKDF(
-        algorithm=hashes.SHA256(),
-        length=32,
-        salt=TRANSPORT_CONTENT_SALT,
-        info=TRANSPORT_CONTENT_INFO,
-    ).derive(shared)
-    body = (
-        payload if payload is not None else {"provider": provider, "api_key": API_KEY, "iat": iat}
-    )
-    iv = os.urandom(12)
-    ciphertext = AESGCM(aes).encrypt(iv, json.dumps(body).encode(), (kid or key.kid).encode())
-    numbers = ephemeral.public_key().public_numbers()
-    return TransportEnvelope(
-        kid=kid or key.kid,
-        epk_jwk={
-            "kty": "EC",
-            "crv": "P-256",
-            "x": _b64url(numbers.x.to_bytes(32, "big")),
-            "y": _b64url(numbers.y.to_bytes(32, "big")),
-        },
-        iv=_b64url(iv),
-        ciphertext=_b64url(ciphertext),
+    return seal_for_transport(
+        key, payload=payload, kid=kid, provider=provider, api_key=API_KEY, iat=iat
     )
 
 

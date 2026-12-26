@@ -15,12 +15,23 @@ def test_every_default_catalog_model_has_a_budget() -> None:
     assert models_without_budget(default_model_catalog(), default_model_budgets()) == []
 
 
+# The Grok models these numbers were read for; a later one brings its own.
+GROK_MODELS = (
+    "grok-4.7",
+    "grok-4.6",
+    "grok-4.5",
+    "grok-4.3",
+    "grok-4.20-0309-reasoning",
+    "grok-4.20-0309-non-reasoning",
+)
+
+
 def test_xai_budgets_use_the_documented_windows_and_stay_under_the_2x_tier() -> None:
     budgets = default_model_budgets()
 
     assert budgets["grok-4.7"].context_window == 500_000
     assert budgets["grok-4.3"].context_window == 1_000_000
-    for model in default_model_catalog()["xai"]:
+    for model in GROK_MODELS:
         assert budgets[model].input_budget == 200_000
 
 
@@ -32,18 +43,23 @@ def test_a_catalog_model_without_a_budget_is_named_with_its_provider() -> None:
 
 def test_xai_models_get_the_drafting_output_cap() -> None:
     budgets = default_model_budgets()
-    for model in default_model_catalog()["xai"]:
+    for model in GROK_MODELS:
         assert budgets[model].max_output_tokens == 8192, model
 
 
-def test_a_documented_lower_maximum_wins_over_the_drafting_cap(monkeypatch) -> None:
-    from config import model_budget
+def test_a_model_two_providers_list_gets_the_tighter_of_each_limit() -> None:
+    from config.llm_providers import ModelTokenBudget
+    from config.model_budget import _tighter
 
-    monkeypatch.setitem(model_budget._XAI_DOCUMENTED_MAX_OUTPUT, "grok-4.3", 4000)
-
-    budgets = model_budget.default_model_budgets()
-    assert budgets["grok-4.3"].max_output_tokens == 4000
-    assert budgets["grok-4.7"].max_output_tokens == 8192
+    wide = ModelTokenBudget(
+        context_window=500_000, max_request_tokens=8_000, max_output_tokens=8_192
+    )
+    small = ModelTokenBudget(
+        context_window=131_072, max_request_tokens=100_000, max_output_tokens=4_000
+    )
+    assert _tighter(wide, small) == ModelTokenBudget(
+        context_window=131_072, max_request_tokens=8_000, max_output_tokens=4_000
+    )
 
 
 @pytest.mark.parametrize(

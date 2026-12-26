@@ -13,7 +13,7 @@ E2E: the planner's local-model call is bounded, and fails over to Groq
   PLANNING_UNAVAILABLE, with a Retry-After header.
 
 The model calls are stubbed one level down (LocalLLMClient._generate,
-GroqClient._generate) so the real LLMClient.generate() and the real
+OpenAICompatibleClient._generate) so the real LLMClient.generate() and the real
 LLMPlanGenerator run; timeouts are shortened on the running app.
 
 These assert wall-clock bounds, so they are marked ``timing``: run them on
@@ -33,8 +33,8 @@ import pytest
 from httpx import AsyncClient
 
 from adapters.clients.llm.base import LLMClient
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
+from adapters.clients.llm.openai_compatible import OpenAICompatibleClient
 from agentic.agents.base import BaseAgent
 from core.constants import ERROR_PLANNING_TIMEOUT, ERROR_PLANNING_UNAVAILABLE
 from core.dto.clients.llm import LLMResponseDTO
@@ -196,7 +196,7 @@ async def test_a_local_model_that_is_down_has_its_plan_made_by_groq(
         return final_decision()
 
     monkeypatch.setattr(LocalLLMClient, "_generate", local_down)
-    monkeypatch.setattr(GroqClient, "_generate", groq_plans)
+    monkeypatch.setattr(OpenAICompatibleClient, "_generate", groq_plans)
     monkeypatch.setattr(BaseAgent, "_reason", reason)
 
     response = await e2e_client.post(
@@ -221,7 +221,7 @@ async def test_both_providers_hanging_ends_in_a_planning_timeout(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(LocalLLMClient, "_generate", _hang)
-    monkeypatch.setattr(GroqClient, "_generate", groq_hangs)
+    monkeypatch.setattr(OpenAICompatibleClient, "_generate", groq_hangs)
     # The failover gets what is left of the request's deadline. Its minimum
     # is pinned well under the deadline: with the 5 s default, only 1 s of
     # the 6 was left for the work before planning, and a slow first request
@@ -254,7 +254,7 @@ async def test_with_no_time_left_groq_is_not_called(
         return LLMResponseDTO(content=_plan_json(), provider="groq", model="stub")
 
     monkeypatch.setattr(LocalLLMClient, "_generate", _hang)
-    monkeypatch.setattr(GroqClient, "_generate", groq_plans)
+    monkeypatch.setattr(OpenAICompatibleClient, "_generate", groq_plans)
     # Less than the planner's minimum failover time is left once the
     # local call times out.
     monkeypatch.setattr(fastapi_app.state.ai_orchestrator, "_request_timeout_seconds", TIMEOUT + 1)
@@ -272,12 +272,12 @@ async def test_with_no_time_left_groq_is_not_called(
 @pytest.fixture
 def both_providers_down(groq_calls: list[str], monkeypatch: pytest.MonkeyPatch) -> list[str]:
     async def down(self, *, request):
-        if isinstance(self, GroqClient):
+        if isinstance(self, OpenAICompatibleClient):
             groq_calls.append(request.messages[-1].content)
         raise ClientConnectionError()
 
     monkeypatch.setattr(LocalLLMClient, "_generate", down)
-    monkeypatch.setattr(GroqClient, "_generate", down)
+    monkeypatch.setattr(OpenAICompatibleClient, "_generate", down)
     return groq_calls
 
 

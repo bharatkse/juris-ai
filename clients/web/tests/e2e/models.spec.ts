@@ -107,7 +107,15 @@ function model(
   status = "ready",
   extra: Json = {},
 ): Json {
-  return { id, model: name, status, is_latest: false, ...extra };
+  return {
+    id,
+    model: name,
+    label: name,
+    roles: ["routing", "query"],
+    status,
+    is_latest: false,
+    ...extra,
+  };
 }
 
 async function mockBackend(
@@ -151,6 +159,8 @@ async function mockBackend(
         provider: "local",
         label: "Local",
         needs_key: false,
+        hint: LOCAL_HINT,
+        supports_latest: false,
         models_url: "https://ollama.com/library",
         from_env: false,
         last_synced_at: "2026-12-15T09:00:00Z",
@@ -160,6 +170,7 @@ async function mockBackend(
         provider: "groq",
         label: "Groq",
         needs_key: true,
+        supports_latest: true,
         models_url: "https://console.groq.com/docs/models",
         key_status: "none",
         from_env: false,
@@ -169,6 +180,7 @@ async function mockBackend(
         provider: "xai",
         label: "Grok (xAI)",
         needs_key: true,
+        supports_latest: true,
         models_url: "https://docs.x.ai/docs/models",
         key_status: "ready",
         api_key_fingerprint: "9f3c",
@@ -210,6 +222,8 @@ async function mockBackend(
           id: m.id,
           provider: p.provider,
           model: m.model,
+          label: m.label,
+          roles: m.roles,
           is_latest: m.is_latest,
           // What the picker shows: price, context, efforts, the cost flag.
           info: (m.info ?? {}) as Json,
@@ -324,6 +338,9 @@ async function mockBackend(
           .map((m) => ({
             id: m.id,
             model: m.model,
+            label: m.label,
+            roles: m.roles,
+            supports_structured_output: true,
             is_latest: m.is_latest,
             selectable: true,
             reasoning_efforts: [],
@@ -343,6 +360,9 @@ async function mockBackend(
             ? "key_invalid"
             : "no_key",
         key_entry: p.key_entry ?? true,
+        key_env: p.key_env,
+        hint: p.hint,
+        supports_latest: p.supports_latest,
       })),
       models_by_provider: byProvider,
     };
@@ -823,7 +843,9 @@ function anthropic(keyStatus: "none" | "ready"): Json {
     provider: "anthropic",
     label: "Anthropic",
     needs_key: true,
+    supports_latest: true,
     key_entry: false,
+    key_env: "ANTHROPIC_API_KEY",
     models_url: "https://platform.claude.com/docs/en/about-claude/models",
     key_status: keyStatus,
     from_env: keyStatus === "ready",
@@ -874,6 +896,9 @@ test("without the server's key, Anthropic is listed but can't be picked", async 
   await page.getByRole("tab", { name: "API keys" }).click();
   const keyRow = page.locator('[data-key-row="anthropic"]');
   await expect(keyRow.getByText("API key not configured")).toBeVisible();
+  await expect(
+    keyRow.getByText("Set on the server: ANTHROPIC_API_KEY. Not entered here."),
+  ).toBeVisible();
   await expect(keyRow.getByRole("button", { name: "Add key" })).toHaveCount(0);
 });
 

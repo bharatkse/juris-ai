@@ -33,7 +33,7 @@ def _internal(client: MagicMock) -> MagicMock:
 
 def _settings() -> MagicMock:
     settings = MagicMock()
-    settings.llm.JUDGE_MODEL.value = "judge-model"
+    settings.llm.JUDGE_MODEL = "judge-model"
     settings.security.CACHE_TTL_SECONDS = 3600
     return settings
 

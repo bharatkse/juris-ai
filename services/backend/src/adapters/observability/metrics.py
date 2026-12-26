@@ -133,7 +133,7 @@ class ApplicationMetrics:
         self.failover_answers_discarded: Counter = meter.create_counter(
             name="juris_ai_failover_answers_discarded_total",
             description=(
-                "Answers the local failover model produced that a Groq-only "
+                "Answers the local failover model produced that a hosted-only "
                 "judge couldn't check and so discarded, labeled by judge "
                 "(harmful_content|groundedness)."
             ),
@@ -433,8 +433,8 @@ class ApplicationMetrics:
         judge: Literal["harmful_content", "groundedness"],
     ) -> None:
         """
-        Record an answer from the local failover model that a Groq-only
-        judge couldn't check (Groq down), so it was refused or marked
+        Record an answer from the local failover model that a hosted-only
+        judge couldn't check (its provider down), so it was refused or marked
         unverified (review R17: judges deliberately don't fail over).
         """
 

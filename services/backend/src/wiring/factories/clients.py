@@ -14,7 +14,7 @@ from adapters.clients.resolver import LLMResolver
 from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.observability.logger import get_logger
 from agentic.agents.prompts.token_budget import count_tokens
-from core.enums import LLMProviderEnum
+from core.llm_models import LOCAL_PROVIDER
 from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer
 from wiring.factories.cache import build_cache
@@ -107,7 +107,7 @@ def local_role_models(config: RuntimeConfig) -> tuple[str, ...]:
 
     models: list[str] = []
     for role in (config.llm_routing, config.llm_query):
-        if role.provider == LLMProviderEnum.LOCAL.value and role.model not in models:
+        if role.provider == LOCAL_PROVIDER and role.model not in models:
             models.append(role.model)
     return tuple(models)
 
@@ -130,7 +130,7 @@ async def warm_up_local_llm(clients: ClientContainer, config: RuntimeConfig) -> 
         )
         return
 
-    local = clients.llm_resolver.get(LLMProviderEnum.LOCAL)
+    local = clients.llm_resolver.get(LOCAL_PROVIDER)
     for model in models:
         started = time.monotonic()
         try:

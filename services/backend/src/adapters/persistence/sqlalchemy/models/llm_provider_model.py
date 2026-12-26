@@ -40,11 +40,11 @@ class LLMProviderModel(Base, PrimaryKeyMixin):
         ),
     )
 
-    # An LLMProviderEnum value (LLM_PROVIDERS).
+    # A provider id (config/llm_providers.yaml).
     provider: Mapped[str] = mapped_column(String(32), nullable=False)
     # The provider's own model id.
     model: Mapped[str] = mapped_column(String(128), nullable=False)
-    # The provider's "created" for the model (groq, xai); NULL for local,
+    # The provider's "created" for the model; NULL for local,
     # whose dates are pull times.
     provider_created_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

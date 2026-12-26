@@ -1,7 +1,7 @@
 """
 Failover LLM client.
 
-Sends each call to a primary client (Groq) and, when the primary is
+Sends each call to a primary client and, when the primary is
 unavailable, repeats the same call on a fallback client (local Ollama)
 instead of failing the request.
 
@@ -15,13 +15,13 @@ for the response schema) -- the request itself is the problem there, not
 the provider's availability.
 
 The fallback gets the same messages and response schema. Two things
-change: the request's model override is cleared (a Groq model name means
+change: the request's model override is cleared (a hosted model name means
 nothing to Ollama, which uses its own configured model), and the call is
 skipped when the prompt doesn't fit the fallback's smaller context
 window (``fits_fallback``), because Ollama would otherwise silently cut
 the start of the prompt -- the system prompt -- instead of failing.
 
-Time: a local model can be far slower than Groq (a realistic agent
+Time: a local model can be far slower than a hosted one (a realistic agent
 decision took ~450 s on a CPU-only host, review R2). The runtime sets a
 deadline for each call (core.deadline: the graph timeout and the agent
 turn's time budget). The fallback is skipped when less than
@@ -97,7 +97,7 @@ class FailoverLLMClient(LLMClient):
 
     @property
     def sends_response_schema(self) -> bool:
-        # The primary's setting (GROQ_SEND_RESPONSE_SCHEMA): this wrapper
+        # The primary's setting (send_response_schema): this wrapper
         # builds the structured request the primary receives.
         return self._primary.sends_response_schema
 
@@ -152,7 +152,7 @@ class FailoverLLMClient(LLMClient):
                 )
                 raise exc from None
 
-            # Marked on the request's meter: if a Groq-only judge can't run
+            # Marked on the request's meter: if a hosted-only judge can't run
             # either, it discards this answer and says so (review R17).
             record_llm_fallback()
 

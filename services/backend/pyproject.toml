@@ -12,7 +12,7 @@ readme = "README.md"
 license = "AGPL-3.0-only"
 requires-python = ">=3.11,<4.0"
 dynamic = ["dependencies"]
-keywords = ["LangChain", "Legal", "AI", "FastAPI", "groq", "LangSmith", "Agent"]
+keywords = ["LangChain", "Legal", "AI", "FastAPI", "LangSmith", "Agent"]
 
 
 # -------------------------------------------------
@@ -132,7 +132,8 @@ en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/dow
 # -------------------------------------------------
 # Large Language Model Providers
 # -------------------------------------------------
-groq = "^1.5.0"
+# config/llm_providers.yaml
+pyyaml = "^6.0.3"
 ollama = "^0.6.2"
 
 # -------------------------------------------------
@@ -217,6 +218,7 @@ aiosqlite = "^0.22.1"
 # (tests/unit/api/contract/). Also a transitive dependency of mcp.
 jsonschema = "^4.23"
 types-aiofiles = "^25.1.0.20260518"
+types-pyyaml = "^6.0.12"
 
 # Code quality
 ruff = "^0.8.0"

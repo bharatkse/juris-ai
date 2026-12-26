@@ -9,7 +9,7 @@ app role:
 1. the calls, one llm_call_token_usage row each;
 2. the quota counters (user_token_quota_usage): per batch, the counted
    tokens summed per (user, daily|weekly, window start) and added in one
-   atomic upsert. Counted: a call to a remote provider made for a user
+   atomic upsert. Counted: a call made for a user to a provider that isn't exempt
    (core.quota.counts_toward_quota). The window is the call's own time in
    USAGE_QUOTA_TIMEZONE, so a batch spanning midnight splits correctly.
 

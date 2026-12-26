@@ -19,16 +19,16 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from adapters.clients.llm.groq import GroqClient
 from adapters.observability import tracing
 from adapters.persistence.sqlalchemy.models.system_setting import SystemSetting, SystemSettingAudit
 from config import AppSettings, LLMSettings, Settings
 from config.features import FeatureSettings
-from core.enums import EnvironmentEnum, LLMProviderEnum
+from core.enums import EnvironmentEnum
 from core.exceptions.client import ClientProviderError
 from core.llm_roles import LLMRoleConfig, LLMRoleEnum
 from core.runtime_config import RuntimeConfig, runtime_config_scope
 from tests.builders.adapters.clients.llm import build_llm_message, build_llm_request
+from tests.unit.fixtures.adapters.clients.hosted import mock_transport
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 from wiring.factories.llm_resolver import RoleBoundLLMClient, RoleLLMResolver, build_llm_resolver
 from wiring.runtime_settings import RuntimeSettingsService
@@ -109,20 +109,18 @@ def _settings() -> Settings:
 def _query_client(settings: Settings, transport_for) -> RoleBoundLLMClient:
     resolver = build_llm_resolver(
         settings=settings,
-        credentials=StaticCredentialStore(
-            {LLMProviderEnum.GROQ: GROQ_KEY, LLMProviderEnum.XAI: XAI_KEY}
-        ),
+        credentials=StaticCredentialStore({"groq": GROQ_KEY, "xai": XAI_KEY}),
     )
     real_factory = resolver._client_factory
     assert real_factory is not None
 
-    def with_mock_transport(provider: LLMProviderEnum, model: str):
+    def with_mock_transport(provider: str, model: str):
         client = real_factory(provider, model)
         _mock(client, transport_for)
         return client
 
     resolver._client_factory = with_mock_transport
-    _mock(resolver.get(LLMProviderEnum.GROQ), transport_for)
+    _mock(resolver.get("groq"), transport_for)
     return RoleBoundLLMClient(
         resolver=RoleLLMResolver(resolver=resolver, catalog=settings.llm.LLM_MODEL_CATALOG),
         role=LLMRoleEnum.QUERY,
@@ -130,11 +128,7 @@ def _query_client(settings: Settings, transport_for) -> RoleBoundLLMClient:
 
 
 def _mock(client, transport_for) -> None:
-    transport = httpx.MockTransport(transport_for)
-    if isinstance(client, GroqClient):
-        client._client._client._transport = transport
-    else:
-        client._http = httpx.AsyncClient(base_url=client._http.base_url, transport=transport)
+    mock_transport(client, transport_for)
 
 
 def _dump(span: ReadableSpan) -> str:

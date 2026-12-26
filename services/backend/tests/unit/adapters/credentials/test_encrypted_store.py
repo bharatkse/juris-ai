@@ -21,7 +21,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.persistence.sqlalchemy.models.llm_provider_setting import LLMProviderSetting
 from adapters.security.credential_crypto import StorageCipher
-from core.enums import LLMProviderEnum
 from core.exceptions.credentials import CredentialDecryptError, LLMCredentialMissingError
 from core.llm_models import KeyStatusEnum
 
@@ -29,7 +28,7 @@ SECRET = SecretStr("unit-test-app-secret-0123456789")
 OTHER_SECRET = SecretStr("another-app-secret-0123456789")
 DB_KEY = "xai-stored-key-AAAA1111"
 ENV_KEY = "xai-env-key-BBBB2222"
-XAI = LLMProviderEnum.XAI
+XAI = "xai"
 
 
 class _Clock:
@@ -49,29 +48,27 @@ class _Rows:
 
     async def put(
         self,
-        provider: LLMProviderEnum,
+        provider: str,
         key: str,
         *,
         secret: SecretStr = SECRET,
         sealed_for: str | None = None,
         version: int = 1,
     ) -> None:
-        sealed = StorageCipher(app_secret=secret).encrypt(
-            sealed_for or provider.value, key.encode()
-        )
+        sealed = StorageCipher(app_secret=secret).encrypt(sealed_for or provider, key.encode())
         async with self._factory() as session:
             row = (
                 await session.execute(
-                    select(LLMProviderSetting).where(LLMProviderSetting.provider == provider.value)
+                    select(LLMProviderSetting).where(LLMProviderSetting.provider == provider)
                 )
-            ).scalar_one_or_none() or LLMProviderSetting(provider=provider.value)
+            ).scalar_one_or_none() or LLMProviderSetting(provider=provider)
             row.encrypted_api_key = sealed.ciphertext
             row.api_key_nonce = sealed.nonce
             row.api_key_fingerprint = key[-4:]
             row.version = version
             session.add(row)
             await session.commit()
-        self.created.add(provider.value)
+        self.created.add(provider)
 
     async def cleanup(self) -> None:
         if not self.created:

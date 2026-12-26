@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
+from adapters.clients.llm.openai_compatible import OpenAICompatibleClient
 from adapters.persistence.sqlalchemy.session import dispose_engine
 from main import app as fastapi_app
 
@@ -30,7 +30,7 @@ async def test_the_llm_clients_are_closed_on_shutdown() -> None:
     await dispose_engine()
 
     with (
-        patch.object(GroqClient, "aclose", record_groq),
+        patch.object(OpenAICompatibleClient, "aclose", record_groq),
         patch.object(LocalLLMClient, "aclose", record_local),
     ):
         async with fastapi_app.router.lifespan_context(fastapi_app):

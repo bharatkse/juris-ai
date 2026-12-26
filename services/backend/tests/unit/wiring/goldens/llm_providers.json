@@ -1,0 +1,3979 @@
+{
+  "budgets": {
+    "claude-fable-5-2": {
+      "context_window": 1000000,
+      "max_output_tokens": 16384,
+      "max_request_tokens": 100000
+    },
+    "claude-haiku-5-5": {
+      "context_window": 1000000,
+      "max_output_tokens": 16384,
+      "max_request_tokens": 100000
+    },
+    "claude-opus-5-6": {
+      "context_window": 1000000,
+      "max_output_tokens": 16384,
+      "max_request_tokens": 100000
+    },
+    "claude-sonnet-5-6": {
+      "context_window": 1000000,
+      "max_output_tokens": 16384,
+      "max_request_tokens": 100000
+    },
+    "grok-4.20-0309-non-reasoning": {
+      "context_window": 1000000,
+      "max_output_tokens": 8192,
+      "max_request_tokens": 200000
+    },
+    "grok-4.20-0309-reasoning": {
+      "context_window": 1000000,
+      "max_output_tokens": 8192,
+      "max_request_tokens": 200000
+    },
+    "grok-4.3": {
+      "context_window": 1000000,
+      "max_output_tokens": 8192,
+      "max_request_tokens": 200000
+    },
+    "grok-4.5": {
+      "context_window": 500000,
+      "max_output_tokens": 8192,
+      "max_request_tokens": 200000
+    },
+    "grok-4.6": {
+      "context_window": 500000,
+      "max_output_tokens": 8192,
+      "max_request_tokens": 200000
+    },
+    "grok-4.7": {
+      "context_window": 500000,
+      "max_output_tokens": 8192,
+      "max_request_tokens": 200000
+    },
+    "llama-3.1-8b-instant": {
+      "context_window": 131072,
+      "max_output_tokens": 2048,
+      "max_request_tokens": 8000
+    },
+    "llama-3.3-70b-versatile": {
+      "context_window": 131072,
+      "max_output_tokens": 2048,
+      "max_request_tokens": 8000
+    },
+    "openai/gpt-oss-120b": {
+      "context_window": 131072,
+      "max_output_tokens": 2048,
+      "max_request_tokens": 8000
+    },
+    "openai/gpt-oss-20b": {
+      "context_window": 131072,
+      "max_output_tokens": 2048,
+      "max_request_tokens": 8000
+    },
+    "qwen3:4b": {
+      "context_window": 32768,
+      "max_output_tokens": 1024,
+      "max_request_tokens": 32768
+    },
+    "qwen3:8b": {
+      "context_window": 32768,
+      "max_output_tokens": 1024,
+      "max_request_tokens": 32768
+    }
+  },
+  "default_models": {
+    "anthropic": "claude-sonnet-5-6",
+    "groq": "openai/gpt-oss-120b",
+    "local": "qwen3:8b",
+    "xai": "grok-4.7"
+  },
+  "default_roles": {
+    "query": {
+      "max_tokens": null,
+      "model": "qwen3:8b",
+      "provider": "local",
+      "reasoning_effort": null,
+      "temperature": null
+    },
+    "routing": {
+      "max_tokens": null,
+      "model": "qwen3:8b",
+      "provider": "local",
+      "reasoning_effort": "low",
+      "temperature": null
+    }
+  },
+  "internal_models": {
+    "failover": "groq",
+    "judge": "openai/gpt-oss-20b",
+    "memory_extraction": "openai/gpt-oss-20b",
+    "summarization": "openai/gpt-oss-20b"
+  },
+  "models": {
+    "anthropic/claude-fable-5-2": {
+      "agent_budget_s": 50.0,
+      "capabilities": {
+        "cost_gated": true,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": 8.0,
+        "output_price_per_mtok": 40.0,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-fable-5-2",
+              "output_config": {
+                "effort": "low"
+              },
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "end_turn",
+          "model": "claude-fable-5-2",
+          "provider": "anthropic",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "claude-fable-5-2",
+        "provider": "anthropic",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "end_turn",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": null,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-fable-5-2",
+              "output_config": {
+                "effort": "low"
+              },
+              "stream": true,
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-fable-5-2",
+              "output_config": {
+                "effort": "low",
+                "format": {
+                  "schema": {
+                    "additionalProperties": false,
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "description": "A JSON object, encoded as a string.",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "description": "(maximum: 1; minimum: 0)",
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "description": "(maxItems: 3)",
+                        "items": {
+                          "type": "string"
+                        },
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  },
+                  "type": "json_schema"
+                }
+              },
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ]
+      }
+    },
+    "anthropic/claude-haiku-5-5": {
+      "agent_budget_s": 50.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": 0.1,
+        "output_price_per_mtok": 0.5,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-haiku-5-5",
+              "output_config": {
+                "effort": "low"
+              },
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "end_turn",
+          "model": "claude-haiku-5-5",
+          "provider": "anthropic",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "claude-haiku-5-5",
+        "provider": "anthropic",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "end_turn",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": null,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-haiku-5-5",
+              "output_config": {
+                "effort": "low"
+              },
+              "stream": true,
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-haiku-5-5",
+              "output_config": {
+                "effort": "low",
+                "format": {
+                  "schema": {
+                    "additionalProperties": false,
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "description": "A JSON object, encoded as a string.",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "description": "(maximum: 1; minimum: 0)",
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "description": "(maxItems: 3)",
+                        "items": {
+                          "type": "string"
+                        },
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  },
+                  "type": "json_schema"
+                }
+              },
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ]
+      }
+    },
+    "anthropic/claude-opus-5-6": {
+      "agent_budget_s": 50.0,
+      "capabilities": {
+        "cost_gated": true,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": 4.0,
+        "output_price_per_mtok": 20.0,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-opus-5-6",
+              "output_config": {
+                "effort": "low"
+              },
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "end_turn",
+          "model": "claude-opus-5-6",
+          "provider": "anthropic",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "claude-opus-5-6",
+        "provider": "anthropic",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "end_turn",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": null,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-opus-5-6",
+              "output_config": {
+                "effort": "low"
+              },
+              "stream": true,
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-opus-5-6",
+              "output_config": {
+                "effort": "low",
+                "format": {
+                  "schema": {
+                    "additionalProperties": false,
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "description": "A JSON object, encoded as a string.",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "description": "(maximum: 1; minimum: 0)",
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "description": "(maxItems: 3)",
+                        "items": {
+                          "type": "string"
+                        },
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  },
+                  "type": "json_schema"
+                }
+              },
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ]
+      }
+    },
+    "anthropic/claude-sonnet-5-6": {
+      "agent_budget_s": 50.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": 2.0,
+        "output_price_per_mtok": 10.0,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "failures": {
+        "400": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_a",
+          "status_code": 400
+        },
+        "400 json_validate_failed": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_a",
+          "status_code": 400
+        },
+        "401": {
+          "attempts": 1,
+          "error": "ClientAuthenticationError",
+          "request_id": "req_a",
+          "status_code": 401
+        },
+        "403": {
+          "attempts": 1,
+          "error": "ClientAuthorizationError",
+          "request_id": "req_a",
+          "status_code": 403
+        },
+        "404": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_a",
+          "status_code": 404
+        },
+        "408": {
+          "attempts": 3,
+          "error": "ClientProviderError",
+          "request_id": "req_a",
+          "status_code": 408
+        },
+        "409": {
+          "attempts": 3,
+          "error": "ClientProviderError",
+          "request_id": "req_a",
+          "status_code": 409
+        },
+        "413": {
+          "attempts": 1,
+          "error": "ClientRequestTooLargeError",
+          "request_id": "req_a",
+          "status_code": 413
+        },
+        "422": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_a",
+          "status_code": 422
+        },
+        "429": {
+          "attempts": 3,
+          "error": "ClientRateLimitError",
+          "request_id": "req_a",
+          "status_code": 429
+        },
+        "429 over the cap": {
+          "attempts": 3,
+          "error": "ClientRateLimitError",
+          "request_id": "req_a",
+          "status_code": 429
+        },
+        "500": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_a",
+          "status_code": 500
+        },
+        "503": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_a",
+          "status_code": 503
+        },
+        "529": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_a",
+          "status_code": 529
+        },
+        "ConnectError": {
+          "attempts": 3,
+          "error": "ClientConnectionError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ConnectTimeout": {
+          "attempts": 3,
+          "error": "ClientTimeoutError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ReadError": {
+          "attempts": 3,
+          "error": "ClientConnectionError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ReadTimeout": {
+          "attempts": 1,
+          "error": "ClientTimeoutError",
+          "request_id": null,
+          "status_code": null
+        }
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-sonnet-5-6",
+              "output_config": {
+                "effort": "low"
+              },
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "end_turn",
+          "model": "claude-sonnet-5-6",
+          "provider": "anthropic",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "claude-sonnet-5-6",
+        "provider": "anthropic",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "end_turn",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": null,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-sonnet-5-6",
+              "output_config": {
+                "effort": "low"
+              },
+              "stream": true,
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": "2026-10-21",
+            "authorization": "Bearer key-anthropic",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "claude-sonnet-5-6",
+              "output_config": {
+                "effort": "low",
+                "format": {
+                  "schema": {
+                    "additionalProperties": false,
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "description": "A JSON object, encoded as a string.",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "description": "(maximum: 1; minimum: 0)",
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "description": "(maxItems: 3)",
+                        "items": {
+                          "type": "string"
+                        },
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  },
+                  "type": "json_schema"
+                }
+              },
+              "system": [
+                {
+                  "text": "You are careful.",
+                  "type": "text"
+                }
+              ]
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.anthropic.com/v1/messages"
+          }
+        ]
+      }
+    },
+    "groq/openai/gpt-oss-120b": {
+      "agent_budget_s": 50.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": null,
+        "output_price_per_mtok": null,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "failures": {
+        "400": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 400
+        },
+        "400 json_validate_failed": {
+          "attempts": 3,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 400
+        },
+        "401": {
+          "attempts": 1,
+          "error": "ClientAuthenticationError",
+          "request_id": "req_o",
+          "status_code": 401
+        },
+        "403": {
+          "attempts": 1,
+          "error": "ClientAuthorizationError",
+          "request_id": "req_o",
+          "status_code": 403
+        },
+        "404": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 404
+        },
+        "408": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 408
+        },
+        "409": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 409
+        },
+        "413": {
+          "attempts": 1,
+          "error": "ClientRequestTooLargeError",
+          "request_id": "req_o",
+          "status_code": 413
+        },
+        "422": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 422
+        },
+        "429": {
+          "attempts": 3,
+          "error": "ClientRateLimitError",
+          "request_id": "req_o",
+          "status_code": 429
+        },
+        "429 over the cap": {
+          "attempts": 1,
+          "error": "ClientRequestTooLargeError",
+          "request_id": "req_o",
+          "status_code": 429
+        },
+        "500": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_o",
+          "status_code": 500
+        },
+        "503": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_o",
+          "status_code": 503
+        },
+        "529": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_o",
+          "status_code": 529
+        },
+        "ConnectError": {
+          "attempts": 3,
+          "error": "ClientConnectionError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ConnectTimeout": {
+          "attempts": 3,
+          "error": "ClientTimeoutError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ReadError": {
+          "attempts": 3,
+          "error": "ClientConnectionError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ReadTimeout": {
+          "attempts": 1,
+          "error": "ClientTimeoutError",
+          "request_id": null,
+          "status_code": null
+        }
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-groq",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "openai/gpt-oss-120b",
+              "reasoning_effort": "low",
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.groq.com/openai/v1/chat/completions"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "stop",
+          "model": "openai/gpt-oss-120b",
+          "provider": "groq",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "openai/gpt-oss-120b",
+        "provider": "groq",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": 3,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-groq",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "openai/gpt-oss-120b",
+              "reasoning_effort": "low",
+              "stream": true,
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.groq.com/openai/v1/chat/completions"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-groq",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "openai/gpt-oss-120b",
+              "reasoning_effort": "low",
+              "response_format": {
+                "json_schema": {
+                  "name": "Decision",
+                  "schema": {
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  }
+                },
+                "type": "json_schema"
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.groq.com/openai/v1/chat/completions"
+          }
+        ]
+      }
+    },
+    "groq/openai/gpt-oss-20b": {
+      "agent_budget_s": 50.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": null,
+        "output_price_per_mtok": null,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-groq",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "openai/gpt-oss-20b",
+              "reasoning_effort": "low",
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.groq.com/openai/v1/chat/completions"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "stop",
+          "model": "openai/gpt-oss-20b",
+          "provider": "groq",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "openai/gpt-oss-20b",
+        "provider": "groq",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": 3,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-groq",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "openai/gpt-oss-20b",
+              "reasoning_effort": "low",
+              "stream": true,
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.groq.com/openai/v1/chat/completions"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-groq",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "openai/gpt-oss-20b",
+              "reasoning_effort": "low",
+              "response_format": {
+                "json_schema": {
+                  "name": "Decision",
+                  "schema": {
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  }
+                },
+                "type": "json_schema"
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.groq.com/openai/v1/chat/completions"
+          }
+        ]
+      }
+    },
+    "local/qwen3:4b": {
+      "agent_budget_s": 300.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": null,
+        "input_price_per_mtok": null,
+        "output_price_per_mtok": null,
+        "reasoning": false,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": false,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": null,
+            "body": {
+              "keep_alive": "30m",
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "qwen3:4b",
+              "options": {
+                "num_ctx": 32768,
+                "num_predict": 777,
+                "temperature": 0.0,
+                "top_p": 0.9
+              },
+              "stream": false,
+              "think": false,
+              "tools": []
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 3.0,
+              "pool": 300.0,
+              "read": 300.0,
+              "write": 300.0
+            },
+            "url": "http://ollama:11434/api/chat"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": null,
+          "model": "qwen3:4b",
+          "provider": "local",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": null,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 120.0,
+      "role": {
+        "max_tokens": null,
+        "model": "qwen3:4b",
+        "provider": "local",
+        "reasoning_effort": null,
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": null,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": null,
+            "body": {
+              "keep_alive": "30m",
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "qwen3:4b",
+              "options": {
+                "num_ctx": 32768,
+                "num_predict": 777,
+                "temperature": 0.0,
+                "top_p": 0.9
+              },
+              "stream": true,
+              "think": false,
+              "tools": []
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 3.0,
+              "pool": 300.0,
+              "read": 300.0,
+              "write": 300.0
+            },
+            "url": "http://ollama:11434/api/chat"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": null,
+            "body": {
+              "format": {
+                "title": "Narrower",
+                "type": "object"
+              },
+              "keep_alive": "30m",
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "qwen3:4b",
+              "options": {
+                "num_ctx": 32768,
+                "num_predict": 777,
+                "temperature": 0.0,
+                "top_p": 0.9
+              },
+              "stream": false,
+              "think": false,
+              "tools": []
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 3.0,
+              "pool": 300.0,
+              "read": 300.0,
+              "write": 300.0
+            },
+            "url": "http://ollama:11434/api/chat"
+          }
+        ]
+      }
+    },
+    "local/qwen3:8b": {
+      "agent_budget_s": 300.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": null,
+        "input_price_per_mtok": null,
+        "output_price_per_mtok": null,
+        "reasoning": false,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": false,
+        "supports_structured_output": true
+      },
+      "failures": {
+        "400": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 400
+        },
+        "400 json_validate_failed": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 400
+        },
+        "401": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 401
+        },
+        "403": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 403
+        },
+        "404": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 404
+        },
+        "408": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 408
+        },
+        "409": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 409
+        },
+        "413": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 413
+        },
+        "422": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 422
+        },
+        "429": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 429
+        },
+        "429 over the cap": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 429
+        },
+        "500": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 500
+        },
+        "503": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 503
+        },
+        "529": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": 529
+        },
+        "ConnectError": {
+          "attempts": 1,
+          "error": "ClientConnectionError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ConnectTimeout": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ReadError": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ReadTimeout": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": null,
+          "status_code": null
+        }
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": null,
+            "body": {
+              "keep_alive": "30m",
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "qwen3:8b",
+              "options": {
+                "num_ctx": 32768,
+                "num_predict": 777,
+                "temperature": 0.0,
+                "top_p": 0.9
+              },
+              "stream": false,
+              "think": false,
+              "tools": []
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 3.0,
+              "pool": 300.0,
+              "read": 300.0,
+              "write": 300.0
+            },
+            "url": "http://ollama:11434/api/chat"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": null,
+          "model": "qwen3:8b",
+          "provider": "local",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": null,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 120.0,
+      "role": {
+        "max_tokens": null,
+        "model": "qwen3:8b",
+        "provider": "local",
+        "reasoning_effort": null,
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": null,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": null,
+            "body": {
+              "keep_alive": "30m",
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "qwen3:8b",
+              "options": {
+                "num_ctx": 32768,
+                "num_predict": 777,
+                "temperature": 0.0,
+                "top_p": 0.9
+              },
+              "stream": true,
+              "think": false,
+              "tools": []
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 3.0,
+              "pool": 300.0,
+              "read": 300.0,
+              "write": 300.0
+            },
+            "url": "http://ollama:11434/api/chat"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": null,
+            "body": {
+              "format": {
+                "title": "Narrower",
+                "type": "object"
+              },
+              "keep_alive": "30m",
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "qwen3:8b",
+              "options": {
+                "num_ctx": 32768,
+                "num_predict": 777,
+                "temperature": 0.0,
+                "top_p": 0.9
+              },
+              "stream": false,
+              "think": false,
+              "tools": []
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 3.0,
+              "pool": 300.0,
+              "read": 300.0,
+              "write": 300.0
+            },
+            "url": "http://ollama:11434/api/chat"
+          }
+        ]
+      }
+    },
+    "xai/grok-4.20-0309-non-reasoning": {
+      "agent_budget_s": 90.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": null,
+        "input_price_per_mtok": null,
+        "output_price_per_mtok": null,
+        "reasoning": false,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": false,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.20-0309-non-reasoning",
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "stop",
+          "model": "grok-4.20-0309-non-reasoning",
+          "provider": "xai",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "grok-4.20-0309-non-reasoning",
+        "provider": "xai",
+        "reasoning_effort": null,
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": 3,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.20-0309-non-reasoning",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.20-0309-non-reasoning",
+              "response_format": {
+                "json_schema": {
+                  "name": "Decision",
+                  "schema": {
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  }
+                },
+                "type": "json_schema"
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      }
+    },
+    "xai/grok-4.20-0309-reasoning": {
+      "agent_budget_s": 90.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": null,
+        "input_price_per_mtok": null,
+        "output_price_per_mtok": null,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": false,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.20-0309-reasoning",
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "stop",
+          "model": "grok-4.20-0309-reasoning",
+          "provider": "xai",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "grok-4.20-0309-reasoning",
+        "provider": "xai",
+        "reasoning_effort": null,
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": 3,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.20-0309-reasoning",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.20-0309-reasoning",
+              "response_format": {
+                "json_schema": {
+                  "name": "Decision",
+                  "schema": {
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  }
+                },
+                "type": "json_schema"
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      }
+    },
+    "xai/grok-4.3": {
+      "agent_budget_s": 90.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": null,
+        "output_price_per_mtok": null,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.3",
+              "reasoning_effort": "low",
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "stop",
+          "model": "grok-4.3",
+          "provider": "xai",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "grok-4.3",
+        "provider": "xai",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": 3,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.3",
+              "reasoning_effort": "low",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.3",
+              "reasoning_effort": "low",
+              "response_format": {
+                "json_schema": {
+                  "name": "Decision",
+                  "schema": {
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  }
+                },
+                "type": "json_schema"
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      }
+    },
+    "xai/grok-4.5": {
+      "agent_budget_s": 90.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": null,
+        "output_price_per_mtok": null,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.5",
+              "reasoning_effort": "low",
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "stop",
+          "model": "grok-4.5",
+          "provider": "xai",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "grok-4.5",
+        "provider": "xai",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": 3,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.5",
+              "reasoning_effort": "low",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.5",
+              "reasoning_effort": "low",
+              "response_format": {
+                "json_schema": {
+                  "name": "Decision",
+                  "schema": {
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  }
+                },
+                "type": "json_schema"
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      }
+    },
+    "xai/grok-4.6": {
+      "agent_budget_s": 90.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": null,
+        "output_price_per_mtok": null,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.6",
+              "reasoning_effort": "low",
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "stop",
+          "model": "grok-4.6",
+          "provider": "xai",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "grok-4.6",
+        "provider": "xai",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": 3,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.6",
+              "reasoning_effort": "low",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.6",
+              "reasoning_effort": "low",
+              "response_format": {
+                "json_schema": {
+                  "name": "Decision",
+                  "schema": {
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  }
+                },
+                "type": "json_schema"
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      }
+    },
+    "xai/grok-4.7": {
+      "agent_budget_s": 90.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": null,
+        "output_price_per_mtok": null,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "failures": {
+        "400": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 400
+        },
+        "400 json_validate_failed": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 400
+        },
+        "401": {
+          "attempts": 1,
+          "error": "ClientAuthenticationError",
+          "request_id": "req_o",
+          "status_code": 401
+        },
+        "403": {
+          "attempts": 1,
+          "error": "ClientAuthorizationError",
+          "request_id": "req_o",
+          "status_code": 403
+        },
+        "404": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 404
+        },
+        "408": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 408
+        },
+        "409": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 409
+        },
+        "413": {
+          "attempts": 1,
+          "error": "ClientRequestTooLargeError",
+          "request_id": "req_o",
+          "status_code": 413
+        },
+        "422": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 422
+        },
+        "429": {
+          "attempts": 3,
+          "error": "ClientRateLimitError",
+          "request_id": "req_o",
+          "status_code": 429
+        },
+        "429 over the cap": {
+          "attempts": 3,
+          "error": "ClientRateLimitError",
+          "request_id": "req_o",
+          "status_code": 429
+        },
+        "500": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_o",
+          "status_code": 500
+        },
+        "503": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_o",
+          "status_code": 503
+        },
+        "529": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_o",
+          "status_code": 529
+        },
+        "ConnectError": {
+          "attempts": 3,
+          "error": "ClientConnectionError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ConnectTimeout": {
+          "attempts": 3,
+          "error": "ClientTimeoutError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ReadError": {
+          "attempts": 3,
+          "error": "ClientConnectionError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ReadTimeout": {
+          "attempts": 1,
+          "error": "ClientTimeoutError",
+          "request_id": null,
+          "status_code": null
+        }
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.7",
+              "reasoning_effort": "low",
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "stop",
+          "model": "grok-4.7",
+          "provider": "xai",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "grok-4.7",
+        "provider": "xai",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": 3,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.7",
+              "reasoning_effort": "low",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-xai",
+            "body": {
+              "max_completion_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "grok-4.7",
+              "reasoning_effort": "low",
+              "response_format": {
+                "json_schema": {
+                  "name": "Decision",
+                  "schema": {
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  }
+                },
+                "type": "json_schema"
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.x.ai/v1/chat/completions"
+          }
+        ]
+      }
+    }
+  },
+  "providers": {
+    "anthropic": {
+      "agent_budget_s": 50.0,
+      "base_url": "https://api.anthropic.com",
+      "catalog_only": true,
+      "check_timeout_s": 10.0,
+      "key_entry": false,
+      "label": "Anthropic",
+      "models_url": "https://platform.claude.com/docs/en/about-claude/models/overview",
+      "needs_key": true,
+      "planner_timeout_s": 30.0,
+      "turn_deadline_s": 90.0
+    },
+    "groq": {
+      "agent_budget_s": 50.0,
+      "base_url": "https://api.groq.com/openai/v1",
+      "catalog_only": false,
+      "check_timeout_s": 10.0,
+      "key_entry": true,
+      "label": "Groq",
+      "models_url": "https://console.groq.com/docs/models",
+      "needs_key": true,
+      "planner_timeout_s": 30.0,
+      "turn_deadline_s": 90.0
+    },
+    "local": {
+      "agent_budget_s": 300.0,
+      "base_url": "http://localhost:11434",
+      "catalog_only": false,
+      "check_timeout_s": 60.0,
+      "key_entry": true,
+      "label": "Local",
+      "models_url": "https://ollama.com/library",
+      "needs_key": false,
+      "planner_timeout_s": 120.0,
+      "turn_deadline_s": 300.0
+    },
+    "xai": {
+      "agent_budget_s": 90.0,
+      "base_url": "https://api.x.ai/v1",
+      "catalog_only": false,
+      "check_timeout_s": 10.0,
+      "key_entry": true,
+      "label": "Grok (xAI)",
+      "models_url": "https://docs.x.ai/docs/models",
+      "needs_key": true,
+      "planner_timeout_s": 30.0,
+      "turn_deadline_s": 120.0
+    }
+  }
+}

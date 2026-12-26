@@ -42,7 +42,6 @@ from adapters.security.credential_crypto import (
     StorageCipher,
 )
 from core.credentials import KeySourceEnum, ProviderKeyStatus, ResolvedApiKey
-from core.enums import LLMProviderEnum
 from core.exceptions.credentials import CredentialDecryptError, LLMCredentialMissingError
 from core.llm_models import KeyStatusEnum
 
@@ -77,7 +76,7 @@ class EncryptedCredentialStore:
         *,
         session_factory: Callable[[], AsyncSession],
         cipher: StorageCipher,
-        env_keys: Mapping[LLMProviderEnum, SecretStr | None],
+        env_keys: Mapping[str, SecretStr | None],
         ttl_seconds: float,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -98,12 +97,12 @@ class EncryptedCredentialStore:
         self._lock = asyncio.Lock()
 
     def __repr__(self) -> str:
-        return f"EncryptedCredentialStore(env_providers={sorted(p.value for p in self._env_keys)})"
+        return f"EncryptedCredentialStore(env_providers={sorted(self._env_keys)})"
 
     # -- CredentialStore -----------------------------------------------------
 
-    async def get_api_key(self, provider: LLMProviderEnum) -> ResolvedApiKey:
-        row = (await self._load()).get(provider.value)
+    async def get_api_key(self, provider: str) -> ResolvedApiKey:
+        row = (await self._load()).get(provider)
         if row is not None:
             return ResolvedApiKey(
                 key=SecretStr(self._open(provider, row)), source=KeySourceEnum.GLOBAL
@@ -111,10 +110,10 @@ class EncryptedCredentialStore:
         env_key = self._env_keys.get(provider)
         if env_key is not None:
             return ResolvedApiKey(key=env_key, source=KeySourceEnum.ENV)
-        raise LLMCredentialMissingError(provider=provider.value)
+        raise LLMCredentialMissingError(provider=provider)
 
-    async def key_status(self, provider: LLMProviderEnum) -> ProviderKeyStatus:
-        row = (await self._load()).get(provider.value)
+    async def key_status(self, provider: str) -> ProviderKeyStatus:
+        row = (await self._load()).get(provider)
         if row is not None:
             return ProviderKeyStatus(
                 provider=provider,
@@ -138,15 +137,15 @@ class EncryptedCredentialStore:
 
     # -- writes (LLMCredentialService) ----------------------------------------
 
-    def has_env_key(self, provider: LLMProviderEnum) -> bool:
+    def has_env_key(self, provider: str) -> bool:
         return provider in self._env_keys
 
-    def seal(self, provider: LLMProviderEnum, api_key: SecretStr) -> SealedCredential:
-        return self._cipher.encrypt(provider.value, api_key.get_secret_value().encode("utf-8"))
+    def seal(self, provider: str, api_key: SecretStr) -> SealedCredential:
+        return self._cipher.encrypt(provider, api_key.get_secret_value().encode("utf-8"))
 
     # -- startup -------------------------------------------------------------
 
-    async def check_startup(self, *, expected_providers: Iterable[LLMProviderEnum]) -> None:
+    async def check_startup(self, *, expected_providers: Iterable[str]) -> None:
         """
         Never fails startup on a key. Warns once per stored key that can't
         be opened (re-enter it), and per expected provider with no key at
@@ -157,25 +156,25 @@ class EncryptedCredentialStore:
             rows = await LLMProviderSettingRepository(session=session).list_all()
         self._replace(rows)
         for name, row in self._rows.items():
-            self._opens_row(LLMProviderEnum(name), row)
+            self._opens_row(name, row)
         for provider in expected_providers:
-            if provider.value not in self._rows and provider not in self._env_keys:
+            if provider not in self._rows and provider not in self._env_keys:
                 log.warning(
                     "An LLM provider in use has no API key; its calls will fail until one is set.",
-                    extra={"operation": "llm_credentials_startup", "provider": provider.value},
+                    extra={"operation": "llm_credentials_startup", "provider": provider},
                 )
 
     # -- internals -----------------------------------------------------------
 
-    def _opens_row(self, provider: LLMProviderEnum, row: _SealedRow) -> bool:
+    def _opens_row(self, provider: str, row: _SealedRow) -> bool:
         """Whether the row opens, remembered per version; the plaintext is dropped at once."""
 
-        cache_key = (provider.value, row.version)
+        cache_key = (provider, row.version)
         known = self._opens.get(cache_key)
         if known is not None:
             return known
         try:
-            self._cipher.decrypt(provider.value, row.sealed)
+            self._cipher.decrypt(provider, row.sealed)
             opens = True
         except CredentialCipherError:
             opens = False
@@ -183,25 +182,25 @@ class EncryptedCredentialStore:
         self._opens[cache_key] = opens
         return opens
 
-    def _open(self, provider: LLMProviderEnum, row: _SealedRow) -> str:
+    def _open(self, provider: str, row: _SealedRow) -> str:
         """Decrypt a row for one call. The plaintext is returned, never kept."""
 
         try:
-            plaintext = self._cipher.decrypt(provider.value, row.sealed).decode("utf-8")
+            plaintext = self._cipher.decrypt(provider, row.sealed).decode("utf-8")
         except (CredentialCipherError, UnicodeDecodeError):
-            if self._opens.get((provider.value, row.version)) is not False:
-                self._opens[(provider.value, row.version)] = False
+            if self._opens.get((provider, row.version)) is not False:
+                self._opens[(provider, row.version)] = False
                 self._warn_unreadable(provider)
-            metrics.record_llm_credential_decrypt_failure(provider=provider.value)
-            raise CredentialDecryptError(provider=provider.value) from None
-        self._opens[(provider.value, row.version)] = True
+            metrics.record_llm_credential_decrypt_failure(provider=provider)
+            raise CredentialDecryptError(provider=provider) from None
+        self._opens[(provider, row.version)] = True
         return plaintext
 
-    def _warn_unreadable(self, provider: LLMProviderEnum) -> None:
+    def _warn_unreadable(self, provider: str) -> None:
         log.warning(
             "A stored provider API key can't be opened (the app secret changed?); "
             "it needs to be entered again. Calls to this provider fall back.",
-            extra={"operation": "llm_credential_unreadable", "provider": provider.value},
+            extra={"operation": "llm_credential_unreadable", "provider": provider},
         )
 
     def _is_stale(self) -> bool:

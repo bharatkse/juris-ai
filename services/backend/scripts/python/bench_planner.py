@@ -53,9 +53,11 @@ from agentic.planning.prompts.planning import PlanningPromptBuilder
 from agentic.planning.validator import ExecutionPlanValidator
 from agentic.policy.agent_policy import DatabaseAgentPolicyProvider
 from application.authorization.approval_lifecycle.verifier import ApprovalRecordVerifier
+from config.llm_providers import llm_spec
 from config.settings import get_settings
 from core.dto.planning import PlanningRequestDTO
-from core.enums import LLMProviderEnum, MessageRoleEnum
+from core.enums import MessageRoleEnum
+from core.llm_models import LOCAL_PROVIDER
 from core.models.conversation import ConversationMessageSchema
 from core.usage import usage_scope
 from wiring.factories.agents import register_agents
@@ -164,9 +166,8 @@ async def _run(args: argparse.Namespace) -> None:
     out = Path(args.out)
     registries = _registries()
 
-    for provider_name in args.providers:
-        provider = LLMProviderEnum(provider_name)
-        client = resolver.get(provider)
+    for provider in args.providers:
+        client = resolver.client_for(provider, settings.llm.default_model_for(provider))
         planner = _planner(client, registries, timeout=args.timeout)
 
         for index, case in enumerate(cases):
@@ -174,7 +175,7 @@ async def _run(args: argparse.Namespace) -> None:
                 await asyncio.sleep(args.pause)
 
             record: dict[str, Any] = {
-                "provider": provider.value,
+                "provider": provider,
                 "model": client.model,
                 "id": case["id"],
                 "category": case["category"],
@@ -289,7 +290,9 @@ def _report(path: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--providers", nargs="+", default=["groq", "local"])
+    parser.add_argument(
+        "--providers", nargs="+", default=[llm_spec().defaults.internal.provider, LOCAL_PROVIDER]
+    )
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--count", type=int, default=1000)
     parser.add_argument("--timeout", type=float, default=180.0)
@@ -297,7 +300,9 @@ def main() -> None:
     parser.add_argument("--report", action="store_true", help="Summarize --out and exit.")
     parser.add_argument("--golden", action="store_true", help="Run the labeled routing set.")
     parser.add_argument("--pause", type=float, default=0.0, help="Seconds between calls.")
-    parser.add_argument("--local-model", help="LLM_LOCAL_MODEL for this run only, e.g. qwen3:4b.")
+    parser.add_argument(
+        "--local-model", help="LLM_LOCAL_MODEL for this run only, one already pulled."
+    )
     args = parser.parse_args()
 
     if args.local_model:

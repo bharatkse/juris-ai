@@ -201,11 +201,11 @@ class ConversationSummarizationService(BaseService):
             f"Previous summary:\n{previous_summary}\n\n" if previous_summary else ""
         ) + f"Conversation to fold in:\n{transcript}"
 
-        # settings.llm.SUMMARIZATION_MODEL, not whatever GROQ_MODEL the
+        # settings.llm.SUMMARIZATION_MODEL, not whatever default model the
         # client defaults to -- one config point, deliberately easy to
         # revert (see its docstring in config/llm.py: based on a single
         # spot-check, not a calibration).
-        summarization_model = get_settings().llm.SUMMARIZATION_MODEL.value
+        summarization_model = get_settings().llm.SUMMARIZATION_MODEL
 
         inference = self._inference_policy.resolve(
             LLMTask.SUMMARIZATION,

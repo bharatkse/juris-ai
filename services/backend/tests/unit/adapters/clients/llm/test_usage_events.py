@@ -15,16 +15,14 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from adapters.clients.llm import xai as xai_module
+from adapters.clients.llm import http_client
 from adapters.clients.llm.base import LLM_ROLE_METADATA_KEY
-from adapters.clients.llm.groq import GroqClient
-from adapters.clients.llm.xai import XAIClient
-from core.enums import LLMProviderEnum
+from adapters.clients.llm.http_client import BaseLLMClient
 from core.exceptions.client import ClientError
 from core.request_context import bind_request_context
 from core.token_usage import LLMCallTokenUsageDTO, install_token_usage_sink, token_usage_recording
 from tests.builders.adapters.clients.llm import build_llm_message, build_llm_request
-from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
+from tests.unit.fixtures.adapters.clients.hosted import hosted_client
 
 BASE_URL = "https://api.x.ai/v1"
 PROMPT = "Summarise the lease between Meera Nair and the landlord at 9 Park St"
@@ -42,17 +40,11 @@ def events() -> Iterator[list[LLMCallTokenUsageDTO]]:
 
 @pytest.fixture(autouse=True)
 def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(xai_module.asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(http_client.asyncio, "sleep", AsyncMock())
 
 
-def _xai(handler, model: str = "grok-4.7") -> XAIClient:
-    client = XAIClient(
-        credentials=StaticCredentialStore({LLMProviderEnum.XAI: "xai-k"}),
-        model=model,
-        base_url=BASE_URL,
-    )
-    client._http = httpx.AsyncClient(base_url=BASE_URL, transport=httpx.MockTransport(handler))
-    return client
+def _xai(handler, model: str = "grok-4.7") -> BaseLLMClient:
+    return hosted_client("xai", handler, model=model)
 
 
 def _usage(reasoning: int | None = None) -> dict[str, object]:
@@ -211,12 +203,9 @@ async def test_a_groq_stream_records_the_usage_groq_sends_on_its_last_chunk(
             body["x_groq"] = {"id": "x", "usage": usage}
         return body
 
-    client = GroqClient(
-        credentials=StaticCredentialStore({LLMProviderEnum.GROQ: "gsk"}),
-        model="openai/gpt-oss-120b",
-    )
-    client._client._client._transport = httpx.MockTransport(
-        lambda r: _sse(chunk("Hi"), chunk(None, "stop", usage=_usage(reasoning=7)), "[DONE]")
+    client = hosted_client(
+        "groq",
+        lambda r: _sse(chunk("Hi"), chunk(None, "stop", usage=_usage(reasoning=7)), "[DONE]"),
     )
 
     chunks = [c async for c in client.stream(request=_request())]

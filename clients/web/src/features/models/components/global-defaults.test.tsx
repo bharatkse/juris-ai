@@ -16,6 +16,7 @@ import * as api from "@/features/models/api";
 import type { Default, Defaults, Provider } from "@/features/models/api";
 import { GlobalDefaults } from "@/features/models/components/global-defaults";
 
+const HINT = "Can be slow without a GPU.";
 const LOCAL_EFFECTIVE = { provider: "local", model: "qwen3:8b" } as const;
 
 function value(overrides: Partial<Default> = {}): Default {
@@ -37,6 +38,8 @@ function provider(overrides: Partial<Provider>): Provider {
     needs_key: false,
     models_url: "https://example.com",
     from_env: false,
+    hint: HINT,
+    supports_latest: false,
     key_entry: true,
     ready_count: 0,
     unavailable: [],
@@ -48,19 +51,37 @@ function provider(overrides: Partial<Provider>): Provider {
 const PROVIDERS: Provider[] = [
   provider({
     models: [
-      { id: "lpm_l1", model: "qwen3:8b", status: "ready", is_latest: false },
-      { id: "lpm_l2", model: "qwen3:4b", status: "ready", is_latest: false },
+      {
+        id: "lpm_l1",
+        model: "qwen3:8b",
+        label: "qwen3:8b",
+        roles: ["routing", "query"],
+        status: "ready",
+        is_latest: false,
+      },
+      {
+        id: "lpm_l2",
+        model: "qwen3:4b",
+        label: "qwen3:4b",
+        roles: ["routing", "query"],
+        status: "ready",
+        is_latest: false,
+      },
     ],
   }),
   provider({
     provider: "groq",
     label: "Groq",
     needs_key: true,
+    hint: null,
+    supports_latest: true,
     key_status: "ready",
     models: [
       {
         id: "lpm_g0",
         model: "openai/gpt-oss-20b",
+        label: "openai/gpt-oss-20b",
+        roles: ["routing", "query"],
         status: "ready",
         is_latest: false,
         provider_created_at: "2025-01-01T00:00:00Z",
@@ -68,6 +89,8 @@ const PROVIDERS: Provider[] = [
       {
         id: "lpm_g1",
         model: "openai/gpt-oss-120b",
+        label: "openai/gpt-oss-120b",
+        roles: ["routing", "query"],
         status: "ready",
         is_latest: true,
         provider_created_at: "2026-01-01T00:00:00Z",
@@ -75,6 +98,8 @@ const PROVIDERS: Provider[] = [
       {
         id: "lpm_g2",
         model: "groq/unchecked",
+        label: "groq/unchecked",
+        roles: ["routing", "query"],
         status: "needs_check",
         is_latest: false,
       },
@@ -84,6 +109,8 @@ const PROVIDERS: Provider[] = [
     provider: "xai",
     label: "Grok (xAI)",
     needs_key: true,
+    hint: null,
+    supports_latest: true,
     key_status: "none",
   }),
 ];

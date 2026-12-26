@@ -14,7 +14,7 @@ end, on /chat/stream.
   with answered=false (what the web's "Incomplete answer" notice reads).
 
 FAKE PROVIDERS (tests only): the planner's model calls are stubbed one level
-down (LocalLLMClient._generate, GroqClient._generate) and the agent's
+down (LocalLLMClient._generate, OpenAICompatibleClient._generate) and the agent's
 reasoning at BaseAgent._reason, so the real orchestrator, planner, executor,
 stream route and persistence run against the real database.
 """
@@ -29,8 +29,8 @@ import pytest
 from httpx import AsyncClient
 
 from adapters.clients.llm.base import LLMClient
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
+from adapters.clients.llm.openai_compatible import OpenAICompatibleClient
 from agentic.agents.base import BaseAgent
 from agentic.agents.runtime.lifecycle.budget import AgentExecutionBudget
 from agentic.agents.runtime.lifecycle.termination import TURN_TIMED_OUT_MESSAGE
@@ -114,7 +114,7 @@ def groq_plans_fast(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         calls.append("plan")
         return LLMResponseDTO(content=_plan_json(), provider="groq", model="fake")
 
-    monkeypatch.setattr(GroqClient, "_generate", groq)
+    monkeypatch.setattr(OpenAICompatibleClient, "_generate", groq)
     return calls
 
 

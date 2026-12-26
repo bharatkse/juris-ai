@@ -12,7 +12,6 @@ from pydantic import BaseModel
 
 from adapters.clients.llm.internal import LOCAL_FALLBACK_ERRORS, InternalLLMClient
 from core.credentials import ProviderKeyStatus
-from core.enums import LLMProviderEnum
 from core.exceptions.client import (
     ClientConnectionError,
     ClientError,
@@ -30,9 +29,9 @@ pytestmark = pytest.mark.asyncio
 class _Keys:
     def __init__(self, status: KeyStatusEnum) -> None:
         self.status = status
-        self.asked: list[LLMProviderEnum] = []
+        self.asked: list[str] = []
 
-    async def key_status(self, provider: LLMProviderEnum) -> ProviderKeyStatus:
+    async def key_status(self, provider: str) -> ProviderKeyStatus:
         self.asked.append(provider)
         return ProviderKeyStatus(provider=provider, key_status=self.status)
 
@@ -46,7 +45,7 @@ def _client(
 ) -> tuple[InternalLLMClient, FakeClient, FakeClient]:
     groq = FakeClient(provider="groq", error=groq_error, content="groq answer")
     local = FakeClient(provider="local", error=local_error, content=local_content)
-    return InternalLLMClient(groq=groq, local=local, keys=_Keys(key)), groq, local  # type: ignore[arg-type]
+    return InternalLLMClient(hosted=groq, local=local, keys=_Keys(key)), groq, local  # type: ignore[arg-type]
 
 
 async def test_a_usable_groq_key_sends_the_call_to_groq_as_asked() -> None:
