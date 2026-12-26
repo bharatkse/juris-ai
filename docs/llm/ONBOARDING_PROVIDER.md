@@ -81,6 +81,9 @@ code:
 | `stream_include_usage` | `true` | the API sends a stream's usage without being asked |
 | `retry_error_codes` | none | some 400 error codes mean "try again" |
 | `token_cap_in_error` | `false` | a request over the token cap comes back as a 429 whose text states the limit |
+| `auth_error_texts` | none | a bad key comes back as a 400: words from the provider's error message for it, at least 10 characters each, any case |
+| `model_id_prefix` | none | the API puts something before the model ids it reports, such as `models/`: it is taken off |
+| `merge_system_messages` | `false` | the API reads only one system message: ours are sent as one, in order. Not with `structured_output: json_object` (refused at startup) |
 | `api_path` | none | the URL's env var may hold the host alone: this path is added when it is missing |
 | `send_response_schema` | `false` | agents should send their narrower decision schema (measure first) |
 
@@ -107,7 +110,8 @@ Two provider fields help as well:
   works. It must be https and on the same host as `base_url` (or as the value
   of `base_url_env`, when set).
 
-A key check says the key is wrong (`auth_failed`) only on a 401 or 403. A
+A key check says the key is wrong (`auth_failed`) only on a 401 or 403, or on
+a 400 that matches `auth_error_texts`. A
 timeout (`timeout`), a 5xx or an unreachable provider (`provider_error`) means
 it couldn't be checked.
 
@@ -271,3 +275,38 @@ make lint type-check
   code outside the spec, the adapters and the tests.
 - With a real key, run `make llm-models-sync`, then ask a question with the new
   model as the answer model.
+
+### Required for a new provider: does it read the whole prompt?
+
+Our prompts have several system messages. An API can drop some of them without
+an error, and the reply can still fit the schema: the model then answers without
+our instructions or its tool list. **A reply that passes the schema is not
+enough.** With a real key and made-up text, through our client:
+
+1. **Marker words.** Send three system messages, each asking for a different
+   word in the reply. All three words must come back.
+2. **Token counts.** Send a real planner prompt and a real agent prompt. Compare
+   the prompt tokens the provider reports with `count_tokens()`
+   (`agentic/agents/prompts/token_budget.py`) over the messages sent.
+   `estimate_tokens()` adds a safety margin, so don't compare with that one. A
+   count below 80% means part of the prompt was probably lost. A count well above
+   it can be the provider's own additions, which can hide a loss, so the marker
+   words matter there too.
+3. **One real chat.** Ask in the web app about a section of an indexed act, with
+   the new model for both roles. First check that the retriever returns that
+   section for your exact question: if it doesn't, every model fails. Then ask
+   the same question once on the current default hosted model, to tell a provider
+   problem from an app problem. It passes when:
+   - the answer is correct against the retrieved text and cites it;
+   - nothing contradicts or goes beyond the passages without saying so;
+   - prompt tokens are at least 80% of the raw count on every call to the
+     provider;
+   - there are no errors, and no call silently went to another provider. List the
+     provider and model of each call (guardrail and judge calls use the internal
+     provider).
+
+   Don't require a certain tool call. The app searches the library before the
+   agent's first call, so a good answer may not call the retriever at all.
+
+If one fails, don't change the prompts to make it pass. Find out what the API
+does with the messages, and put the numbers in the PR.

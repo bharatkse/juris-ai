@@ -92,7 +92,8 @@ def _checked(provider: str, spec: ProviderSpec, options: Mapping[str, Any]) -> t
             f"(known: {', '.join(sorted(adapters()))})."
         )
     try:
-        adapter.options_model.model_validate(dict(options))
+        # The spec as context: an option may not fit one of the provider's fields.
+        adapter.options_model.model_validate(dict(options), context={"spec": spec})
     except ValidationError as exc:
         problems = "; ".join(
             f"{'.'.join(map(str, error['loc']))}: {error['msg']}"

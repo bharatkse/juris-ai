@@ -20,6 +20,16 @@
       "max_output_tokens": 16384,
       "max_request_tokens": 100000
     },
+    "gemini-3.5-flash-lite": {
+      "context_window": 1048576,
+      "max_output_tokens": 8192,
+      "max_request_tokens": 100000
+    },
+    "gemini-3.8-flash": {
+      "context_window": 1048576,
+      "max_output_tokens": 8192,
+      "max_request_tokens": 100000
+    },
     "grok-4.20-0309-non-reasoning": {
       "context_window": 1000000,
       "max_output_tokens": 8192,
@@ -83,6 +93,7 @@
   },
   "default_models": {
     "anthropic": "claude-sonnet-5-6",
+    "gemini": "gemini-3.5-flash-lite",
     "groq": "openai/gpt-oss-120b",
     "local": "qwen3:8b",
     "xai": "grok-4.7"
@@ -1216,6 +1227,612 @@
               "write": 10.0
             },
             "url": "https://api.anthropic.com/v1/messages"
+          }
+        ]
+      }
+    },
+    "gemini/gemini-3.5-flash-lite": {
+      "agent_budget_s": 50.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": 0.3,
+        "output_price_per_mtok": 2.5,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "failures": {
+        "400": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 400
+        },
+        "400 json_validate_failed": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 400
+        },
+        "401": {
+          "attempts": 1,
+          "error": "ClientAuthenticationError",
+          "request_id": "req_o",
+          "status_code": 401
+        },
+        "403": {
+          "attempts": 1,
+          "error": "ClientAuthorizationError",
+          "request_id": "req_o",
+          "status_code": 403
+        },
+        "404": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 404
+        },
+        "408": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 408
+        },
+        "409": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 409
+        },
+        "413": {
+          "attempts": 1,
+          "error": "ClientRequestTooLargeError",
+          "request_id": "req_o",
+          "status_code": 413
+        },
+        "422": {
+          "attempts": 1,
+          "error": "ClientProviderError",
+          "request_id": "req_o",
+          "status_code": 422
+        },
+        "429": {
+          "attempts": 3,
+          "error": "ClientRateLimitError",
+          "request_id": "req_o",
+          "status_code": 429
+        },
+        "429 over the cap": {
+          "attempts": 3,
+          "error": "ClientRateLimitError",
+          "request_id": "req_o",
+          "status_code": 429
+        },
+        "500": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_o",
+          "status_code": 500
+        },
+        "503": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_o",
+          "status_code": 503
+        },
+        "529": {
+          "attempts": 3,
+          "error": "ClientServiceUnavailableError",
+          "request_id": "req_o",
+          "status_code": 529
+        },
+        "ConnectError": {
+          "attempts": 3,
+          "error": "ClientConnectionError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ConnectTimeout": {
+          "attempts": 3,
+          "error": "ClientTimeoutError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ReadError": {
+          "attempts": 3,
+          "error": "ClientConnectionError",
+          "request_id": null,
+          "status_code": null
+        },
+        "ReadTimeout": {
+          "attempts": 1,
+          "error": "ClientTimeoutError",
+          "request_id": null,
+          "status_code": null
+        }
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-gemini",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "gemini-3.5-flash-lite",
+              "reasoning_effort": "low",
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "stop",
+          "model": "gemini-3.5-flash-lite",
+          "provider": "gemini",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "gemini-3.5-flash-lite",
+        "provider": "gemini",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": 3,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-gemini",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "gemini-3.5-flash-lite",
+              "reasoning_effort": "low",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-gemini",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "gemini-3.5-flash-lite",
+              "reasoning_effort": "low",
+              "response_format": {
+                "json_schema": {
+                  "name": "Decision",
+                  "schema": {
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  }
+                },
+                "type": "json_schema"
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+          }
+        ]
+      }
+    },
+    "gemini/gemini-3.8-flash": {
+      "agent_budget_s": 50.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": "low",
+        "input_price_per_mtok": 1.5,
+        "output_price_per_mtok": 7.5,
+        "reasoning": true,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": true,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-gemini",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "gemini-3.8-flash",
+              "reasoning_effort": "low",
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "stop",
+          "model": "gemini-3.8-flash",
+          "provider": "gemini",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "gemini-3.8-flash",
+        "provider": "gemini",
+        "reasoning_effort": "low",
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": 3,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-gemini",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "gemini-3.8-flash",
+              "reasoning_effort": "low",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-gemini",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "gemini-3.8-flash",
+              "reasoning_effort": "low",
+              "response_format": {
+                "json_schema": {
+                  "name": "Decision",
+                  "schema": {
+                    "description": "A schema with the features the real ones use.",
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Arguments"
+                      },
+                      "confidence": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "title": "Confidence",
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "TOOL_CALL",
+                          "FINAL"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                      },
+                      "notes": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "title": "Notes",
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "confidence"
+                    ],
+                    "title": "Decision",
+                    "type": "object"
+                  }
+                },
+                "type": "json_schema"
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
           }
         ]
       }
@@ -3935,6 +4552,18 @@
       "key_entry": false,
       "label": "Anthropic",
       "models_url": "https://platform.claude.com/docs/en/about-claude/models/overview",
+      "needs_key": true,
+      "planner_timeout_s": 30.0,
+      "turn_deadline_s": 90.0
+    },
+    "gemini": {
+      "agent_budget_s": 50.0,
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "catalog_only": true,
+      "check_timeout_s": 10.0,
+      "key_entry": true,
+      "label": "Google Gemini",
+      "models_url": "https://ai.google.dev/gemini-api/docs/models",
       "needs_key": true,
       "planner_timeout_s": 30.0,
       "turn_deadline_s": 90.0
