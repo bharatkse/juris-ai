@@ -43,9 +43,8 @@ from adapters.security.credential_crypto import (
 )
 from application.services.base import BaseService
 from application.services.system_settings import WriteRateLimiter, write_limiter
-from config.llm_providers import LLMProviderInfo
+from config.llm_providers import ProviderSpec
 from core.credentials import ProviderKeyStatus
-from core.enums import LLMProviderEnum
 from core.exceptions.client import (
     ClientAuthenticationError,
     ClientAuthorizationError,
@@ -78,9 +77,9 @@ key_test_limiter = WriteRateLimiter(
 class CredentialWriteStore(Protocol):
     """What this service needs from EncryptedCredentialStore."""
 
-    def seal(self, provider: LLMProviderEnum, api_key: SecretStr) -> SealedCredential: ...
+    def seal(self, provider: str, api_key: SecretStr) -> SealedCredential: ...
 
-    async def key_status(self, provider: LLMProviderEnum) -> ProviderKeyStatus: ...
+    async def key_status(self, provider: str) -> ProviderKeyStatus: ...
 
     def invalidate(self, payload: str | None = None) -> None: ...
 
@@ -88,7 +87,7 @@ class CredentialWriteStore(Protocol):
 class KeyLister(Protocol):
     """Lists a provider's models with its current key (no tokens used)."""
 
-    async def list_models(self, provider: LLMProviderEnum) -> list[ListedModel]: ...
+    async def list_models(self, provider: str) -> list[ListedModel]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +100,7 @@ class TransportKeyView:
 @dataclass(frozen=True, slots=True)
 class ProviderView:
     provider: str
-    info: LLMProviderInfo
+    info: ProviderSpec
     # None for a provider that takes no key (local).
     key: ProviderKeyStatus | None
 
@@ -113,13 +112,13 @@ class KeyTestResult:
     error_code: ModelCheckErrorEnum | None = None
 
 
-def keyed_provider(name: str, providers: dict[str, LLMProviderInfo]) -> LLMProviderEnum:
+def keyed_provider(name: str, providers: dict[str, ProviderSpec]) -> str:
     """The provider a path names, if it takes an API key; 422 otherwise."""
 
     info = providers.get(name)
     if info is None or not info.needs_key:
         raise LLMProviderInvalidError(provider=name)
-    return LLMProviderEnum(name)
+    return name
 
 
 def check_error(exc: BaseException) -> ModelCheckErrorEnum:
@@ -146,7 +145,7 @@ class LLMCredentialService(BaseService):
         store: CredentialWriteStore,
         transport: TransportKey,
         lister: KeyLister,
-        providers: dict[str, LLMProviderInfo],
+        providers: dict[str, ProviderSpec],
         limiter: WriteRateLimiter = write_limiter,
         test_limiter: WriteRateLimiter = key_test_limiter,
         clock: Callable[[], float] = time.time,
@@ -178,7 +177,7 @@ class LLMCredentialService(BaseService):
 
         views = []
         for name, info in self._providers.items():
-            key = await self._store.key_status(LLMProviderEnum(name)) if info.needs_key else None
+            key = await self._store.key_status(name) if info.needs_key else None
             views.append(ProviderView(provider=name, info=info, key=key))
         return views
 
@@ -207,14 +206,14 @@ class LLMCredentialService(BaseService):
             raise LLMKeyEntryDisabledError(provider=provider)
         self._limiter.check(actor_user_id)
         api_key = open_transport_credential(
-            self._transport, envelope=envelope, provider=target.value, now=self._clock()
+            self._transport, envelope=envelope, provider=target, now=self._clock()
         )
         sealed = self._store.seal(target, api_key)
         fingerprint = api_key.get_secret_value()[-4:]
         del api_key
 
         await self._repository.put(
-            provider=target.value, sealed=sealed, fingerprint=fingerprint, updated_by=actor_user_id
+            provider=target, sealed=sealed, fingerprint=fingerprint, updated_by=actor_user_id
         )
         await self._record(
             target,
@@ -224,7 +223,7 @@ class LLMCredentialService(BaseService):
             request_id=request_id,
         )
         if self._on_key_set is not None:
-            self._on_key_set(target.value)
+            self._on_key_set(target)
         return await self.provider(provider)
 
     async def delete(
@@ -238,7 +237,7 @@ class LLMCredentialService(BaseService):
 
         target = keyed_provider(provider, self._providers)
         self._limiter.check(actor_user_id)
-        fingerprint = await self._repository.remove(provider=target.value)
+        fingerprint = await self._repository.remove(provider=target)
         if fingerprint is not None:
             await self._record(
                 target,
@@ -259,7 +258,7 @@ class LLMCredentialService(BaseService):
         started = time.monotonic()
         error: ModelCheckErrorEnum | None = None
         try:
-            async with asyncio.timeout(self._providers[target.value].check_timeout_s):
+            async with asyncio.timeout(self._providers[target].check_timeout_s):
                 await self._lister.list_models(target)
         except (ClientError, TimeoutError) as exc:
             error = check_error(exc)
@@ -268,7 +267,7 @@ class LLMCredentialService(BaseService):
             "Provider key tested.",
             extra={
                 "operation": "llm_credential_test",
-                "provider": target.value,
+                "provider": target,
                 "ok": error is None,
                 "error_code": error,
                 "latency_ms": latency_ms,
@@ -281,7 +280,7 @@ class LLMCredentialService(BaseService):
 
     async def _record(
         self,
-        provider: LLMProviderEnum,
+        provider: str,
         *,
         action: str,
         fingerprint: str,
@@ -292,20 +291,20 @@ class LLMCredentialService(BaseService):
 
         await self._audit.add(
             actor_user_id=actor_user_id,
-            provider=provider.value,
+            provider=provider,
             action=action,
             api_key_fingerprint=fingerprint,
             request_id=request_id,
         )
-        await self._repository.notify_changed(provider=provider.value)
+        await self._repository.notify_changed(provider=provider)
         await self.session.commit()
-        self._store.invalidate(provider.value)
+        self._store.invalidate(provider)
         logger.info(
             "Provider API key changed.",
             extra={
                 "operation": "llm_credential_write",
                 "action": action,
-                "provider": provider.value,
+                "provider": provider,
                 "fingerprint": fingerprint,
                 "changed_by": actor_user_id,
                 "request_id": request_id,

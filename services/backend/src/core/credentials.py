@@ -20,7 +20,6 @@ from typing import Protocol
 
 from pydantic import SecretStr
 
-from core.enums import LLMProviderEnum
 from core.exceptions.credentials import CredentialDecryptError, LLMCredentialMissingError
 from core.llm_models import KeyStatusEnum
 
@@ -60,7 +59,7 @@ class ResolvedApiKey:
 class ProviderKeyStatus:
     """A provider's shared key as everyone sees it: never the key itself."""
 
-    provider: LLMProviderEnum
+    provider: str
     key_status: KeyStatusEnum
     # Set for a stored key only: its last 4 characters and when it was set.
     fingerprint: str | None = None
@@ -74,7 +73,7 @@ class ProviderKeyStatus:
 
 
 class CredentialStore(Protocol):
-    async def get_api_key(self, provider: LLMProviderEnum) -> ResolvedApiKey:
+    async def get_api_key(self, provider: str) -> ResolvedApiKey:
         """
         The provider's key for one call, decrypted now (never cached): the
         stored shared key, else the env var. Raises LLMCredentialMissingError
@@ -83,7 +82,7 @@ class CredentialStore(Protocol):
         """
         ...
 
-    async def key_status(self, provider: LLMProviderEnum) -> ProviderKeyStatus:
+    async def key_status(self, provider: str) -> ProviderKeyStatus:
         """The provider's key state, from the database and env only: no provider call."""
         ...
 
@@ -125,7 +124,7 @@ def note_key_source(source: KeySourceEnum) -> None:
         use.source = source
 
 
-async def read_api_key(store: CredentialStore, provider: LLMProviderEnum) -> SecretStr:
+async def read_api_key(store: CredentialStore, provider: str) -> SecretStr:
     """
     A hosted client's key for one call, with its source noted for the
     call's usage record on every outcome: the key's own source; global when

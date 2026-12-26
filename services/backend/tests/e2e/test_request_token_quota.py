@@ -29,8 +29,8 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 from adapters.clients.llm.base import LLMClient
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
+from adapters.clients.llm.openai_compatible import OpenAICompatibleClient
 from adapters.persistence.sqlalchemy.models.message import Message
 from adapters.persistence.sqlalchemy.session import session_factory
 from config.settings import get_settings
@@ -100,7 +100,7 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> _Provider:
         return await provider.generate(self, request=request)
 
     monkeypatch.setattr(LLMClient, "generate", REAL_GENERATE)
-    monkeypatch.setattr(GroqClient, "_generate", _generate)
+    monkeypatch.setattr(OpenAICompatibleClient, "_generate", _generate)
     monkeypatch.setattr(LocalLLMClient, "_generate", _generate)
     return provider
 

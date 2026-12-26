@@ -93,7 +93,8 @@ class RoleFallbackEnum(StrEnum):
     MODEL_NOT_READY = "model_not_ready"  # not checked yet, its check failed, or unknown
     NO_READY_MODEL = "no_ready_model"  # "latest", and the provider has no ready model
     # A user's pick of a cost-gated model while those are off
-    # (LLM_COST_GATED_MODELS_ENABLED); never a global default's reason.
+    # (LLM_COST_GATED_MODELS_ENABLED), or a model the catalog doesn't allow
+    # for the role.
     MODEL_DISABLED = "model_disabled"
 
 
@@ -124,7 +125,10 @@ def _unusable(model: CatalogModel, keys: KeyStatuses) -> RoleFallbackEnum | None
 
 
 def _global_default(
-    role: LLMRoleConfig, catalog: ModelCatalog, keys: KeyStatuses
+    role: LLMRoleConfig,
+    catalog: ModelCatalog,
+    keys: KeyStatuses,
+    not_for_role: frozenset[tuple[str, str]],
 ) -> CatalogModel | RoleFallbackEnum | LLMRoleConfig:
     """The global default's model, or why it can't be used."""
 
@@ -137,8 +141,10 @@ def _global_default(
     if key is KeyStatusEnum.INVALID:
         return RoleFallbackEnum.KEY_INVALID
     if role.model == LATEST_MODEL:
-        latest = catalog.latest(role.provider)
+        latest = catalog.latest(role.provider, without=not_for_role)
         return RoleFallbackEnum.NO_READY_MODEL if latest is None else latest
+    if (role.provider, role.model) in not_for_role:
+        return RoleFallbackEnum.MODEL_DISABLED
     model = catalog.find(role.provider, role.model)
     if model is None:
         return RoleFallbackEnum.MODEL_NOT_READY
@@ -153,6 +159,7 @@ def resolve_role(
     catalog: ModelCatalog,
     keys: KeyStatuses,
     disabled: frozenset[tuple[str, str]] = frozenset(),
+    not_for_role: frozenset[tuple[str, str]] = frozenset(),
 ) -> EffectiveRole:
     """
     The role a turn runs with: the user's pick (``pick_id``; None: no pick,
@@ -165,13 +172,15 @@ def resolve_role(
     runs. Never fails, never calls a provider: database and key state only.
     ``disabled``: (provider, model) pairs a user may not run (cost-gated
     while those are off); a pick of one falls back with MODEL_DISABLED.
+    ``not_for_role``: pairs the catalog keeps from this role (enabled false,
+    or roles without it), for a pick and the global default alike.
     """
 
     reason: RoleFallbackEnum | None = None
     if pick_id is not None and (picked := catalog.get(pick_id)) is not None:
         reason = (
             RoleFallbackEnum.MODEL_DISABLED
-            if (picked.provider, picked.model) in disabled
+            if (picked.provider, picked.model) in disabled | not_for_role
             else _unusable(picked, keys)
         )
         if reason is None:
@@ -181,7 +190,7 @@ def resolve_role(
                 model_id=picked.id,
                 picked_model_id=pick_id,
             )
-    chosen = _global_default(role, catalog, keys)
+    chosen = _global_default(role, catalog, keys, not_for_role)
     if isinstance(chosen, CatalogModel):
         return EffectiveRole(
             config=replace(role, provider=chosen.provider, model=chosen.model),

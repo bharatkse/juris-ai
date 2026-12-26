@@ -20,19 +20,15 @@ import httpx
 import pytest
 
 import adapters.clients.llm as llm_package
-from adapters.clients.llm import anthropic as anthropic_module
-from adapters.clients.llm import xai as xai_module
-from adapters.clients.llm.anthropic import AnthropicClient
+from adapters.clients.llm import http_client
 from adapters.clients.llm.base import LLMClient
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
-from adapters.clients.llm.xai import XAIClient
-from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientError
 from core.exceptions.credentials import CredentialDecryptError
 from core.request_context import bind_request_context
 from core.token_usage import LLMCallTokenUsageDTO, install_token_usage_sink
 from tests.builders.adapters.clients.llm import build_llm_request
+from tests.unit.fixtures.adapters.clients.hosted import hosted_client
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 
 XAI_URL = "https://api.x.ai/v1"
@@ -89,8 +85,7 @@ def events() -> Iterator[list[LLMCallTokenUsageDTO]]:
 
 @pytest.fixture(autouse=True)
 def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(xai_module.asyncio, "sleep", AsyncMock())
-    monkeypatch.setattr(anthropic_module.asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(http_client.asyncio, "sleep", AsyncMock())
 
 
 def _answer(status: int) -> httpx.MockTransport:
@@ -119,9 +114,9 @@ def _anthropic_answer(status: int) -> httpx.MockTransport:
 
 def _store(source: str) -> StaticCredentialStore:
     keys = {
-        LLMProviderEnum.GROQ: "gsk-k",
-        LLMProviderEnum.XAI: "xai-k",
-        LLMProviderEnum.ANTHROPIC: "sk-ant-k",
+        "groq": "gsk-k",
+        "xai": "xai-k",
+        "anthropic": "sk-ant-k",
     }
     if source == "global":
         return StaticCredentialStore(keys)
@@ -129,21 +124,15 @@ def _store(source: str) -> StaticCredentialStore:
 
 
 def _groq(source: str, status: int) -> LLMClient:
-    client = GroqClient(credentials=_store(source), model="m")
-    client._client._client._transport = _answer(status)
-    return client
+    return hosted_client("groq", _answer(status), credentials=_store(source))
 
 
 def _xai(source: str, status: int) -> LLMClient:
-    client = XAIClient(credentials=_store(source), model="m", base_url=XAI_URL)
-    client._http = httpx.AsyncClient(base_url=XAI_URL, transport=_answer(status))
-    return client
+    return hosted_client("xai", _answer(status), credentials=_store(source))
 
 
 def _anthropic(source: str, status: int) -> LLMClient:
-    client = AnthropicClient(credentials=_store(source), model="m", base_url=ANTHROPIC_URL)
-    client._http = httpx.AsyncClient(base_url=ANTHROPIC_URL, transport=_anthropic_answer(status))
-    return client
+    return hosted_client("anthropic", _anthropic_answer(status), credentials=_store(source))
 
 
 def _local(_source: str, status: int) -> LLMClient:
@@ -211,7 +200,7 @@ async def test_a_call_with_no_key_records_none(events, name, build, mode) -> Non
 @pytest.mark.parametrize(("name", "build"), HOSTED, ids=[n for n, _ in HOSTED])
 async def test_a_key_that_wont_open_records_global(events, name, build) -> None:
     client = build("global", 200)
-    client._credentials.get_api_key = AsyncMock(  # type: ignore[attr-defined]
+    client._context.credentials.get_api_key = AsyncMock(  # type: ignore[attr-defined]
         side_effect=CredentialDecryptError(provider=name)
     )
 
@@ -255,8 +244,7 @@ def test_every_concrete_client_is_covered() -> None:
 
     # FailoverLLMClient and InternalLLMClient delegate every call to two of these.
     assert concrete == {
-        "GroqClient",
-        "XAIClient",
+        "OpenAICompatibleClient",
         "AnthropicClient",
         "LocalLLMClient",
         "FailoverLLMClient",

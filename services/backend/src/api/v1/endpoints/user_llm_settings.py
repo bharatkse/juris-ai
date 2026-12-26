@@ -77,6 +77,9 @@ def _settings(view: UserLLMSettingsView) -> UserLLMSettingsResponse:
                 if provider.unavailable_reason is not None
                 else None,
                 key_entry=provider.key_entry,
+                key_env=provider.key_env,
+                hint=provider.hint,
+                supports_latest=provider.supports_latest,
             )
             for provider in view.providers
         ],
@@ -85,9 +88,14 @@ def _settings(view: UserLLMSettingsView) -> UserLLMSettingsResponse:
                 UserLLMModelResponse(
                     id=item.model.id,
                     model=item.model.model,
+                    label=item.info.label or item.model.model,
+                    roles=[role.value for role in item.info.roles],
+                    supports_structured_output=item.info.supports_structured_output,
+                    reasoning=item.info.reasoning,
                     is_latest=item.is_latest,
                     selectable=item.selectable,
                     context_window=item.info.context_window,
+                    max_output_tokens=item.info.max_output_tokens,
                     input_price_per_mtok=item.info.input_price_per_mtok,
                     output_price_per_mtok=item.info.output_price_per_mtok,
                     reasoning_efforts=list(item.info.reasoning_efforts),

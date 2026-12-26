@@ -26,7 +26,7 @@ from core.utils.datetime import utcnow
 
 class LLMProviderSetting(Base):
     """
-    A provider's sealed key. ``provider`` is an LLMProviderEnum value checked
+    A provider's sealed key. ``provider`` is a provider id checked
     by the service (not a database enum). ``version`` increments on every
     write.
     """

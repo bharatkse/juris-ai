@@ -6,7 +6,7 @@ Creates and registers all AI agents.
 Responsibilities:
 
 * Create agent instances
-* Choose the agents' LLM client (Groq, with optional local failover)
+* Choose the agents' LLM client (the llm.query role, with optional local failover)
 * Register agents
 
 Agents' CollaborationBus handlers are DelegatedAgentRunners, registered by
@@ -33,7 +33,7 @@ from agentic.agents.prompts.token_budget import (
 from config.model_budget import merge_budget_overrides, models_without_budget
 from core.dto.clients.llm import LLMRequestDTO
 from core.dto.inference import InferencePolicy
-from core.enums import LLMProviderEnum
+from core.llm_models import LOCAL_PROVIDER
 from core.llm_roles import LLMRoleEnum
 from wiring.containers import ClientContainer, RegistryContainer
 from wiring.factories.llm_resolver import RoleBoundLLMClient, RoleLLMResolver
@@ -77,7 +77,7 @@ def register_agents(
     Per-model token budgets (window, request cap, output reserve) are
     installed here from LLM_MODEL_BUDGETS over the config defaults, so
     every prompt the agents build is fitted to the account's real
-    per-request cap (8000 tokens for Groq on-demand), not the model's
+    per-request cap (8000 tokens on some accounts), not the model's
     131072-token window.
     """
     install_token_budgets(settings.llm)
@@ -120,7 +120,7 @@ def build_agent_llm_client(
     """
     The LLM client every agent reasons with.
 
-    The llm.query role's model (core/llm_roles.py; Groq by default),
+    The llm.query role's model (core/llm_roles.py),
     resolved per call from the turn's runtime config. With LLM_LOCAL set to
     a local backend, wrapped in a FailoverLLMClient that repeats a call on
     the local Ollama client when the query provider is unavailable (review
@@ -131,7 +131,7 @@ def build_agent_llm_client(
     template. Agents never send tools= (review A19: on Ollama that output
     is unconstrained and out-of-list calls vanish); the decision schema
     limits tool names instead. What differs is the context window, so a
-    prompt budgeted for Groq that doesn't fit the local model's window is
+    prompt budgeted for a hosted model that doesn't fit the local model's window is
     not failed over, and speed: a call is failed over only with
     LLM_LOCAL_FAILOVER_MIN_SECONDS of its deadline left, and cut off at
     the deadline.
@@ -147,7 +147,7 @@ def build_agent_llm_client(
     if not settings.llm.agent_local_failover:
         return primary
 
-    fallback = clients.llm_resolver.get(LLMProviderEnum.LOCAL)
+    fallback = clients.llm_resolver.get(LOCAL_PROVIDER)
     fallback_window = context_window_for(fallback.model)
 
     def fits_fallback(request: LLMRequestDTO) -> bool:

@@ -53,7 +53,7 @@ class ClientError(AppError):
     # (hosts, URLs, its own error text): never shown to the client, even
     # for a 4xx such as a provider's 429 or 401. Logged server-side.
     expose_message = False
-    # Set by the hosted LLM clients (Groq, xAI) on every failure they map:
+    # Set by the hosted LLM clients on every failure they map:
     # the sanitized status, error type and request id, in place of the
     # provider exception, which is never chained.
     provider_detail: ProviderErrorDetail | None = None
@@ -148,7 +148,7 @@ class ClientRequestTooLargeError(ClientProviderError):
     The provider rejected the request because it exceeds the token cap.
 
     ``requested`` and ``limit`` are parsed from the provider message when
-    it includes them (Groq 413 TPM). Both stay None when it doesn't.
+    it includes them (a 413 for a token cap). Both stay None when it doesn't.
     """
 
     status_code = HTTPStatus.REQUEST_ENTITY_TOO_LARGE
@@ -207,7 +207,7 @@ class ClientOutputTruncatedError(ClientProviderError):
     Not a ClientInvalidResponseError on purpose: that one is retried at the
     agent level because the model's output varies from call to call, but
     the same request under the same cap is cut off again, and each attempt
-    costs the whole generation time (36 s for 2048 tokens on grok-4.7,
+    costs the whole generation time (36 s for 2048 tokens on a hosted model,
     2026-12-16).
     """
 

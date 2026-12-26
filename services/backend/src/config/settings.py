@@ -16,6 +16,7 @@ from config.logging import LoggingSettings
 from config.rate_limit import RateLimitSettings
 from config.security import SecuritySettings
 from core.enums import EnvironmentEnum
+from core.quota import install_quota_exemptions
 
 
 class Settings(BaseAppSettings):
@@ -108,7 +109,7 @@ class Settings(BaseAppSettings):
                 "APP_DB_USER": self.database.APP_DB_USER,
                 "APP_DB_PASSWORD": self.database.APP_DB_PASSWORD,
             }
-            # GROQ_API_KEY isn't required: the roles default to the local
+            # No provider key is required: the roles default to the local
             # model, and a key can be stored from Settings, Models.
             self._check_missing(required)
 
@@ -147,3 +148,7 @@ class Settings(BaseAppSettings):
 def get_settings() -> Settings:
     """Return cached application settings."""
     return Settings()
+
+
+# core can't read settings: tell it which providers' calls don't count.
+install_quota_exemptions(lambda: get_settings().llm.quota_exempt_providers)

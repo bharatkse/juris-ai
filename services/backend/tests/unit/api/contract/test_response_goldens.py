@@ -95,7 +95,6 @@ from core.credentials import ProviderKeyStatus
 from core.enums import (
     ApprovalStatusEnum,
     HitlResumeStatusEnum,
-    LLMProviderEnum,
     MessageRoleEnum,
     UserMemoryKindEnum,
     UserMemoryStatusEnum,
@@ -152,17 +151,23 @@ INTENDED_CHANGES: dict[str, str] = {
     # reasoning_effort; /me/settings/llm the providers' unavailable_reason
     # and key_entry, and each model's selectable, context window, prices
     # and the reasoning efforts it takes. The fixture adds Anthropic.
-    "llm_providers": "ready_count and unavailable added (JA-122); key_entry added (JA-126)",
-    "llm_provider_sync": "ready_count and unavailable added (JA-122); key_entry added (JA-126)",
-    "llm_model_check": "ready_count and unavailable added (JA-122); key_entry added (JA-126)",
-    "llm_key_put": "ready_count and unavailable added (JA-122); key_entry added (JA-126)",
-    "llm_key_delete": "ready_count and unavailable added (JA-122); key_entry added (JA-126)",
+    # feature/JA-127 (provider spec): additive. Providers carry hint, key_env
+    # and supports_latest, models their label and roles (and, for users,
+    # supports_structured_output, reasoning, max_output_tokens), so the web
+    # client names no provider or model itself.
+    "llm_providers": "ready_count, unavailable (JA-122); key_entry (JA-126); labels, roles (JA-127)",
+    "llm_provider_sync": "ready_count, unavailable (JA-122); key_entry (JA-126); labels, roles (JA-127)",
+    "llm_model_check": "ready_count, unavailable (JA-122); key_entry (JA-126); labels, roles (JA-127)",
+    "llm_key_put": "ready_count, unavailable (JA-122); key_entry (JA-126); labels, roles (JA-127)",
+    "llm_key_delete": "ready_count, unavailable (JA-122); key_entry (JA-126); labels, roles (JA-127)",
     "llm_defaults_get": "effective.reasoning_effort added",
     "llm_default_put": "effective.reasoning_effort added",
     "me_llm_get": "models_by_provider, providers, picked, overrides_enabled (JA-122); "
-    "reasoning efforts, model info, provider availability, Anthropic (JA-126)",
+    "reasoning efforts, model info, provider availability, Anthropic (JA-126); "
+    "labels, roles, hint (JA-127)",
     "me_llm_role_put": "models_by_provider, providers, picked, overrides_enabled (JA-122); "
-    "reasoning efforts, model info, provider availability, Anthropic (JA-126)",
+    "reasoning efforts, model info, provider availability, Anthropic (JA-126); "
+    "labels, roles, hint (JA-127)",
 }
 
 FROZEN = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
@@ -640,7 +645,7 @@ def _provider_view(name: str, key: ProviderKeyStatus | None) -> ProviderView:
 
 def _xai_key(status: KeyStatusEnum = KeyStatusEnum.READY) -> ProviderKeyStatus:
     return ProviderKeyStatus(
-        provider=LLMProviderEnum.XAI, key_status=status, fingerprint="9xQz", updated_at=FROZEN
+        provider="xai", key_status=status, fingerprint="9xQz", updated_at=FROZEN
     )
 
 
@@ -670,9 +675,7 @@ def _llm_admin() -> dict[Callable[..., Any], Any]:
             _provider_models("local", None),
             _provider_models(
                 "groq",
-                ProviderKeyStatus(
-                    provider=LLMProviderEnum.GROQ, key_status=KeyStatusEnum.READY, from_env=True
-                ),
+                ProviderKeyStatus(provider="groq", key_status=KeyStatusEnum.READY, from_env=True),
             ),
             _provider_models("xai", _xai_key(KeyStatusEnum.INVALID)),
         ]
@@ -687,7 +690,7 @@ def _llm_admin() -> dict[Callable[..., Any], Any]:
     service.set_key = AsyncMock(return_value=_provider_models("xai", _xai_key()))
     service.remove_key = AsyncMock(
         return_value=_provider_models(
-            "xai", ProviderKeyStatus(provider=LLMProviderEnum.XAI, key_status=KeyStatusEnum.NONE)
+            "xai", ProviderKeyStatus(provider="xai", key_status=KeyStatusEnum.NONE)
         )
     )
     service.test_key = AsyncMock(

@@ -15,11 +15,11 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import SecretStr
 
+from adapters.clients.llm import local as local_module
 from adapters.clients.llm.anthropic import AnthropicClient
 from adapters.clients.llm.base import LLM_ROLE_METADATA_KEY, LLMClient
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
-from adapters.clients.llm.xai import XAIClient
+from adapters.clients.llm.openai_compatible import OpenAICompatibleClient
 from adapters.clients.resolver import LLMResolver
 from application.services.user_llm_settings import UserRoleResolver
 from config import AppSettings, LLMSettings, Settings
@@ -28,7 +28,7 @@ from config.model_catalog import default_model_catalog
 from config.security import SecuritySettings
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO, LLMResponseDTO
 from core.dto.inference import LLMInferenceConfig
-from core.enums import EnvironmentEnum, LLMProviderEnum, MessageRoleEnum
+from core.enums import EnvironmentEnum, MessageRoleEnum
 from core.exceptions.client import ClientConfigurationError, ClientConnectionError
 from core.llm_models import ListedModel, ModelNotListedError
 from core.llm_roles import LLMRoleConfig, LLMRoleEnum
@@ -38,7 +38,6 @@ from core.runtime_config import (
     runtime_config_scope,
 )
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
-from wiring.factories import llm_resolver as llm_resolver_module
 from wiring.factories.executor import agent_budget_for, turn_deadline_for
 from wiring.factories.llm_resolver import (
     ResolverModelChecker,
@@ -78,7 +77,7 @@ def _config(*, routing: LLMRoleConfig | None = None, query: LLMRoleConfig | None
 def test_no_xai_client_is_built_until_a_role_names_it() -> None:
     resolver = build_llm_resolver(settings=_settings(), credentials=StaticCredentialStore())
 
-    assert not resolver.supports(LLMProviderEnum.XAI)
+    assert not resolver.supports("xai")
     assert resolver._pool == {}
 
 
@@ -86,22 +85,22 @@ def test_an_xai_role_gets_a_client_built_once_and_sharing_the_store() -> None:
     store = StaticCredentialStore()
     resolver = build_llm_resolver(settings=_settings(), credentials=store)
 
-    client = resolver.client_for(LLMProviderEnum.XAI, "grok-4.7")
+    client = resolver.client_for("xai", "grok-4.7")
 
-    assert isinstance(client, XAIClient)
+    assert isinstance(client, OpenAICompatibleClient)
     assert client.model == "grok-4.7"
-    assert client._credentials is store
-    assert resolver.client_for(LLMProviderEnum.XAI, "grok-4.7") is client
-    assert resolver.client_for(LLMProviderEnum.XAI, "grok-4.6") is not client
+    assert client._context.credentials is store
+    assert resolver.client_for("xai", "grok-4.7") is client
+    assert resolver.client_for("xai", "grok-4.6") is not client
 
 
 def test_groq_s_default_model_is_the_static_client_and_another_model_is_pooled() -> None:
     resolver = build_llm_resolver(settings=_settings(), credentials=StaticCredentialStore())
-    static = resolver.get(LLMProviderEnum.GROQ)
+    static = resolver.get("groq")
 
-    assert resolver.client_for(LLMProviderEnum.GROQ, static.model) is static
-    other = resolver.client_for(LLMProviderEnum.GROQ, "openai/gpt-oss-20b")
-    assert isinstance(other, GroqClient)
+    assert resolver.client_for("groq", static.model) is static
+    other = resolver.client_for("groq", "openai/gpt-oss-20b")
+    assert isinstance(other, OpenAICompatibleClient)
     assert other is not static
     assert other.model == "openai/gpt-oss-20b"
 
@@ -111,20 +110,20 @@ def test_any_local_model_is_served_by_the_one_local_client() -> None:
 
     resolver = build_llm_resolver(settings=_settings(), credentials=StaticCredentialStore())
 
-    local = resolver.get(LLMProviderEnum.LOCAL)
-    assert resolver.client_for(LLMProviderEnum.LOCAL, "qwen3:4b") is local
+    local = resolver.get("local")
+    assert resolver.client_for("local", "qwen3:4b") is local
 
 
 def test_without_a_factory_an_unserved_model_is_a_configuration_error() -> None:
-    resolver = LLMResolver(clients={}, default_provider=LLMProviderEnum.GROQ)
+    resolver = LLMResolver(clients={}, default_provider="groq")
 
     with pytest.raises(ClientConfigurationError):
-        resolver.client_for(LLMProviderEnum.XAI, "grok-4.7")
+        resolver.client_for("xai", "grok-4.7")
 
 
 async def test_pooled_clients_are_closed_with_the_resolver() -> None:
     resolver = build_llm_resolver(settings=_settings(), credentials=StaticCredentialStore())
-    pooled = resolver.client_for(LLMProviderEnum.XAI, "grok-4.7")
+    pooled = resolver.client_for("xai", "grok-4.7")
     closed: list[LLMClient] = []
 
     async def aclose() -> None:
@@ -190,8 +189,8 @@ def _bound(config: RuntimeConfig, role: LLMRoleEnum = LLMRoleEnum.QUERY):
     clients: dict[tuple[str, str], _Recording] = {}
 
     class _Resolver:
-        def client_for(self, provider: LLMProviderEnum, model: str) -> _Recording:
-            return clients.setdefault((provider.value, model), _Recording(model))
+        def client_for(self, provider: str, model: str) -> _Recording:
+            return clients.setdefault((provider, model), _Recording(model))
 
     roles = RoleLLMResolver(resolver=_Resolver(), catalog=CATALOG, config=lambda: config)  # type: ignore[arg-type]
     return RoleBoundLLMClient(resolver=roles, role=role), clients
@@ -257,7 +256,7 @@ async def test_a_role_changed_mid_turn_applies_from_the_next_turn(
     seen: list[str] = []
 
     class _Resolver:
-        def client_for(self, provider: LLMProviderEnum, model: str) -> _Recording:
+        def client_for(self, provider: str, model: str) -> _Recording:
             seen.append(model)
             return _Recording(model)
 
@@ -283,11 +282,11 @@ def test_the_store_and_the_transport_key_derive_from_the_app_secret() -> None:
     settings = _settings(XAI_API_KEY=SecretStr("xai-env"), GROQ_API_KEY=None)
     store = build_credential_store(settings=settings)
 
-    sealed = store.seal(LLMProviderEnum.XAI, SecretStr("xai-0123456789"))
+    sealed = store.seal("xai", SecretStr("xai-0123456789"))
     # Another store (another worker) with the same app secret opens it.
     assert build_storage_cipher(settings=settings).decrypt("xai", sealed) == b"xai-0123456789"
-    assert store.has_env_key(LLMProviderEnum.XAI)
-    assert not store.has_env_key(LLMProviderEnum.GROQ)
+    assert store.has_env_key("xai")
+    assert not store.has_env_key("groq")
     # The same secret gives every worker the same transport key.
     assert build_transport_key(settings=settings).kid == build_transport_key(settings=settings).kid
 
@@ -302,8 +301,8 @@ def test_the_planner_failover_and_each_hosted_role_need_a_key() -> None:
     # Internal calls run on the local model without a Groq key: none needed.
     assert hosted_providers_in_use(_settings(PLANNER_FAILOVER_PROVIDER=""), local_roles) == set()
     assert hosted_providers_in_use(_settings(PLANNER_FAILOVER_PROVIDER="groq"), xai_query) == {
-        LLMProviderEnum.GROQ,
-        LLMProviderEnum.XAI,
+        "groq",
+        "xai",
     }
 
 
@@ -503,13 +502,13 @@ def test_the_hosted_clients_get_the_configured_transport_timeouts() -> None:
         LLM_HTTP_STREAM_IDLE_TIMEOUT_S=20.0,
     )
     expected = LLMHTTPTimeouts(connect_s=4.0, read_s=60.0, stream_idle_s=20.0)
-    assert llm_http_timeouts(settings) == expected
+    assert llm_http_timeouts(settings, "groq") == expected
 
     resolver = build_llm_resolver(settings=settings, credentials=StaticCredentialStore())
-    groq = resolver.client_for(LLMProviderEnum.GROQ, "openai/gpt-oss-120b")
-    xai = resolver.client_for(LLMProviderEnum.XAI, "grok-4.7")
-    assert groq._timeouts == expected
-    assert xai._timeouts == expected
+    groq = resolver.client_for("groq", "openai/gpt-oss-120b")
+    xai = resolver.client_for("xai", "grok-4.7")
+    assert groq._context.timeouts == expected
+    assert xai._context.timeouts == expected
 
 
 def test_an_anthropic_role_gets_an_anthropic_client_with_the_settings() -> None:
@@ -517,14 +516,14 @@ def test_an_anthropic_role_gets_an_anthropic_client_with_the_settings() -> None:
     settings = _settings(ANTHROPIC_BASE_URL="https://proxy.example", ANTHROPIC_PROMPT_CACHING=True)
     resolver = build_llm_resolver(settings=settings, credentials=store)
 
-    client = resolver.client_for(LLMProviderEnum.ANTHROPIC, "claude-sonnet-5-6")
+    client = resolver.client_for("anthropic", "claude-sonnet-5-6")
 
     assert isinstance(client, AnthropicClient)
     assert client.model == "claude-sonnet-5-6"
-    assert client._credentials is store
+    assert client._context.credentials is store
     assert str(client._http.base_url).rstrip("/") == "https://proxy.example"
-    assert client._caching() is True
-    assert client._timeouts == llm_http_timeouts(settings)
+    assert client._options.prompt_caching is True
+    assert client._context.timeouts == llm_http_timeouts(settings, "anthropic")
 
 
 async def test_anthropic_s_model_list_is_narrowed_to_the_catalog(
@@ -540,22 +539,20 @@ async def test_anthropic_s_model_list_is_narrowed_to_the_catalog(
     monkeypatch.setattr(AnthropicClient, "list_models", list_models)
     settings = _settings()
     resolver = build_llm_resolver(settings=settings, credentials=StaticCredentialStore())
-    checker = ResolverModelChecker(
-        resolver=resolver, settings=settings, local_base_url=lambda: None
-    )
+    checker = ResolverModelChecker(resolver=resolver, settings=settings)
 
-    listed = await checker.list_models(LLMProviderEnum.ANTHROPIC)
+    listed = await checker.list_models("anthropic")
 
     assert [item.model for item in listed] == ["claude-sonnet-5-6", "claude-haiku-5-5"]
 
 
 def test_the_credential_store_reads_the_anthropic_env_key() -> None:
     store = build_credential_store(settings=_settings(ANTHROPIC_API_KEY="sk-ant-env"))
-    assert store._env_keys[LLMProviderEnum.ANTHROPIC].get_secret_value() == "sk-ant-env"
+    assert store._env_keys["anthropic"].get_secret_value() == "sk-ant-env"
 
 
 def test_the_default_transport_timeouts() -> None:
-    assert llm_http_timeouts(_settings()) == LLMHTTPTimeouts(
+    assert llm_http_timeouts(_settings(), "groq") == LLMHTTPTimeouts(
         connect_s=10.0, read_s=90.0, stream_idle_s=30.0
     )
 
@@ -565,10 +562,10 @@ def test_the_default_transport_timeouts() -> None:
 
 @pytest.mark.parametrize(
     ("provider", "client_type"),
-    [(LLMProviderEnum.GROQ, GroqClient), (LLMProviderEnum.XAI, XAIClient)],
+    [("groq", OpenAICompatibleClient), ("xai", OpenAICompatibleClient)],
 )
 async def test_a_key_test_lists_models_with_the_provider_s_pooled_client(
-    monkeypatch: pytest.MonkeyPatch, provider: LLMProviderEnum, client_type: type
+    monkeypatch: pytest.MonkeyPatch, provider: str, client_type: type
 ) -> None:
     listed: list[LLMClient] = []
 
@@ -579,9 +576,7 @@ async def test_a_key_test_lists_models_with_the_provider_s_pooled_client(
     monkeypatch.setattr(client_type, "list_models", list_models)
     settings = _settings()
     resolver = build_llm_resolver(settings=settings, credentials=StaticCredentialStore())
-    checker = ResolverModelChecker(
-        resolver=resolver, settings=settings, local_base_url=lambda: None
-    )
+    checker = ResolverModelChecker(resolver=resolver, settings=settings)
 
     assert await checker.list_models(provider) == [ListedModel(model="m")]
     await checker.list_models(provider)
@@ -599,18 +594,16 @@ async def test_the_local_model_list_is_the_ollama_servers_with_no_dates(
         seen.append((base_url, timeout_seconds))
         return ["qwen3:8b", "llama3.2:3b"]
 
-    monkeypatch.setattr(llm_resolver_module, "list_ollama_models", list_ollama_models)
+    monkeypatch.setattr(local_module, "list_ollama_models", list_ollama_models)
     settings = _settings()
     checker = ResolverModelChecker(
         resolver=build_llm_resolver(settings=settings, credentials=StaticCredentialStore()),
         settings=settings,
-        local_base_url=lambda: "http://ollama:11434",
     )
 
-    assert await checker.list_models(LLMProviderEnum.LOCAL) == [
-        ListedModel(model="qwen3:8b"),
-        ListedModel(model="llama3.2:3b"),
-    ]
+    with runtime_config_scope(RuntimeConfig(local_base_url="http://ollama:11434")):
+        listed = await checker.list_models("local")
+    assert listed == [ListedModel(model="qwen3:8b"), ListedModel(model="llama3.2:3b")]
     assert seen == [("http://ollama:11434", settings.llm.LLM_PROVIDERS["local"].check_timeout_s)]
 
 
@@ -631,13 +624,12 @@ def _checker(
         caps.append(request.inference.max_output_tokens)
         return response_model(ok=True)
 
-    monkeypatch.setattr(GroqClient, "list_models", list_models)
+    monkeypatch.setattr(OpenAICompatibleClient, "list_models", list_models)
     monkeypatch.setattr(LLMClient, "generate_structured", generate_structured)
     settings = _settings()
     checker = ResolverModelChecker(
         resolver=build_llm_resolver(settings=settings, credentials=StaticCredentialStore()),
         settings=settings,
-        local_base_url=lambda: None,
     )
     return checker, calls
 
@@ -647,7 +639,7 @@ async def test_a_check_lists_the_model_then_asks_one_structured_call(
 ) -> None:
     checker, calls = _checker(monkeypatch, listed={"openai/gpt-oss-20b"})
 
-    await checker.check(LLMProviderEnum.GROQ, "openai/gpt-oss-20b")
+    await checker.check("groq", "openai/gpt-oss-20b")
 
     assert calls == [("groq", "openai/gpt-oss-20b", "_CheckDecision")]
 
@@ -660,7 +652,7 @@ async def test_a_check_leaves_a_reasoning_model_room_to_answer(
 
     checker, _ = _checker(monkeypatch, listed={"openai/gpt-oss-120b"})
 
-    await checker.check(LLMProviderEnum.GROQ, "openai/gpt-oss-120b")
+    await checker.check("groq", "openai/gpt-oss-120b")
 
     assert caps and all(cap is not None and cap >= 512 for cap in caps)
 
@@ -671,7 +663,7 @@ async def test_a_model_the_provider_does_not_list_fails_before_any_call(
     checker, calls = _checker(monkeypatch, listed={"other"})
 
     with pytest.raises(ModelNotListedError):
-        await checker.check(LLMProviderEnum.GROQ, "openai/gpt-oss-20b")
+        await checker.check("groq", "openai/gpt-oss-20b")
     assert calls == []
 
 
@@ -681,5 +673,5 @@ async def test_a_local_check_with_no_server_configured_is_a_connection_error(
     checker, calls = _checker(monkeypatch, listed=set())
 
     with pytest.raises(ClientConnectionError):
-        await checker.check(LLMProviderEnum.LOCAL, "qwen3:8b")
+        await checker.check("local", "qwen3:8b")
     assert calls == []

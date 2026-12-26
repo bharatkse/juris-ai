@@ -12,18 +12,17 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import main
-from adapters.clients.llm.local import LocalLLMClient, LocalLLMOptions
+from adapters.clients.llm.local import LocalLLMClient, LocalLLMOptions, local_llm_options
 from agentic.orchestration.timing import RuntimeMode, TurnTimer
 from config import AppSettings, LLMSettings, Settings
 from config.features import FeatureSettings
-from core.enums import EnvironmentEnum, LLMProviderEnum
+from core.enums import EnvironmentEnum
 from core.exceptions.rag import RagDisabledError, RagUnavailableError
 from core.llm_roles import LLMRoleConfig, LLMRoleEnum
 from core.runtime_config import RuntimeConfig, runtime_config_scope
 from wiring.containers import RegistryContainer
 from wiring.factories import clients as clients_factory
 from wiring.factories import planner as planner_factory
-from wiring.factories.llm_resolver import local_llm_options
 from wiring.factories.registries import create_registries
 from wiring.factories.tools import register_tools
 from wiring.rag_runtime import LazyHybridRetriever, RagRuntime, SwitchableEmbeddingProvider
@@ -237,7 +236,7 @@ def test_the_retriever_is_visible_only_while_rag_is_on(
 
 def _planner():
     clients = MagicMock()
-    clients.llm_resolver.get.side_effect = lambda provider: f"client:{provider.value}"
+    clients.llm_resolver.client_for.side_effect = lambda provider, model: f"client:{provider}"
     with patch.object(planner_factory, "get_settings", return_value=_settings()):
         return planner_factory.create_planner(clients=clients, registries=MagicMock())._llm_planner
 
@@ -300,7 +299,7 @@ def test_the_planner_reads_its_routing_per_request(
         routing = planner._routing()
 
     assert planner._llm.role is LLMRoleEnum.ROUTING
-    assert planner._fallback_llm == f"client:{LLMProviderEnum.GROQ.value}"
+    assert planner._fallback_llm == "client:groq"
     assert (routing.local_only, routing.use_fallback, routing.budget_model) == (
         local_only,
         use_fallback,

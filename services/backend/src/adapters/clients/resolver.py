@@ -15,8 +15,8 @@ from collections.abc import Callable
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.internal import InternalLLMClient
 from adapters.observability.logger import get_logger
-from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientConfigurationError
+from core.llm_models import LOCAL_PROVIDER
 
 log = get_logger(__name__)
 
@@ -29,14 +29,14 @@ class LLMResolver:
     def __init__(
         self,
         *,
-        clients: dict[LLMProviderEnum, LLMClient],
-        default_provider: LLMProviderEnum,
-        client_factory: Callable[[LLMProviderEnum, str], LLMClient] | None = None,
+        clients: dict[str, LLMClient],
+        default_provider: str,
+        client_factory: Callable[[str, str], LLMClient] | None = None,
         internal: InternalLLMClient | None = None,
     ) -> None:
         self._clients = clients
         # The client for internal calls (judges, summarization, memory
-        # extraction): Groq with a usable key, else local
+        # extraction): the hosted one with a usable key, else local
         # (adapters/clients/llm/internal.py).
         self._internal = internal
         self._default_provider = default_provider
@@ -44,17 +44,17 @@ class LLMResolver:
         # serves (the LLM roles, core/llm_roles.py). Built clients are kept
         # for the process's lifetime and closed with the rest.
         self._client_factory = client_factory
-        self._pool: dict[tuple[LLMProviderEnum, str], LLMClient] = {}
+        self._pool: dict[tuple[str, str], LLMClient] = {}
 
         log.info(
             "Initialized LLM resolver with %d provider(s). Default provider: '%s'.",
             len(clients),
-            default_provider.value,
+            default_provider,
         )
 
     def get(
         self,
-        provider: LLMProviderEnum | None = None,
+        provider: str | None = None,
     ) -> LLMClient:
         """
         Resolve an LLM client.
@@ -76,7 +76,7 @@ class LLMResolver:
 
         log.debug(
             "Resolving LLM provider '%s'.",
-            provider.value,
+            provider,
         )
 
         try:
@@ -84,7 +84,7 @@ class LLMResolver:
 
             log.debug(
                 "Resolved LLM provider '%s'.",
-                provider.value,
+                provider,
             )
 
             return client
@@ -92,11 +92,11 @@ class LLMResolver:
         except KeyError as exc:
             log.exception(
                 "LLM provider '%s' is not configured.",
-                provider.value,
+                provider,
             )
 
             raise ClientConfigurationError(
-                message=(f"LLM provider '{provider.value}' " "is not configured."),
+                message=(f"LLM provider '{provider}' " "is not configured."),
             ) from exc
 
     def internal(self) -> InternalLLMClient:
@@ -106,7 +106,7 @@ class LLMResolver:
             raise ClientConfigurationError(message="No client for internal LLM calls.")
         return self._internal
 
-    def client_for(self, provider: LLMProviderEnum, model: str) -> LLMClient:
+    def client_for(self, provider: str, model: str) -> LLMClient:
         """
         The process-lifetime client for ``(provider, model)``.
 
@@ -118,7 +118,7 @@ class LLMResolver:
         """
 
         static = self._clients.get(provider)
-        if static is not None and (provider is LLMProviderEnum.LOCAL or static.model == model):
+        if static is not None and (provider == LOCAL_PROVIDER or static.model == model):
             return static
         key = (provider, model)
         pooled = self._pool.get(key)
@@ -126,18 +126,18 @@ class LLMResolver:
             return pooled
         if self._client_factory is None:
             raise ClientConfigurationError(
-                message=f"No LLM client for provider '{provider.value}', model '{model}'."
+                message=f"No LLM client for provider '{provider}', model '{model}'."
             )
         client = self._pool[key] = self._client_factory(provider, model)
         log.info(
             "Built LLM client for a role.",
-            extra={"provider": provider.value, "model": model},
+            extra={"provider": provider, "model": model},
         )
         return client
 
     def supports(
         self,
-        provider: LLMProviderEnum,
+        provider: str,
     ) -> bool:
         """
         Return whether a provider is configured.
@@ -147,7 +147,7 @@ class LLMResolver:
 
         log.debug(
             "LLM provider '%s' supported: %s.",
-            provider.value,
+            provider,
             supported,
         )
 
@@ -156,7 +156,7 @@ class LLMResolver:
     @property
     def default_provider(
         self,
-    ) -> LLMProviderEnum:
+    ) -> str:
         """
         Return the default provider.
         """
@@ -170,10 +170,9 @@ class LLMResolver:
         the rest are still closed.
         """
 
-        clients = [(provider.value, client) for provider, client in self._clients.items()]
+        clients = list(self._clients.items())
         clients += [
-            (f"{provider.value}:{model}", client)
-            for (provider, model), client in self._pool.items()
+            (f"{provider}:{model}", client) for (provider, model), client in self._pool.items()
         ]
         for name, client in clients:
             try:

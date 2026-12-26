@@ -48,7 +48,7 @@ class PlanningPromptBuilder(
         self._history_assistant_chars = history_assistant_chars
         # With a model (ROUTING_LLM_PROVIDER=local), the history is trimmed
         # oldest first so the whole request fits that model's token budget
-        # (config/model_budget.py); the system blocks and the request itself
+        # (config/llm_providers.yaml); the system blocks and the request itself
         # are never trimmed. None: no trimming, the default routing as before.
         self._budget_model = budget_model
         # The same limit ExecutionPlanValidator enforces, so the model

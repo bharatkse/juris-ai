@@ -42,7 +42,7 @@ class InputScreeningUnavailableError(InfrastructureError):
 
 class OutputScreeningUnavailableError(InfrastructureError):
     """
-    The harmful-content check on the answer couldn't run: neither Groq nor
+    The harmful-content check on the answer couldn't run: neither the hosted nor
     the local model answered the judge. The turn fails rather than return
     an unchecked answer, or a refusal that looks like a verdict.
     """

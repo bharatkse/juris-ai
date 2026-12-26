@@ -35,8 +35,8 @@ from sqlalchemy import delete, func, select
 
 import core.runtime_config as runtime_config_module
 from adapters.clients.llm.base import LLMClient
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
+from adapters.clients.llm.openai_compatible import OpenAICompatibleClient
 from adapters.persistence.sqlalchemy.models.message import Message
 from adapters.persistence.sqlalchemy.repositories.compliance_log import (
     ComplianceLogRepository,
@@ -290,7 +290,7 @@ async def test_a_quota_refusal_leaves_a_failed_turn_in_the_history(
         )
 
     monkeypatch.setattr(LLMClient, "generate", REAL_GENERATE)
-    monkeypatch.setattr(GroqClient, "_generate", _generate)
+    monkeypatch.setattr(OpenAICompatibleClient, "_generate", _generate)
     monkeypatch.setattr(LocalLLMClient, "_generate", _generate)
 
     response = await e2e_client.post(

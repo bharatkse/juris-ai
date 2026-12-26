@@ -25,6 +25,7 @@ from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.repositories.system_setting import SystemSettingRepository
 from adapters.persistence.sqlalchemy.repositories.user import UserRepository
 from application.services.base import BaseService
+from config.llm_providers import llm_spec
 from config.runtime_settings import (
     QUOTA_LIMITS_KEY,
     QUOTA_OVERRIDES_KEY,
@@ -35,7 +36,6 @@ from config.runtime_settings import (
     validate_combination,
 )
 from core.credentials import ProviderKeyStatus
-from core.enums import LLMProviderEnum
 from core.exceptions.settings import (
     SettingLockedError,
     SettingValidationError,
@@ -75,7 +75,7 @@ class RuntimeSettingsPort(Protocol):
 class CredentialStatusPort(Protocol):
     """Whether a provider has an API key (EncryptedCredentialStore)."""
 
-    async def key_status(self, provider: LLMProviderEnum) -> ProviderKeyStatus: ...
+    async def key_status(self, provider: str) -> ProviderKeyStatus: ...
 
 
 # The global LLM role defaults (core/llm_roles.py), as GET /settings/llm/defaults shows them.
@@ -269,11 +269,11 @@ class SystemSettingsService(BaseService):
             if spec_for(key).value_type != "llm_role":
                 continue
             provider = value["provider"]
-            if provider == LLMProviderEnum.LOCAL.value:
+            if not llm_spec().entry(provider).needs_key:
                 continue
             if provider == effective[key].value["provider"]:
                 continue
-            status = await self._credentials.key_status(LLMProviderEnum(provider))
+            status = await self._credentials.key_status(provider)
             if not status.usable:
                 raise SettingValidationError(
                     key=key,

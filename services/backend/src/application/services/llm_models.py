@@ -47,7 +47,7 @@ from application.services.system_settings import (
     write_limiter,
 )
 from application.services.user_llm_settings import UserRoleResolver
-from config.llm_providers import LLMProviderInfo
+from config.llm_providers import ProviderSpec
 from core.exceptions.credentials import (
     LLMModelNotFoundError,
     LLMModelNotSelectableError,
@@ -66,6 +66,7 @@ from core.llm_roles import EffectiveRole, LLMRoleEnum
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from adapters.persistence.sqlalchemy.models.llm_provider_model import LLMProviderModel
     from adapters.security.credential_crypto import TransportEnvelope
     from core.runtime_config import RuntimeConfig
 
@@ -88,6 +89,9 @@ class ProviderModelView:
     status_detail: str | None
     checked_at: datetime | None
     is_latest: bool
+    # The catalog's name for it (None: its id), and the roles it may serve.
+    label: str | None = None
+    roles: tuple[LLMRoleEnum, ...] = tuple(LLMRoleEnum)
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +125,7 @@ class LLMModelsService(BaseService):
         settings: SystemSettingsService,
         resolver: UserRoleResolver,
         runtime: RuntimeConfigPort,
-        providers: Mapping[str, LLMProviderInfo],
+        providers: Mapping[str, ProviderSpec],
         limiter: WriteRateLimiter = write_limiter,
     ) -> None:
         super().__init__(session)
@@ -141,6 +145,19 @@ class LLMModelsService(BaseService):
         rows = await self._models.list_all()
         catalog = ModelCatalog.of(catalog_model(row) for row in rows)
         states = await self._sync_state.list_all()
+
+        def model_view(row: LLMProviderModel) -> ProviderModelView:
+            model = catalog_model(row)
+            entry = self._resolver.capabilities(model.provider, model.model)
+            return ProviderModelView(
+                model=model,
+                status_detail=row.status_detail,
+                checked_at=row.checked_at,
+                is_latest=catalog.is_latest(model),
+                label=entry.label if entry is not None else None,
+                roles=self._resolver.roles(model.provider, model.model),
+            )
+
         views = []
         for provider in await self._credentials.providers():
             state = states.get(provider.provider)
@@ -148,14 +165,7 @@ class LLMModelsService(BaseService):
                 ProviderModelsView(
                     provider=provider,
                     models=tuple(
-                        ProviderModelView(
-                            model=catalog_model(row),
-                            status_detail=row.status_detail,
-                            checked_at=row.checked_at,
-                            is_latest=catalog.is_latest(catalog_model(row)),
-                        )
-                        for row in rows
-                        if row.provider == provider.provider
+                        model_view(row) for row in rows if row.provider == provider.provider
                     ),
                     last_synced_at=state.last_synced_at if state is not None else None,
                     last_sync_error=state.last_sync_error if state is not None else None,
@@ -252,7 +262,7 @@ class LLMModelsService(BaseService):
         target = _role(role)
         key = _ROLE_KEYS[target]
         self._known(provider)
-        await self._check_default(key=key, provider=provider, model=model)
+        await self._check_default(key=key, role=target, provider=provider, model=model)
         current = self._settings.get(key)
         await self._settings.update(
             key=key,
@@ -263,7 +273,9 @@ class LLMModelsService(BaseService):
         )
         return await self.defaults()
 
-    async def _check_default(self, *, key: str, provider: str, model: str) -> None:
+    async def _check_default(
+        self, *, key: str, role: LLMRoleEnum, provider: str, model: str
+    ) -> None:
         if model == LATEST_MODEL:
             if provider == LOCAL_PROVIDER:
                 raise SettingValidationError(
@@ -273,6 +285,8 @@ class LLMModelsService(BaseService):
             return
         if provider == LOCAL_PROVIDER and model == self._runtime.current().local_model:
             return
+        if role not in self._resolver.roles(provider, model):
+            raise LLMModelNotSelectableError(status="disabled")
         row = next(
             (row for row in await self._models.list_for(provider) if row.model == model), None
         )

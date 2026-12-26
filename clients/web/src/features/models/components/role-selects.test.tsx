@@ -18,7 +18,6 @@ import {
   DefaultsOnly,
   RoleSelects,
 } from "@/features/models/components/role-selects";
-import { LOCAL_HINT } from "@/features/models/labels";
 import { ApiError } from "@/lib/api/errors";
 
 const LOCAL = {
@@ -36,10 +35,14 @@ const SONNET = {
   model: "claude-sonnet-5-6",
   model_id: "lpm_sonnet",
 } as const;
+const LOCAL_HINT = "Can be slow without a GPU.";
+
 const CLAUDE_MODELS = [
   {
     id: "lpm_sonnet",
     model: "claude-sonnet-5-6",
+    label: "claude-sonnet-5-6",
+    supports_structured_output: true,
     is_latest: false,
     selectable: true,
     context_window: 1_000_000,
@@ -51,6 +54,8 @@ const CLAUDE_MODELS = [
   {
     id: "lpm_opus",
     model: "claude-opus-5-6",
+    label: "claude-opus-5-6",
+    supports_structured_output: true,
     is_latest: false,
     selectable: false,
     context_window: 1_000_000,
@@ -72,12 +77,14 @@ function withClaude(overrides: Partial<MySettings> = {}): MySettings {
         label: "Anthropic",
         usable: true,
         key_entry: false,
+        supports_latest: true,
       },
     ],
     models_by_provider: {
       ...base.models_by_provider,
       anthropic: CLAUDE_MODELS.map((m) => ({
         ...m,
+        roles: ["routing", "query"],
         reasoning_efforts: [...m.reasoning_efforts],
       })),
     },
@@ -110,15 +117,37 @@ function settings(overrides: Partial<MySettings> = {}): MySettings {
     planning: role(),
     answer: role(),
     providers: [
-      { provider: "local", label: "Local", usable: true, key_entry: true },
-      { provider: "groq", label: "Groq", usable: true, key_entry: true },
-      { provider: "xai", label: "Grok (xAI)", usable: false, key_entry: true },
+      {
+        provider: "local",
+        label: "Local",
+        usable: true,
+        key_entry: true,
+        supports_latest: false,
+        hint: LOCAL_HINT,
+      },
+      {
+        provider: "groq",
+        label: "Groq",
+        usable: true,
+        key_entry: true,
+        supports_latest: true,
+      },
+      {
+        provider: "xai",
+        label: "Grok (xAI)",
+        usable: false,
+        key_entry: true,
+        supports_latest: true,
+      },
     ],
     models_by_provider: {
       local: [
         {
           id: "lpm_local",
           model: "qwen3:8b",
+          label: "qwen3:8b",
+          roles: ["routing", "query"],
+          supports_structured_output: true,
           is_latest: false,
           selectable: true,
           reasoning_efforts: [],
@@ -128,6 +157,9 @@ function settings(overrides: Partial<MySettings> = {}): MySettings {
         {
           id: "lpm_gpt",
           model: "openai/gpt-oss-120b",
+          label: "openai/gpt-oss-120b",
+          roles: ["routing", "query"],
+          supports_structured_output: true,
           is_latest: true,
           selectable: true,
           reasoning_efforts: [],
@@ -135,6 +167,9 @@ function settings(overrides: Partial<MySettings> = {}): MySettings {
         {
           id: "lpm_gpt20",
           model: "openai/gpt-oss-20b",
+          label: "openai/gpt-oss-20b",
+          roles: ["routing", "query"],
+          supports_structured_output: true,
           is_latest: false,
           selectable: true,
           reasoning_efforts: [],
@@ -348,13 +383,21 @@ describe("RoleSelects with Anthropic", () => {
     show(
       withClaude({
         providers: [
-          { provider: "local", label: "Local", usable: true, key_entry: true },
+          {
+            provider: "local",
+            label: "Local",
+            usable: true,
+            key_entry: true,
+            supports_latest: false,
+            hint: LOCAL_HINT,
+          },
           {
             provider: "anthropic",
             label: "Anthropic",
             usable: false,
             unavailable_reason: "no_key",
             key_entry: false,
+            supports_latest: true,
           },
         ],
       }),
@@ -415,6 +458,59 @@ describe("RoleSelects with Anthropic", () => {
     );
 
     expect(effortSelect("Answer model")).not.toBeInTheDocument();
+  });
+});
+
+describe("RoleSelects with a provider this app has never heard of", () => {
+  afterEach(cleanup);
+
+  it("takes its name, models, roles and hint from the server", () => {
+    const base = settings();
+    show({
+      ...base,
+      providers: [
+        ...base.providers,
+        {
+          provider: "acme",
+          label: "Acme AI",
+          usable: true,
+          key_entry: true,
+          hint: "Hosted in Pune.",
+          supports_latest: true,
+        },
+      ],
+      models_by_provider: {
+        ...base.models_by_provider,
+        acme: [
+          {
+            id: "lpm_acme",
+            model: "acme/large-1",
+            label: "Acme Large",
+            roles: ["query"],
+            supports_structured_output: true,
+            is_latest: true,
+            selectable: true,
+            reasoning_efforts: ["low"],
+          },
+        ],
+      },
+      answer: role({
+        default: { provider: "acme", model: "acme/large-1" },
+      }),
+    });
+
+    expect(screen.getByText("Default: Acme AI · Acme Large")).toBeVisible();
+    for (const title of ["Planning model", "Answer model"])
+      fireEvent.change(providerSelect(title), { target: { value: "acme" } });
+    expect(screen.getAllByText("Hosted in Pune.")).toHaveLength(2);
+    expect(texts(modelSelect("Answer model")!)).toEqual([
+      "Choose a model",
+      "Acme Large · Latest",
+    ]);
+    // Not offered for a role it doesn't serve.
+    expect(texts(modelSelect("Planning model")!)).toEqual([
+      "No ready model yet",
+    ]);
   });
 });
 

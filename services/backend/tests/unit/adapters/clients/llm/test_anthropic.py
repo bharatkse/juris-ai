@@ -20,16 +20,16 @@ import httpx
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from adapters.clients.llm import anthropic as anthropic_module
+from adapters.clients.llm import http_client
 from adapters.clients.llm.anthropic import (
     API_VERSION,
-    AnthropicClient,
     anthropic_schema,
     decode_structured,
 )
+from adapters.clients.llm.http_client import BaseLLMClient
 from agentic.decisions.schemas import AgentDecision
 from core.dto.clients.llm import LLMMessageDTO
-from core.enums import LLMProviderEnum, MessageRoleEnum
+from core.enums import MessageRoleEnum
 from core.exceptions.client import (
     ClientAuthenticationError,
     ClientAuthorizationError,
@@ -46,6 +46,7 @@ from core.exceptions.credentials import LLMCredentialMissingError
 from core.llm_models import ListedModel
 from core.models.planning import ExecutionPlanResponseSchema
 from tests.builders.adapters.clients.llm import build_llm_request
+from tests.unit.fixtures.adapters.clients.hosted import hosted_client
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 
 BASE_URL = "https://api.anthropic.com"
@@ -98,21 +99,20 @@ def _client(
     server: Callable[[httpx.Request], httpx.Response],
     store: StaticCredentialStore | None = None,
     **options: Any,
-) -> AnthropicClient:
-    client = AnthropicClient(
-        credentials=store or StaticCredentialStore({LLMProviderEnum.ANTHROPIC: KEY}),
+) -> BaseLLMClient:
+    return hosted_client(
+        "anthropic",
+        server,
+        credentials=store or StaticCredentialStore({"anthropic": KEY}),
         model=MODEL,
-        base_url=BASE_URL,
-        **options,
+        options=options,
     )
-    client._http = httpx.AsyncClient(base_url=BASE_URL, transport=httpx.MockTransport(server))
-    return client
 
 
 @pytest.fixture
 def no_sleep(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     sleep = AsyncMock()
-    monkeypatch.setattr(anthropic_module.asyncio, "sleep", sleep)
+    monkeypatch.setattr(http_client.asyncio, "sleep", sleep)
     return sleep
 
 
@@ -184,7 +184,7 @@ async def test_a_request_without_a_cap_still_sends_max_tokens() -> None:
 
 async def test_prompt_caching_marks_the_last_system_block() -> None:
     server = _Server(httpx.Response(200, json=_message()))
-    await _client(server, prompt_caching=lambda: True).generate(request=_request())
+    await _client(server, prompt_caching=True).generate(request=_request())
     system = server.bodies[0]["system"]
     assert "cache_control" not in system[0]
     assert system[-1]["cache_control"] == {"type": "ephemeral"}
@@ -498,12 +498,12 @@ async def test_an_error_keeps_none_of_the_providers_body(caplog: pytest.LogCaptu
 
 
 async def test_each_call_reads_the_key_again() -> None:
-    store = StaticCredentialStore({LLMProviderEnum.ANTHROPIC: "sk-ant-first"})
+    store = StaticCredentialStore({"anthropic": "sk-ant-first"})
     server = _Server(httpx.Response(200, json=_message()), httpx.Response(200, json=_message()))
     client = _client(server, store=store)
 
     await client.generate(request=_request())
-    store.keys[LLMProviderEnum.ANTHROPIC] = "sk-ant-second"
+    store.keys["anthropic"] = "sk-ant-second"
     await client.generate(request=_request())
 
     assert [r.headers["authorization"] for r in server.requests] == [

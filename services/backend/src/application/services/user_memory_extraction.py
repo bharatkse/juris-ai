@@ -459,7 +459,7 @@ class UserMemoryExtractor:
 
         inference = self._inference_policy.resolve(
             LLMTask.MEMORY_EXTRACTION,
-            model=get_settings().llm.MEMORY_EXTRACTION_MODEL.value,
+            model=get_settings().llm.MEMORY_EXTRACTION_MODEL,
             max_output_tokens=USER_MEMORY_EXTRACTION_MAX_OUTPUT_TOKENS,
             structured_output=True,
         )

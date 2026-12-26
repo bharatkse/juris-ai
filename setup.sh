@@ -119,7 +119,7 @@ Dependency:
 
 Other:
   --non-interactive
-      Do not prompt for GROQ_API_KEY or confirmations.
+      Do not prompt for GROQ_API_KEY (optional) or confirmations.
       Uninstall is not permitted in non-interactive mode.
 
   -h, --help
@@ -133,6 +133,7 @@ Examples:
   ./setup.sh --reinstall --bundle server
   ./setup.sh --cleanup --bundle observability
   ./setup.sh --uninstall --bundle observability
+  ./setup.sh --install --bundle server --non-interactive
   GROQ_API_KEY=... ./setup.sh --install --bundle server --non-interactive
 EOF
 }
@@ -428,24 +429,32 @@ prepare_env() {
         fi
     done
 
+    prepare_llm_key
+}
+
+# Optional: with no hosted key every LLM call runs on the local Ollama model.
+prepare_llm_key() {
     local groq
     groq="$(env_value GROQ_API_KEY)"
 
-    if [[ -z "$groq" || "$groq" == "CHANGE_ME" ]]; then
+    if [[ -z "$groq" || "$groq" == CHANGE_ME* ]]; then
+        # CHANGE_ME: not asked yet. Empty: skipped before, so don't ask again.
+        local asked=true
+        [[ -n "$groq" ]] && asked=false
         groq="${GROQ_API_KEY:-}"
 
-        if [[ -z "$groq" ]]; then
-            if [[ "$NON_INTERACTIVE" == true ]]; then
-                fail "GROQ_API_KEY is required. Set it in services/backend/.env or the environment."
-            fi
-
-            printf '\nGROQ_API_KEY is required for Juris AI.\n'
-            printf 'Enter GROQ_API_KEY: '
-            IFS= read -r groq
-            [[ -n "$groq" ]] || fail "GROQ_API_KEY cannot be empty."
+        if [[ -z "$groq" && "$asked" == false && "$NON_INTERACTIVE" == false ]]; then
+            printf '\nGROQ_API_KEY (optional; press Enter to use only the local model): '
+            IFS= read -r groq || true
         fi
 
+        # Never leave the placeholder: the app would send it as a key.
         set_env_value GROQ_API_KEY "$groq"
+    fi
+
+    if [[ -z "$groq" ]]; then
+        warn "no GROQ_API_KEY: LLM calls use the local model unless another provider has a key."
+        warn "The local model needs the development bundle (Ollama) and 'make llm-pull'. A key can be added later in Settings, Models."
     fi
 }
 

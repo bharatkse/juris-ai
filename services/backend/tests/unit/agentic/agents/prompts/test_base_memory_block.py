@@ -10,17 +10,16 @@ from __future__ import annotations
 from agentic.agents.prompts.legal import LegalPromptBuilder
 from agentic.agents.prompts.token_budget import (
     DEFAULT_RESERVED_OUTPUT_TOKENS,
-    MODEL_CONTEXT_WINDOWS,
     context_window_for,
     count_tokens,
 )
+from config.model_budget import default_model_budgets
 from core.dto.agent import AgentRequestDTO
 from core.dto.conversation import ConversationDTO
 from core.dto.message import MessageDTO
 from core.dto.tool import RetrievedContentDTO
 from core.dto.user_memory import UserMemoryContextItem
 from core.enums import (
-    GroqModelEnum,
     MessageRoleEnum,
     RetrievalSourceEnum,
     UserMemoryKindEnum,
@@ -28,7 +27,7 @@ from core.enums import (
 from core.utils.prompt_safety import REFERENCE_FRAMING
 from tests.builders.agentic.agent import build_agent_context
 
-MODEL = GroqModelEnum.LLAMA_3_1_8B
+MODEL = "llama-3.1-8b-instant"
 
 MEMORY = (
     UserMemoryContextItem(
@@ -182,7 +181,7 @@ def test_memory_is_dropped_not_truncated_when_the_window_cannot_fit_it_at_all() 
     )
 
     tiny_model = "not-a-configured-model"
-    assert tiny_model not in MODEL_CONTEXT_WINDOWS  # uses DEFAULT_CONTEXT_WINDOW (8192)
+    assert tiny_model not in default_model_budgets()  # uses DEFAULT_CONTEXT_WINDOW (8192)
 
     messages = builder.build_messages(
         system_prompt="You are a legal assistant.",

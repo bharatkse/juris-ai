@@ -10,7 +10,6 @@ import pytest
 
 from adapters.clients.llm.base import LLMClient
 from core.dto.clients.llm import LLMRequestDTO
-from core.enums import LLMProviderEnum
 from tests.builders.adapters.clients.llm import build_llm_request
 
 
@@ -24,7 +23,7 @@ def mock_llm_client() -> LLMClient:
         spec=LLMClient,
     )
 
-    client.provider = LLMProviderEnum.GROQ.value
+    client.provider = "groq"
     client.model = "llama-3.3-70b-versatile"
 
     return client

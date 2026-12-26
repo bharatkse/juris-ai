@@ -1,5 +1,5 @@
 """
-A provider whose key is server-side only (LLMProviderInfo.key_entry False:
+A provider whose key is server-side only (ProviderSpec.key_entry False:
 Anthropic, ANTHROPIC_API_KEY) refuses a key sent from Settings -> Models
 before the envelope is opened or anything is written.
 """

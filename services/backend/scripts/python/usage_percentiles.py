@@ -2,8 +2,8 @@
 Report token usage percentiles, to size the token quotas (review R13
 follow-up): TOKEN_QUOTA_PER_REQUEST and TOKEN_QUOTA_DAILY.
 
-Reads the counted tokens (remote providers; local Ollama doesn't count
-toward the quota) and prints p50/p95/p99/max of:
+Reads the counted tokens (not those of a provider exempt from the quota,
+such as local Ollama) and prints p50/p95/p99/max of:
 - tokens per request: the SUM of a query's calls in llm_call_token_usage
   (one row per LLM call, failed requests included), and
 - tokens per user per day: the daily counters in user_token_quota_usage
@@ -52,7 +52,7 @@ _REQUESTS = """
     WHERE created_at >= :since
       AND request_id IS NOT NULL
       AND user_id IS NOT NULL
-      AND provider IN ('groq', 'xai')
+      AND provider <> ALL(CAST(:exempt AS text[]))
     GROUP BY request_id
 """
 
@@ -111,10 +111,13 @@ async def main(days: int, *, suggest: bool) -> None:
 
     since = datetime.now(UTC) - timedelta(days=days)
     quotas = get_settings().rate_limit
+    exempt = sorted(get_settings().llm.quota_exempt_providers)
 
     async with session_factory() as session:
         await session.execute(text("SET TRANSACTION READ ONLY"))
-        per_request = tuple((await session.execute(PER_REQUEST, {"since": since})).one())
+        per_request = tuple(
+            (await session.execute(PER_REQUEST, {"since": since, "exempt": exempt})).one()
+        )
         per_user_day = tuple((await session.execute(PER_USER_DAY, {"since": since})).one())
 
         suggestion = suggest_quotas(p99_request=per_request[3], p99_user_day=per_user_day[3])
@@ -127,7 +130,8 @@ async def main(days: int, *, suggest: bool) -> None:
             ):
                 requests_over = (
                     await session.execute(
-                        REQUESTS_OVER, {"since": since, "quota": per_request_quota}
+                        REQUESTS_OVER,
+                        {"since": since, "exempt": exempt, "quota": per_request_quota},
                     )
                 ).scalar_one()
                 days_over = (

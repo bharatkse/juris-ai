@@ -1,5 +1,5 @@
 """
-Transport timeouts for one hosted LLM HTTP call (Groq, xAI).
+Transport timeouts for one hosted LLM HTTP call.
 
 They bound the connection, not the work: how long to wait for a TCP/TLS
 connection, for a non-streamed answer, and between two chunks of a

@@ -57,7 +57,7 @@ class ListedModel:
     """One entry of a provider's model list."""
 
     model: str
-    # The provider's "created" (groq, xai); None for local.
+    # The provider's "created"; None for local.
     created_at: datetime | None = None
 
 
@@ -116,13 +116,24 @@ class ModelCatalog:
     def find(self, provider: str, model: str) -> CatalogModel | None:
         return self._by_name.get((provider, model))
 
-    def latest(self, provider: str) -> CatalogModel | None:
+    def latest(
+        self, provider: str, *, without: frozenset[tuple[str, str]] = frozenset()
+    ) -> CatalogModel | None:
         """
         The provider's newest ready model (newest provider_created_at; tie:
         id descending). None for local, and for a provider with no ready model.
+        ``without``: (provider, model) pairs to pass over.
         """
 
-        return self._latest.get(provider)
+        newest = self._latest.get(provider)
+        if newest is None or (provider, newest.model) not in without:
+            return newest
+        others = [
+            model
+            for model in self.ready()
+            if model.provider == provider and (provider, model.model) not in without
+        ]
+        return max(others, key=newest_first, default=None)
 
     def is_latest(self, model: CatalogModel) -> bool:
         latest = self._latest.get(model.provider)

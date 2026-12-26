@@ -353,7 +353,7 @@ AIOrchestrator
 ## 2.0
 Planner ──────┐
               │
-Agent ────────┼──► LLMClient ──► GroqClient ──► Groq
+Agent ────────┼──► LLMClient ──► provider client ──► provider
               │
 Future Agent ─┘
 

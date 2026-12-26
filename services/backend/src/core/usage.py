@@ -65,8 +65,8 @@ class UsageMeter:
     completion_tokens: int = 0
     total_tokens: int = 0
     # The part of total_tokens that counts toward the user's daily and
-    # weekly quota: calls to a remote provider on a deployment key, not the
-    # user's own (core.quota.quota_call).
+    # weekly quota: calls to a provider that isn't exempt
+    # (core.quota.quota_call).
     quota_tokens: int = 0
     calls: int = 0
     providers: set[str] = field(default_factory=set)
@@ -77,7 +77,7 @@ class UsageMeter:
     # The first refused call, once the quota has refused one.
     refused: RequestTokenQuotaExceededError | None = None
     # Calls the local failover model answered because the primary
-    # provider was unavailable (FailoverLLMClient). A Groq-only judge that
+    # provider was unavailable (FailoverLLMClient). A judge that
     # can't run then discards that answer (review R17).
     fallback_calls: int = 0
 

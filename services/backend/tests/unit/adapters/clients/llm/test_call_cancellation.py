@@ -15,14 +15,10 @@ import logging
 
 import pytest
 
-from adapters.clients.llm.anthropic import AnthropicClient
-from adapters.clients.llm.groq import GroqClient
-from adapters.clients.llm.xai import XAIClient
 from core.deadline import deadline_within
-from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientTimeoutError
 from tests.builders.adapters.clients.llm import build_llm_request
-from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
+from tests.unit.fixtures.adapters.clients.hosted import hosted_client
 
 pytestmark = pytest.mark.asyncio
 
@@ -64,30 +60,6 @@ def cancel_logs(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
     return caplog
 
 
-def _xai(base_url: str) -> XAIClient:
-    return XAIClient(
-        credentials=StaticCredentialStore({LLMProviderEnum.XAI: "xai-key"}),
-        model="grok-4.7",
-        base_url=base_url,
-    )
-
-
-def _groq(base_url: str, monkeypatch: pytest.MonkeyPatch) -> GroqClient:
-    monkeypatch.setenv("GROQ_BASE_URL", base_url)
-    return GroqClient(
-        credentials=StaticCredentialStore({LLMProviderEnum.GROQ: "gsk-key"}),
-        model="openai/gpt-oss-120b",
-    )
-
-
-def _anthropic(base_url: str) -> AnthropicClient:
-    return AnthropicClient(
-        credentials=StaticCredentialStore({LLMProviderEnum.ANTHROPIC: "sk-ant-key"}),
-        model="claude-sonnet-5-6",
-        base_url=base_url,
-    )
-
-
 def _cancel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if getattr(r, "operation", None) == "llm_call_cancelled"]
 
@@ -95,18 +67,11 @@ def _cancel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]
 @pytest.mark.parametrize("provider", ["xai", "groq", "anthropic"])
 async def test_the_turn_deadline_closes_the_http_request_and_logs_it(
     provider: str,
-    monkeypatch: pytest.MonkeyPatch,
     cancel_logs: pytest.LogCaptureFixture,
 ) -> None:
     silent = _SilentProvider()
     async with silent as base_url:
-        client = (
-            _xai(base_url)
-            if provider == "xai"
-            else _anthropic(base_url)
-            if provider == "anthropic"
-            else _groq(base_url, monkeypatch)
-        )
+        client = hosted_client(provider, base_url=base_url)
 
         with deadline_within(0.5), pytest.raises(ClientTimeoutError):
             await client.generate(request=build_llm_request())
@@ -128,7 +93,7 @@ async def test_an_outer_cancel_closes_the_http_request_and_logs_it(
 
     silent = _SilentProvider()
     async with silent as base_url:
-        client = _xai(base_url)
+        client = hosted_client("xai", base_url=base_url)
         with deadline_within(30):
             task = asyncio.create_task(client.generate(request=build_llm_request()))
             await asyncio.wait_for(silent.received.wait(), timeout=2)
@@ -142,3 +107,50 @@ async def test_an_outer_cancel_closes_the_http_request_and_logs_it(
     (record,) = _cancel_records(cancel_logs)
     assert record.cause == "cancelled"
     assert record.model == "grok-4.7"
+
+
+class _StreamingProvider(_SilentProvider):
+    """Sends one chunk of a stream, then nothing more; notes EOF."""
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        event = b'data: {"choices":[{"delta":{"content":"He"},"finish_reason":null}]}\n\n'
+        writer.write(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+            b"Transfer-Encoding: chunked\r\n\r\n" + f"{len(event):x}\r\n".encode() + event + b"\r\n"
+        )
+        await writer.drain()
+        try:
+            while await reader.read(65536):
+                pass
+        except ConnectionError:
+            pass
+        self.closed.set()
+        writer.close()
+
+
+@pytest.mark.parametrize("provider", ["groq", "xai"])
+@pytest.mark.parametrize("how", ["cancelled", "closed by its reader"])
+async def test_a_stream_stopped_midway_closes_the_http_request_and_logs_it(
+    provider: str, how: str, cancel_logs: pytest.LogCaptureFixture
+) -> None:
+    server = _StreamingProvider()
+    async with server as url:
+        client = hosted_client(provider, base_url=url)
+        stream = client.stream(request=build_llm_request())
+        assert (await anext(stream)).content == "He"
+        if how == "cancelled":
+            waiting = asyncio.ensure_future(anext(stream))
+            await asyncio.sleep(0.05)
+            waiting.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await waiting
+        else:
+            await stream.aclose()  # type: ignore[attr-defined]
+        await asyncio.wait_for(server.closed.wait(), timeout=2)
+        await client.aclose()
+
+    [record] = [
+        r for r in cancel_logs.records if getattr(r, "operation", "") == "llm_call_cancelled"
+    ]
+    assert (record.provider, record.cause) == (provider, "cancelled")

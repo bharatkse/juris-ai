@@ -24,8 +24,8 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select
 
 from adapters.clients.llm.base import LLMClient
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
+from adapters.clients.llm.openai_compatible import OpenAICompatibleClient
 from adapters.persistence.sqlalchemy.models.user_token_quota_reset import UserTokenQuotaReset
 from adapters.persistence.sqlalchemy.session import session_factory
 from application.services.token_quota import TokenQuotaService
@@ -33,7 +33,7 @@ from config.settings import get_settings
 from core.constants import ERROR_USAGE_LIMIT_REACHED
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMTokenUsageDTO
 from core.llm_roles import LLMRoleConfig
-from core.quota import QUOTA_PROVIDERS, QuotaLimit
+from core.quota import QuotaLimit, quota_call
 from core.runtime_config import RuntimeConfig
 from tests.e2e.token_usage_helpers import call_count, call_rows, eventually, quota_used
 from wiring.llm_turn_config import UserTurnConfig
@@ -95,7 +95,7 @@ class _Provider:
     def counted(self) -> int:
         """What the quota counts: the remote providers' calls only."""
 
-        return sum(tokens for _, provider, tokens in self.calls if provider in QUOTA_PROVIDERS)
+        return sum(tokens for _, provider, tokens in self.calls if quota_call(provider=provider))
 
 
 @pytest.fixture
@@ -106,7 +106,7 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> _Provider:
         return await provider.generate(self, request=request)
 
     monkeypatch.setattr(LLMClient, "generate", REAL_GENERATE)
-    monkeypatch.setattr(GroqClient, "_generate", _generate)
+    monkeypatch.setattr(OpenAICompatibleClient, "_generate", _generate)
     monkeypatch.setattr(LocalLLMClient, "_generate", _generate)
     return provider
 

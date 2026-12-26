@@ -37,7 +37,7 @@ from application.services.llm_models import (
     LLMModelsService,
     ProviderModelsView,
 )
-from core.llm_models import ModelStatusEnum
+from core.llm_models import LOCAL_PROVIDER, ModelStatusEnum
 from core.llm_roles import EffectiveRole
 from core.models.response import ApiResponseModel
 from core.request_context import get_request_context
@@ -61,6 +61,9 @@ def _provider(view: ProviderModelsView) -> LLMProviderResponse:
         label=provider.info.label,
         needs_key=provider.info.needs_key,
         models_url=provider.info.models_url,
+        hint=provider.info.hint,
+        supports_latest=provider.provider != LOCAL_PROVIDER,
+        key_env=provider.info.api_key_env,
         key_status=key.key_status.value if key is not None else None,
         api_key_fingerprint=key.fingerprint if key is not None else None,
         from_env=key.from_env if key is not None else False,
@@ -83,6 +86,8 @@ def _provider(view: ProviderModelsView) -> LLMProviderResponse:
             ProviderModelResponse(
                 id=item.model.id,
                 model=item.model.model,
+                label=item.label or item.model.model,
+                roles=[role.value for role in item.roles],
                 status=item.model.status.value,
                 status_detail=item.status_detail,
                 checked_at=item.checked_at,

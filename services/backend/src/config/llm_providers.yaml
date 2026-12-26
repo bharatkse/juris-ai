@@ -1,0 +1,248 @@
+# The LLM providers and models: the one place that names them.
+#
+# To add a model: one entry under its provider's `models`. To add a provider
+# with an OpenAI-compatible API: one entry under `providers`, and its key's
+# env var. Any other API: also one adapter file. Steps and field reference:
+# docs/llm/ONBOARDING_PROVIDER.md. Loaded and checked by
+# config/llm_providers.py; a mistake here stops startup with its location.
+# LLM_PROVIDERS_FILE points at another file.
+
+defaults:
+  # The planner's failover provider (PLANNER_FAILOVER_PROVIDER; "" = none).
+  planner_failover_provider: groq
+  # Internal calls (judges, summarization, memory extraction, prompt guard):
+  # this provider while its key works, else the local model.
+  internal:
+    provider: groq
+    # Judge calls (faithfulness, relevancy, precision, recall, harmful
+    # content). Checked with calibrate_answer_quality_thresholds.py: the same
+    # groundedness separation as the 120b (accuracy 1.000 at t=0.50).
+    judge_model: openai/gpt-oss-20b
+    # One side-by-side spot check, not a calibration.
+    summarization_model: openai/gpt-oss-20b
+    # Not validated for this task: a low-stakes, temperature-0 JSON call.
+    memory_extraction_model: openai/gpt-oss-20b
+    # Meta Prompt Guard 2 86M, a preview model there: it may be withdrawn at
+    # short notice (the local classifier covers that).
+    prompt_guard_model: meta-llama/llama-prompt-guard-2-86m
+
+providers:
+  # `local` is reserved: the keyless provider every role falls back to. Its
+  # URL, model, timeout and context size are the llm.local.* runtime settings.
+  # Slow without a GPU (qwen3:8b on CPU, 2026-12-15: planner 28-56 s, an agent
+  # decision 66-117 s, a turn 99-176 s), hence the long bounds.
+  - id: local
+    label: Local
+    adapter: ollama
+    base_url: http://localhost:11434
+    needs_key: false
+    counts_toward_quota: false
+    default_model: qwen3:8b
+    default_model_env: LLM_LOCAL_MODEL
+    models_url: https://ollama.com/library
+    hint: Can be slow without a GPU.
+    planner_timeout_s: 120
+    agent_budget_s: 300
+    check_timeout_s: 60
+    turn_deadline_s: 300
+    options_env:
+      connect_timeout_s: LLM_LOCAL_CONNECT_TIMEOUT_S
+    # Qwen3's native window, also sent as Ollama's num_ctx
+    # (LLM_LOCAL_NUM_CTX), whose own default is 2048. Thinking is
+    # llm.local.think, not a reasoning effort.
+    models:
+      - id: qwen3:8b
+        context_window: 32768
+        max_request_tokens: 32768
+        max_output_tokens: 1024
+      - id: qwen3:4b
+        context_window: 32768
+        max_request_tokens: 32768
+        max_output_tokens: 1024
+
+  # console.groq.com/docs/models, /docs/structured-outputs (read 2026-12-14).
+  - id: groq
+    label: Groq
+    adapter: openai_compatible
+    base_url: https://api.groq.com/openai/v1
+    base_url_env: GROQ_BASE_URL
+    api_key_env: GROQ_API_KEY
+    default_model: openai/gpt-oss-120b
+    default_model_env: GROQ_MODEL
+    models_url: https://console.groq.com/docs/models
+    planner_timeout_s: 30
+    agent_budget_s: 50
+    turn_deadline_s: 90
+    options:
+      # GROQ_BASE_URL has always been the host alone (as Groq's SDK reads it).
+      api_path: /openai/v1
+      # As that SDK does. httpx drops the key when the host changes.
+      follow_redirects: true
+      max_tokens_param: max_tokens
+      # Sends a stream's usage on its last chunk (x_groq), unasked.
+      stream_include_usage: false
+      # 400s for a generation that didn't parse: sampling failures, which
+      # Groq says to retry (seen 2026-12-06/08).
+      retry_error_codes: [json_validate_failed, output_parse_failed]
+      # "... (TPM): Limit 8000, Requested 8882": over the cap even as a 429.
+      token_cap_in_error: true
+    options_env:
+      # Review A20: unmeasured, so off (eval_agent_decisions.py is the A/B).
+      send_response_schema: GROQ_SEND_RESPONSE_SCHEMA
+    # max_request_tokens: this account's per-request TPM cap, measured on the
+    # 120b (2026-12-04: Requested 8882, Limit 8000) and assumed for the rest.
+    # max_output_tokens: reasoning counts toward it, so 1024 can end a
+    # decision mid-JSON.
+    models:
+      - id: openai/gpt-oss-120b
+        reasoning_efforts: [low, medium, high]
+        default_reasoning_effort: low
+        context_window: 131072
+        max_request_tokens: 8000
+        max_output_tokens: 2048
+      - id: openai/gpt-oss-20b
+        reasoning_efforts: [low, medium, high]
+        default_reasoning_effort: low
+        context_window: 131072
+        max_request_tokens: 8000
+        max_output_tokens: 2048
+      # No json_schema mode, so neither can serve a role; budgets only.
+      - id: llama-3.3-70b-versatile
+        budget_only: true
+        context_window: 131072
+        max_request_tokens: 8000
+        max_output_tokens: 2048
+      # 404 on this account since 2026-09-14.
+      - id: llama-3.1-8b-instant
+        budget_only: true
+        context_window: 131072
+        max_request_tokens: 8000
+        max_output_tokens: 2048
+
+  # docs.grok.com/developers/models/<id> (read 2026-12-14),
+  # /docs/guides/reasoning (read 2026-12-16).
+  - id: xai
+    label: Grok (xAI)
+    adapter: openai_compatible
+    base_url: https://api.x.ai/v1
+    base_url_env: XAI_BASE_URL
+    api_key_env: XAI_API_KEY
+    default_model: grok-4.7
+    default_model_env: XAI_MODEL
+    models_url: https://docs.x.ai/docs/models
+    # Longer than Groq: grok-4.7 writes ~60 tokens/s, and a 3.2k-token rent
+    # agreement took 54 s for one decision (replay of trace 8ea8df88,
+    # 2026-12-16: plan 6.7 s, turn 61 s). 90 s allows ~5k output tokens.
+    planner_timeout_s: 30
+    agent_budget_s: 90
+    turn_deadline_s: 120
+    options:
+      # max_tokens is deprecated there. It counts reasoning tokens too.
+      max_tokens_param: max_completion_tokens
+    # default_reasoning_effort low: at xAI's own default ("high") grok-4.7
+    # planned in 19 s and one decision used more than 41 s (same trace).
+    # max_request_tokens: a prompt of 200k or more is billed at twice the rate.
+    # max_output_tokens: 2048 cut a drafted rent agreement off mid-JSON.
+    # Left out: grok-imagine-* (images), grok-4.20-multi-agent-0309
+    # (Responses API only).
+    models:
+      - id: grok-4.7
+        reasoning_efforts: [low, medium, high]
+        default_reasoning_effort: low
+        context_window: 500000
+        max_request_tokens: 200000
+        max_output_tokens: 8192
+      - id: grok-4.6
+        reasoning_efforts: [low, medium, high]
+        default_reasoning_effort: low
+        context_window: 500000
+        max_request_tokens: 200000
+        max_output_tokens: 8192
+      - id: grok-4.5
+        reasoning_efforts: [low, medium, high]
+        default_reasoning_effort: low
+        context_window: 500000
+        max_request_tokens: 200000
+        max_output_tokens: 8192
+      - id: grok-4.3
+        reasoning_efforts: [low, medium]
+        default_reasoning_effort: low
+        context_window: 1000000
+        max_request_tokens: 200000
+        max_output_tokens: 8192
+      # Reasons, but its page doesn't state reasoning_effort: never sent one.
+      - id: grok-4.20-0309-reasoning
+        reasoning: true
+        context_window: 1000000
+        max_request_tokens: 200000
+        max_output_tokens: 8192
+      - id: grok-4.20-0309-non-reasoning
+        context_window: 1000000
+        max_request_tokens: 200000
+        max_output_tokens: 8192
+
+  # platform.claude.com/docs/en/about-claude/models/overview,
+  # /build-with-claude/effort, /about-claude/pricing (read 2026-12-25).
+  - id: anthropic
+    label: Anthropic
+    adapter: anthropic
+    base_url: https://api.anthropic.com
+    base_url_env: ANTHROPIC_BASE_URL
+    api_key_env: ANTHROPIC_API_KEY
+    # The key is server-side only: Settings -> Models never stores one.
+    key_entry: false
+    # Its model list has every older Claude; only the models below are added.
+    catalog_only: true
+    default_model: claude-sonnet-5-6
+    default_model_env: ANTHROPIC_MODEL
+    models_url: https://platform.claude.com/docs/en/about-claude/models/overview
+    reasoning_effort_param: output_config.effort
+    # Started at Groq's; raise only on measured need (JA-126 replay).
+    planner_timeout_s: 30
+    agent_budget_s: 50
+    turn_deadline_s: 90
+    options_env:
+      # Off: a cache write costs 1.25x and pays back only when the same
+      # prefix is sent again within 5 minutes.
+      prompt_caching: ANTHROPIC_PROMPT_CACHING
+    # max_request_tokens: far below the window; it bounds a runaway history
+    # and keeps Haiku 5.5 under its 100k-token price step.
+    # max_output_tokens: thinking counts toward it. A drafted agreement is
+    # ~3.2k tokens of JSON, plus up to a couple of thousand of thinking at
+    # low. Prices: base rate, USD per million tokens. cost_gated: users can't
+    # pick it until LLM_COST_GATED_MODELS_ENABLED.
+    models:
+      - id: claude-sonnet-5-6
+        reasoning_efforts: [low, medium, high, xhigh, max]
+        default_reasoning_effort: low
+        input_price_per_mtok: 2.0
+        output_price_per_mtok: 10.0
+        context_window: 1000000
+        max_request_tokens: 100000
+        max_output_tokens: 16384
+      - id: claude-haiku-5-5
+        reasoning_efforts: [low, medium, high, xhigh, max]
+        default_reasoning_effort: low
+        input_price_per_mtok: 0.10
+        output_price_per_mtok: 0.50
+        context_window: 1000000
+        max_request_tokens: 100000
+        max_output_tokens: 16384
+      - id: claude-opus-5-6
+        cost_gated: true
+        reasoning_efforts: [low, medium, high, xhigh, max]
+        default_reasoning_effort: low
+        input_price_per_mtok: 4.0
+        output_price_per_mtok: 20.0
+        context_window: 1000000
+        max_request_tokens: 100000
+        max_output_tokens: 16384
+      - id: claude-fable-5-2
+        cost_gated: true
+        reasoning_efforts: [low, medium, high, xhigh, max]
+        default_reasoning_effort: low
+        input_price_per_mtok: 8.0
+        output_price_per_mtok: 40.0
+        context_window: 1000000
+        max_request_tokens: 100000
+        max_output_tokens: 16384

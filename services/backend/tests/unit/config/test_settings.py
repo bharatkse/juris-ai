@@ -443,7 +443,7 @@ def test_development_starts_without_a_groq_api_key(
         ),
     )
 
-    assert settings.llm.GROQ_API_KEY is None
+    assert settings.llm.api_key_for("groq") is None
 
 
 def test_validate_required_fields_raises() -> None:
@@ -545,7 +545,7 @@ def test_a_master_key_makes_the_groq_api_key_optional(
         llm=LLMSettings(SEARXNG_BASE_URL="http://localhost:8080", GROQ_API_KEY=None),
     )
 
-    assert settings.llm.GROQ_API_KEY is None
+    assert settings.llm.api_key_for("groq") is None
 
 
 def test_settings_open_to_all_users_is_refused_in_production() -> None:

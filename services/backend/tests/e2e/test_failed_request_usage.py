@@ -25,12 +25,12 @@ import pytest
 from httpx import AsyncClient
 
 from adapters.clients.llm.base import LLMClient
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
+from adapters.clients.llm.openai_compatible import OpenAICompatibleClient
 from agentic.guardrails.service import OutputGuardrailService
 from config.settings import get_settings
 from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO, LLMTokenUsageDTO
-from core.quota import QUOTA_PROVIDERS
+from core.quota import quota_call
 from tests.e2e.token_usage_helpers import call_count, call_rows, eventually, quota_used
 
 # Captured at import, before the hermetic_llm fixture replaces it.
@@ -99,7 +99,7 @@ class _Provider:
 
     @property
     def counted(self) -> int:
-        return sum(tokens for provider, tokens in self.answered if provider in QUOTA_PROVIDERS)
+        return sum(tokens for provider, tokens in self.answered if quota_call(provider=provider))
 
 
 @pytest.fixture
@@ -110,7 +110,7 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> _Provider:
         return await provider.generate(self, request=request)
 
     monkeypatch.setattr(LLMClient, "generate", REAL_GENERATE)
-    monkeypatch.setattr(GroqClient, "_generate", _generate)
+    monkeypatch.setattr(OpenAICompatibleClient, "_generate", _generate)
     monkeypatch.setattr(LocalLLMClient, "_generate", _generate)
     return provider
 

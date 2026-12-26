@@ -3,7 +3,7 @@ Runtime settings end to end: modes switched through the admin API on the
 running app, no restart, against real Postgres.
 
 Faked (LLMs only): the planner's provider calls (LocalLLMClient /
-GroqClient .generate, recorded per provider) and the agent's decision
+OpenAICompatibleClient .generate, recorded per provider) and the agent's decision
 (BaseAgent._reason). Real: the app's lifespan, RuntimeSettingsService,
 the admin API (validation, versions, audit), tool registry, seed
 retrieval guard, lifecycle, answer gate, persistence.
@@ -26,8 +26,8 @@ from sqlalchemy import delete, select, text
 
 import main
 from adapters.clients.llm.base import LLMClient
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
+from adapters.clients.llm.openai_compatible import OpenAICompatibleClient
 from adapters.persistence.sqlalchemy.models.system_setting import SystemSetting, SystemSettingAudit
 from adapters.persistence.sqlalchemy.repositories.message import (
     MessageRepository,
@@ -151,7 +151,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
         return AgentDecision(decision_type=AgentDecisionType.FINAL, final_response=ANSWER)
 
     monkeypatch.setattr(LocalLLMClient, "generate", local_generate)
-    monkeypatch.setattr(GroqClient, "generate", groq_generate)
+    monkeypatch.setattr(OpenAICompatibleClient, "generate", groq_generate)
     monkeypatch.setattr(HybridRetriever, "retrieve", retrieve)
     monkeypatch.setattr(BaseAgent, "_reason", fake_reason)
     return recorded
@@ -443,7 +443,7 @@ async def test_local_routing_with_a_wrong_ollama_url_is_a_typed_error(
 
     # The real local call, to a port nothing listens on.
     monkeypatch.setattr(LocalLLMClient, "generate", REAL_GENERATE)
-    monkeypatch.setattr(GroqClient, "generate", groq_generate)
+    monkeypatch.setattr(OpenAICompatibleClient, "generate", groq_generate)
     # The URL first: routing.provider=local is rejected without one, and CI
     # has no LLM_LOCAL_BASE_URL in its environment.
     await _set(e2e_client, admin_user, "llm.local.base_url", "http://127.0.0.1:9")

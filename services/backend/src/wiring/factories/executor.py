@@ -30,9 +30,9 @@ from agentic.policy.guard import AgentPolicyGuard
 from agentic.policy.tool_permission import ToolPermissionGuard
 from agentic.tools.library.parser import ParserTool
 from agentic.tools.runtime.invocation import ToolExecutionService
-from config.llm_providers import LLMProviderInfo
-from core.enums import LLMProviderEnum
+from config.llm_providers import ProviderSpec
 from core.exceptions.client import ClientInvalidResponseError
+from core.llm_models import LOCAL_PROVIDER
 from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer, RegistryContainer
 from wiring.factories.evaluation import build_faithfulness_backend, build_llm_judge
@@ -48,7 +48,7 @@ def _library_available() -> bool:
 
 
 def agent_budget_for(
-    providers: Mapping[str, LLMProviderInfo],
+    providers: Mapping[str, ProviderSpec],
 ) -> Callable[[], AgentExecutionBudget]:
     """
     An agent's budget this turn: the defaults, with the time limit of the
@@ -65,7 +65,7 @@ def agent_budget_for(
 
 
 def turn_deadline_for(
-    providers: Mapping[str, LLMProviderInfo],
+    providers: Mapping[str, ProviderSpec],
     internal: InternalLLMClient,
 ) -> Callable[[RuntimeConfig], Awaitable[float]]:
     """
@@ -73,7 +73,7 @@ def turn_deadline_for(
     longest turn_deadline_s of the providers the turn uses (300 s local,
     90 s hosted): the routing and answer roles' resolved providers, and
     local when the internal calls (judges, prompt classifier,
-    summarization) run there because Groq has no usable key. A turn on
+    summarization) run there because the hosted one has no usable key. A turn on
     hosted models whose judges run locally needs the local model's time.
     AIOrchestrator caps it with the graph's 300 s timeout.
     """
@@ -82,8 +82,8 @@ def turn_deadline_for(
         if config.turn_deadline_s is not None:
             return config.turn_deadline_s
         used = {config.llm_routing.provider, config.llm_query.provider}
-        if (await internal.route()).provider == LLMProviderEnum.LOCAL:
-            used.add(LLMProviderEnum.LOCAL)
+        if (await internal.route()).provider == LOCAL_PROVIDER:
+            used.add(LOCAL_PROVIDER)
         return max(providers[provider].turn_deadline_s for provider in used)
 
     return deadline

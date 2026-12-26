@@ -53,7 +53,7 @@ class AnswerQualityPolicy:
     formatted as an answer) and 29 negatives (the same query paired
     with a DIFFERENT case's expected_evidence -- an answer unsupported
     by what's actually retrieved for that question), scored with the
-    real AnswerEvaluator (real embeddings, real Groq-backed
+    real AnswerEvaluator (real embeddings, real LLM-backed
     FaithfulnessBackend, not mocked).
 
     Results:
@@ -484,12 +484,12 @@ class AnswerEvaluator:
             # groundedness, unlike "no evidence" above -- it counts against
             # the answer rather than being skipped.
             if fallback_answered():
-                # Groq is down and the answer came from the local failover
-                # model; the judge stays Groq-only (review R17), so the
+                # The provider is down and the answer came from the local failover
+                # model; the judge had no provider (review R17), so the
                 # answer can't be verified and is replaced.
                 logger.warning(
                     "An answer produced by the local failover model could not be "
-                    "verified: the groundedness judge (Groq-only) is unavailable.",
+                    "verified: the groundedness judge is unavailable.",
                     extra={"operation": "evaluate_groundedness", "judge": "groundedness"},
                 )
                 metrics.record_failover_answer_discarded(judge="groundedness")

@@ -1,23 +1,38 @@
 """
-LLM_PROVIDERS (config/llm_providers.py): the per-provider timeouts and the
-rules that keep them consistent.
+The provider spec (config/llm_providers.py): the per-provider timeouts and
+the rules that keep them consistent, and what a bad spec file says.
 """
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from config.llm_providers import (
     HOSTED_TURN_DEADLINE_CAP_S,
-    LLMProviderInfo,
+    SPEC_FILE,
+    SPEC_FILE_ENV,
+    LLMSpecError,
+    ProviderSpec,
     default_llm_providers,
+    load_llm_spec,
 )
 from config.model_catalog import ModelCapabilities, default_model_catalog
+from config.settings import Settings
+from core.exceptions.client import ClientConfigurationError
+from core.llm_roles import LLMRoleEnum
+from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
+from wiring.factories.llm_resolver import build_llm_resolver
 
 
-def _hosted(**timeouts: float) -> LLMProviderInfo:
-    return LLMProviderInfo(
+def _hosted(**timeouts: float) -> ProviderSpec:
+    return ProviderSpec(
         label="Hosted", base_url="https://h", needs_key=True, models_url="https://h", **timeouts
     )
 
@@ -62,13 +77,20 @@ def test_local_keeps_its_cpu_sized_bounds() -> None:
 # --- reasoning effort in the catalog ------------------------------------------
 
 
-def test_every_hosted_model_that_takes_an_effort_defaults_to_low() -> None:
-    for provider in ("groq", "xai"):
-        for model, entry in default_model_catalog()[provider].items():
-            if entry.supports_reasoning_effort:
-                assert entry.default_reasoning_effort == "low", model
-            else:
-                assert entry.default_reasoning_effort is None, model
+# The models these efforts were read for; a later one brings its own.
+WITH_EFFORT = {
+    "groq": ("openai/gpt-oss-120b", "openai/gpt-oss-20b"),
+    "xai": ("grok-4.7", "grok-4.6", "grok-4.5", "grok-4.3"),
+}
+
+
+def test_the_groq_and_xai_models_that_take_an_effort_default_to_low() -> None:
+    catalog = default_model_catalog()
+    for provider, models in WITH_EFFORT.items():
+        for model in models:
+            assert catalog[provider][model].default_reasoning_effort == "low", model
+    for model in ("grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning"):
+        assert not catalog["xai"][model].supports_reasoning_effort, model
 
 
 def test_no_non_reasoning_model_takes_an_effort() -> None:
@@ -115,19 +137,21 @@ def test_anthropic_starts_at_groq_s_timeouts_with_its_key_server_side_only() -> 
     # No UI key entry; only the catalog's models are taken from its list.
     assert anthropic.key_entry is False and anthropic.catalog_only is True
     assert all(
-        info.key_entry and not info.catalog_only
-        for name, info in default_llm_providers().items()
-        if name != "anthropic"
+        default_llm_providers()[name].key_entry and not default_llm_providers()[name].catalog_only
+        for name in ("local", "groq", "xai")
     )
 
 
 def test_the_claude_models_take_every_effort_and_default_to_low() -> None:
-    claude = default_model_catalog()["anthropic"]
-    assert set(claude) == {
-        "claude-sonnet-5-6",
-        "claude-haiku-5-5",
-        "claude-opus-5-6",
-        "claude-fable-5-2",
+    catalog = default_model_catalog()["anthropic"]
+    claude = {
+        model: catalog[model]
+        for model in (
+            "claude-sonnet-5-6",
+            "claude-haiku-5-5",
+            "claude-opus-5-6",
+            "claude-fable-5-2",
+        )
     }
     for entry in claude.values():
         assert entry.supports_structured_output and entry.supports_reasoning_effort
@@ -143,7 +167,183 @@ def test_the_claude_models_take_every_effort_and_default_to_low() -> None:
 
 def test_groq_and_xai_still_take_only_low_medium_high() -> None:
     catalog = default_model_catalog()
-    for provider in ("groq", "xai"):
-        for entry in catalog[provider].values():
-            assert not entry.accepts_reasoning_effort("xhigh")
-            assert not entry.accepts_reasoning_effort("max")
+    for provider, models in WITH_EFFORT.items():
+        for model in models:
+            assert not catalog[provider][model].accepts_reasoning_effort("xhigh")
+            assert not catalog[provider][model].accepts_reasoning_effort("max")
+
+
+# -- the spec file (JA-127) -------------------------------------------------------
+
+
+def _write(tmp_path: Path, change: Callable[[dict[str, Any]], None]) -> Path:
+    """The shipped spec with one change, as a file of its own."""
+
+    data = yaml.safe_load(SPEC_FILE.read_text())
+    change(data)
+    path = tmp_path / "providers.yaml"
+    path.write_text(yaml.safe_dump(data))
+    return path
+
+
+def _entry(data: dict[str, Any], provider: str) -> dict[str, Any]:
+    return next(entry for entry in data["providers"] if entry["id"] == provider)
+
+
+BAD_SPECS: dict[str, tuple[Callable[[dict[str, Any]], Any], str]] = {
+    "a misspelt field": (
+        lambda d: _entry(d, "groq").update(turn_deadline=60),
+        r"providers\.groq\.turn_deadline: Extra inputs",
+    ),
+    "a misspelt model field": (
+        lambda d: _entry(d, "xai")["models"][0].update(context=1),
+        r"providers\.xai\.models\.grok-4\.7\.context: Extra inputs",
+    ),
+    "an agent budget over the turn": (
+        lambda d: _entry(d, "groq").update(agent_budget_s=91),
+        r"agent_budget_s \(91\) must not exceed turn_deadline_s \(90\)",
+    ),
+    "a hosted turn over the cap": (
+        lambda d: _entry(d, "groq").update(turn_deadline_s=181),
+        r"must not exceed 180 for a hosted provider",
+    ),
+    "a provider listed twice": (
+        lambda d: d["providers"].append(_entry(d, "groq")),
+        "providers listed twice: groq",
+    ),
+    "a model listed twice": (
+        lambda d: _entry(d, "groq")["models"].append(_entry(d, "groq")["models"][0]),
+        "models listed twice: openai/gpt-oss-120b",
+    ),
+    "a default model it doesn't list": (
+        lambda d: _entry(d, "groq").update(default_model="nope"),
+        "default_model 'nope' is not in models",
+    ),
+    "a model called latest": (
+        lambda d: _entry(d, "groq")["models"].append(
+            {"id": "latest", "context_window": 1, "max_output_tokens": 1}
+        ),
+        "'latest' is reserved",
+    ),
+    "no local provider": (
+        lambda d: d["providers"].remove(_entry(d, "local")),
+        "a keyless provider 'local' is required",
+    ),
+    "an unknown failover provider": (
+        lambda d: d["defaults"].update(planner_failover_provider="nope"),
+        "planner_failover_provider: 'nope' is not one of the providers with a key",
+    ),
+    "an unknown judge model": (
+        lambda d: d["defaults"]["internal"].update(judge_model="nope"),
+        "judge_model: 'nope' is not a model of 'groq'",
+    ),
+    "an id the database can't hold": (
+        lambda d: _entry(d, "xai").update(id="Not An Id"),
+        r"providers\.Not An Id\.id: String should match",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", BAD_SPECS)
+def test_a_bad_spec_says_where_and_what(name: str, tmp_path: Path) -> None:
+    change, message = BAD_SPECS[name]
+    path = _write(tmp_path, change)
+    with pytest.raises(LLMSpecError, match=message) as error:
+        load_llm_spec(path)
+    assert str(path) in str(error.value)
+
+
+def test_a_missing_or_unreadable_spec_file_is_named(tmp_path: Path) -> None:
+    with pytest.raises(LLMSpecError, match="missing.yaml"):
+        load_llm_spec(tmp_path / "missing.yaml")
+    broken = tmp_path / "broken.yaml"
+    broken.write_text("providers: [")
+    with pytest.raises(LLMSpecError, match="broken.yaml"):
+        load_llm_spec(broken)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            lambda d: _entry(d, "xai").update(adapter="nope"),
+            r"'xai': unknown adapter 'nope' \(known: anthropic, ollama, openai_compatible\)",
+        ),
+        (
+            lambda d: _entry(d, "xai").update(options={"max_token_param": "x"}),
+            r"'xai': options for adapter 'openai_compatible': max_token_param: Extra inputs",
+        ),
+    ],
+)
+def test_an_unknown_adapter_or_option_stops_startup(
+    change: Callable[[dict[str, Any]], None],
+    message: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(SPEC_FILE_ENV, str(_write(tmp_path, change)))
+    with pytest.raises(ClientConfigurationError, match=message):
+        build_llm_resolver(settings=Settings(), credentials=StaticCredentialStore())
+
+
+def test_a_model_switched_off_or_kept_to_one_role(tmp_path: Path) -> None:
+    def change(data: dict[str, Any]) -> None:
+        first, second = _entry(data, "groq")["models"][:2]
+        first["enabled"] = False
+        second["roles"] = ["query"]
+
+    models = {m.id: m for m in load_llm_spec(_write(tmp_path, change)).entry("groq").models}
+    off, answers = models["openai/gpt-oss-120b"], models["openai/gpt-oss-20b"]
+    assert not any(off.serves(role) for role in LLMRoleEnum)
+    assert [role for role in LLMRoleEnum if answers.serves(role)] == [LLMRoleEnum.QUERY]
+
+
+# -- JA-124's rules, in the loader, for every provider ------------------------------
+
+PROVIDERS = load_llm_spec(SPEC_FILE).providers
+HOSTED = [entry.id for entry in PROVIDERS if entry.needs_key]
+
+
+@pytest.mark.parametrize("provider", [entry.id for entry in PROVIDERS])
+def test_no_provider_s_agent_budget_may_exceed_its_turn(provider: str, tmp_path: Path) -> None:
+    def change(data: dict[str, Any]) -> None:
+        entry = _entry(data, provider)
+        entry["agent_budget_s"] = entry["turn_deadline_s"] + 1
+
+    with pytest.raises(LLMSpecError, match=rf"providers\.{provider}: .*must not exceed turn_dead"):
+        load_llm_spec(_write(tmp_path, change))
+
+
+@pytest.mark.parametrize("provider", HOSTED)
+def test_no_hosted_provider_s_turn_may_exceed_180_seconds(provider: str, tmp_path: Path) -> None:
+    path = _write(tmp_path, lambda d: _entry(d, provider).update(turn_deadline_s=181))
+    with pytest.raises(LLMSpecError, match=rf"providers\.{provider}: .*180 for a hosted provider"):
+        load_llm_spec(path)
+
+
+@pytest.mark.parametrize("provider", HOSTED)
+def test_the_llm_providers_overlay_is_held_to_the_same_rules(
+    provider: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for tuned in ({"turn_deadline_s": 181}, {"agent_budget_s": 179}):
+        monkeypatch.setenv("LLM_PROVIDERS", json.dumps({"local": {}, provider: tuned}))
+        with pytest.raises(ValidationError, match="must not exceed"):
+            Settings()
+
+
+# -- base_url_env ----------------------------------------------------------------
+
+
+def test_an_env_var_replaces_the_base_url_of_any_provider_that_names_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    named = {entry.id: entry.base_url_env for entry in PROVIDERS if entry.base_url_env}
+    assert named["groq"] == "GROQ_BASE_URL"
+    for provider, variable in named.items():
+        assert Settings().llm.base_url_for(provider) == default_llm_providers()[provider].base_url
+        monkeypatch.setenv(variable, f"https://{provider}.proxy.test")
+        assert Settings().llm.base_url_for(provider) == f"https://{provider}.proxy.test"
+
+
+def test_only_a_provider_we_host_is_exempt_from_the_quota() -> None:
+    assert Settings().llm.quota_exempt_providers == {"local"}

@@ -34,9 +34,9 @@ from application.services.system_settings import (
 from application.services.user_llm_settings import UserRoleResolver
 from config import AppSettings, LLMSettings, Settings
 from config.features import FeatureSettings
-from config.llm_providers import LLMProviderInfo
+from config.llm_providers import ProviderSpec
 from config.model_catalog import default_model_catalog
-from core.enums import EnvironmentEnum, LLMProviderEnum
+from core.enums import EnvironmentEnum
 from core.exceptions.credentials import (
     LLMModelNotFoundError,
     LLMModelNotSelectableError,
@@ -48,7 +48,7 @@ from core.llm_roles import RoleFallbackEnum, RoleSourceEnum
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 from wiring.runtime_settings import RuntimeSettingsService
 
-GROQ_KEY = {LLMProviderEnum.GROQ: "gsk_test-key-0001"}
+GROQ_KEY = {"groq": "gsk_test-key-0001"}
 
 
 @dataclass
@@ -68,7 +68,7 @@ class _Sync:
 class _Credentials:
     """The provider list LLMModelsService reads (keys aren't under test here)."""
 
-    providers_: dict[str, LLMProviderInfo]
+    providers_: dict[str, ProviderSpec]
 
     async def providers(self) -> list[ProviderView]:
         return [
@@ -121,9 +121,7 @@ async def models(factory) -> AsyncIterator[dict[str, LLMProviderModel]]:
         await session.commit()
 
 
-async def _service(
-    factory, keys: dict[LLMProviderEnum, str], sync: _Sync | None = None
-) -> LLMModelsService:
+async def _service(factory, keys: dict[str, str], sync: _Sync | None = None) -> LLMModelsService:
     settings = Settings(
         app=AppSettings(ENVIRONMENT=EnvironmentEnum.TESTING),
         llm=LLMSettings(LLM_LOCAL_BASE_URL="http://o:11434"),

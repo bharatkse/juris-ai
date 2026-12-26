@@ -106,7 +106,7 @@ export function KeyRow({ provider }: { provider: Provider }) {
   const invalid = provider.key_status === "invalid";
   const stored = provider.api_key_fingerprint != null || invalid;
   const keyless = provider.key_status !== "ready";
-  // false: the key lives on the server only (ANTHROPIC_API_KEY); no form.
+  // false: the key lives on the server only (key_env); no form.
   const keyEntry = provider.key_entry !== false;
   const unavailable = provider.unavailable;
 
@@ -231,9 +231,9 @@ export function KeyRow({ provider }: { provider: Provider }) {
         )}
       </div>
 
-      {keyEntry ? null : (
+      {keyEntry || !provider.key_env ? null : (
         <p className="mt-1 text-caption text-muted-foreground">
-          {`Set on the server: ${provider.provider.toUpperCase()}_API_KEY. Not entered here.`}
+          {`Set on the server: ${provider.key_env}. Not entered here.`}
         </p>
       )}
 

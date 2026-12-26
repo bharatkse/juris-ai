@@ -4013,12 +4013,6 @@
           },
           "answer_provider": {
             "type": "string",
-            "enum": [
-              "local",
-              "groq",
-              "xai",
-              "anthropic"
-            ],
             "title": "Answer Provider",
             "description": "The provider of the llm.query role, which writes the answers."
           },
@@ -4660,13 +4654,9 @@
         "properties": {
           "provider": {
             "type": "string",
-            "enum": [
-              "local",
-              "groq",
-              "xai",
-              "anthropic"
-            ],
-            "title": "Provider"
+            "maxLength": 32,
+            "title": "Provider",
+            "description": "A provider id."
           },
           "model": {
             "type": "string",
@@ -5024,13 +5014,9 @@
         "properties": {
           "provider": {
             "type": "string",
-            "enum": [
-              "local",
-              "groq",
-              "xai",
-              "anthropic"
-            ],
-            "title": "Provider"
+            "maxLength": 32,
+            "title": "Provider",
+            "description": "A provider id."
           },
           "model": {
             "type": "string",
@@ -5124,13 +5110,9 @@
         "properties": {
           "provider": {
             "type": "string",
-            "enum": [
-              "local",
-              "groq",
-              "xai",
-              "anthropic"
-            ],
-            "title": "Provider"
+            "maxLength": 32,
+            "title": "Provider",
+            "description": "A provider id."
           },
           "label": {
             "type": "string",
@@ -5144,6 +5126,35 @@
             "type": "string",
             "title": "Models Url",
             "description": "Where the provider lists its model ids."
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint",
+            "description": "One line to show beside it."
+          },
+          "supports_latest": {
+            "type": "boolean",
+            "title": "Supports Latest",
+            "description": "Whether \"latest\" can be a default's model."
+          },
+          "key_env": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Env",
+            "description": "The server env var that can hold its key; null: none."
           },
           "key_status": {
             "anyOf": [
@@ -5258,6 +5269,7 @@
           "label",
           "needs_key",
           "models_url",
+          "supports_latest",
           "from_env",
           "key_entry",
           "ready_count",
@@ -5756,6 +5768,23 @@
             "title": "Model",
             "description": "The provider's model id."
           },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "Its name to show (the model id when it has no other)."
+          },
+          "roles": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "routing",
+                "query"
+              ]
+            },
+            "type": "array",
+            "title": "Roles",
+            "description": "The roles it may be the default of."
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -5821,6 +5850,8 @@
         "required": [
           "id",
           "model",
+          "label",
+          "roles",
           "status",
           "is_latest"
         ],
@@ -6388,13 +6419,9 @@
         "properties": {
           "provider": {
             "type": "string",
-            "enum": [
-              "local",
-              "groq",
-              "xai",
-              "anthropic"
-            ],
-            "title": "Provider"
+            "maxLength": 32,
+            "title": "Provider",
+            "description": "A provider id."
           },
           "model": {
             "type": "string",
@@ -7001,6 +7028,40 @@
             "type": "string",
             "title": "Model"
           },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "Its name to show (the model id when it has no other)."
+          },
+          "roles": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "routing",
+                "query"
+              ]
+            },
+            "type": "array",
+            "title": "Roles",
+            "description": "The roles you can pick it for."
+          },
+          "supports_structured_output": {
+            "type": "boolean",
+            "title": "Supports Structured Output",
+            "description": "Answers in a given JSON schema."
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning",
+            "description": "Reasons before answering; null: unknown."
+          },
           "is_latest": {
             "type": "boolean",
             "title": "Is Latest",
@@ -7023,6 +7084,18 @@
             ],
             "title": "Context Window",
             "description": "Tokens; null: unknown."
+          },
+          "max_output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output Tokens",
+            "description": "Most tokens one answer may take; null: unknown."
           },
           "input_price_per_mtok": {
             "anyOf": [
@@ -7087,6 +7160,9 @@
         "required": [
           "id",
           "model",
+          "label",
+          "roles",
+          "supports_structured_output",
           "is_latest",
           "selectable",
           "reasoning_efforts"
@@ -7097,13 +7173,9 @@
         "properties": {
           "provider": {
             "type": "string",
-            "enum": [
-              "local",
-              "groq",
-              "xai",
-              "anthropic"
-            ],
-            "title": "Provider"
+            "maxLength": 32,
+            "title": "Provider",
+            "description": "A provider id."
           },
           "label": {
             "type": "string",
@@ -7135,6 +7207,35 @@
             "title": "Key Entry",
             "description": "Whether its key is entered in Settings (false: set on the server only).",
             "default": true
+          },
+          "key_env": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Env",
+            "description": "The server env var that can hold its key; null: none."
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint",
+            "description": "One line to show beside it."
+          },
+          "supports_latest": {
+            "type": "boolean",
+            "title": "Supports Latest",
+            "description": "Whether \"latest\" can be a default's model."
           }
         },
         "type": "object",
@@ -7142,7 +7243,8 @@
           "provider",
           "label",
           "usable",
-          "key_entry"
+          "key_entry",
+          "supports_latest"
         ],
         "title": "UserLLMProviderResponse"
       },
@@ -7240,12 +7342,8 @@
               "type": "array"
             },
             "propertyNames": {
-              "enum": [
-                "local",
-                "groq",
-                "xai",
-                "anthropic"
-              ]
+              "maxLength": 32,
+              "description": "A provider id."
             },
             "type": "object",
             "title": "Models By Provider",

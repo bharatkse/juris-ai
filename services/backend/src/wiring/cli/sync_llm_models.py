@@ -44,7 +44,6 @@ async def main() -> int:
     checker = ResolverModelChecker(
         resolver=resolver,
         settings=settings,
-        local_base_url=lambda: runtime.current().local_base_url,
     )
     recorder = TokenUsageRecorder(
         session_factory=session_factory, timezone=settings.rate_limit.quota_timezone

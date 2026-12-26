@@ -97,7 +97,7 @@ A role's value is a JSON object:
 
 | Field | Meaning |
 |---|---|
-| `provider` | `local`, `groq`, `xai` or `anthropic` |
+| `provider` | a provider id of the [provider spec](#provider-spec): `local`, `groq`, `xai` or `anthropic` today |
 | `model` | a `ready` model of the provider's model list, `"latest"` (the provider's newest ready model, re-resolved every turn; not for local), or the local default model ([Model list](#model-list)). `PUT /settings/llm/defaults/{role}` checks this; the generic `PUT /admin/settings/{key}` (for the tuning fields) doesn't, and a model that can't be used falls back on read |
 | `temperature` | optional, 0 to 2. Set: replaces the caller's temperature. Unset: the caller's is kept. |
 | `max_tokens` | optional, 1 to 131072. A cap: the smaller of the caller's output limit and this one applies. |
@@ -111,8 +111,8 @@ when that is unset, the provider's default model: `LLM_LOCAL_MODEL`,
 (default `claude-sonnet-5-6`). These are only defaults. They don't turn a
 provider on or off.
 
-**The catalog.** `LLM_MODEL_CATALOG` (env, JSON object; default in
-`config/model_catalog.py`) records what known models can do. A role may
+**The catalog.** `LLM_MODEL_CATALOG` (env, JSON object; default from
+the [provider spec](#provider-spec)) records what known models can do. A role may
 name any model; the catalog only refuses one it knows can't do the job:
 
 ```json
@@ -176,10 +176,32 @@ can't be moved to a provider without one (422). A role whose provider loses
 its key falls back on read ([Per-user picks](#per-user-picks)), and startup
 logs a warning.
 
+### Provider spec
+
+`src/config/llm_providers.yaml` is the one place that names providers and
+models: each provider's adapter, URL, key env var, timeouts and API options,
+and each model's abilities, token budget, efforts and price. The settings API
+and the web app show what it says. How to add a model or a provider:
+[`docs/llm/ONBOARDING_PROVIDER.md`](../../../docs/llm/ONBOARDING_PROVIDER.md).
+
+- It is loaded and checked at startup (`config/llm_providers.py`). A mistake
+  (a misspelt field, an unknown adapter or option, an agent budget longer
+  than the turn, a hosted turn over 180 s) stops startup with its place and
+  reason. A missing key doesn't: that provider is off.
+- `LLM_PROVIDERS_FILE` (env, a path) uses another file instead.
+- `LLM_PROVIDERS` (env, JSON object) selects and tunes providers of the
+  spec: the ones it names stay, each with the given fields over the spec's.
+  It can't add one, and must keep `local`.
+- Clients come from adapters registered by name
+  (`adapters/clients/llm/registry.py`): `openai_compatible` (Groq, xAI),
+  `anthropic` and `ollama`. The hosted ones share `BaseLLMClient`
+  (`http_client.py`): the key read on every call, timeouts, retries,
+  cancellation, error mapping, truncation errors and the reasoning effort.
+
 ### Provider timeouts
 
-Each provider in `LLM_PROVIDERS` (env, JSON object; default in
-`config/llm_providers.py`) carries four bounds, in seconds:
+Each provider of the [spec](#provider-spec) carries four bounds, in seconds
+(a provider may also set its own HTTP timeouts, `http`):
 
 | Field | Local | Groq | xAI | Anthropic | What it bounds |
 |---|---|---|---|---|---|
@@ -211,8 +233,8 @@ hosted call (Groq, xAI, Anthropic) is sent with its own: `LLM_HTTP_CONNECT_TIMEO
 answer, which a reasoning model sends only once it is done) and
 `LLM_HTTP_STREAM_IDLE_TIMEOUT_S` (30: the longest gap between two
 streamed chunks). The turn deadline still cancels a call that is running
-when the turn's time is up: the HTTP connection is closed and a WARNING
-`LLM call cancelled before it answered` (operation `llm_call_cancelled`,
+when the turn's time is up (a stream cancelled midway too): the HTTP connection is closed and a WARNING
+`LLM call cancelled before it finished` (operation `llm_call_cancelled`,
 `cause` `deadline` or `cancelled`) is logged with the turn's `trace_id`.
 
 **The turn deadline** is the longest `turn_deadline_s` of the providers
@@ -257,8 +279,8 @@ in the background, `llm.routing`'s first (`LocalModelWarmer`,
 warms it again. Nothing is loaded when no role is local.
 
 **Token budgets.** Prompts are fitted to the role model's budget
-(`LLM_MODEL_BUDGETS` over `config/model_budget.py`). Every default catalog
-model has one; startup logs a warning naming any catalog model without one,
+(`LLM_MODEL_BUDGETS` over the [spec](#provider-spec)'s). Every model in the
+spec has one; startup logs a warning naming any catalog model without one,
 which would get the conservative default (an 8192-token window, 1024
 reserved output tokens). Grok budgets:
 
@@ -280,11 +302,10 @@ drafted document; the time bound below still applies first.
 `max_completion_tokens`) equal to the role model's `max_output_tokens`,
 chosen like this:
 
-1. The model's budget in `config/model_budget.py`, overlaid by
-   `LLM_MODEL_BUDGETS`: Groq `gpt-oss` 2048, local `qwen3` 1024, xAI 8192.
-   For xAI that is the drafting cap (`_XAI_DRAFTING_OUTPUT_CAP`) or the
-   model's documented maximum if lower (`_XAI_DOCUMENTED_MAX_OUTPUT`; no
-   xAI page states one yet). A model with no budget gets 1024.
+1. The model's `max_output_tokens` in the [spec](#provider-spec), overlaid by
+   `LLM_MODEL_BUDGETS`: Groq `gpt-oss` 2048, local `qwen3` 1024, xAI 8192
+   (enough to draft an agreement; no xAI page states a maximum). A model with
+   no budget gets 1024.
 2. `LLM_MAX_OUTPUT_TOKENS`, when set, replaces it (unset by default).
 
 The cap counts reasoning tokens as well as the answer on Groq's and xAI's
@@ -470,9 +491,9 @@ refused.
   (user, conversation, request id, role, provider, model, which key it
   used (`key_source`: `user`, `global`, `env`, or `none` for a local call
   or one that found no key), input, output, reasoning
-  and total tokens, status, latency; never prompt or answer text). Calls
-  made with the user's own API key are recorded but never counted toward
-  the quota. A query's usage is the sum of its calls. The counted tokens are
+  and total tokens, status, latency; never prompt or answer text). Calls to
+  a provider whose spec sets `counts_toward_quota: false` (`local`, and any
+  other we host ourselves) are recorded but never counted toward the quota. A query's usage is the sum of its calls. The counted tokens are
   added to `user_token_quota_usage` (one row per user, window and window
   start, atomic upsert). Both are written in batches by the API's
   `TokenUsageRecorder`, about a second behind the calls; shutdown writes
@@ -792,8 +813,8 @@ memory extraction and the prompt-attack classifier's stand-in are internal
 calls, not LLM roles. They go through `InternalLLMClient`
 (`adapters/clients/llm/internal.py`):
 
-1. Groq, when it has a usable key (a stored key that opens, or
-   `GROQ_API_KEY`). Decided from the key's state, with no provider call.
+1. The spec's `defaults.internal` provider, Groq, when it has a usable key (a
+   stored key that opens, or `GROQ_API_KEY`). Decided from the key's state, with no provider call.
 2. Otherwise the local model (`llm.local.model`, with the local client's
    own timeouts). A Groq call that fails for availability (429, 5xx,
    timeout, connection) or because the key is missing or refused is
@@ -824,8 +845,8 @@ without a restart. Local needs no key.
 
 1. The key stored in `llm_provider_settings` (one row per provider; set in
    Settings → Models by anyone with `manage_settings`).
-2. The provider's env var: `GROQ_API_KEY`, `XAI_API_KEY`,
-   `ANTHROPIC_API_KEY`. Anthropic's key is server-side only (its provider
+2. The provider's env var (`api_key_env` in the spec): `GROQ_API_KEY`,
+   `XAI_API_KEY`, `ANTHROPIC_API_KEY`. Anthropic's key is server-side only (its provider
    has `key_entry: false`): Settings → Models shows whether it is set and
    offers no field, and `PUT /settings/llm/keys/anthropic` is refused with
    422 `LLM_KEY_ENTRY_DISABLED`. Without it the provider is off: no models
@@ -836,8 +857,8 @@ without a restart. Local needs no key.
    provider error. Internal calls run on the local model instead
    ([Internal calls](#internal-calls)).
 
-Users don't bring their own keys. Every call through a hosted provider
-counts toward the caller's token quota (`llm_call_token_usage.key_source`:
+Users don't bring their own keys. Every call counts, unless the provider's
+spec sets `counts_toward_quota: false`, toward the caller's token quota (`llm_call_token_usage.key_source`:
 `global` or `env`).
 
 **Storage.** Keys are sealed with AES-256-GCM under a key derived from the
@@ -900,19 +921,18 @@ It is logged with the provider only, and counted in
 **Redaction.** Keys are never logged, put in an exception message, or
 held on a client.
 
-- Groq's SDK is built with the placeholder `unused-per-request-auth`.
-- The call's key is held in a ContextVar for that call only. An httpx
-  request hook sets the header from it, after the SDK's own debug log of
-  the request options, and only on requests to Groq's base URL.
-- The `groq` logger is pinned at WARNING, even with `LOG_LEVEL=DEBUG`:
-  its request log holds the prompt.
+- Hosted calls go over plain httpx, no provider SDK: the key is read for the
+  call and set on that request only.
+- The key is never sent to another host. Redirects are followed only for a
+  provider whose spec sets `follow_redirects` (Groq today); after one to
+  another host the prompt is sent there, without the key.
 
 Tests: `tests/unit/adapters/credentials/test_credential_redaction.py`,
-`tests/unit/adapters/clients/llm/test_groq_auth.py`.
+`tests/unit/adapters/clients/llm/test_provider_contract.py`.
 
 **Provider errors.** A hosted provider's error body can echo the request,
-including the user's documents, or part of a key. For any failed Groq or
-xAI call, whatever the status, the client keeps only five fields:
+including the user's documents, or part of a key. For any failed hosted
+call, whatever the status, the client keeps only five fields:
 provider, model, HTTP status, error type and the provider's request id
 (`x-request-id`).
 
@@ -920,7 +940,7 @@ provider, model, HTTP status, error type and the provider's request id
 - They are the message of the raised `ClientError`.
 - They are on the error as `provider_detail`.
 
-The SDK or httpx exception is not chained (`raise ... from None`).
+The httpx exception is not chained (`raise ... from None`).
 Local Ollama errors are kept to the same fields (provider, model, status
 when Ollama gave one, error type): the traffic stays on the host, but its
 errors would still put the user's documents in log retention.
@@ -928,10 +948,10 @@ Tests: `tests/unit/adapters/clients/llm/test_provider_errors.py`.
 
 ### xAI (Grok)
 
-`XAIClient` (`adapters/clients/llm/xai.py`) calls xAI's
-OpenAI-compatible API over plain httpx. It has the same deadline-bounded
-retries as Groq (`adapters/clients/llm/retry.py`): 429, 5xx and connection
-failures are retried, and a streamed call only before its first chunk.
+xAI and Groq both use the `openai_compatible` adapter
+(`adapters/clients/llm/openai_compatible.py`), over plain httpx. Retries are
+bounded by the deadline (`adapters/clients/llm/retry.py`): 429, 5xx and
+connection failures are retried, and a streamed call only before its first chunk.
 
 **Reasoning models** (`grok-4.20-0309-reasoning`, and `grok-4.3` to
 `grok-4.7`, which reason by default):
@@ -942,7 +962,7 @@ failures are retried, and a streamed call only before its first chunk.
 - The output cap is sent as `max_completion_tokens`. It counts reasoning
   tokens as well as the visible answer (measured: `completion_tokens` 2048
   at a 2048 cap, 190 of them reasoning), so xAI models get 8192
-  (`config/model_budget.py`; see "Output cap per model"). `max_tokens` is deprecated for these models.
+  (see "Output cap per model"). `max_tokens` is deprecated for these models.
   A structured reply cut off at the cap (`finish_reason` `length`) is
   `ClientOutputTruncatedError`, logged as `llm_output_truncated`, and not
   retried.
@@ -960,6 +980,7 @@ partial parse.
 | `XAI_MODEL` | Default model for a role set to provider `xai` with no model (default `grok-4.7`). xAI is used only when a role names it. |
 | `XAI_API_KEY` | Bootstrap key; a stored key wins over it. |
 | `XAI_BASE_URL` | Default `https://api.x.ai/v1`. |
+| `GROQ_BASE_URL` | Replaces Groq's host, `https://api.groq.com`. `/openai/v1` is added when the value doesn't end with it. |
 | `LLM_HTTP_*_TIMEOUT_S` | Per-call transport timeouts, shared with Groq (see [Provider timeouts](#provider-timeouts)). `XAI_TIMEOUT_S` is gone. |
 
 ### Anthropic (Claude)
@@ -969,7 +990,7 @@ API (`POST /v1/messages`, `anthropic-version: 2026-10-21`) over plain
 httpx, not the `anthropic` SDK: the SDK (1.x and later) is built on its
 own HTTP stack, which would bypass our transport timeouts, the
 cancellation that closes the connection, and the deadline-bounded retries
-the other hosted clients share.
+the hosted clients share (`BaseLLMClient`).
 
 - **Request.** Every SYSTEM message goes into the top-level `system`
   field; the rest are `messages`. `max_tokens` is always sent (4096 when

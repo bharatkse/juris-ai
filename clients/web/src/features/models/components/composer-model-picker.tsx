@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useCapabilities } from "@/features/capabilities/queries";
 import { cn } from "@/lib/utils";
 
-import { errorMessage, modelName, PROVIDER_LABELS } from "../labels";
+import { errorMessage, myModelName } from "../labels";
 import { useMySettings, useSetRole } from "../queries";
 import { defaultLabel } from "./role-selects";
 
@@ -37,7 +37,7 @@ export function ComposerModelPicker({
     .map((provider) => ({
       provider,
       models: (data.models_by_provider[provider.provider] ?? []).filter(
-        (model) => model.selectable !== false,
+        (model) => model.selectable !== false && model.roles.includes("query"),
       ),
     }))
     .filter((group) => group.models.length > 0);
@@ -76,17 +76,19 @@ export function ComposerModelPicker({
         "h-8 min-w-0 max-w-[12rem] truncate rounded-md border border-transparent bg-transparent px-2 text-caption text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:max-w-[16rem]",
       )}
     >
-      <option value={DEFAULT}>{`Default · ${defaultLabel(answer)}`}</option>
+      <option
+        value={DEFAULT}
+      >{`Default · ${defaultLabel(data, answer)}`}</option>
       {picked && !listed ? (
         <option value={value} disabled>
-          {`${modelName(PROVIDER_LABELS, picked.provider, picked.model)} (unavailable)`}
+          {`${myModelName(data, picked)} (unavailable)`}
         </option>
       ) : null}
       {groups.map(({ provider, models }) => (
         <optgroup key={provider.provider} label={provider.label}>
           {models.map((model) => (
             <option key={model.id} value={model.id}>
-              {model.is_latest ? `${model.model} · Latest` : model.model}
+              {model.is_latest ? `${model.label} · Latest` : model.label}
             </option>
           ))}
         </optgroup>

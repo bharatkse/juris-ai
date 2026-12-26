@@ -11,14 +11,14 @@ from __future__ import annotations
 
 import pytest
 
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
+from adapters.clients.llm.openai_compatible import OpenAICompatibleClient
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
 from core.enums import MessageRoleEnum
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("client_class", [GroqClient, LocalLLMClient])
+@pytest.mark.parametrize("client_class", [OpenAICompatibleClient, LocalLLMClient])
 async def test_a_streaming_generation_is_recorded_as_an_unmocked_llm_call(
     hermetic_llm,
     client_class,

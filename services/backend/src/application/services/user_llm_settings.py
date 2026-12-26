@@ -26,10 +26,10 @@ turn runs: which model plans and which answers.
   stale cached pick needs no invalidation (models are retired, never
   deleted).
 - A pick may carry a reasoning effort (one of the values the model takes,
-  config/model_catalog.py); none: "Auto", the model's
+  config/llm_providers.yaml); none: "Auto", the model's
   default_reasoning_effort ("low" for the hosted reasoning models). It
   applies only while the pick is what runs.
-- Cost-gated models (catalog cost_gated: Claude Opus, Fable) are listed
+- Cost-gated models (catalog cost_gated) are listed
   but can't be picked, and a stored pick of one falls back
   (model_disabled), until LLM_COST_GATED_MODELS_ENABLED.
 - Owns its transaction.
@@ -48,7 +48,7 @@ from adapters.persistence.sqlalchemy.repositories.user_llm_role_setting import (
 )
 from application.services.base import BaseService
 from application.services.system_settings import WriteRateLimiter, write_limiter
-from config.llm_providers import LLMProviderInfo
+from config.llm_providers import ProviderSpec
 from config.model_budget import default_model_budgets
 from config.model_catalog import (
     ModelCapabilities,
@@ -57,7 +57,6 @@ from config.model_catalog import (
 )
 from core.credentials import ProviderKeyStatus
 from core.dto.inference import REASONING_EFFORTS, ReasoningEffort
-from core.enums import LLMProviderEnum
 from core.exceptions.credentials import LLMModelNotFoundError, LLMModelNotSelectableError
 from core.exceptions.settings import LLMUserSettingsDisabledError, SettingValidationError
 from core.llm_models import (
@@ -107,7 +106,7 @@ def picks_cache_key(user_id: str) -> str:
 class KeyStatusPort(Protocol):
     """A provider's shared key state, from the database and env only."""
 
-    async def key_status(self, provider: LLMProviderEnum) -> ProviderKeyStatus: ...
+    async def key_status(self, provider: str) -> ProviderKeyStatus: ...
 
 
 class CatalogPort(Protocol):
@@ -207,14 +206,17 @@ class UserRolePicks:
 
 
 async def key_statuses(
-    keys: KeyStatusPort, providers: Mapping[str, LLMProviderInfo]
+    keys: KeyStatusPort, providers: Mapping[str, ProviderSpec]
 ) -> dict[str, KeyStatusEnum]:
-    """Every hosted provider's key state (from the credential store's cache)."""
+    """
+    Every hosted provider's key state (from the credential store's cache);
+    one that takes no key is always ready.
+    """
 
     return {
-        name: (await keys.key_status(LLMProviderEnum(name))).key_status
+        name: (await keys.key_status(name)).key_status if info.needs_key else KeyStatusEnum.READY
         for name, info in providers.items()
-        if info.needs_key
+        if name != LOCAL_PROVIDER
     }
 
 
@@ -242,7 +244,7 @@ class UserRoleResolver:
         *,
         keys: KeyStatusPort,
         catalog: CatalogPort,
-        providers: Mapping[str, LLMProviderInfo],
+        providers: Mapping[str, ProviderSpec],
         model_capabilities: Mapping[str, Mapping[str, ModelCapabilities]],
         cost_gated_enabled: bool = False,
     ) -> None:
@@ -262,8 +264,18 @@ class UserRoleResolver:
             )
         )
 
+        self._not_for_role: dict[LLMRoleEnum, frozenset[tuple[str, str]]] = {
+            role: frozenset(
+                (provider, model)
+                for provider, models in model_capabilities.items()
+                for model, entry in models.items()
+                if not entry.serves(role)
+            )
+            for role in LLMRoleEnum
+        }
+
     @property
-    def providers(self) -> Mapping[str, LLMProviderInfo]:
+    def providers(self) -> Mapping[str, ProviderSpec]:
         return self._providers
 
     def capabilities(self, provider: str, model: str) -> ModelCapabilities | None:
@@ -273,6 +285,13 @@ class UserRoleResolver:
         """Cost-gated while those are off: listed, not pickable."""
 
         return (provider, model) in self._disabled
+
+    def roles(self, provider: str, model: str) -> tuple[LLMRoleEnum, ...]:
+        """The roles the catalog lets the model serve (all, when it doesn't list it)."""
+
+        return tuple(
+            role for role in LLMRoleEnum if (provider, model) not in self._not_for_role[role]
+        )
 
     def _with_user_effort(
         self, effective: EffectiveRole, effort: ReasoningEffort | None
@@ -316,6 +335,7 @@ class UserRoleResolver:
                     pick_id=None,
                     catalog=catalog,
                     keys=keys,
+                    not_for_role=self._not_for_role[role],
                 )
             )
             pick = picks.get(role.value) if picks is not None else None
@@ -331,6 +351,7 @@ class UserRoleResolver:
                             catalog=catalog,
                             keys=keys,
                             disabled=self._disabled,
+                            not_for_role=self._not_for_role[role],
                         ),
                         _effort(picks.get(effort_key(role.value))) if picks is not None else None,
                     )
@@ -343,7 +364,16 @@ class UserRoleResolver:
 class ModelInfo:
     """What the picker shows about a model (catalog and budget; None: unknown)."""
 
+    # The catalog's name for it; None: shown by its id.
+    label: str | None = None
+    # The roles it may be picked for.
+    roles: tuple[LLMRoleEnum, ...] = tuple(LLMRoleEnum)
+    # A listed model passed a check that asks for structured output.
+    supports_structured_output: bool = True
+    # Whether it reasons before answering (None: unknown).
+    reasoning: bool | None = None
     context_window: int | None = None
+    max_output_tokens: int | None = None
     input_price_per_mtok: float | None = None
     output_price_per_mtok: float | None = None
     # The efforts a user may pick for it (empty: no effort selector).
@@ -371,6 +401,12 @@ class UserProviderView:
     unavailable_reason: KeyStatusEnum | None = None
     # Whether its key can be entered in Settings -> Models (false: server only).
     key_entry: bool = True
+    # The server env var that holds its key (None: it has none).
+    key_env: str | None = None
+    # Whether "latest" can be its global default.
+    supports_latest: bool = True
+    # One line to show beside it.
+    hint: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -399,10 +435,17 @@ class UserLLMSettingsView:
 def model_info(resolver: UserRoleResolver, model: CatalogModel) -> ModelInfo:
     entry = resolver.capabilities(model.provider, model.model)
     budget = default_model_budgets().get(model.model)
+    window = budget.context_window if budget else None
+    output_cap = budget.max_output_tokens if budget else None
     if entry is None:
-        return ModelInfo(context_window=budget.context_window if budget else None)
+        return ModelInfo(context_window=window, max_output_tokens=output_cap)
     return ModelInfo(
-        context_window=budget.context_window if budget else None,
+        label=entry.label,
+        roles=resolver.roles(model.provider, model.model),
+        supports_structured_output=entry.supports_structured_output,
+        reasoning=entry.reasoning,
+        context_window=window,
+        max_output_tokens=output_cap,
         input_price_per_mtok=entry.input_price_per_mtok,
         output_price_per_mtok=entry.output_price_per_mtok,
         reasoning_efforts=entry.reasoning_efforts if entry.supports_reasoning_effort else (),
@@ -468,7 +511,9 @@ class UserLLMSettingsService(BaseService):
                 raise LLMModelNotFoundError()
             if model.status is not ModelStatusEnum.READY:
                 raise LLMModelNotSelectableError(status=model.status.value)
-            if self._resolver.disabled(model.provider, model.model):
+            if self._resolver.disabled(
+                model.provider, model.model
+            ) or target not in self._resolver.roles(model.provider, model.model):
                 raise LLMModelNotSelectableError(status="disabled")
             if reasoning_effort is not None:
                 entry = self._resolver.capabilities(model.provider, model.model)
@@ -513,7 +558,7 @@ class UserLLMSettingsService(BaseService):
                 picked_reasoning_effort=_effort(effort),
             )
 
-        def provider_view(name: str, info: LLMProviderInfo) -> UserProviderView:
+        def provider_view(name: str, info: ProviderSpec) -> UserProviderView:
             key = resolved.keys.get(name, KeyStatusEnum.NONE) if info.needs_key else None
             usable = key is None or key is KeyStatusEnum.READY
             return UserProviderView(
@@ -522,6 +567,9 @@ class UserLLMSettingsService(BaseService):
                 usable=usable,
                 unavailable_reason=None if usable else key,
                 key_entry=info.key_entry,
+                key_env=info.api_key_env,
+                supports_latest=name != LOCAL_PROVIDER,
+                hint=info.hint,
             )
 
         providers = tuple(
@@ -537,7 +585,9 @@ class UserLLMSettingsService(BaseService):
                     selectable=not self._resolver.disabled(model.provider, model.model),
                 )
                 for model in ready
-                if model.provider == provider.provider and pickable(model, resolved.keys)
+                if model.provider == provider.provider
+                and pickable(model, resolved.keys)
+                and self._resolver.roles(model.provider, model.model)
             )
             for provider in providers
             if enabled

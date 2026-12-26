@@ -111,8 +111,8 @@ class LLMProviderInvalidError(AppError):
 
 class LLMKeyEntryDisabledError(AppError):
     """
-    The provider's key is server-side only (LLMProviderInfo.key_entry
-    False, e.g. Anthropic: ANTHROPIC_API_KEY): it can't be stored from the UI.
+    The provider's key is server-side only (its spec's key_entry is
+    false: the env var): it can't be stored from the UI.
     """
 
     status_code = HTTP_422_UNPROCESSABLE_ENTITY
