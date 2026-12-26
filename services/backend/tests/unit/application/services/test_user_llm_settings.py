@@ -379,6 +379,46 @@ async def test_a_stale_pick_of_a_retired_model_falls_back_on_read(factory, user)
     assert config.llm_query == QUERY
 
 
+async def test_a_model_switched_off_is_not_offered_picked_or_run(factory, user) -> None:
+    """``enabled: false`` in the spec, for a model whose row is still ``ready``."""
+
+    off = default_model_catalog()
+    off["groq"][GPT.model] = off["groq"][GPT.model].model_copy(update={"enabled": False})
+    resolver = UserRoleResolver(
+        keys=StaticCredentialStore(GROQ_KEY),
+        catalog=_Catalog([GPT, LOCAL]),
+        providers=default_llm_providers(),
+        model_capabilities=off,
+    )
+    async with factory() as session:
+        service = UserLLMSettingsService(
+            session,
+            runtime=_Runtime(),
+            resolver=resolver,
+            picks=UserRolePicks(cache=None),
+            limiter=WriteRateLimiter(limit=1000, window_seconds=60),
+        )
+        view = await service.settings(user)
+        assert view.models_by_provider["groq"] == ()
+        for role in ("routing", "query"):
+            with pytest.raises(LLMModelNotSelectableError):
+                await service.set_role(user_id=user, role=role, model_id=GPT.id)
+
+    stored = {"routing": GPT.id, "query": GPT.id}
+    for model, picks, reason in (
+        # A pick stored before it was switched off, then the global default.
+        (None, stored, RoleFallbackEnum.MODEL_DISABLED),
+        (GPT.model, None, RoleFallbackEnum.MODEL_DISABLED),
+        (LATEST_MODEL, None, RoleFallbackEnum.NO_READY_MODEL),
+    ):
+        default = QUERY if model is None else LLMRoleConfig(provider="groq", model=model)
+        config = _Runtime(routing=default, query=default).current()
+        resolved = await resolver.resolve(config=config, picks=picks)
+        for role in resolved.roles.values():
+            assert (role.config.provider, role.config.model) == ("local", "qwen3:8b")
+            assert role.fallback_reason is reason
+
+
 async def test_a_turn_whose_roles_cannot_be_resolved_runs_latest_on_local(factory, user) -> None:
     class _Broken:
         async def catalog(self) -> ModelCatalog:

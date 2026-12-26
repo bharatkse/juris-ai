@@ -413,7 +413,7 @@ removed in a later release.
   Asia/Kolkata). Its `details` are `{quota_window, limit, used,
   resets_at}` and `Retry-After` is the seconds until `resets_at`; with
   both windows spent, the window that resets later. Only remote LLM calls
-  (Groq, xAI) count: planner, agents, answer checks and guardrail judge,
+  (Groq, xAI, Anthropic, Gemini) count: planner, agents, answer checks and guardrail judge,
   including a turn resumed after an approval; local model calls don't. The
   limit is checked before a turn, so the turn that crosses it still
   completes, and its response carries `usage_warning` (a resumed turn's
@@ -435,7 +435,7 @@ removed in a later release.
   it made.
 - **Planning time:** planning runs on the local model first. If it
   doesn't finish within the routing provider's planner timeout (local
-  120 s, or `PLANNER_TIMEOUT_S`; Groq/xAI 30 s) or fails, the
+  120 s, or `PLANNER_TIMEOUT_S`; the hosted ones 30 s) or fails, the
   plan is asked once of `PLANNER_FAILOVER_PROVIDER` (default Groq) within
   the rest of the request's time budget. If either call runs out of time,
   or too little time is left for the second, the request fails with `504`
@@ -1023,7 +1023,7 @@ per provider; users don't store their own.
 
 A provider's model is `{id, model, label, roles, status, status_detail?, checked_at?,
 provider_created_at?, is_latest}`. The list comes from the provider itself
-(Groq and xAI `GET /models` with the shared key, Ollama's `/api/tags` for
+(the hosted ones' own model-list API with the shared key, Ollama's `/api/tags` for
 local), fetched when a key is set, on "Refresh models", at startup and with
 `make llm-models-sync`; non-chat models are left out
 (`LLM_MODEL_EXCLUDE_PATTERNS`). A new model is `needs_check`, then `ready` or

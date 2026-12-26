@@ -56,6 +56,8 @@ LLM_ROLE_METADATA_KEY = "llm_role"
 # "length"; "max_tokens" as a stop_reason).
 OUTPUT_CAP_FINISH_REASONS = frozenset({"length", "max_tokens"})
 
+MAX_LOGGED_ERRORS = 10
+
 T = TypeVar(
     "T",
     bound=BaseModel,
@@ -71,6 +73,33 @@ def listed_model(model_id: str, created: object) -> ListedModel:
         else None
     )
     return ListedModel(model=model_id, created_at=at)
+
+
+def _schema_fields(schema: object) -> set[str]:
+    """Every property name a JSON schema declares, at any depth."""
+
+    if isinstance(schema, list):
+        return set().union(*map(_schema_fields, schema))
+    if not isinstance(schema, dict):
+        return set()
+    names = _schema_fields(list(schema.values()))
+    properties = schema.get("properties")
+    return names | set(properties) if isinstance(properties, dict) else names
+
+
+def _validation_errors(exc: ValidationError, response_model: type[BaseModel]) -> list[str]:
+    """
+    What was wrong with an answer, without quoting it: "type at field.field".
+    A key that isn't in our schema was written by the model, so it is "?".
+    """
+
+    fields = _schema_fields(response_model.model_json_schema())
+    found = {
+        f"{error['type']} at "
+        + (".".join(p if p in fields else "?" for p in error["loc"] if isinstance(p, str)) or "-")
+        for error in exc.errors(include_url=False, include_context=False, include_input=False)
+    }
+    return sorted(found)[:MAX_LOGGED_ERRORS]
 
 
 def log_truncated(
@@ -504,17 +533,24 @@ class LLMClient(ABC):
                 # Cut off at max_tokens, not a wrong answer: say so, so the
                 # cap (the model's max_output_tokens) is what gets looked at.
                 log_truncated(response, request=request, response_model=response_model.__name__)
-                raise ClientOutputTruncatedError() from exc
-            log.exception(
+                raise ClientOutputTruncatedError() from None
+            # The validation error quotes the answer: not logged, and not
+            # chained, since callers log the error raised with its traceback.
+            log.error(
                 "Failed to validate structured response using '%s'. " "Provider='%s', model='%s'.",
                 response_model.__name__,
                 self.provider,
                 self.model,
+                extra={
+                    "finish_reason": response.finish_reason,
+                    "error_count": exc.error_count(),
+                    "errors": _validation_errors(exc, response_model),
+                },
             )
 
             raise ClientInvalidResponseError(
                 message="LLM returned an invalid structured response.",
-            ) from exc
+            ) from None
 
         log.debug(
             "Successfully validated structured response using '%s'.",

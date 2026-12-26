@@ -97,7 +97,7 @@ A role's value is a JSON object:
 
 | Field | Meaning |
 |---|---|
-| `provider` | a provider id of the [provider spec](#provider-spec): `local`, `groq`, `xai` or `anthropic` today |
+| `provider` | a provider id of the [provider spec](#provider-spec): `local`, `groq`, `xai`, `anthropic` or `gemini` today |
 | `model` | a `ready` model of the provider's model list, `"latest"` (the provider's newest ready model, re-resolved every turn; not for local), or the local default model ([Model list](#model-list)). `PUT /settings/llm/defaults/{role}` checks this; the generic `PUT /admin/settings/{key}` (for the tuning fields) doesn't, and a model that can't be used falls back on read |
 | `temperature` | optional, 0 to 2. Set: replaces the caller's temperature. Unset: the caller's is kept. |
 | `max_tokens` | optional, 1 to 131072. A cap: the smaller of the caller's output limit and this one applies. |
@@ -133,13 +133,16 @@ each `AgentDecision` against a JSON schema. Default:
 | `xai` | `grok-4.20-0309-non-reasoning` | yes | no | never | -- |
 | `anthropic` | `claude-sonnet-5-6`, `claude-haiku-5-5` | yes | yes | `low`, `medium`, `high`, `xhigh`, `max` | `low` |
 | `anthropic` | `claude-opus-5-6`, `claude-fable-5-2` (cost-gated, below) | yes | yes | `low`, `medium`, `high`, `xhigh`, `max` | `low` |
+| `gemini` | `gemini-3.5-flash-lite` | yes | yes | `low`, `medium`, `high` | `low` |
+| `gemini` | `gemini-3.8-flash` (switched off, see [Google Gemini](#google-gemini)) | yes | yes | `low`, `medium`, `high` | `low` |
 | `local` | `qwen3:8b`, `qwen3:4b` | yes | no | never | -- |
 
 Catalog entries also carry `input_price_per_mtok` / `output_price_per_mtok`
 (USD per million tokens, shown in the model picker; Claude: Sonnet 5.6
 2/10, Haiku 5.5 0.10/0.50 up to 100k prompt tokens, Opus 5.6 4/20, Fable
-5.2 8/40) and `cost_gated`. A cost-gated model is listed to users but can't
-be picked (422 `LLM_MODEL_NOT_SELECTABLE`) until
+5.2 8/40; Gemini: 3.8 Flash 1.50/7.50, its price from 2027-01-01 and
+twice the one until then, 3.5 Flash-Lite 0.30/2.50) and `cost_gated`. A
+cost-gated model is listed to users but can't be picked (422 `LLM_MODEL_NOT_SELECTABLE`) until
 `LLM_COST_GATED_MODELS_ENABLED=true`; a stored pick of one falls back with
 `fallback_reason` `model_disabled`. The flag gates user picks only, not the
 admin's global defaults. A user's pick may carry its own
@@ -198,8 +201,8 @@ and the web app show what it says. How to add a model or a provider:
   spec: the ones it names stay, each with the given fields over the spec's.
   It can't add one, and must keep `local`.
 - Clients come from adapters registered by name
-  (`adapters/clients/llm/registry.py`): `openai_compatible` (Groq, xAI),
-  `anthropic` and `ollama`. The hosted ones share `BaseLLMClient`
+  (`adapters/clients/llm/registry.py`): `openai_compatible` (Groq, xAI,
+  Gemini),  `anthropic` and `ollama`. The hosted ones share `BaseLLMClient`
   (`http_client.py`): the key read on every call, timeouts, retries,
   cancellation, error mapping, truncation errors and the reasoning effort.
 
@@ -208,12 +211,12 @@ and the web app show what it says. How to add a model or a provider:
 Each provider of the [spec](#provider-spec) carries four bounds, in seconds
 (a provider may also set its own HTTP timeouts, `http`):
 
-| Field | Local | Groq | xAI | Anthropic | What it bounds |
-|---|---|---|---|---|---|
-| `planner_timeout_s` | 120 | 30 | 30 | 30 | the planner call, from the provider the turn's `llm.routing` resolved to |
-| `agent_budget_s` | 300 | 50 | 90 | 50 | an agent's whole execution (`AgentExecutionBudget`), from the provider the turn's `llm.query` resolved to; never more than `turn_deadline_s` (refused at startup) |
-| `check_timeout_s` | 60 | 10 | 10 | 10 | one model check or key test |
-| `turn_deadline_s` | 300 | 90 | 120 | 90 | one chat turn, end to end: the longest of the providers the turn uses; at most 180 for a hosted provider (refused at startup) |
+| Field | Local | Groq | xAI | Anthropic | Gemini | What it bounds |
+|---|---|---|---|---|---|---|
+| `planner_timeout_s` | 120 | 30 | 30 | 30 | 30 | the planner call, from the provider the turn's `llm.routing` resolved to |
+| `agent_budget_s` | 300 | 50 | 90 | 50 | 50 | an agent's whole execution (`AgentExecutionBudget`), from the provider the turn's `llm.query` resolved to; never more than `turn_deadline_s` (refused at startup) |
+| `check_timeout_s` | 60 | 10 | 10 | 10 | 10 | one model check or key test |
+| `turn_deadline_s` | 300 | 90 | 120 | 90 | 90 | one chat turn, end to end: the longest of the providers the turn uses; at most 180 for a hosted provider (refused at startup) |
 
 The hosted values fit a reasoning model at `reasoning_effort` `low`: 30 s
 to plan, and an agent budget no more than the turn less the plan. xAI gets
@@ -233,7 +236,7 @@ this, a `PLANNER_TIMEOUT_S=45` left in `.env` from local-planner tuning let
 a hosted reasoning model plan for 19 s of a 60 s turn.
 
 **HTTP transport timeouts** are separate from all of the above. Every
-hosted call (Groq, xAI, Anthropic) is sent with its own: `LLM_HTTP_CONNECT_TIMEOUT_S`
+hosted call (Groq, xAI, Anthropic, Gemini) is sent with its own: `LLM_HTTP_CONNECT_TIMEOUT_S`
 (10), `LLM_HTTP_READ_TIMEOUT_S` (90: the longest wait for a non-streamed
 answer, which a reasoning model sends only once it is done) and
 `LLM_HTTP_STREAM_IDLE_TIMEOUT_S` (30: the longest gap between two
@@ -302,6 +305,10 @@ models (Anthropic's model pages), a 100,000-token prompt cap (Haiku 5.5's
 price doubles past 100k prompt tokens) and a 16,384-token output cap.
 Thinking counts toward that cap, so it is sized for thinking plus a
 drafted document; the time bound below still applies first.
+
+Gemini budgets: a 1,048,576-token context window (Google's model pages), a
+100,000-token prompt cap and an 8192-token output cap. Both caps are ours:
+Google's maximum output is 65,536. Thinking counts toward the output cap.
 
 **Output cap per model.** An agent decision is sent with `max_tokens` (xAI:
 `max_completion_tokens`) equal to the role model's `max_output_tokens`,
@@ -841,7 +848,7 @@ model that answered, so a local verdict is never served as a Groq one.
 
 ## Provider API keys
 
-Hosted providers (Groq, xAI, Anthropic) read their API key on every call through
+Hosted providers (Groq, xAI, Anthropic, Gemini) read their API key on every call through
 `EncryptedCredentialStore` (`adapters/credentials/encrypted_store.py`).
 No client object holds a key, so a changed key applies on the next call
 without a restart. Local needs no key.
@@ -851,7 +858,7 @@ without a restart. Local needs no key.
 1. The key stored in `llm_provider_settings` (one row per provider; set in
    Settings → Models by anyone with `manage_settings`).
 2. The provider's env var (`api_key_env` in the spec): `GROQ_API_KEY`,
-   `XAI_API_KEY`, `ANTHROPIC_API_KEY`. Anthropic's key is server-side only (its provider
+   `XAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`. Anthropic's key is server-side only (its provider
    has `key_entry: false`): Settings → Models shows whether it is set and
    offers no field, and `PUT /settings/llm/keys/anthropic` is refused with
    422 `LLM_KEY_ENTRY_DISABLED`. Without it the provider is off: no models
@@ -906,7 +913,8 @@ automatically. `POST /api/v1/settings/llm/keys/{provider}/test`
 tests the stored key (bounded by the provider's `check_timeout_s`) and
 returns an error code only, never the provider's text. It lists the
 provider's models, or GETs the spec's `validate_url` when set. Only a 401 or
-403 says the key is wrong (`auth_failed`); a timeout (`timeout`), a 5xx or an
+403, or a 400 whose error message has one of the spec's `auth_error_texts`,
+says the key is wrong (`auth_failed`); a timeout (`timeout`), a 5xx or an
 unreachable provider (`provider_error`) means it couldn't be checked.
 
 **Startup** (`check_startup`, from `main.py`) never fails on a key. It warns
@@ -1046,11 +1054,45 @@ the hosted clients share (`BaseLLMClient`).
 | `ANTHROPIC_PROMPT_CACHING` | `false` by default; see above. |
 | `LLM_COST_GATED_MODELS_ENABLED` | `false` by default: Opus 5.6 and Fable 5.2 are listed but users can't pick them. |
 
+### Google Gemini
+
+Gemini uses the `openai_compatible` adapter on Google's OpenAI-compatible
+endpoint. Everything particular to it is in the [spec](#provider-spec). Off
+without a key, and never a default. **Use a paid-tier key for client
+documents:** Google may use free-tier content to improve its products.
+
+- **Models.** `gemini-3.5-flash-lite` is the default model. `gemini-3.8-flash` is
+  switched off (`enabled: false`): on 2026-12-26 nearly every call to it was a 503
+  ("high demand"), a 429 or no answer at all, so it couldn't be tested. The spec
+  lists what must pass before it is switched on.
+- **System messages.** The endpoint reads only the last one and drops the others
+  without an error, so `merge_system_messages` sends ours as one. A system message
+  after a user or assistant message is refused (`ClientConfigurationError`).
+- **Refused key.** Google answers a bad key with a 400, not a 401. The spec's
+  `auth_error_texts` ("pass a valid API key", "Invalid Auth key") map it to
+  `ClientAuthenticationError`. Google doesn't document the wording for an
+  expired or revoked key, so one could show as `provider_error`.
+- **Model ids.** Its model list puts `models/` before each id;
+  `model_id_prefix` takes it off, so usage rows, the picker and the catalog
+  all have the plain id. `catalog_only`: the list also holds image, audio,
+  video and embedding models.
+- **Thinking tokens** are in `total_tokens`, but not in `completion_tokens`
+  and not reported on their own (measured: 7 + 2 = 9 of a total of 117). The
+  quota counts `total_tokens`, so it counts them; `reasoning_tokens` is empty.
+  They use up `max_tokens`: a reply that is all thinking comes back empty with
+  `finish_reason` `length`, which is `ClientOutputTruncatedError`.
+- **Blocked answers** (`finish_reason` `content_filter`) fail as an invalid
+  response. The finish reason is logged, never the text.
+
+| Env var | Meaning |
+|---|---|
+| `GEMINI_API_KEY` | Bootstrap key; a stored key wins over it. |
+| `GEMINI_BASE_URL` | Default `https://generativelanguage.googleapis.com/v1beta/openai`. |
 
 ## Model list
 
 Each provider's models come from the provider itself
-(`llm_provider_models`, `LLMModelSyncService`): Groq and xAI `GET /models`
+(`llm_provider_models`, `LLMModelSyncService`): Groq, xAI and Gemini `GET /models`
 with the shared key, Ollama's `/api/tags` for local. There is no per-user
 list and no model id to type in. A fetch ("sync") runs when a key is set or
 replaced, on "Refresh models" (`POST /settings/llm/providers/{provider}/sync`),

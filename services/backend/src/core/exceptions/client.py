@@ -219,7 +219,8 @@ class ClientInvalidResponseError(ClientProviderError):
 class ClientOutputTruncatedError(ClientProviderError):
     """
     The model stopped at the request's output cap (finish_reason "length")
-    and its structured output is cut off mid-JSON.
+    and its structured output is cut off mid-JSON, or there is no answer at
+    all: hidden reasoning used the whole cap.
 
     Not a ClientInvalidResponseError on purpose: that one is retried at the
     agent level because the model's output varies from call to call, but
