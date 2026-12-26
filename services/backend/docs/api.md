@@ -458,7 +458,8 @@ removed in a later release.
 - **Turn time limit:** one chat turn (planning, the agent's work, answer
   checks and guardrails) has the longest turn deadline of the providers it
   uses: 300 s when either role, or the internal checks, run on the local
-  model, else 60 s (`LLM_PROVIDERS` `turn_deadline_s`; the runtime setting
+  model, else the longest of the providers the turn uses, 90 or 120 s
+  (`turn_deadline_s` in `config/llm_providers.yaml`; the runtime setting
   `turn.deadline_s`, when set, applies to every turn instead). The local planning call stops early enough to leave
   `turn.answer_reserve_s` (default 15 s) for the failover plan and the
   answer, and a search stops reranking with that much left. A turn that
@@ -934,7 +935,7 @@ secrets.
 `rag` is `enabled`, `initializing` (switched on, models still loading),
 `unavailable` (switched on, models failed to load) or `disabled`.
 `answer_provider` is the provider of the global `llm.query` role
-(`local`, `groq` or `xai`); a user's own choice is in
+(an id of `GET /settings/llm/providers`, such as `local`); a user's own choice is in
 [`GET /me/settings/llm`](#llm-settings).
 `llm_user_overrides` says whether users may add and pick their own models
 (`llm.user_overrides_enabled`); while it is off, `GET /me/settings/llm`
@@ -972,7 +973,7 @@ Errors: `404` `SETTINGS_KEY_NOT_FOUND` (unknown key), `422`
 is audited (`system_settings_audit`) with the request id.
 
 `llm.routing` and `llm.query` (the LLM roles) have `value_type`
-`llm_role`: the value is an object `{"provider": "local"|"groq"|"xai",
+`llm_role`: the value is an object `{"provider": a provider id,
 "model", "temperature"?, "max_tokens"?, "reasoning_effort"?}`, and the
 model must be in `LLM_MODEL_CATALOG` for that provider, with structured
 output (422 otherwise; `services/backend/docs/configuration.md` "LLM
@@ -1010,7 +1011,7 @@ per provider; users don't store their own.
 
 | Method | Endpoint | Description |
 | :----: | -------- | ----------- |
-|  `GET`   | `/settings/llm/providers` | Every provider: `{provider, label, needs_key, key_entry, models_url, key_status?, api_key_fingerprint?, from_env, updated_at?, last_synced_at?, last_sync_error?, ready_count, unavailable, models}` (`key_status` null for local; `ready_count` its `ready` models; `unavailable` its `needs_check` and `failed` ones, `{id, model, status, status_detail?}`, retired left out). `key_entry` false: the key is server-side only (Anthropic: `ANTHROPIC_API_KEY`), with no entry here |
+|  `GET`   | `/settings/llm/providers` | Every provider: `{provider, label, hint?, needs_key, key_entry, key_env?, supports_latest, models_url, key_status?, api_key_fingerprint?, from_env, updated_at?, last_synced_at?, last_sync_error?, ready_count, unavailable, models}` (`key_status` null for local; `ready_count` its `ready` models; `unavailable` its `needs_check` and `failed` ones, `{id, model, status, status_detail?}`, retired left out). `key_entry` false: the key is server-side only, with no entry here; `key_env` names its env var. `hint` is a line to show beside the provider; `supports_latest` whether `"latest"` can be a default on it (not local). Providers and models come from `config/llm_providers.yaml`: a new one needs no API change |
 |  `POST`  | `/settings/llm/providers/{provider}/sync` | "Refresh models": fetch the provider's model list now. Returns the provider once the list is applied (or the fetch failed: see `last_sync_error`); new models are checked after, in the background |
 |  `POST`  | `/settings/llm/models/{model_id}/check` | "Re-check": check a model again, in the background. Returns its provider. `404` `LLM_MODEL_NOT_FOUND` for an unknown or retired model |
 |  `GET`   | `/settings/llm/defaults` | Both role defaults (`routing`, `query`): `{provider, model, source, locked, version, updated_at?, effective, fallback_reason?}`. `model` is a model id or `"latest"`; `effective` (`{provider, model, model_id?, reasoning_effort?}`) is what it resolves to now |
@@ -1018,9 +1019,9 @@ per provider; users don't store their own.
 |  `GET`   | `/settings/llm/key-encryption` | The transport key: `{kid, alg: "ECDH-ES+A256GCM", public_key_jwk}` (a P-256 JWK) |
 |  `PUT`   | `/settings/llm/keys/{provider}` | Body `{kid, epk_jwk, iv, ciphertext}` (the browser's ephemeral P-256 public key, the 12-byte IV and the AES-GCM ciphertext, base64url): set the provider's key, then fetch its model list in the background. Returns the provider as in the list. `422` `CREDENTIAL_TRANSPORT_KEY_INVALID` (with a `reason`) for a payload that doesn't open, names another provider, is stale or holds an unusable key; `422` `LLM_PROVIDER_INVALID` for local or an unknown provider; `422` `LLM_KEY_ENTRY_DISABLED` for a provider whose key is server-side only (`key_entry` false) |
 | `DELETE` | `/settings/llm/keys/{provider}` | Remove the stored key (the env key applies again, if set). The provider's models stay listed; a role on them falls back (`no_key`) until a key is back. Returns the provider |
-|  `POST`  | `/settings/llm/keys/{provider}/test` | Check the key in use (stored, else env) by listing the provider's models: `{ok, latency_ms, error_code?}` |
+|  `POST`  | `/settings/llm/keys/{provider}/test` | Check the key in use (stored, else env) with the provider (its model list, or the spec's `validate_url`): `{ok, latency_ms, error_code?}` |
 
-A provider's model is `{id, model, status, status_detail?, checked_at?,
+A provider's model is `{id, model, label, roles, status, status_detail?, checked_at?,
 provider_created_at?, is_latest}`. The list comes from the provider itself
 (Groq and xAI `GET /models` with the shared key, Ollama's `/api/tags` for
 local), fetched when a key is set, on "Refresh models", at startup and with
@@ -1051,8 +1052,8 @@ caller's settings, as `GET` does:
 
 | Method | Endpoint | Description |
 | :----: | -------- | ----------- |
-|  `GET`   | `/me/settings/llm` | `{overrides_enabled, planning, answer, providers, models_by_provider}`. `planning` and `answer` are the roles (below); `providers` is every provider, `{provider, label, usable, unavailable_reason?, key_entry}` (`usable`: local, or its shared key works; else `unavailable_reason` `no_key` or `key_invalid`; `key_entry` false: the key is set on the server, so no key means "API key not configured"); `models_by_provider` maps each provider to the models the caller can see, `{id, model, is_latest, selectable, context_window?, input_price_per_mtok?, output_price_per_mtok?, reasoning_efforts, default_reasoning_effort?}` (`ready`, its key usable; `selectable` false: cost-gated and not enabled; prices in USD per million tokens; `reasoning_efforts` the values the model takes, empty when none), newest first. Never calls a provider |
-|  `PUT`   | `/me/settings/llm/roles/{role}` | `role` is `routing` or `query`. Body `{model_id, reasoning_effort?}`: a `ready` model, or `null` to follow the global default; `reasoning_effort` one of the model's `reasoning_efforts`, or `null` (Auto: the model's default). `404` `LLM_MODEL_NOT_FOUND` for an unknown id, `422` `LLM_MODEL_NOT_SELECTABLE` for a model that isn't ready or is cost-gated and not enabled, `422` `SETTINGS_INVALID_VALUE` for an effort the model doesn't take |
+|  `GET`   | `/me/settings/llm` | `{overrides_enabled, planning, answer, providers, models_by_provider}`. `planning` and `answer` are the roles (below); `providers` is every provider, `{provider, label, usable, unavailable_reason?, key_entry, key_env?, hint?, supports_latest}` (`usable`: local, or its shared key works; else `unavailable_reason` `no_key` or `key_invalid`; `key_entry` false: the key is set on the server, so no key means "API key not configured"); `models_by_provider` maps each provider to the models the caller can see, `{id, model, label, roles, supports_structured_output, reasoning?, is_latest, selectable, context_window?, max_output_tokens?, input_price_per_mtok?, output_price_per_mtok?, reasoning_efforts, default_reasoning_effort?}` (`ready`, its key usable; `selectable` false: cost-gated and not enabled; `label` its display name; `roles` the ones it can be picked for; prices in USD per million tokens; `reasoning_efforts` the values the model takes, empty when none), newest first. Never calls a provider |
+|  `PUT`   | `/me/settings/llm/roles/{role}` | `role` is `routing` or `query`. Body `{model_id, reasoning_effort?}`: a `ready` model, or `null` to follow the global default; `reasoning_effort` one of the model's `reasoning_efforts`, or `null` (Auto: the model's default). `404` `LLM_MODEL_NOT_FOUND` for an unknown id, `422` `LLM_MODEL_NOT_SELECTABLE` for a model that isn't ready, doesn't serve that role, or is cost-gated and not enabled, `422` `SETTINGS_INVALID_VALUE` for an effort the model doesn't take |
 
 A role is `{effective, source, picked?, fallback_reason?, default,
 default_is_latest}`. `effective` (`{provider, model, model_id?, reasoning_effort?}`) is what
@@ -1083,8 +1084,8 @@ Counts only: no prompt or answer text is stored or returned.
 A query is one chat turn, identified by its request id (`X-Request-ID`);
 a turn resumed after an approval keeps the original turn's id, so its
 calls add to that query. `total_tokens` counts every call;
-`quota_tokens` only the ones that count toward the quota (remote
-providers). A call's `key_source` is `global` (the stored key), `env`, or
+`quota_tokens` only the ones that count toward the quota (not those of a
+provider exempt from it, such as `local`). A call's `key_source` is `global` (the stored key), `env`, or
 none (a local call, or a call that found no key). `role` is `routing` (planner), `query` (agents) or
 `internal` (judges, guardrails, summarization). A failed call has
 `status` `error` and no token counts.

@@ -36,11 +36,11 @@ from core.dto.message import MessageDTO
 from core.dto.planning import PlanningRequestDTO
 from core.dto.tool import RetrievedContentDTO, ToolFileDTO
 from core.dto.user_memory import UserMemoryContextItem
-from core.enums import GroqModelEnum, MessageRoleEnum, RetrievalSourceEnum, UserMemoryKindEnum
+from core.enums import MessageRoleEnum, RetrievalSourceEnum, UserMemoryKindEnum
 from core.utils.prompt_safety import REFERENCE_FRAMING
 from tests.builders.agentic.agent import build_agent_context
 
-MODEL = GroqModelEnum.LLAMA_3_1_8B
+MODEL = "llama-3.1-8b-instant"
 QUESTION = "What does section 43 of the IT Act provide?"
 
 # Phrased to avoid the sanitizer's injection rules, so it reaches the

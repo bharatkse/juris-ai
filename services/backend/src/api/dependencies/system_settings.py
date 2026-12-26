@@ -78,7 +78,7 @@ def get_llm_credential_service(
         session,
         store=request.app.state.credential_store,
         transport=request.app.state.credential_transport,
-        lister=request.app.state.model_checker,
+        key_checker=request.app.state.model_checker,
         providers=runtime.settings.llm.LLM_PROVIDERS,
         # A new or replaced key: fetch the provider's model list, then check.
         on_key_set=request.app.state.llm_model_sync.start,

@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from agentic.guardrails.input import InputGuardrailService
-from core.enums import LLMProviderEnum
 from core.exceptions.client import ClientServiceUnavailableError
 from core.exceptions.credentials import LLMCredentialMissingError
 from wiring.factories.guardrails import (
@@ -43,7 +42,7 @@ def _resolver(
     *,
     groq: str | Exception = "0.9995829463005066\n",
     local: str = "attack",
-    route: LLMProviderEnum = LLMProviderEnum.GROQ,
+    route: str = "groq",
 ) -> tuple[MagicMock, MagicMock, MagicMock]:
     groq_client = MagicMock()
     groq_client.generate = (
@@ -53,20 +52,18 @@ def _resolver(
     )
     local_client = MagicMock()
     local_client.generate_structured = AsyncMock(return_value=SimpleNamespace(verdict=local))
-    clients = {LLMProviderEnum.GROQ: groq_client, LLMProviderEnum.LOCAL: local_client}
+    clients = {"groq": groq_client, "local": local_client}
     resolver = MagicMock()
-    resolver.get = MagicMock(side_effect=clients.__getitem__)
-    resolver.internal.return_value.route = AsyncMock(
-        return_value=SimpleNamespace(provider=route.value)
-    )
+    resolver.get = MagicMock(side_effect=lambda provider="groq": clients[provider])
+    resolver.internal.return_value.route = AsyncMock(return_value=SimpleNamespace(provider=route))
     return resolver, groq_client, local_client
 
 
-def _scorer(resolver: MagicMock, *, model: str = MODEL, groq_timeout_s: float = 1.5):
+def _scorer(resolver: MagicMock, *, model: str = MODEL, hosted_timeout_s: float = 1.5):
     return build_prompt_attack_scorer(
         model=model,
         llm_resolver=resolver,
-        groq_timeout_s=groq_timeout_s,
+        hosted_timeout_s=hosted_timeout_s,
         local_timeout_s=60.0,
     )
 
@@ -115,7 +112,7 @@ def test_the_defaults_are_the_classifier_at_0_5_in_monitor_mode_failing_closed()
     fields = GuardrailSettings.model_fields
 
     assert fields["INPUT_GUARD_ENABLED"].default is True
-    assert fields["INPUT_GUARD_MODEL"].default == MODEL
+    assert fields["INPUT_GUARD_MODEL"].get_default(call_default_factory=True) == MODEL
     assert fields["INPUT_GUARD_THRESHOLD"].default == 0.5
     assert fields["INPUT_GUARD_CLASSIFIER_ACTION"].default == "monitor"
     assert "INPUT_GUARD_FAIL_MODE" not in fields
@@ -163,16 +160,16 @@ async def test_groq_running_out_of_time_hands_the_text_to_the_local_model() -> N
 
     groq.generate = AsyncMock(side_effect=slow)
 
-    assert await _scorer(resolver, groq_timeout_s=0.01)("hi") == 1.0
+    assert await _scorer(resolver, hosted_timeout_s=0.01)("hi") == 1.0
     local.generate_structured.assert_awaited_once()
 
 
 @pytest.mark.parametrize(
     ("route", "model"),
-    [(LLMProviderEnum.LOCAL, MODEL), (LLMProviderEnum.GROQ, "")],
+    [("local", MODEL), ("groq", "")],
     ids=["no_usable_groq_key", "no_groq_model"],
 )
-async def test_the_local_model_answers_without_groq(route: LLMProviderEnum, model: str) -> None:
+async def test_the_local_model_answers_without_groq(route: str, model: str) -> None:
     resolver, groq, local = _resolver(route=route, local="benign")
 
     assert await _scorer(resolver, model=model)("hi") == 0.0

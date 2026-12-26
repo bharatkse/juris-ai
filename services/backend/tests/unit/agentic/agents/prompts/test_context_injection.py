@@ -12,7 +12,7 @@ from core.dto.agent import AgentRequestDTO
 from core.dto.conversation import ConversationDTO
 from core.dto.message import MessageDTO
 from core.dto.tool import RetrievedContentDTO
-from core.enums import GroqModelEnum, MessageRoleEnum, RetrievalSourceEnum
+from core.enums import MessageRoleEnum, RetrievalSourceEnum
 from core.utils.prompt_safety import REFERENCE_FRAMING
 from tests.builders.agentic.agent import build_agent_context
 
@@ -68,7 +68,7 @@ def test_rendered_prompt_sends_evidence_as_one_user_reference_block() -> None:
     llm_request = LegalPromptBuilder().build(
         request=request,
         context=_context(ADVERSARIAL),
-        model=GroqModelEnum.LLAMA_3_1_8B,
+        model="llama-3.1-8b-instant",
     )
 
     evidence = [m for m in llm_request.messages if "<retrieved_context>\n" in m.content]

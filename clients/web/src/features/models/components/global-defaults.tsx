@@ -15,7 +15,6 @@ import {
 import {
   errorMessage,
   FALLBACK_MESSAGE,
-  LOCAL_HINT,
   modelName,
   newestFirst,
   ROLE_LABEL,
@@ -33,19 +32,19 @@ function usable(provider: Provider): boolean {
 
 /**
  * The models a role's default can name on a provider: "Latest (auto)"
- * first (hosted only), then its ready models, newest first.
+ * first (when the provider supports it), then its ready models, newest first.
  */
-function choices(provider: Provider): Option[] {
+function choices(provider: Provider, role: RoleName): Option[] {
   const ready = provider.models
-    .filter((model) => model.status === "ready")
+    .filter((model) => model.status === "ready" && model.roles.includes(role))
     .sort(newestFirst)
     .map((model) => ({
       value: model.model,
-      label: model.is_latest ? `${model.model} · Latest` : model.model,
+      label: model.is_latest ? `${model.label} · Latest` : model.label,
     }));
-  return provider.provider === "local"
-    ? ready
-    : [{ value: LATEST, label: "Latest (auto)" }, ...ready];
+  return provider.supports_latest
+    ? [{ value: LATEST, label: "Latest (auto)" }, ...ready]
+    : ready;
 }
 
 function DefaultRow({
@@ -61,25 +60,26 @@ function DefaultRow({
   // A provider chosen but no model yet: nothing is saved until a model is.
   const [provider, setProvider] = useState<string>(value.provider);
   useUnsavedChange(provider !== value.provider);
-  const labels = new Map(providers.map((p) => [p.provider, p.label]));
   const { title } = ROLE_LABEL[role];
   const reason = value.fallback_reason;
+  const modelsOf = (name: string) =>
+    providers.find((p) => p.provider === name)?.models;
   const runs = modelName(
-    labels,
-    value.effective.provider,
-    value.effective.model,
+    providers,
+    modelsOf(value.effective.provider),
+    value.effective,
   );
 
   const target = providers.find((p) => p.provider === provider);
-  const models = target ? choices(target) : [];
+  const models = target ? choices(target, role) : [];
   const model = provider === value.provider ? value.model : NONE;
   if (model !== NONE && !models.some((option) => option.value === model))
-    // The configured local model is allowed listed or not; anything else
-    // saved but no longer ready is shown as it is.
+    // A saved model can be in use without being listed (the server's
+    // configured local model); one that can't be used says so.
     models.unshift({
       value: model,
-      label: provider === "local" ? model : `${model} (unavailable)`,
-      disabled: provider !== "local",
+      label: reason ? `${model} (unavailable)` : model,
+      disabled: Boolean(reason),
     });
   if (model === NONE)
     models.unshift({
@@ -131,15 +131,15 @@ function DefaultRow({
       ) : value.model === LATEST && provider === value.provider ? (
         <p>{`Now: ${value.effective.model}`}</p>
       ) : null}
-      {provider === "local" ? <p>{LOCAL_HINT}</p> : null}
+      {target?.hint ? <p>{target.hint}</p> : null}
     </RoleRow>
   );
 }
 
 /**
  * The models every user runs with unless they pick their own: a provider
- * and a model, or "Latest (auto)" (the provider's newest ready model; not
- * for local). A model change saves at once.
+ * and a model, or "Latest (auto)" (the provider's newest ready model, where
+ * it supports that). A model change saves at once.
  */
 export function GlobalDefaults({
   defaults,

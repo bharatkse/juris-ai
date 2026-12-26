@@ -37,7 +37,7 @@ from core.dto.clients.llm import LLMRequestDTO, LLMResponseDTO
 from core.dto.conversation import ConversationDTO
 from core.dto.message import MessageDTO
 from core.dto.tool import ToolSpecDTO
-from core.enums import LLMProviderEnum, MessageRoleEnum
+from core.enums import MessageRoleEnum
 from core.exceptions.client import ClientRateLimitError
 from core.llm_roles import LLMRoleConfig
 from core.runtime_config import RuntimeConfig, runtime_config_scope
@@ -112,7 +112,7 @@ class UnavailableGroq(LLMClient):
 
     @property
     def model(self) -> str:
-        return settings.llm.GROQ_MODEL
+        return settings.llm.default_model_for("groq")
 
     async def _generate(self, *, request: LLMRequestDTO) -> LLMResponseDTO:
         self.calls += 1
@@ -151,8 +151,8 @@ def _agent_client(groq: UnavailableGroq, local: RecordingLocal) -> LLMClient:
         ),
         clients=SimpleNamespace(
             llm_resolver=LLMResolver(
-                clients={LLMProviderEnum.GROQ: groq, LLMProviderEnum.LOCAL: local},
-                default_provider=LLMProviderEnum.GROQ,
+                clients={"groq": groq, "local": local},
+                default_provider="groq",
             ),
         ),
     )

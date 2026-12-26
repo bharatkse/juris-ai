@@ -8,21 +8,20 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
-from adapters.clients.llm.groq import GroqClient
 from adapters.clients.llm.local import LocalLLMClient
 from adapters.clients.resolver import LLMResolver
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
-from core.enums import LLMProviderEnum, MessageRoleEnum
-from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
+from core.enums import MessageRoleEnum
+from tests.unit.fixtures.adapters.clients.hosted import hosted_client
 from wiring.factories.clients import close_clients
 
 
 async def test_the_groq_client_closes_its_http_client() -> None:
-    client = GroqClient(credentials=StaticCredentialStore(), model="m")
+    client = hosted_client("groq")
 
     await client.aclose()
 
-    assert client._client.is_closed()
+    assert client._http.is_closed
 
 
 async def test_the_local_client_closes_its_http_client() -> None:
@@ -39,8 +38,8 @@ async def test_the_resolver_closes_every_client_it_holds() -> None:
     groq, local = MagicMock(), MagicMock()
     groq.aclose, local.aclose = AsyncMock(), AsyncMock()
     resolver = LLMResolver(
-        clients={LLMProviderEnum.GROQ: groq, LLMProviderEnum.LOCAL: local},
-        default_provider=LLMProviderEnum.GROQ,
+        clients={"groq": groq, "local": local},
+        default_provider="groq",
     )
 
     await resolver.aclose()
@@ -111,6 +110,6 @@ async def test_the_local_client_asks_every_call_to_keep_the_model_loaded() -> No
 
 
 async def test_warm_up_is_a_no_op_for_other_clients() -> None:
-    client = GroqClient(credentials=StaticCredentialStore(), model="m")
+    client = hosted_client("groq")
 
     await client.warm_up()

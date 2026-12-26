@@ -33,7 +33,7 @@ class UserLLMRoleSetting(Base):
         ForeignKey("llm_provider_models.id", ondelete="SET NULL"), nullable=True, index=True
     )
     # The reasoning effort picked with the model (one it takes,
-    # config/model_catalog.py); NULL: Auto, the model's default.
+    # config/llm_providers.yaml); NULL: Auto, the model's default.
     reasoning_effort: Mapped[str | None] = mapped_column(String(16), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow

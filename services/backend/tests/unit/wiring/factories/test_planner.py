@@ -12,7 +12,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from config import LLMSettings
-from core.enums import LLMProviderEnum
 from core.llm_roles import LLMRoleConfig, LLMRoleEnum
 from core.runtime_config import RuntimeConfig
 from wiring.factories import clients as clients_factory
@@ -22,7 +21,7 @@ from wiring.factories.llm_resolver import RoleBoundLLMClient
 
 def _clients() -> MagicMock:
     clients = MagicMock()
-    clients.llm_resolver.get.side_effect = lambda provider: f"client:{provider.value}"
+    clients.llm_resolver.client_for.side_effect = lambda provider, model: f"client:{provider}"
     return clients
 
 
@@ -76,7 +75,7 @@ async def test_the_local_model_warm_up_logs_its_duration() -> None:
     with patch.object(clients_factory, "log") as log:
         await clients_factory.warm_up_local_llm(clients, RuntimeConfig())
 
-    clients.llm_resolver.get.assert_called_once_with(LLMProviderEnum.LOCAL)
+    clients.llm_resolver.get.assert_called_once_with("local")
     local.warm_up.assert_awaited_once_with(model="qwen3:8b")
     assert "duration_seconds" in log.info.call_args.kwargs["extra"]
 
@@ -200,9 +199,9 @@ def test_an_env_planner_timeout_logs_a_startup_warning(caplog: pytest.LogCapture
     assert planner_factory.warn_planner_timeout_override(_llm_settings(PLANNER_TIMEOUT_S=45.0))
 
     (record,) = (r for r in caplog.records if r.levelno == logging.WARNING)
-    assert record.getMessage() == (
+    assert record.getMessage().startswith(
         "PLANNER_TIMEOUT_S=45 replaces the local provider's planner timeout (120 s); "
-        "hosted providers keep their own (groq 30 s, xai 30 s, anthropic 30 s)."
+        "hosted providers keep their own (groq 30 s, xai 30 s, anthropic 30 s"
     )
     assert record.operation == "planner_timeout_override"
 

@@ -1,24 +1,50 @@
 from __future__ import annotations
 
-from typing import Literal
+import os
+from typing import Any, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic.fields import FieldInfo
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from config.base import BaseAppSettings
-from config.llm_providers import LLMProviderInfo, default_llm_providers
+from config.llm_providers import (
+    ProviderSpec,
+    default_llm_providers,
+    llm_spec,
+    with_spec_defaults,
+)
 from config.model_catalog import ModelCapabilities, default_model_catalog
 from core.dto.inference import ReasoningEffort
-from core.enums import GroqModelEnum, LLMMODELEnum
+from core.llm_models import LOCAL_PROVIDER
+from core.runtime_config import set_default_local_model
+
+
+def _local_model() -> str:
+    return llm_spec().entry(LOCAL_PROVIDER).default_model
+
+
+class _ProviderEnv(PydanticBaseSettingsSource):
+    """The env vars the provider spec names, which aren't fields here."""
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False  # unused: __call__ is overridden
+
+    def __call__(self) -> dict[str, Any]:
+        return {name: os.environ[name] for name in llm_spec().env_names if name in os.environ}
 
 
 class LLMSettings(BaseAppSettings):
     """AI Providers, Local Models, Search Engines, and Observability."""
 
+    # A validation error must never print the input: it holds provider keys.
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
     # Local LLM (Ollama). The planner always tries it first (wiring/
     # factories/planner.py). LLM_LOCAL decides whether agents may fall back to it
-    # when Groq is unavailable (adapters/clients/llm/failover.py):
+    # when their provider is unavailable (adapters/clients/llm/failover.py):
     # "ollama" (or "local") enables that; "none", the default, keeps agents
-    # on Groq only, so a deployment without Ollama never tries it.
+    # on that provider only, so a deployment without Ollama never tries it.
     LLM_LOCAL: Literal["ollama", "local", "none"] = "none"
     # Don't fail an agent call over to the local model when less than this
     # remains of its deadline (the agent turn's time budget or the graph
@@ -37,7 +63,7 @@ class LLMSettings(BaseAppSettings):
     # startup warm-up and LLM_LOCAL_KEEP_ALIVE avoid.
     # Unset (the default): each provider's own planner_timeout_s
     # (LLM_PROVIDERS, config/llm_providers.py), taken from the provider the
-    # turn's routing role resolves to: 30 s for Groq/xAI, 120 s for local
+    # turn's routing role resolves to: 30 s hosted, 120 s for local
     # (qwen3:8b on CPU planned in 28-56 s, 2026-12-15). Set explicitly (env,
     # or the planner.timeout_s runtime setting), it replaces local's only;
     # hosted providers keep their own, and startup logs a WARNING naming
@@ -64,9 +90,11 @@ class LLMSettings(BaseAppSettings):
     PLANNER_HISTORY_ASSISTANT_CHARS: int = Field(default=300, gt=0)
     PLANNER_CIRCUIT_OPEN_S: float = Field(default=300.0, gt=0)
     # Provider the planner fails over to when the local model times out or
-    # errors: "groq" (the default), or "" for no failover (a local timeout
+    # errors: one that takes a key (default: the spec's), or "" for no failover (a local timeout
     # is then 504 PLANNING_TIMEOUT, a local error 503 PLANNING_UNAVAILABLE).
-    PLANNER_FAILOVER_PROVIDER: Literal["groq", ""] = "groq"
+    PLANNER_FAILOVER_PROVIDER: str = Field(
+        default_factory=lambda: llm_spec().defaults.planner_failover_provider
+    )
     # Retry-After (seconds) sent with 503 PLANNING_UNAVAILABLE: the local
     # model (and the failover provider, if set) failed with an error, not
     # a timeout (a timeout is still 504 PLANNING_TIMEOUT).
@@ -83,16 +111,7 @@ class LLMSettings(BaseAppSettings):
     LLM_LOCAL_NUM_CTX: int = Field(default=32_768, ge=2_048)
     # Qwen3 thinking mode; off (any <think> block is stripped anyway).
     LLM_LOCAL_THINK: bool = False
-    LLM_LOCAL_MODEL: str = LLMMODELEnum.QWEN3_8B
-
-    # Send a structured request's narrower response_schema to Groq (for
-    # agents, the decision schema whose tool name is an enum of the agent's
-    # allowed tools) instead of the response model's own schema. Off: Groq
-    # keeps the plain AgentDecision schema; Ollama always gets the narrower
-    # one. Its effect on Groq's decisions is unmeasured (review A20); the
-    # M1 A/B (scripts/python/eval_agent_decisions.py) runs with it off and
-    # on before anyone turns it on.
-    GROQ_SEND_RESPONSE_SCHEMA: bool = False
+    LLM_LOCAL_MODEL: str = Field(default_factory=_local_model)
 
     # Provider-independent inference defaults
     LLM_TEMPERATURE: float = 0.2
@@ -160,81 +179,40 @@ class LLMSettings(BaseAppSettings):
     # flipping this one value changes both at once.
     faithfulness_backend: Literal["legacy", "ragas"] = "legacy"
 
-    # External APIs
-    GROQ_API_KEY: SecretStr | None = None
-    GROQ_MODEL: GroqModelEnum = GroqModelEnum.GPT_OSS_120B
-    # Separate, cheaper model for LLM-judge calls only (faithfulness/
-    # relevancy/precision/recall -- wiring/factories/evaluation.py::
-    # build_llm_judge()). Validated empirically before switching:
-    # scripts/python/calibrate_answer_quality_thresholds.py re-run with
-    # this model reproduced the SAME perfect groundedness separation
-    # (1.000 accuracy at the same t=0.50 threshold) as GROQ_MODEL
-    # (gpt-oss-120b) on the golden dataset -- see claude.md's Step 2
-    # trace. Agent reasoning/planning/summarization are unaffected by
-    # this setting; they still resolve to GROQ_MODEL.
-    JUDGE_MODEL: GroqModelEnum = GroqModelEnum.GPT_OSS_20B
-    # Cheaper model for conversation summarization only (application/
-    # services/conversation_summarization.py). Lower-confidence than
-    # JUDGE_MODEL above: based on a single real side-by-side spot-check
-    # (same conversation, both models, manually compared), NOT a
-    # calibration -- there's no automated quality harness for
-    # summarization output the way calibrate_answer_quality_thresholds.py
-    # provides for the answer-quality gate. One config point, deliberately
-    # easy to revert (set back to GroqModelEnum.GPT_OSS_120B) if real
-    # traffic surfaces a quality complaint -- see the INFO log
-    # ("Conversation summarized.") each summarization call emits with
-    # its model and output token count, which exists specifically to
-    # give a real signal if that happens without having built a full
-    # harness today.
-    SUMMARIZATION_MODEL: GroqModelEnum = GroqModelEnum.GPT_OSS_20B
+    # What the provider spec's env vars hold (keys, URLs, default models,
+    # adapter options), by env var name; filled from the environment, never
+    # set by hand. Read through provider_env() and the helpers below.
+    LLM_PROVIDER_ENV: dict[str, SecretStr] = Field(default_factory=dict)
+
+    # The internal calls' models, on the spec's internal provider
+    # (llm_providers.yaml defaults.internal, which gives the defaults and
+    # why). Each must be one of that provider's models in the spec.
+    # Judge calls only (faithfulness/relevancy/precision/recall, harmful
+    # content; wiring/factories/evaluation.py::build_llm_judge()).
+    JUDGE_MODEL: str = Field(default_factory=lambda: llm_spec().defaults.internal.judge_model)
+    # Conversation summarization only (application/services/
+    # conversation_summarization.py, which logs each call's model and tokens).
+    SUMMARIZATION_MODEL: str = Field(
+        default_factory=lambda: llm_spec().defaults.internal.summarization_model
+    )
     # Most seconds the conversation-summarization call may take (review
     # G1), and never more than is left of the request's deadline, which
     # ChatService starts before summarizing. Summarization is best-effort:
     # a call cut off here leaves the history unsummarized for this turn.
     SUMMARIZATION_TIMEOUT_S: float = Field(default=20.0, gt=0)
-    # Model for extracting durable user facts from conversations
-    # (application/services/user_memory_extraction.py). UNVALIDATED for
-    # this task: it defaults to the same cheaper model as summarization
-    # only because extraction is a low-stakes, temperature-0, structured
-    # JSON call, not because extraction quality was measured. There is no
-    # extraction-precision eval yet (deferred to Phase 2) -- see
-    # services/backend/docs/user-memory.md. One config point, easy to
-    # move up to GPT_OSS_120B if extracted facts turn out noisy.
-    MEMORY_EXTRACTION_MODEL: GroqModelEnum = GroqModelEnum.GPT_OSS_20B
+    # Extracting durable user facts from conversations (application/services/
+    # user_memory_extraction.py; services/backend/docs/user-memory.md).
+    MEMORY_EXTRACTION_MODEL: str = Field(
+        default_factory=lambda: llm_spec().defaults.internal.memory_extraction_model
+    )
     BRAVE_API_KEY: SecretStr | None = None
 
-    # xAI (Grok), OpenAI-compatible (adapters/clients/llm/xai.py). The key
-    # is a bootstrap fallback: the shared key stored from Settings, Models
-    # (llm_provider_settings) wins over it. XAI_MODEL is only the default model of a role
-    # bootstrapped to provider xai with no LLM_*_MODEL; clients are built
-    # per (provider, model) from the role settings.
-    XAI_API_KEY: SecretStr | None = None
-    XAI_BASE_URL: str = "https://api.x.ai/v1"
-    XAI_MODEL: str = "grok-4.7"
-
-    # Anthropic (Claude), the Messages API over plain httpx
-    # (adapters/clients/llm/anthropic.py). Server-side only: the key comes
-    # from this env var (or the deployment's secrets), never from the UI;
-    # Settings -> Models refuses to store one (LLMProviderInfo.key_entry).
-    # Without it the provider is off: its models can't be picked and a role
-    # naming it falls back (no_key); startup only warns. ANTHROPIC_MODEL is
-    # the default model of a role bootstrapped to provider anthropic.
-    ANTHROPIC_API_KEY: SecretStr | None = None
-    ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
-    ANTHROPIC_MODEL: str = "claude-sonnet-5-6"
-    # Mark the stable system prompt (the leading SYSTEM messages) with
-    # cache_control, so repeated planner/agent calls read it from the
-    # prompt cache. Off by default: a cache write costs 1.25x the input
-    # price and only pays back when the same prefix is sent again within
-    # the cache lifetime (5 min); a prompt under the model's minimum
-    # cacheable length is silently not cached.
-    ANTHROPIC_PROMPT_CACHING: bool = False
-    # The catalog's cost-gated models (Claude Opus, Fable: cost_gated in
-    # config/model_catalog.py) are listed but can't be picked by users
+    # The catalog's cost-gated models (cost_gated in
+    # llm_providers.yaml) are listed but can't be picked by users
     # until this is on. An admin may still make one the global default.
     LLM_COST_GATED_MODELS_ENABLED: bool = False
 
-    # Transport timeouts of every hosted LLM HTTP call (Groq, xAI), set per
+    # Transport timeouts of every hosted LLM HTTP call, set per
     # request (adapters/clients/llm/http_timeouts.py). Separate from the
     # turn's deadline (LLM_PROVIDERS turn_deadline_s), which cancels a call
     # still running when the turn's time is up. Read: the longest wait for
@@ -243,21 +221,22 @@ class LLMSettings(BaseAppSettings):
     LLM_HTTP_CONNECT_TIMEOUT_S: float = Field(default=10.0, gt=0)
     LLM_HTTP_READ_TIMEOUT_S: float = Field(default=90.0, gt=0)
     # TODO(JA-125): a streaming reasoning model can send nothing for longer
-    # than this while it reasons (xAI streams no reasoning text), so a
+    # than this while it reasons (some stream no reasoning text), so a
     # streamed call to one needs provider heartbeats (keep-alive chunks
     # counted as activity) or a longer idle limit. Nothing streams from a
     # model today: agents decide through one structured, non-streamed call.
     LLM_HTTP_STREAM_IDLE_TIMEOUT_S: float = Field(default=30.0, gt=0)
 
-    # The providers, fixed: label, base URL, whether it needs a key, where
-    # its model ids are listed (config/llm_providers.py). Their models are
-    # pulled from each provider's list (llm_provider_models, LLMModelSyncService).
-    LLM_PROVIDERS: dict[str, LLMProviderInfo] = Field(default_factory=default_llm_providers)
+    # The providers (llm_providers.yaml). JSON in env selects and tunes them:
+    # {"<provider>": {"turn_deadline_s": 120}}; a provider left out is off,
+    # a field left out keeps the spec's. Their models are pulled from each
+    # provider's list (llm_provider_models, LLMModelSyncService).
+    LLM_PROVIDERS: dict[str, ProviderSpec] = Field(default_factory=default_llm_providers)
 
     # Models a provider lists that can't serve a chat role (image, speech,
     # embedding, guard models): a model whose id contains one of these
     # (case-insensitive) is left out of the model list. JSON list in env;
-    # replaces the default whole. Reviewed against the Groq and xAI lists
+    # replaces the default whole. Reviewed against the providers' lists
     # (docs/configuration.md, "Model list").
     LLM_MODEL_EXCLUDE_PATTERNS: list[str] = Field(
         default_factory=lambda: [
@@ -273,7 +252,7 @@ class LLMSettings(BaseAppSettings):
         ]
     )
 
-    # What known models can do (config/model_catalog.py): only whether a
+    # What known models can do (llm_providers.yaml): mainly whether a
     # role's reasoning_effort is sent. Not a restriction: a model's check
     # decides whether it can serve a role. JSON
     # in env, {"provider": {"model": {"supports_structured_output": true,
@@ -285,14 +264,14 @@ class LLMSettings(BaseAppSettings):
 
     # Bootstrap values of the two LLM roles (core/llm_roles.py), used until
     # an admin stores llm.routing / llm.query. A role's model defaults to
-    # its provider's default (GROQ_MODEL, XAI_MODEL, LLM_LOCAL_MODEL).
+    # its provider's default (default_model_for()).
     # Defaults: both on the local model, so a fresh deployment needs no key.
-    LLM_ROUTING_PROVIDER: Literal["local", "groq", "xai", "anthropic"] = "local"
+    LLM_ROUTING_PROVIDER: str = LOCAL_PROVIDER
     LLM_ROUTING_MODEL: str | None = None
     # Sent only to a model that takes it (catalog supports_reasoning_effort).
     # Planning is a short structured decision: low by default.
     LLM_ROUTING_REASONING_EFFORT: ReasoningEffort | None = "low"
-    LLM_QUERY_PROVIDER: Literal["local", "groq", "xai", "anthropic"] = "local"
+    LLM_QUERY_PROVIDER: str = LOCAL_PROVIDER
     LLM_QUERY_MODEL: str | None = None
     # None: the provider's default for the model.
     LLM_QUERY_REASONING_EFFORT: ReasoningEffort | None = None
@@ -312,19 +291,144 @@ class LLMSettings(BaseAppSettings):
 
     @property
     def agent_local_failover(self) -> bool:
-        """Whether agents fall back to the local model when Groq is unavailable."""
+        """Whether agents fall back to the local model when their provider is unavailable."""
         return self.LLM_LOCAL != "none"
+
+    # -- the provider spec's env vars ------------------------------------------
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return (
+            init_settings,
+            env_settings,
+            _ProviderEnv(settings_cls),
+            dotenv_settings,
+            file_secret_settings,
+        )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _collect_provider_env(cls, data: Any) -> Any:
+        """Move the env vars the spec names (those that aren't fields) to LLM_PROVIDER_ENV."""
+
+        if not isinstance(data, dict):
+            return data
+        names = llm_spec().env_names - set(cls.model_fields)
+        found = {name: data[name] for name in names if data.get(name) not in (None, "")}
+        rest = {name: value for name, value in data.items() if name not in names}
+        return {**rest, "LLM_PROVIDER_ENV": {**rest.get("LLM_PROVIDER_ENV", {}), **found}}
+
+    @field_validator("LLM_PROVIDER_ENV", mode="before")
+    @classmethod
+    def _env_values_as_text(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        return {
+            name: item if isinstance(item, SecretStr) else str(item) for name, item in value.items()
+        }
+
+    @field_validator("LLM_PROVIDERS", mode="before")
+    @classmethod
+    def _fill_providers_from_spec(cls, value: Any) -> Any:
+        return with_spec_defaults(value)
+
+    @model_validator(mode="after")
+    def _providers_and_models_exist(self) -> LLMSettings:
+        if LOCAL_PROVIDER not in self.LLM_PROVIDERS:
+            raise ValueError(f"LLM_PROVIDERS must keep {LOCAL_PROVIDER!r}: every role falls back")
+        for name in ("LLM_ROUTING_PROVIDER", "LLM_QUERY_PROVIDER"):
+            provider = getattr(self, name)
+            if provider not in self.LLM_PROVIDERS:
+                raise ValueError(
+                    f"{name}: {provider!r} is not one of {', '.join(self.LLM_PROVIDERS)}"
+                )
+        # Any provider of the spec: LLM_PROVIDERS may leave it out of the roles.
+        failover = self.PLANNER_FAILOVER_PROVIDER
+        if failover and (
+            failover not in llm_spec().provider_ids or not self.provider(failover).needs_key
+        ):
+            raise ValueError(
+                f"PLANNER_FAILOVER_PROVIDER: {failover!r} is not a provider that takes a key"
+            )
+        internal = llm_spec().entry(self.internal_provider)
+        known = {model.id for model in internal.models}
+        chosen = {
+            "JUDGE_MODEL": self.JUDGE_MODEL,
+            "SUMMARIZATION_MODEL": self.SUMMARIZATION_MODEL,
+            "MEMORY_EXTRACTION_MODEL": self.MEMORY_EXTRACTION_MODEL,
+            internal.default_model_env or "default_model": self.default_model_for(internal.id),
+        }
+        for name, model in chosen.items():
+            if model not in known:
+                raise ValueError(
+                    f"{name}: {model!r} is not a {internal.label} model in the provider spec "
+                    f"({', '.join(sorted(known))})"
+                )
+        return self
+
+    @property
+    def internal_provider(self) -> str:
+        """The provider of the internal calls while its key works."""
+
+        return llm_spec().defaults.internal.provider
+
+    def provider_env(self, name: str | None) -> str | None:
+        """An env var the spec names, or None when unset: a settings field, or LLM_PROVIDER_ENV."""
+
+        if name is None:
+            return None
+        if name in type(self).model_fields:
+            value = getattr(self, name)
+            return None if value is None else str(value)
+        secret = self.LLM_PROVIDER_ENV.get(name)
+        return secret.get_secret_value() if secret is not None else None
+
+    def provider(self, provider: str) -> ProviderSpec:
+        # An internal or failover provider switched off by LLM_PROVIDERS is
+        # still in the spec.
+        return self.LLM_PROVIDERS.get(provider) or llm_spec().entry(provider).provider()
+
+    @property
+    def quota_exempt_providers(self) -> frozenset[str]:
+        """Providers whose calls don't count toward users' quotas (core/quota.py)."""
+
+        spec = {entry.id: entry for entry in llm_spec().providers}
+        return frozenset(
+            name
+            for name, info in {**spec, **self.LLM_PROVIDERS}.items()
+            if not info.counts_toward_quota
+        )
+
+    def api_key_for(self, provider: str) -> SecretStr | None:
+        key = self.provider_env(self.provider(provider).api_key_env)
+        return SecretStr(key) if key else None
+
+    def base_url_for(self, provider: str) -> str:
+        spec = self.provider(provider)
+        return self.provider_env(spec.base_url_env) or spec.base_url
+
+    def adapter_options_for(self, provider: str) -> dict[str, Any]:
+        """The provider's adapter options, each replaced by its env var when set."""
+
+        spec = self.provider(provider)
+        overrides = {option: self.provider_env(name) for option, name in spec.options_env.items()}
+        return spec.options | {name: value for name, value in overrides.items() if value}
 
     def default_model_for(self, provider: str) -> str:
         """A provider's default model: the one a role gets with no model set."""
 
-        defaults = {
-            "groq": str(self.GROQ_MODEL),
-            "xai": self.XAI_MODEL,
-            "anthropic": self.ANTHROPIC_MODEL,
-            "local": str(self.LLM_LOCAL_MODEL),
-        }
-        return defaults[provider]
+        spec = self.provider(provider)
+        model = self.provider_env(spec.default_model_env) or spec.default_model
+        if model is None:
+            raise ValueError(f"{provider}: no default_model")
+        return model
 
     @property
     def llm_routing_role(self) -> dict[str, object]:
@@ -351,13 +455,13 @@ class LLMSettings(BaseAppSettings):
         }
 
     @property
-    def groq_api_key(self) -> str | None:
-        return self.GROQ_API_KEY.get_secret_value() if self.GROQ_API_KEY else None
-
-    @property
     def brave_api_key(self) -> str | None:
         return self.BRAVE_API_KEY.get_secret_value() if self.BRAVE_API_KEY else None
 
     @property
     def langsmith_key(self) -> str | None:
         return self.LANGSMITH_API_KEY.get_secret_value() if self.LANGSMITH_API_KEY else None
+
+
+# core can't read the spec: tell it what a RuntimeConfig built without one uses.
+set_default_local_model(_local_model())

@@ -40,7 +40,16 @@ TEST_SETTINGS_ENV = {
     "LANGSMITH_TRACING": "false",
 }
 # Never inherited from the shell or CI: a test that needs one sets it.
-TEST_UNSET_ENV = ("GROQ_API_KEY", "XAI_API_KEY", "BRAVE_API_KEY", "LANGSMITH_API_KEY")
+TEST_UNSET_ENV = (
+    "GROQ_API_KEY",
+    "XAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GROQ_BASE_URL",
+    "XAI_BASE_URL",
+    "ANTHROPIC_BASE_URL",
+    "BRAVE_API_KEY",
+    "LANGSMITH_API_KEY",
+)
 
 if os.environ.get("TEST_READS_DOTENV") != "1":
     os.environ.update(TEST_SETTINGS_ENV)
@@ -78,7 +87,6 @@ pytest_plugins = [
     "tests.unit.fixtures.adapters.repositories",
     "tests.unit.fixtures.adapters.clients.storage",
     "tests.unit.fixtures.adapters.clients.llm",
-    "tests.unit.fixtures.adapters.clients.groq",
     "tests.unit.fixtures.adapters.security",
     "tests.unit.fixtures.factories.config",
     "tests.unit.fixtures.factories.conversation",

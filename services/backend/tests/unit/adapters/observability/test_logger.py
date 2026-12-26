@@ -170,8 +170,6 @@ def test_setup_logging_configures_root_logger(
 
     assert root.level == logging.DEBUG
     assert len(root.handlers) == 2
-    # The Groq SDK's request log carries the prompt: never at DEBUG.
-    assert logging.getLogger("groq").level == logging.WARNING
 
 
 def test_get_logger_returns_named_logger() -> None:

@@ -577,7 +577,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Test a provider's key by listing its models (no tokens used) */
+        /** Test a provider's key with the provider (no tokens used) */
         post: operations["test_provider_key"];
         delete?: never;
         options?: never;
@@ -1217,9 +1217,8 @@ export interface components {
             /**
              * Answer Provider
              * @description The provider of the llm.query role, which writes the answers.
-             * @enum {string}
              */
-            answer_provider: "local" | "groq" | "xai" | "anthropic";
+            answer_provider: string;
             /** Memory */
             memory: boolean;
             /**
@@ -1574,9 +1573,9 @@ export interface components {
         EffectiveModelResponse: {
             /**
              * Provider
-             * @enum {string}
+             * @description A provider id.
              */
-            provider: "local" | "groq" | "xai" | "anthropic";
+            provider: string;
             /** Model */
             model: string;
             /**
@@ -1720,9 +1719,9 @@ export interface components {
         LLMDefaultResponse: {
             /**
              * Provider
-             * @enum {string}
+             * @description A provider id.
              */
-            provider: "local" | "groq" | "xai" | "anthropic";
+            provider: string;
             /**
              * Model
              * @description A model id, or "latest" (the provider's newest ready model).
@@ -1762,9 +1761,9 @@ export interface components {
         LLMProviderResponse: {
             /**
              * Provider
-             * @enum {string}
+             * @description A provider id.
              */
-            provider: "local" | "groq" | "xai" | "anthropic";
+            provider: string;
             /** Label */
             label: string;
             /** Needs Key */
@@ -1774,6 +1773,21 @@ export interface components {
              * @description Where the provider lists its model ids.
              */
             models_url: string;
+            /**
+             * Hint
+             * @description One line to show beside it.
+             */
+            hint?: string | null;
+            /**
+             * Supports Latest
+             * @description Whether "latest" can be a default's model.
+             */
+            supports_latest: boolean;
+            /**
+             * Key Env
+             * @description The server env var that can hold its key; null: none.
+             */
+            key_env?: string | null;
             /**
              * Key Status
              * @description The shared key (null for a provider that takes none): none, ready (stored, or the env var), or invalid (stored but can't be opened: re-enter it).
@@ -2050,6 +2064,16 @@ export interface components {
              */
             model: string;
             /**
+             * Label
+             * @description Its name to show (the model id when it has no other).
+             */
+            label: string;
+            /**
+             * Roles
+             * @description The roles it may be the default of.
+             */
+            roles: ("routing" | "query")[];
+            /**
              * Status
              * @description needs_check (being checked), ready (pickable), failed (see status_detail), retired (the provider no longer lists it).
              * @enum {string}
@@ -2311,9 +2335,9 @@ export interface components {
         SetLLMDefaultRequest: {
             /**
              * Provider
-             * @enum {string}
+             * @description A provider id.
              */
-            provider: "local" | "groq" | "xai" | "anthropic";
+            provider: string;
             /**
              * Model
              * @description A ready model id, or "latest" (not for local).
@@ -2568,6 +2592,26 @@ export interface components {
             /** Model */
             model: string;
             /**
+             * Label
+             * @description Its name to show (the model id when it has no other).
+             */
+            label: string;
+            /**
+             * Roles
+             * @description The roles you can pick it for.
+             */
+            roles: ("routing" | "query")[];
+            /**
+             * Supports Structured Output
+             * @description Answers in a given JSON schema.
+             */
+            supports_structured_output: boolean;
+            /**
+             * Reasoning
+             * @description Reasons before answering; null: unknown.
+             */
+            reasoning?: boolean | null;
+            /**
              * Is Latest
              * @description The provider's newest ready model ("latest").
              */
@@ -2583,6 +2627,11 @@ export interface components {
              * @description Tokens; null: unknown.
              */
             context_window?: number | null;
+            /**
+             * Max Output Tokens
+             * @description Most tokens one answer may take; null: unknown.
+             */
+            max_output_tokens?: number | null;
             /**
              * Input Price Per Mtok
              * @description USD per million input tokens (base rate); null: not shown.
@@ -2608,9 +2657,9 @@ export interface components {
         UserLLMProviderResponse: {
             /**
              * Provider
-             * @enum {string}
+             * @description A provider id.
              */
-            provider: "local" | "groq" | "xai" | "anthropic";
+            provider: string;
             /** Label */
             label: string;
             /**
@@ -2629,6 +2678,21 @@ export interface components {
              * @default true
              */
             key_entry: boolean;
+            /**
+             * Key Env
+             * @description The server env var that can hold its key; null: none.
+             */
+            key_env?: string | null;
+            /**
+             * Hint
+             * @description One line to show beside it.
+             */
+            hint?: string | null;
+            /**
+             * Supports Latest
+             * @description Whether "latest" can be a default's model.
+             */
+            supports_latest: boolean;
         };
         /** UserLLMRoleResponse */
         UserLLMRoleResponse: {

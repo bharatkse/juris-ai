@@ -11,10 +11,8 @@ import {
   EFFORT_LABEL,
   errorMessage,
   FALLBACK_MESSAGE,
-  LOCAL_HINT,
-  modelName,
   modelOptionLabel,
-  PROVIDER_LABELS,
+  myModelName,
   ROLE_FIELD,
   ROLE_LABEL,
   ROLES,
@@ -29,31 +27,23 @@ const NONE = "";
 /** The effort select's value for Auto (no effort of the user's: null). */
 const AUTO = "";
 
-export function defaultLabel(role: MyRole): string {
-  const name = modelName(
-    PROVIDER_LABELS,
-    role.default.provider,
-    role.default.model,
-  );
+export function defaultLabel(settings: MySettings, role: MyRole): string {
+  const name = myModelName(settings, role.default);
   return `${name}${role.default_is_latest ? " (latest)" : ""}`;
 }
 
 /** What runs, when the first choice can't be used: one line, what and why. */
-function fallbackLine(role: MyRole): string | null {
+function fallbackLine(settings: MySettings, role: MyRole): string | null {
   const reason = role.fallback_reason;
   if (!reason) return null;
-  const runs = modelName(
-    PROVIDER_LABELS,
-    role.effective.provider,
-    role.effective.model,
-  );
+  const runs = myModelName(settings, role.effective);
   const what = role.picked ? "your pick" : "the default";
   return `Using ${runs}: ${what} can't be used (${FALLBACK_MESSAGE[reason]}).`;
 }
 
 type Provider = MySettings["providers"][number];
 
-/** "Anthropic (API key not configured)" for a server-side key that's
+/** "Name (API key not configured)" for a server-side key that's
  * missing; "(no key)" for one the admin can enter here. */
 export function providerLabel(p: Provider): string {
   if (p.usable) return p.label;
@@ -91,7 +81,9 @@ function MyRoleRow({
   let models: Option[] | null = null;
   let model = NONE;
   if (provider !== DEFAULT) {
-    const ready = settings.models_by_provider[provider] ?? [];
+    const ready = (settings.models_by_provider[provider] ?? []).filter((m) =>
+      m.roles.includes(role),
+    );
     models = ready.map((m) => ({
       value: m.id,
       label: modelOptionLabel(m),
@@ -153,10 +145,9 @@ function MyRoleRow({
     );
   }
 
-  const fallback = fallbackLine(current);
-  const local =
-    provider === "local" ||
-    (provider === DEFAULT && current.effective.provider === "local");
+  const fallback = fallbackLine(settings, current);
+  const shown = provider === DEFAULT ? current.effective.provider : provider;
+  const hint = settings.providers.find((p) => p.provider === shown)?.hint;
 
   return (
     <RoleRow
@@ -182,9 +173,9 @@ function MyRoleRow({
           pick(picked.model_id, (value || null) as ReasoningEffort | null);
       }}
     >
-      <p>{`Default: ${defaultLabel(current)}`}</p>
+      <p>{`Default: ${defaultLabel(settings, current)}`}</p>
       {fallback ? <p className="text-foreground">{fallback}</p> : null}
-      {local ? <p>{LOCAL_HINT}</p> : null}
+      {hint ? <p>{hint}</p> : null}
     </RoleRow>
   );
 }
@@ -217,7 +208,7 @@ export function DefaultsOnly({ settings }: { settings: MySettings }) {
           <div key={role} className="flex gap-1.5">
             <dt className="text-muted-foreground">{`${ROLE_LABEL[role].title}:`}</dt>
             <dd className="text-foreground">
-              {defaultLabel(settings[ROLE_FIELD[role]])}
+              {defaultLabel(settings, settings[ROLE_FIELD[role]])}
             </dd>
           </div>
         ))}

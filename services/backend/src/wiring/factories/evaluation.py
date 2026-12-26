@@ -77,15 +77,15 @@ def build_llm_judge(
     async def judge(prompt: str) -> str:
         if not resolvers:
             resolvers.append(build_llm_resolver(settings=settings))
-        # Groq with a usable key, else (or when Groq can't answer) the
+        # The hosted one with a usable key, else (or when it can't answer) the
         # local model (InternalLLMClient). The cache key names the model the
-        # call starts on; a local answer to a call that started on Groq is
+        # call starts on; a local answer to a call that started there is
         # stored under the local model's key (the response says which).
         client = resolvers[0].internal()
         first = await client.route()
 
         # settings.llm.JUDGE_MODEL, not client.model (the default
-        # GROQ_MODEL agent reasoning uses) -- validated empirically
+        # model agent reasoning uses) -- validated empirically
         # (see JUDGE_MODEL's own docstring in config/llm.py) to hold
         # the same groundedness separation quality at a fraction of
         # the cost. This is the ACTUAL model the request below uses
@@ -93,7 +93,7 @@ def build_llm_judge(
         # cache key must reflect it, not client.model -- otherwise a
         # judge-model change would silently share (or shadow) cache
         # entries with whatever model generated them.
-        judge_model = settings.llm.JUDGE_MODEL.value
+        judge_model = settings.llm.JUDGE_MODEL
         digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
         def cache_key_for(provider: str, model: str) -> str:
@@ -136,7 +136,7 @@ def build_llm_judge(
                 ),
             )
         except LOCAL_FALLBACK_ERRORS:
-            # Neither Groq nor the local model could answer. The answer gate
+            # Neither the hosted nor the local model could answer. The answer gate
             # reads this to skip a retry the same judge couldn't check
             # either (review R17).
             record_judge_provider_unavailable()

@@ -4,9 +4,8 @@ Token budgeting and truncation for agent prompts.
 Token counting
 --------------
 There is no single, ungated, offline tokenizer that exactly matches
-every model this app can route to: Groq serves Llama-3.x and
-OpenAI-gpt-oss models, the local provider serves Qwen3 -- three
-different vocabularies, none of them cl100k_base (GPT-4's tokenizer).
+every model this app can route to: their vocabularies differ, and none
+of them is cl100k_base (GPT-4's tokenizer).
 Llama's own tokenizer files are gated behind a Hugging Face license
 acceptance; bundling and matching a separate exact tokenizer per model
 family is real work for a token *budget* (a safety margin, not an
@@ -24,9 +23,8 @@ treat it as a documented approximation, not a guarantee.
 
 Context windows
 ----------------
-Sourced from provider documentation, not measured here (see
-MODEL_CONTEXT_WINDOWS). Qwen3's local entries deliberately do NOT use
-Qwen3's native 32K window -- see the comment there for why.
+In config/llm_providers.yaml, from provider documentation, not measured
+here.
 """
 
 from __future__ import annotations
@@ -39,12 +37,11 @@ from functools import lru_cache
 
 import tiktoken
 
-from adapters.clients.llm.local import QWEN3_NUM_CTX
 from adapters.observability.logger import get_logger
-from config.model_budget import ModelTokenBudget, budget_for
+from config.model_budget import ModelTokenBudget, budget_for, default_model_budgets
 from core.dto.message import MessageDTO
 from core.dto.tool import RetrievedContentDTO
-from core.enums import GroqModelEnum, LLMMODELEnum, MessageRoleEnum
+from core.enums import MessageRoleEnum
 
 logger = get_logger(__name__)
 
@@ -54,28 +51,8 @@ _ENCODING_NAME = "cl100k_base"
 # tokens on English text. Treat every counted token as this much more.
 SAFETY_MARGIN_RATIO = 0.20
 
-# Context windows sourced from provider documentation (Groq's model
-# card pages, as of this writing), not measured against this app's
-# actual traffic.
-#
-# The Qwen3 (local/Ollama) entries use QWEN3_NUM_CTX -- the same
-# constant adapters/clients/llm/local.py now explicitly passes as
-# Ollama's num_ctx request option, so this registry can never silently
-# drift from what's actually requested. Previously this used Ollama's
-# own bare default (2048) because local.py never set num_ctx at all;
-# now that it does (Qwen3's real native window), the budget matches
-# what's actually served.
-MODEL_CONTEXT_WINDOWS: dict[str, int] = {
-    GroqModelEnum.LLAMA_3_1_8B: 131_072,
-    GroqModelEnum.LLAMA_3_3_70B: 131_072,
-    GroqModelEnum.GPT_OSS_120B: 131_072,
-    GroqModelEnum.GPT_OSS_20B: 131_072,
-    LLMMODELEnum.QWEN3_4B: QWEN3_NUM_CTX,
-    LLMMODELEnum.QWEN3_8B: QWEN3_NUM_CTX,
-}
-
 # Conservative fallback for a model string this registry doesn't
-# recognize (e.g. a newly configured model not yet added above).
+# recognize (e.g. a newly configured model with no entry in llm_providers.yaml).
 DEFAULT_CONTEXT_WINDOW = 8_192
 
 # Used when the caller doesn't know the task's resolved
@@ -140,9 +117,9 @@ def context_window_for(model: str) -> int:
     """Return the configured context window for ``model``, or
     DEFAULT_CONTEXT_WINDOW if the model isn't in the registry."""
 
-    window = MODEL_CONTEXT_WINDOWS.get(model)
+    budget = default_model_budgets().get(model)
 
-    if window is None:
+    if budget is None:
         logger.warning(
             "No configured context window for model '%s'; using the "
             "conservative default of %d tokens.",
@@ -151,7 +128,7 @@ def context_window_for(model: str) -> int:
         )
         return DEFAULT_CONTEXT_WINDOW
 
-    return window
+    return budget.context_window
 
 
 @dataclass(frozen=True, slots=True)

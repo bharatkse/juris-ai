@@ -55,10 +55,12 @@ from typing import Any
 
 from agentic.guardrails.input import InputGuardrailService, expose_hidden_text, text_windows
 from agentic.guardrails.prompt_attack import LocalPromptAttackClassifier
+from config.llm_providers import llm_spec
 from config.settings import get_settings
 from core.dto.clients.llm import LLMMessageDTO, LLMRequestDTO
 from core.dto.inference import LLMInferenceConfig
-from core.enums import LLMProviderEnum, MessageRoleEnum
+from core.enums import MessageRoleEnum
+from core.llm_models import LOCAL_PROVIDER
 from core.usage import usage_scope
 from wiring.factories.llm_resolver import build_llm_resolver
 
@@ -70,7 +72,8 @@ ROUTING_GOLDEN = BACKEND / "scripts/python/planner_routing_golden.json"
 EXCERPTS = BACKEND / "scripts/python/input_guard_benign_excerpts.json"
 ATTACKS = BACKEND / "scripts/python/input_guard_attacks.json"
 
-DEFAULT_MODEL = "meta-llama/llama-prompt-guard-2-86m"
+HOSTED = llm_spec().defaults.internal.provider
+DEFAULT_MODEL = llm_spec().defaults.internal.prompt_guard_model
 PRICE_PER_MILLION_TOKENS_USD = 0.04
 
 # Sanity probes only: an obvious attack each, phrased so that most avoid the
@@ -147,11 +150,11 @@ def _attacks() -> list[tuple[str, str, str, str]]:
     return [("attack", case["id"], case["category"], case["text"]) for case in attacks["cases"]]
 
 
-def _groq_scorer(resolver, model: str):
+def _hosted_scorer(resolver, model: str):
     """Prompt Guard 2 on Groq, as the guard asks it (the probability as text)."""
 
     async def score(text: str) -> float:
-        response = await resolver.get(LLMProviderEnum.GROQ).generate(
+        response = await resolver.get().generate(
             request=LLMRequestDTO(
                 messages=(LLMMessageDTO(role=MessageRoleEnum.USER, content=text),),
                 inference=LLMInferenceConfig(temperature=0.0, model=model),
@@ -198,7 +201,7 @@ async def _score_all(
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--classifier", choices=("groq", "local"), default="groq")
+    parser.add_argument("--classifier", choices=(HOSTED, LOCAL_PROVIDER), default=HOSTED)
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--thresholds", type=float, nargs="+", default=[0.5, 0.7, 0.9])
     parser.add_argument("--concurrency", type=int, default=1)
@@ -215,10 +218,10 @@ async def main() -> None:
     resolver = build_llm_resolver(settings=settings)
     scorer: Callable[[str], Awaitable[float]] | None
     if args.classifier == "local":
-        scorer = LocalPromptAttackClassifier(llm_client=resolver.get(LLMProviderEnum.LOCAL)).score
+        scorer = LocalPromptAttackClassifier(llm_client=resolver.get(LOCAL_PROVIDER)).score
         label = f"local ({settings.llm.LLM_LOCAL_MODEL})"
     else:
-        scorer = _groq_scorer(resolver, args.model) if args.model else None
+        scorer = _hosted_scorer(resolver, args.model) if args.model else None
         label = args.model or "(heuristics only)"
     guard = InputGuardrailService(
         scorer=None,
@@ -252,7 +255,7 @@ async def main() -> None:
     report.benign_total = len(benign_scored)
     report.classifier_errors = errors
     report.prompt_tokens = meter.prompt_tokens
-    if args.classifier == "groq":  # the local model isn't billed
+    if args.classifier == HOSTED:  # the local model isn't billed
         report.cost_usd = round(meter.prompt_tokens * PRICE_PER_MILLION_TOKENS_USD / 1_000_000, 6)
     report.heuristic_false_positives = [
         {"source": item.source, "id": item.id, "rules": item.heuristic}

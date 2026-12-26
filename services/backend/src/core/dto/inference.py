@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import Literal
 
 # Every value any provider takes. Which ones a model accepts is its catalog
-# entry's reasoning_efforts (config/model_catalog.py): Groq and xAI take
+# entry's reasoning_efforts (config/llm_providers.yaml): Groq and xAI take
 # low|medium|high; Anthropic's Claude models also xhigh and max (sent as
 # output_config.effort).
 ReasoningEffort = Literal["low", "medium", "high", "xhigh", "max"]

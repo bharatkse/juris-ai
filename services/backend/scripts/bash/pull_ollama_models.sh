@@ -22,7 +22,7 @@
 # Requires: the local Ollama container running (`./setup.sh --install
 # --bundle development` from the repo root), and
 # LLM_LOCAL_MODEL set in .env (see env.example; falls back to
-# qwen3:8b, config/llm.py's LLMSettings.LLM_LOCAL_MODEL default, if
+# qwen3:8b, the local provider's default_model in config/llm_providers.yaml, if
 # unset or .env doesn't exist).
 set -euo pipefail
 
@@ -41,8 +41,8 @@ if [[ -f "$REPO_ROOT/.env" ]]; then
     fi
 fi
 
-# Matches config/llm.py's LLMSettings.LLM_LOCAL_MODEL default
-# (LLMMODELEnum.QWEN3_8B) -- kept in sync manually, same as
+# Matches the local provider's default_model in config/llm_providers.yaml
+# (config/llm_providers.yaml) -- kept in sync manually, same as
 # setup_app_role.sh's DB_* fallbacks.
 LLM_LOCAL_MODEL="${LLM_LOCAL_MODEL:-qwen3:8b}"
 

@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field
 
 from config.base import BaseAppSettings
+from config.llm_providers import llm_spec
 
 # Indian states and union territories (public geography, not personal data).
 _STATES = (
@@ -91,13 +92,16 @@ class GuardrailSettings(BaseAppSettings):
     # Off: messages go straight on, as before S6.
     INPUT_GUARD_ENABLED: bool = True
 
-    # Prompt-attack classifier on Groq: Meta Prompt Guard 2 86M. Groq lists
-    # it as a *preview* model: not for production per Groq, and it may be
-    # withdrawn at short notice (the local classifier covers that). It
+    # Prompt-attack classifier on the internal provider: Meta Prompt Guard 2
+    # 86M (default: llm_providers.yaml defaults.internal). A *preview* model
+    # there: it may be withdrawn at short notice (the local classifier covers
+    # that). It
     # targets instruction overrides, not harmful requests; the output
     # guardrail's harmful-content judge covers those. Empty: the local
-    # model's classifier only (no Groq call).
-    INPUT_GUARD_MODEL: str = "meta-llama/llama-prompt-guard-2-86m"
+    # model's classifier only (no hosted call).
+    INPUT_GUARD_MODEL: str = Field(
+        default_factory=lambda: llm_spec().defaults.internal.prompt_guard_model
+    )
 
     # A message is flagged when any window's classifier score is at least
     # this. From the false-positive check (scripts/python/
@@ -112,10 +116,10 @@ class GuardrailSettings(BaseAppSettings):
     # INPUT_REJECTED. The heuristic layer rejects either way.
     INPUT_GUARD_CLASSIFIER_ACTION: Literal["monitor", "reject"] = "monitor"
 
-    # Wall-clock budget for the Groq classifier on one window.
+    # Wall-clock budget for the hosted classifier on one window.
     INPUT_GUARD_TIMEOUT_S: float = Field(default=1.5, gt=0.0)
 
-    # With no usable Groq key, or when Groq can't answer, the local model
+    # With no usable key, or when the provider can't answer, the local model
     # classifies instead (agentic/guardrails/prompt_attack.py), within this
-    # many seconds per window (qwen3:8b on CPU: see docs/configuration.md).
+    # many seconds per window (CPU timings: see docs/configuration.md).
     INPUT_GUARD_LOCAL_TIMEOUT_S: float = Field(default=60.0, gt=0.0)

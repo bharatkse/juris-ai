@@ -1,5 +1,5 @@
 """
-A provider whose key is server-side only (LLMProviderInfo.key_entry False:
+A provider whose key is server-side only (ProviderSpec.key_entry False:
 Anthropic, ANTHROPIC_API_KEY) refuses a key sent from Settings -> Models
 before the envelope is opened or anything is written.
 """
@@ -21,7 +21,7 @@ async def test_storing_an_anthropic_key_from_the_ui_is_refused() -> None:
         MagicMock(),
         store=store,
         transport=transport,
-        lister=lister,
+        key_checker=lister,
         providers=default_llm_providers(),
     )
 

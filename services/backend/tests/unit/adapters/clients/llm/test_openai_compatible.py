@@ -1,23 +1,32 @@
 """
-XAIClient (adapters/clients/llm/xai.py) against a mocked HTTP transport:
-completions, structured output, streaming, retries within the deadline,
-error mapping, and the per-request API key.
+The openai_compatible adapter against a mocked HTTP transport: completions,
+structured output, streaming, retries within the deadline, error mapping,
+and each spec option (max_tokens_param, stream_include_usage,
+retry_error_codes, token_cap_in_error, send_response_schema). Run as two
+providers of the spec whose options differ.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+import yaml
+from pydantic import BaseModel
 
-from adapters.clients.llm import xai as xai_module
+from adapters.clients.llm import http_client
+from adapters.clients.llm.http_client import BaseLLMClient
 from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
-from adapters.clients.llm.xai import XAIClient
-from core.enums import LLMProviderEnum
+from config.llm_providers import SPEC_FILE
+from config.settings import get_settings
+from core.deadline import deadline_within
 from core.exceptions.client import (
     ClientAuthenticationError,
     ClientAuthorizationError,
@@ -32,6 +41,7 @@ from core.exceptions.client import (
 from core.exceptions.credentials import LLMCredentialMissingError
 from core.llm_models import ListedModel
 from tests.builders.adapters.clients.llm import build_llm_request
+from tests.unit.fixtures.adapters.clients.hosted import hosted_client
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 
 BASE_URL = "https://api.x.ai/v1"
@@ -74,20 +84,16 @@ class _Server:
         return [json.loads(request.content) for request in self.requests]
 
 
-def _client(server: Callable[[httpx.Request], httpx.Response], store=None) -> XAIClient:
-    client = XAIClient(
-        credentials=store or StaticCredentialStore({LLMProviderEnum.XAI: KEY}),
-        model=MODEL,
-        base_url=BASE_URL,
+def _client(server: Callable[[httpx.Request], httpx.Response], store=None) -> BaseLLMClient:
+    return hosted_client(
+        "xai", server, credentials=store or StaticCredentialStore({"xai": KEY}), model=MODEL
     )
-    client._http = httpx.AsyncClient(base_url=BASE_URL, transport=httpx.MockTransport(server))
-    return client
 
 
 @pytest.fixture
 def no_sleep(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     sleep = AsyncMock()
-    monkeypatch.setattr(xai_module.asyncio, "sleep", sleep)
+    monkeypatch.setattr(http_client.asyncio, "sleep", sleep)
     return sleep
 
 
@@ -117,8 +123,6 @@ async def test_generate_posts_an_openai_style_request_and_parses_the_answer() ->
 async def test_structured_output_sends_the_json_schema() -> None:
     server = _Server(httpx.Response(200, json=_completion(content='{"answer": "yes"}')))
     client = _client(server)
-
-    from pydantic import BaseModel
 
     class Answer(BaseModel):
         answer: str
@@ -202,13 +206,12 @@ async def test_each_call_carries_its_transport_timeouts() -> None:
 
 async def test_configured_transport_timeouts_are_applied_per_call() -> None:
     server = _Server(httpx.Response(200, json=_completion()))
-    client = XAIClient(
-        credentials=StaticCredentialStore({LLMProviderEnum.XAI: KEY}),
+    client = hosted_client(
+        "xai",
+        server,
         model=MODEL,
-        base_url=BASE_URL,
         timeouts=LLMHTTPTimeouts(connect_s=3.0, read_s=45.0, stream_idle_s=12.0),
     )
-    client._http = httpx.AsyncClient(base_url=BASE_URL, transport=httpx.MockTransport(server))
 
     await client.generate(request=build_llm_request())
 
@@ -338,14 +341,14 @@ async def test_an_auth_error_keeps_none_of_the_providers_body() -> None:
 
 
 async def test_each_call_reads_the_key_again() -> None:
-    store = StaticCredentialStore({LLMProviderEnum.XAI: KEY})
+    store = StaticCredentialStore({"xai": KEY})
     server = _Server(
         httpx.Response(200, json=_completion()), httpx.Response(200, json=_completion())
     )
     client = _client(server, store)
 
     await client.generate(request=build_llm_request())
-    store.keys[LLMProviderEnum.XAI] = "xai-rotated-0000"
+    store.keys["xai"] = "xai-rotated-0000"
     await client.generate(request=build_llm_request())
 
     assert [r.headers["Authorization"] for r in server.requests] == [
@@ -369,7 +372,7 @@ async def test_a_missing_key_raises_before_any_request() -> None:
 # -- reasoning and non-reasoning models -----------------------------------------
 
 
-def _model_client(server: _Server, model: str) -> XAIClient:
+def _model_client(server: _Server, model: str) -> BaseLLMClient:
     client = _client(server)
     client._model = model
     return client
@@ -383,8 +386,6 @@ async def test_the_answer_is_the_content_and_the_reasoning_trace_is_dropped(mode
     completion["usage"]["completion_tokens_details"] = {"reasoning_tokens": 40}  # type: ignore[index]
     server = _Server(httpx.Response(200, json=completion))
     client = _model_client(server, model)
-
-    from pydantic import BaseModel
 
     class Answer(BaseModel):
         answer: str
@@ -431,8 +432,6 @@ async def test_structured_output_a_model_rejects_is_a_clean_provider_error() -> 
     rejected = {"error": "response_format json_schema is not supported for this model"}
     client = _model_client(_Server(httpx.Response(400, json=rejected)), "grok-4.3")
 
-    from pydantic import BaseModel
-
     class Answer(BaseModel):
         answer: str
 
@@ -446,8 +445,6 @@ async def test_structured_output_a_model_rejects_is_a_clean_provider_error() -> 
 
 @pytest.mark.parametrize("effort", ["low", None])
 async def test_reasoning_effort_is_in_the_body_only_when_set(effort: str | None) -> None:
-    from dataclasses import replace
-
     server = _Server(httpx.Response(200, json=_completion()))
     request = build_llm_request()
     request = replace(request, inference=replace(request.inference, reasoning_effort=effort))
@@ -505,3 +502,226 @@ async def test_listing_without_a_key_sends_nothing() -> None:
     with pytest.raises(LLMCredentialMissingError):
         await _client(server, StaticCredentialStore()).list_models()
     assert server.requests == []
+
+
+# -- the options ------------------------------------------------------------------
+
+TOO_LARGE = (
+    "Request too large for model `m` on tokens per minute (TPM): Limit 8000, Requested 8882, "
+    "please reduce your message size and try again."
+)
+
+
+def _groq(server: _Server, **options: object) -> BaseLLMClient:
+    """A provider with max_tokens, unasked stream usage, retry codes and a stated token cap."""
+
+    return hosted_client("groq", server, options=options)
+
+
+def _error(status: int, message: str = "no", code: str = "x", **headers: str) -> httpx.Response:
+    error = {"error": {"message": message, "type": "t", "code": code}}
+    return httpx.Response(status, json=error, headers=headers)
+
+
+async def test_the_output_cap_is_sent_under_the_provider_s_own_parameter() -> None:
+    server = _Server(*(httpx.Response(200, json=_completion()) for _ in range(2)))
+
+    await _groq(server).generate(request=build_llm_request(max_tokens=300))
+    await _client(server).generate(request=build_llm_request(max_tokens=300))
+
+    first, second = server.bodies
+    assert first["max_tokens"] == 300 and "max_completion_tokens" not in first
+    assert second["max_completion_tokens"] == 300 and "max_tokens" not in second
+
+
+async def test_a_stream_asks_for_its_usage_only_where_it_must_be_asked() -> None:
+    server = _Server(_sse(_delta("a", "stop")), _sse(_delta("a", "stop")))
+
+    for client in (_groq(server), _client(server)):
+        _ = [chunk async for chunk in client.stream(request=build_llm_request())]
+
+    assert "stream_options" not in server.bodies[0]
+    assert server.bodies[1]["stream_options"] == {"include_usage": True}
+
+
+async def test_a_stream_that_ends_with_an_error_event_fails_without_its_text() -> None:
+    client = _client(_Server(_sse(_delta("Sec"), {"error": {"message": "quoted prompt"}})))
+
+    with pytest.raises(ClientProviderError) as caught:
+        _ = [chunk async for chunk in client.stream(request=build_llm_request())]
+
+    assert "quoted prompt" not in str(caught.value)
+
+
+async def test_a_stream_skips_a_chunk_with_no_delta() -> None:
+    no_delta = {"choices": [{"index": 0, "delta": None, "finish_reason": None}]}
+    client = _groq(_Server(_sse(no_delta, _delta(""), _delta("Hi"), _delta(None, "stop"))))
+
+    chunks = [chunk async for chunk in client.stream(request=build_llm_request())]
+
+    assert [(chunk.content, chunk.is_final) for chunk in chunks] == [("Hi", False), ("", True)]
+
+
+@pytest.mark.parametrize("status", [413, 429])
+async def test_a_request_over_the_stated_token_cap_is_too_large_and_never_retried(
+    status: int, no_sleep: AsyncMock
+) -> None:
+    server = _Server(_error(status, TOO_LARGE))
+
+    with pytest.raises(ClientRequestTooLargeError) as raised:
+        await _groq(server).generate(request=build_llm_request())
+
+    assert (raised.value.requested, raised.value.limit) == (8882, 8000)
+    assert len(server.requests) == 1
+
+
+async def test_a_429_under_the_stated_cap_is_an_ordinary_rate_limit(no_sleep: AsyncMock) -> None:
+    text = "Rate limit reached: Limit 8000, Used 7000, Requested 2000"
+    server = _Server(_error(429, text, **{"retry-after": "19"}))
+
+    with deadline_within(10.0), pytest.raises(ClientRateLimitError):
+        await _groq(server).generate(request=build_llm_request())
+
+    no_sleep.assert_not_awaited()
+
+
+@pytest.mark.parametrize("code", ["json_validate_failed", "output_parse_failed"])
+async def test_a_failed_generation_is_retried_at_once(code: str, no_sleep: AsyncMock) -> None:
+    server = _Server(_error(400, code=code), httpx.Response(200, json=_completion()))
+
+    assert (await _groq(server).generate(request=build_llm_request())).content == "hello"
+    no_sleep.assert_awaited_once_with(0.0)
+
+
+async def test_another_400_and_a_provider_without_retry_codes_are_not_retried(
+    no_sleep: AsyncMock,
+) -> None:
+    for build, code in ((_groq, "invalid_request"), (_client, "json_validate_failed")):
+        server = _Server(_error(400, code=code))
+        with pytest.raises(ClientProviderError):
+            await build(server).generate(request=build_llm_request())
+        assert len(server.requests) == 1
+
+
+async def test_a_connect_timeout_with_no_time_left_is_not_retried(no_sleep: AsyncMock) -> None:
+    server = _Server(httpx.ConnectTimeout("connect"))
+
+    with deadline_within(2.0), pytest.raises(ClientTimeoutError):
+        await _groq(server).generate(request=build_llm_request())
+
+    no_sleep.assert_not_awaited()
+
+
+@pytest.mark.parametrize("narrower", [False, True])
+async def test_the_agents_narrower_schema_is_sent_only_with_send_response_schema(
+    narrower: bool,
+) -> None:
+    from agentic.decisions.schemas import AgentDecision
+
+    schema = {"type": "object", "properties": {"tool_name": {"enum": ["retriever"]}}}
+    answer = _completion(content='{"decision_type": "final", "final_response": "An answer."}')
+    server = _Server(httpx.Response(200, json=answer))
+    client = _groq(server, send_response_schema=narrower)
+
+    await client.generate_structured(
+        request=replace(build_llm_request(), response_schema=schema), response_model=AgentDecision
+    )
+
+    sent = server.bodies[0]["response_format"]["json_schema"]["schema"]  # type: ignore[index]
+    assert sent == (schema if narrower else AgentDecision.model_json_schema())
+
+
+def test_sending_the_narrower_schema_is_off_by_default() -> None:
+    options = get_settings().llm.adapter_options_for("groq")
+    assert not options.get("send_response_schema", False)
+
+
+# -- what the spec declares ----------------------------------------------------------
+
+
+def _acme(tmp_path: Path, server: _Server, **fields: object) -> BaseLLMClient:
+    """A provider that exists only in this spec, with ``fields`` over a plain one."""
+
+    data = yaml.safe_load(SPEC_FILE.read_text())
+    model = {"id": MODEL, "context_window": 8000, "max_output_tokens": 1000}
+    data["providers"].append(
+        {
+            "id": "acme",
+            "label": "Acme",
+            "base_url": "https://acme.test/v1",
+            "models_url": "https://acme.test",
+            "default_model": MODEL,
+            "models": [model],
+            **fields,
+        }
+    )
+    path = tmp_path / "providers.yaml"
+    path.write_text(yaml.safe_dump(data))
+    return hosted_client("acme", server, spec_file=path)
+
+
+class _Verdict(BaseModel):
+    ok: bool
+
+
+async def test_a_json_object_provider_gets_the_schema_in_the_prompt(tmp_path: Path) -> None:
+    server = _Server(httpx.Response(200, json=_completion('{"ok": true}')))
+    client = _acme(tmp_path, server, structured_output="json_object")
+
+    answer = await client.generate_structured(request=build_llm_request(), response_model=_Verdict)
+
+    assert answer.ok is True
+    [body] = server.bodies
+    assert body["response_format"] == {"type": "json_object"}
+    messages = cast(list[dict[str, str]], body["messages"])
+    assert messages[-1]["role"] == "system" and '"ok"' in messages[-1]["content"]
+
+
+async def test_a_provider_that_does_not_stream_yields_its_answer_whole(tmp_path: Path) -> None:
+    server = _Server(httpx.Response(200, json=_completion("Hello there")))
+    client = _acme(tmp_path, server, streaming=False)
+
+    chunks = [chunk async for chunk in client.stream(request=build_llm_request())]
+
+    assert [(chunk.content, chunk.is_final) for chunk in chunks] == [("Hello there", True)]
+    assert chunks[0].usage is not None and chunks[0].usage.total_tokens == 7
+    assert "stream" not in server.bodies[0]
+
+
+async def test_a_keyless_provider_is_called_without_an_authorization_header(tmp_path: Path) -> None:
+    server = _Server(httpx.Response(200, json=_completion()))
+
+    await _acme(tmp_path, server, needs_key=False).generate(request=build_llm_request())
+
+    assert "Authorization" not in server.requests[0].headers
+
+
+async def test_the_effort_goes_where_the_spec_says(tmp_path: Path) -> None:
+    server = _Server(httpx.Response(200, json=_completion()))
+    client = _acme(tmp_path, server, reasoning_effort_param="thinking.level")
+
+    request = build_llm_request()
+    effort = replace(request.inference, reasoning_effort="low")
+    await client.generate(request=replace(request, inference=effort))
+
+    assert server.bodies[0]["thinking"] == {"level": "low"}
+    assert "reasoning_effort" not in server.bodies[0]
+
+
+# -- the base URL ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value", ["https://proxy.test", "https://proxy.test/", "https://proxy.test/openai/v1"]
+)
+async def test_a_base_url_without_the_api_s_path_gets_it(value: str) -> None:
+    # The host alone is what GROQ_BASE_URL has always held.
+    server = _Server(httpx.Response(200, json=_completion()))
+    await hosted_client("groq", server, base_url=value).generate(request=build_llm_request())
+    assert server.requests[0].url == "https://proxy.test/openai/v1/chat/completions"
+
+
+async def test_an_unreadable_body_is_retried_as_a_connection_failure(no_sleep: AsyncMock) -> None:
+    server = _Server(httpx.DecodingError("bad gzip"), httpx.Response(200, json=_completion()))
+    await _client(server).generate(request=build_llm_request())
+    assert len(server.requests) == 2

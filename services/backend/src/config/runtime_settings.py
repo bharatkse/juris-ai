@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from urllib.parse import urlparse
 
+from config.llm_providers import llm_spec
 from config.model_catalog import capabilities_for
 from core.constants import DEFAULT_USER_ROLE
 from core.dto.inference import REASONING_EFFORTS
@@ -52,8 +53,6 @@ Source = Literal["db", "env", "default"]
 _DURATION = re.compile(r"^-?\d+(\.\d+)?(ms|s|m|h)?$")
 # Largest JSON value a write may carry (bytes of its repr).
 MAX_VALUE_CHARS = 2048
-# Providers an LLM role (core/llm_roles.py) may name.
-LLM_ROLE_PROVIDERS = ("local", "groq", "xai", "anthropic")
 _LLM_ROLE_FIELDS = frozenset({"provider", "model", "temperature", "max_tokens", "reasoning_effort"})
 _MAX_ROLE_TOKENS = 131_072
 # quota.limits / quota.user_overrides: a window's limit is a whole number of
@@ -160,8 +159,9 @@ class SettingSpec:
         if unknown:
             return self._fail(f"has unknown field(s): {', '.join(sorted(unknown))}")
         provider = value.get("provider")
-        if provider not in LLM_ROLE_PROVIDERS:
-            return self._fail(f"provider must be one of {', '.join(LLM_ROLE_PROVIDERS)}")
+        known = llm_spec().provider_ids
+        if provider not in known:
+            return self._fail(f"provider must be one of {', '.join(known)}")
         model = value.get("model")
         if not isinstance(model, str) or not model.strip() or len(model) > 128:
             return self._fail("model must be a non-empty model id")
@@ -380,7 +380,7 @@ REGISTRY: dict[str, SettingSpec] = {
         SettingSpec(
             key="llm.local.think",
             value_type="bool",
-            description="Qwen3 thinking mode for the local model.",
+            description="Thinking mode for the local model.",
             section="llm",
             field="LLM_LOCAL_THINK",
             config_attr="local_think",

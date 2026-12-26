@@ -6,10 +6,10 @@ Windows are calendar periods in USAGE_QUOTA_TIMEZONE: a day starts at
 00:00, a week at Monday 00:00, so "resets at" is predictable. A window is
 identified by the local date it starts on (user_token_quota_usage.window_start).
 
-Only calls to a remote provider made for a user count (QUOTA_PROVIDERS),
-whichever key they used (the stored shared key or the env var): local Ollama
-calls and calls with no user are recorded in llm_call_token_usage but never
-counted.
+Only calls made for a user count, to a provider whose spec says so
+(counts_toward_quota in config/llm_providers.yaml; false for one we host
+ourselves), whichever key they used (the stored shared key or the env var).
+The others are recorded in llm_call_token_usage but never counted.
 
 Limits come from the runtime settings quota.limits (per role) and
 quota.user_overrides (per user, over the role's). None is unlimited.
@@ -17,7 +17,7 @@ quota.user_overrides (per user, over the role's). None is unlimited.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any, Literal
@@ -25,17 +25,29 @@ from typing import Any, Literal
 QuotaWindow = Literal["daily", "weekly"]
 QUOTA_WINDOWS: tuple[QuotaWindow, ...] = ("daily", "weekly")
 
-# Providers whose calls count toward a user's quota.
-QUOTA_PROVIDERS = frozenset({"groq", "xai", "anthropic"})
-
 # Share of a window's limit at which a chat response carries usage_warning.
 WARNING_FRACTION = 0.8
 
 
-def quota_call(*, provider: str) -> bool:
-    """A call of the kind quotas count: a remote provider."""
+# The providers whose calls don't count, from the provider spec (core can't
+# read config: config/settings.py installs this). Without it, or for a
+# provider the spec no longer has, every call counts.
+_exempt: Callable[[], frozenset[str]] = frozenset
 
-    return provider in QUOTA_PROVIDERS
+
+def install_quota_exemptions(providers: Callable[[], frozenset[str]]) -> None:
+    global _exempt
+    _exempt = providers
+
+
+def quota_exempt_providers() -> frozenset[str]:
+    return _exempt()
+
+
+def quota_call(*, provider: str) -> bool:
+    """A call of the kind quotas count: its provider isn't exempt."""
+
+    return provider not in quota_exempt_providers()
 
 
 def counts_toward_quota(*, provider: str, user_id: str | None) -> bool:

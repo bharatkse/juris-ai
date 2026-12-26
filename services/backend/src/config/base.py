@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from dotenv import dotenv_values
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,6 +20,16 @@ def _env_file() -> str | None:
     """
 
     return os.environ.get("SETTINGS_ENV_FILE", ".env") or None
+
+
+def env_value(name: str) -> str | None:
+    """
+    One env var, or its line in the dotenv file, for what must be known
+    before the settings are built. None when unset or empty.
+    """
+
+    env_file = _env_file()
+    return os.environ.get(name) or (dotenv_values(env_file).get(name) if env_file else None) or None
 
 
 class BaseAppSettings(BaseSettings):

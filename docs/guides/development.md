@@ -64,7 +64,7 @@ written for users; this part is for people running and changing the code.
 
 ### Quick start notes
 
-`./setup.sh` with no arguments is the quickest install. The first run builds the image locally (a few minutes); this will switch to a fast image pull once the first versioned release is published. `setup.sh` generates real secrets, prompts only for your `GROQ_API_KEY` ([get one here](https://console.groq.com/keys)), and waits for a real health check before printing the URL.
+`./setup.sh` with no arguments is the quickest install. The first run builds the image locally (a few minutes); this will switch to a fast image pull once the first versioned release is published. `setup.sh` generates real secrets, asks only for a `GROQ_API_KEY` ([get one here](https://console.groq.com/keys); optional, press Enter to use only the local model, which needs Ollama from the `development` bundle and `make llm-pull`), and waits for a real health check before printing the URL.
 
 - Swagger UI: http://localhost:8001/docs
 - Web app: `make web-up` (production container) or `make web-dev` (dev server on :3100); see [`clients/web/README.md`](../../clients/web/README.md)
@@ -73,7 +73,7 @@ written for users; this part is for people running and changing the code.
 
 | Tier                                   | What                                                                                                                                                      | Best for                                                       |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| **1 — `setup.sh`**                     | Auto-generates secrets, prompts only for `GROQ_API_KEY`, waits for a real health check                                                                    | Just want it running                                           |
+| **1 — `setup.sh`**                     | Auto-generates secrets, asks only for an optional `GROQ_API_KEY`, waits for a real health check                                                                    | Just want it running                                           |
 | **2 — Manual configuration**           | `cp services/backend/env.example services/backend/.env`, fill in every value yourself, then start the stacks with `./setup.sh --install` (compose files live under `docker/`) | Full control over configuration, or scripting your own install |
 
 Running from source and tests are in the numbered sections below; a cloud deploy (Terraform/AWS SAM) is in section 10.
@@ -119,7 +119,7 @@ Describes what the code actually does — not a legal privacy policy. If you dep
 
 | What                      | Detail |
 | ------------------------- | ------ |
-| LLM inference             | **Groq** (`GROQ_API_KEY`) — chat messages + retrieved context, always on |
+| LLM inference             | The local Ollama model by default. Chat messages + retrieved context go to **Groq**, **xAI** or **Anthropic** when a role or user picks one; judges, summaries and memory extraction go to **Groq** whenever it has a key |
 | Web search                | **SearXNG** (self-hosted, `docker/development/`), which forwards queries to Google/Bing/Yahoo — only when the web-research tool runs. A Brave client exists but isn't wired in |
 | Tracing                   | **LangSmith** — off by default; can include conversation content if enabled |
 | PII redaction             | Presidio-based, on generated output only; custom `IN_PAN`/`IN_AADHAAR` recognizers |
