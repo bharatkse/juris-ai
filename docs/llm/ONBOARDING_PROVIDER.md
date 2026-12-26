@@ -89,17 +89,20 @@ Two provider fields help as well:
 ```yaml
     extra_headers:                               # sent on every request
       X-Team: legal
-    validate_url: https://api.acme.example/v1/me # what "Test key" asks
+    validate_url: https://api.acme.example/v1/me # what the key-check API asks
 ```
 
 - **`extra_headers`** go on every request to the provider: chat, streaming, the
-  model list and the key check. **Never put a secret here:** the spec is in git.
-  Startup refuses headers that carry a key (`Authorization`, `x-api-key` and the
-  like), `Cookie`, `Host` and `Content-Type`, and any value that isn't text
-  (quote numbers: `"3"`). If the adapter sets the same header, the adapter's
-  value is sent.
-- **`validate_url`** is only for the key check, which otherwise lists the
-  models. Set it when listing models works without a valid key, or isn't
+  model list and the key check. **They must never hold a secret:** the spec is
+  in git. Startup catches only common key header names (`Authorization`,
+  `x-api-key`, `x-goog-api-key` and the like), so a key under any other name
+  gets through. It also refuses `Cookie`, `Host` and `Content-Type`, and any
+  value that isn't text (quote numbers: `"3"`). If the adapter sets the same
+  header, the adapter's value is sent.
+- **`validate_url`** is currently used only by the key-check API
+  (`POST /api/v1/settings/llm/keys/{provider}/test`), not when a key is saved in
+  Settings: saving one fetches the model list. Without it the key check lists
+  the models too. Set it when listing models works without a valid key, or isn't
   allowed for it. It gets a GET with the key, and any 2xx answer means the key
   works. It must be https and on the same host as `base_url` (or as the value
   of `base_url_env`, when set).
@@ -247,8 +250,8 @@ LLM provider 'acme': unknown adapter 'acmee' (known: anthropic, ollama, openai_c
 
 It refuses a misspelt field, an unknown adapter or adapter option, an agent
 budget longer than the turn, a hosted turn over 180 s, a duplicate id, a
-default model that isn't listed, an `extra_headers` entry that sets a key, and
-a `validate_url` on another host. A missing key is not a mistake: that provider
+default model that isn't listed, an `extra_headers` entry with a common key
+header name, and a `validate_url` on another host. A missing key is not a mistake: that provider
 is off and startup carries on.
 
 ## Checks before you open a PR
