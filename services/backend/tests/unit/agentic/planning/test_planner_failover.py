@@ -20,7 +20,11 @@ import pytest
 from agentic.planning import llm_planner
 from agentic.planning.llm_planner import LLMPlanGenerator
 from core.deadline import deadline_within
-from core.exceptions.client import ClientConnectionError, ClientProviderError
+from core.exceptions.client import (
+    ClientConnectionError,
+    ClientOutputTruncatedError,
+    ClientProviderError,
+)
 from core.exceptions.planning import PlanningTimeoutError, PlanningUnavailableError
 from core.exceptions.rate_limit import RequestTokenQuotaExceededError
 from tests.builders.agentic.planning import (
@@ -64,9 +68,10 @@ def _generator(
     [
         {"side_effect": ClientConnectionError()},
         {"side_effect": ClientProviderError(message="model not found")},
+        {"side_effect": ClientOutputTruncatedError()},
         {"side_effect": _hang},
     ],
-    ids=["connection error", "provider error", "timeout"],
+    ids=["connection error", "provider error", "truncated", "timeout"],
 )
 async def test_a_failed_local_plan_is_asked_of_the_failover_provider(
     mock_prompt_builder: Mock, mock_capability_catalog: Mock, primary_failure: dict
@@ -83,6 +88,7 @@ async def test_a_failed_local_plan_is_asked_of_the_failover_provider(
         result = await generator.generate(request=build_planning_request())
 
     assert result.intent == plan.intent
+    local.generate_structured.assert_awaited_once()
     groq.generate_structured.assert_awaited_once()
     assert record.call_args.kwargs["primary"] == "local"
     assert record.call_args.kwargs["fallback"] == "groq"

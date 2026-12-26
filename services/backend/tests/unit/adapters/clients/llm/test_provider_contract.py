@@ -48,6 +48,7 @@ from core.llm_models import ModelCheckErrorEnum
 from core.runtime_config import RuntimeConfig
 from tests.builders.adapters.clients.llm import build_llm_message, build_llm_request
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
+from wiring.factories.executor import build_retry_classifier
 
 KEY = "sk-contract-key-9999"
 PROMPT = "Clause 7: the tenant shall pay Rs 4,20,000 by 1 March"
@@ -412,6 +413,25 @@ async def test_an_answer_cut_off_at_the_cap_is_reported_as_truncated(provider: P
         await provider.client().generate_structured(request=_request(), response_model=Verdict)
 
     assert len(provider.requests) == 1
+
+
+async def test_no_answer_before_the_cap_is_truncated_and_sent_once(hosted: Provider) -> None:
+    """Hidden reasoning used the whole cap: not an unusable answer, which is retried."""
+
+    for structured in (True, False):
+        hosted.requests.clear()
+        hosted.answers = [hosted.wire.answer("", cut_off=True)]
+        client = hosted.client()
+
+        with pytest.raises(ClientOutputTruncatedError) as caught:
+            if structured:
+                await client.generate_structured(request=_request(), response_model=Verdict)
+            else:
+                await client.generate(request=_request())
+
+        assert len(hosted.requests) == 1
+        assert not build_retry_classifier().is_retryable(error=caught.value)
+        assert check_error(caught.value) is not ModelCheckErrorEnum.STRUCTURED_OUTPUT_UNSUPPORTED
 
 
 async def test_a_429_waits_out_retry_after(hosted: Provider, sleep: AsyncMock) -> None:

@@ -49,5 +49,10 @@ class AgentPolicy:
     allowed_tools: frozenset[str] = frozenset()
     allowed_agents: frozenset[str] = frozenset()
 
+    # WARNING: keep this off until the step task has left the system role.
+    # Delegation merges parameters written by an agent that has read retrieved
+    # text into the step's arguments (agents/runtime/delegation.py), and those
+    # go into a SYSTEM message (agents/prompts/base.py). Turning it on lets a
+    # document or web page write system text (review S6).
     allow_delegation: bool = False
     require_citations: bool = False
