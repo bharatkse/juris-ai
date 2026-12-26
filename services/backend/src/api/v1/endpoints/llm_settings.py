@@ -250,7 +250,7 @@ async def delete_provider_key(
 @router.post(
     "/keys/{provider}/test",
     response_model=ApiResponseModel[ProviderKeyTestResponse],
-    summary="Test a provider's key by listing its models (no tokens used)",
+    summary="Test a provider's key with the provider (no tokens used)",
 )
 async def test_provider_key(
     provider: str,

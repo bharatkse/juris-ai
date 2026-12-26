@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -125,6 +125,7 @@ class LocalLLMClient(LLMClient):
                 context.runtime(), connect_timeout_s=options.connect_timeout_s
             ),
             list_timeout_seconds=context.spec.check_timeout_s,
+            headers=context.spec.extra_headers,
         )
 
     def __init__(
@@ -136,6 +137,7 @@ class LocalLLMClient(LLMClient):
         connect_timeout_seconds: float | None = None,
         options: Callable[[], LocalLLMOptions] | None = None,
         list_timeout_seconds: float = 60.0,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         # Fixed options (tests, scripts) unless ``options`` is given, which
         # is read on every call (runtime settings): a new base URL, model,
@@ -148,6 +150,8 @@ class LocalLLMClient(LLMClient):
         )
         self._options_fn: Callable[[], LocalLLMOptions] = options or (lambda: fixed)
         self._list_timeout_s = list_timeout_seconds
+        # The spec's extra_headers.
+        self._headers = dict(headers or {})
         # One ollama AsyncClient per (base URL, timeouts), made on first use.
         self._clients: dict[tuple[str | None, float | None, float | None], AsyncClient] = {}
 
@@ -179,7 +183,7 @@ class LocalLLMClient(LLMClient):
                 if options.timeout_s is not None or options.connect_timeout_s is not None
                 else None
             )
-            client = AsyncClient(host=options.base_url, timeout=timeout)
+            client = AsyncClient(host=options.base_url, timeout=timeout, headers=self._headers)
             self._clients[key] = client
         return client
 
@@ -192,7 +196,9 @@ class LocalLLMClient(LLMClient):
         base_url = self.options().base_url
         if not base_url:
             raise ClientConnectionError(message="No local model server is configured.")
-        names = await list_ollama_models(base_url=base_url, timeout_seconds=self._list_timeout_s)
+        names = await list_ollama_models(
+            base_url=base_url, timeout_seconds=self._list_timeout_s, headers=self._headers
+        )
         return [ListedModel(model=name) for name in names]
 
     async def warm_up(self, *, model: str | None = None) -> None:
@@ -530,7 +536,13 @@ class OllamaProbeResult:
     error: str | None = None
 
 
-async def probe_ollama(*, base_url: str, model: str, timeout_seconds: float) -> OllamaProbeResult:
+async def probe_ollama(
+    *,
+    base_url: str,
+    model: str,
+    timeout_seconds: float,
+    headers: Mapping[str, str] | None = None,
+) -> OllamaProbeResult:
     """
     Check an Ollama server answers and has ``model`` pulled: one GET
     /api/tags, timed. Used by the admin "test connection" action; saves
@@ -539,7 +551,7 @@ async def probe_ollama(*, base_url: str, model: str, timeout_seconds: float) -> 
 
     started = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+        async with httpx.AsyncClient(timeout=timeout_seconds, headers=headers) as client:
             response = await client.get(f"{base_url.rstrip('/')}/api/tags")
             response.raise_for_status()
             names = {item.get("name") for item in response.json().get("models", [])}
@@ -560,7 +572,9 @@ async def probe_ollama(*, base_url: str, model: str, timeout_seconds: float) -> 
     )
 
 
-async def list_ollama_models(*, base_url: str, timeout_seconds: float) -> list[str]:
+async def list_ollama_models(
+    *, base_url: str, timeout_seconds: float, headers: Mapping[str, str] | None = None
+) -> list[str]:
     """
     The models pulled on an Ollama server: one GET /api/tags (no model
     loaded). Raises ClientConnectionError (no server text) when it can't
@@ -568,7 +582,7 @@ async def list_ollama_models(*, base_url: str, timeout_seconds: float) -> list[s
     """
 
     try:
-        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+        async with httpx.AsyncClient(timeout=timeout_seconds, headers=headers) as client:
             response = await client.get(f"{base_url.rstrip('/')}/api/tags")
             response.raise_for_status()
             items = response.json().get("models", [])

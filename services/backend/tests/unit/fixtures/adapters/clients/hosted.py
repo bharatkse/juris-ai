@@ -29,7 +29,6 @@ def mock_transport(client: BaseLLMClient, transport: httpx.MockTransport | Handl
     client._http = httpx.AsyncClient(
         base_url=client._http.base_url,
         transport=transport,
-        follow_redirects=client._http.follow_redirects,
     )
 
 

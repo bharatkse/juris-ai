@@ -82,8 +82,36 @@ code:
 | `retry_error_codes` | none | some 400 error codes mean "try again" |
 | `token_cap_in_error` | `false` | a request over the token cap comes back as a 429 whose text states the limit |
 | `api_path` | none | the URL's env var may hold the host alone: this path is added when it is missing |
-| `follow_redirects` | `false` | the API answers with redirects (the key is never sent to another host, the prompt is) |
 | `send_response_schema` | `false` | agents should send their narrower decision schema (measure first) |
+
+Two provider fields help as well:
+
+```yaml
+    extra_headers:                               # sent on every request
+      X-Team: legal
+    validate_url: https://api.acme.example/v1/me # what "Test key" asks
+```
+
+- **`extra_headers`** go on every request to the provider: chat, streaming, the
+  model list and the key check. **Never put a secret here:** the spec is in git.
+  Startup refuses headers that carry a key (`Authorization`, `x-api-key` and the
+  like), `Cookie`, `Host` and `Content-Type`, and any value that isn't text
+  (quote numbers: `"3"`). If the adapter sets the same header, the adapter's
+  value is sent.
+- **`validate_url`** is only for the key check, which otherwise lists the
+  models. Set it when listing models works without a valid key, or isn't
+  allowed for it. It gets a GET with the key, and any 2xx answer means the key
+  works. It must be https and on the same host as `base_url` (or as the value
+  of `base_url_env`, when set).
+
+A key check says the key is wrong (`auth_failed`) only on a 401 or 403. A
+timeout (`timeout`), a 5xx or an unreachable provider (`provider_error`) means
+it couldn't be checked.
+
+**Redirects** are followed only to the same scheme, host and port. Any other
+redirect fails the call at once: neither the key nor the prompt is sent on, and
+the log names only the target's host (`redirect_host`). If you see that, put
+the address the provider moved to in `base_url`.
 
 ## Case 3: a provider with its own API
 
@@ -103,7 +131,8 @@ class AcmeClient(BaseLLMClient):
 
 `BaseLLMClient` (`http_client.py`) already does the rest: reading the key on
 every call, timeouts, retries that respect `retry-after` and the turn's
-deadline, closing the connection on cancellation, error mapping that keeps
+deadline, closing the connection on cancellation, `extra_headers`, the key
+check, refusing redirects to another host, error mapping that keeps
 none of the provider's text, truncation errors, token logging, and putting the
 reasoning effort where the spec says. Override a hook only where the API
 differs: `_headers`, `_classify` (a status with a special meaning),
@@ -178,6 +207,8 @@ No change to wiring, the resolver, the settings API or the web app.
 | `catalog_only` | `false` | offer only the models in the spec |
 | `hint` | none | one line shown beside the provider in Settings |
 | `planner_timeout_s`, `agent_budget_s`, `check_timeout_s`, `turn_deadline_s` | 30, 50, 10, 90 | time limits; see [Provider timeouts](../../services/backend/docs/configuration.md#provider-timeouts) |
+| `extra_headers` | none | headers sent on every request; text values, never a secret |
+| `validate_url` | the model list | the https URL a key check GETs, on `base_url`'s host |
 | `http` | the `LLM_HTTP_*` settings | its own `connect_s`, `read_s`, `stream_idle_s` |
 | `structured_output` | `json_schema` | `json_object`: the API only promises JSON, so the schema goes in the prompt |
 | `streaming` | `true` | `false`: the answer arrives whole |
@@ -215,8 +246,9 @@ LLM provider 'acme': unknown adapter 'acmee' (known: anthropic, ollama, openai_c
 ```
 
 It refuses a misspelt field, an unknown adapter or adapter option, an agent
-budget longer than the turn, a hosted turn over 180 s, a duplicate id, and a
-default model that isn't listed. A missing key is not a mistake: that provider
+budget longer than the turn, a hosted turn over 180 s, a duplicate id, a
+default model that isn't listed, an `extra_headers` entry that sets a key, and
+a `validate_url` on another host. A missing key is not a mistake: that provider
 is off and startup carries on.
 
 ## Checks before you open a PR

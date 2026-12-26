@@ -167,6 +167,23 @@ class ClientRequestTooLargeError(ClientProviderError):
         super().__init__(message=message or self.default_message)
 
 
+class ClientRedirectError(ClientProviderError):
+    """
+    A hosted provider answered with a redirect to another scheme, host or
+    port. It was not followed: neither the API key nor the prompt was sent
+    there. Not worth a retry. ``host`` is the target's, never its whole URL.
+    """
+
+    default_message = "The external service redirected to another host."
+
+    def __init__(self, *, provider: str, host: str) -> None:
+        super().__init__(
+            message=f"Provider '{provider}' redirected to another address (host {host}); "
+            "not followed."
+        )
+        self.host = host
+
+
 class ClientServiceUnavailableError(ClientProviderError):
     """
     The external service failed on its side (HTTP 5xx).

@@ -28,12 +28,22 @@ LLM_HTTP_*_TIMEOUT_S (config/llm.py), or the provider's ``http``.
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from config.base import env_value
 from config.model_catalog import ModelCapabilities
@@ -47,8 +57,40 @@ SPEC_FILE = Path(__file__).with_name("llm_providers.yaml")
 SPEC_FILE_ENV = "LLM_PROVIDERS_FILE"
 
 
+# Never set by extra_headers: the client's own, and where a credential goes.
+# Names are compared in lower case.
+_RESERVED_HEADERS = frozenset(
+    {"content-type", "content-length", "transfer-encoding", "host", "cookie", "authorization"}
+)
+_AUTH_HEADER = re.compile(r"(^|-)(authorization|(api|auth|access)-?(key|token))$")
+_HEADER_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")
+_HEADER_VALUE = re.compile(r"[\x20-\x7e]*")
+
+
 class LLMSpecError(ValueError):
     """The provider spec can't be used: startup stops with this message."""
+
+
+def check_validate_url(label: str, validate_url: str | None, base_url: str) -> None:
+    """
+    A key check sends the key to validate_url: https, and the host the
+    provider's calls go to. ValueError otherwise; the URL isn't repeated.
+    """
+
+    if validate_url is None:
+        return
+    try:
+        url, base = httpx.URL(validate_url), httpx.URL(base_url)
+    except httpx.InvalidURL:
+        raise ValueError(f"{label}: validate_url or base_url is not a URL") from None
+    if url.scheme != "https" or not url.host:
+        raise ValueError(f"{label}: validate_url must be an https URL")
+    if url.userinfo:
+        raise ValueError(f"{label}: validate_url must not hold a user name or password")
+    if url.host != base.host:
+        raise ValueError(
+            f"{label}: validate_url must be on base_url's host ({base.host}), not {url.host}"
+        )
 
 
 class ModelTokenBudget(BaseModel):
@@ -143,6 +185,11 @@ class ProviderSpec(BaseModel):
     check_timeout_s: float = Field(default=10.0, gt=0)
     turn_deadline_s: float = Field(default=90.0, ge=10, le=300)
     http: HTTPTimeoutSpec = HTTPTimeoutSpec()
+    # Sent on every request to the provider. Never a secret: a key comes from
+    # api_key_env or Settings, and headers that carry one are refused.
+    extra_headers: dict[str, StrictStr] = Field(default_factory=dict)
+    # What a key check GETs with the key, instead of listing the models.
+    validate_url: str | None = None
 
     # json_schema: the provider enforces the schema. json_object: it only
     # promises JSON, so the schema is put in the prompt.
@@ -155,6 +202,29 @@ class ProviderSpec(BaseModel):
     # options_env: option name -> an env var that replaces it.
     options: dict[str, Any] = Field(default_factory=dict)
     options_env: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("extra_headers")
+    @classmethod
+    def _headers_are_safe(cls, headers: dict[str, str]) -> dict[str, str]:
+        # Names only in the messages: a value put here by mistake may be a key.
+        names = [name.lower() for name in headers]
+        for name, value in headers.items():
+            if not _HEADER_NAME.fullmatch(name):
+                raise ValueError(f"{name!r} is not a header name")
+            if name.lower() in _RESERVED_HEADERS or _AUTH_HEADER.search(name.lower()):
+                raise ValueError(f"{name!r} can't be set here")
+            if names.count(name.lower()) > 1:
+                raise ValueError(f"{name!r} is set twice")
+            if not _HEADER_VALUE.fullmatch(value):
+                raise ValueError(f"{name!r} must be printable ASCII on one line")
+        return headers
+
+    @model_validator(mode="after")
+    def _key_check_is_on_the_provider(self) -> ProviderSpec:
+        if self.validate_url is not None and not self.needs_key:
+            raise ValueError(f"{self.label}: validate_url needs a provider with a key")
+        check_validate_url(self.label, self.validate_url, self.base_url)
+        return self
 
     @model_validator(mode="after")
     def _budgets_fit_the_turn(self) -> ProviderSpec:

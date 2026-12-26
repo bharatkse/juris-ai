@@ -58,7 +58,7 @@ from core.exceptions.credentials import (
     LLMKeyEntryDisabledError,
     LLMProviderInvalidError,
 )
-from core.llm_models import ListedModel, ModelCheckErrorEnum
+from core.llm_models import ModelCheckErrorEnum
 
 if TYPE_CHECKING:
     from pydantic import SecretStr
@@ -84,10 +84,10 @@ class CredentialWriteStore(Protocol):
     def invalidate(self, payload: str | None = None) -> None: ...
 
 
-class KeyLister(Protocol):
-    """Lists a provider's models with its current key (no tokens used)."""
+class KeyChecker(Protocol):
+    """Asks a provider whether it takes its current key (no tokens used)."""
 
-    async def list_models(self, provider: str) -> list[ListedModel]: ...
+    async def validate_key(self, provider: str) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,7 +144,7 @@ class LLMCredentialService(BaseService):
         *,
         store: CredentialWriteStore,
         transport: TransportKey,
-        lister: KeyLister,
+        key_checker: KeyChecker,
         providers: dict[str, ProviderSpec],
         limiter: WriteRateLimiter = write_limiter,
         test_limiter: WriteRateLimiter = key_test_limiter,
@@ -154,7 +154,7 @@ class LLMCredentialService(BaseService):
         super().__init__(session)
         self._store = store
         self._transport = transport
-        self._lister = lister
+        self._key_checker = key_checker
         self._providers = providers
         self._limiter = limiter
         self._test_limiter = test_limiter
@@ -251,7 +251,7 @@ class LLMCredentialService(BaseService):
     # -- key test --------------------------------------------------------------
 
     async def test(self, *, provider: str, user_id: str) -> KeyTestResult:
-        """List the provider's models with its current key. Saves nothing."""
+        """Ask the provider whether it takes its current key. Saves nothing."""
 
         target = keyed_provider(provider, self._providers)
         self._test_limiter.check(user_id)
@@ -259,7 +259,7 @@ class LLMCredentialService(BaseService):
         error: ModelCheckErrorEnum | None = None
         try:
             async with asyncio.timeout(self._providers[target].check_timeout_s):
-                await self._lister.list_models(target)
+                await self._key_checker.validate_key(target)
         except (ClientError, TimeoutError) as exc:
             error = check_error(exc)
         latency_ms = int((time.monotonic() - started) * 1000)

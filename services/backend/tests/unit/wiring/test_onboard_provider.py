@@ -97,6 +97,8 @@ ACME: dict[str, Any] = {
     "default_model": MODEL,
     "hint": "Hosted in Pune.",
     "reasoning_effort_param": "thinking.level",
+    "extra_headers": {"X-Acme-Team": "legal"},
+    "validate_url": "https://api.acme.test/whoami",
     "models": [
         {
             "id": MODEL,
@@ -129,6 +131,8 @@ class _Acme:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        if request.url.path == "/whoami":
+            return httpx.Response(200, json={"name": "legal"})
         if request.url.path.endswith("/models"):
             return httpx.Response(200, json={"data": [{"id": MODEL, "created": 1_790_000_000}]})
         message = {"role": "assistant", "content": '{"ok": true}'}
@@ -244,7 +248,7 @@ class _App:
             session,
             store=self.store,
             transport=self.transport,
-            lister=self.lister,
+            key_checker=self.lister,
             providers=self.settings.llm.LLM_PROVIDERS,
         )
 
@@ -483,6 +487,53 @@ async def test_a_key_only_in_the_environment_works(built: _App) -> None:
     assert built.acme.requests[-1].headers["Authorization"] == f"Bearer {KEY}"
 
 
+@pytest.mark.asyncio
+async def test_its_key_check_asks_the_validate_url(
+    built: _App, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    async with sessions() as session:
+        result = await built.credentials(session).test(provider="acme", user_id=USER)
+
+    assert (result.ok, result.error_code) == (True, None)
+    [sent] = built.acme.requests
+    assert (sent.method, str(sent.url)) == ("GET", "https://api.acme.test/whoami")
+    assert sent.headers["Authorization"] == f"Bearer {KEY}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(401, "auth_failed"), (403, "auth_failed"), (503, "provider_error")],
+)
+async def test_a_refused_key_is_told_apart_from_a_check_that_could_not_be_made(
+    status: int,
+    code: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    _spec(tmp_path, monkeypatch, ACME)
+    monkeypatch.setenv("ACME_API_KEY", KEY)
+    built = _App(Settings(), sessions, lambda request: httpx.Response(status))
+    async with sessions() as session:
+        result = await built.credentials(session).test(provider="acme", user_id=USER)
+    assert (result.ok, result.error_code) == (False, code)
+
+
+@pytest.mark.asyncio
+async def test_its_extra_headers_are_on_every_request(
+    built: _App, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    await built.sync.run("acme")
+    await built.ask()
+    async with sessions() as session:
+        await built.credentials(session).test(provider="acme", user_id=USER)
+
+    paths = {request.url.path for request in built.acme.requests}
+    assert paths == {"/v1/models", "/v1/chat/completions", "/whoami"}
+    assert {r.headers["X-Acme-Team"] for r in built.acme.requests} == {"legal"}
+
+
 # -- a second provider we host ourselves ----------------------------------------------
 
 
@@ -495,7 +546,7 @@ async def test_the_spec_s_flag_decides_whether_a_self_hosted_provider_uses_the_q
     sessions: async_sessionmaker[AsyncSession],
 ) -> None:
     hosted_here = {**ACME, "needs_key": False, "counts_toward_quota": counts}
-    del hosted_here["api_key_env"]
+    del hosted_here["api_key_env"], hosted_here["validate_url"]
     _spec(tmp_path, monkeypatch, hosted_here)
     get_settings.cache_clear()
     try:
@@ -599,5 +650,6 @@ async def test_one_adapter_file_and_one_spec_entry_add_a_provider_with_its_own_a
     assert await built.ask() == '{"ok": true}'
     assert str(requests[-1].url) == "https://api.acme.test/v1/answer"
     assert requests[-1].headers["X-Acme-Key"] == KEY
+    assert requests[-1].headers["X-Acme-Team"] == "legal"
     assert "authorization" not in requests[-1].headers
     assert json.loads(requests[-1].content)["engine"] == MODEL

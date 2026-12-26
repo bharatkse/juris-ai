@@ -42,6 +42,7 @@ from core.exceptions.settings import (
     SettingVersionConflictError,
     SettingWriteRateLimitedError,
 )
+from core.llm_models import LOCAL_PROVIDER
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -415,7 +416,12 @@ class SystemSettingsService(BaseService):
         config = self._runtime.current()
         url = spec_for("llm.local.base_url").validate(base_url or config.local_base_url)
         name = spec_for("llm.local.model").validate(model or config.local_model)
-        return await probe_ollama(base_url=url, model=name, timeout_seconds=timeout_seconds)
+        return await probe_ollama(
+            base_url=url,
+            model=name,
+            timeout_seconds=timeout_seconds,
+            headers=self._runtime.settings.llm.provider(LOCAL_PROVIDER).extra_headers,
+        )
 
 
 def _view(setting: EffectiveSetting) -> SettingView:

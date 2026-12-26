@@ -577,7 +577,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Test a provider's key by listing its models (no tokens used) */
+        /** Test a provider's key with the provider (no tokens used) */
         post: operations["test_provider_key"];
         delete?: never;
         options?: never;

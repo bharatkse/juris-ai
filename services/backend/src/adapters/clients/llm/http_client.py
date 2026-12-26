@@ -14,6 +14,9 @@ API differs, a hook.
 - Transport timeouts per request (LLMHTTPTimeouts), separate from the turn's
   deadline, which cancels the call, and so closes its connection
   (LLMClient._generate_within_deadline, which also logs llm_call_cancelled).
+- Redirects are followed only to the same scheme, host and port. Any other
+  is ClientRedirectError, not retried: neither the key nor the prompt goes
+  there, and only the target's host is logged.
 - Errors map onto the core ClientError hierarchy with only a sanitized
   ProviderErrorDetail (status, error type, request id). No provider body is
   logged, kept or chained: it can echo the request (the user's documents) or
@@ -52,6 +55,7 @@ from core.exceptions.client import (
     ClientOutputTruncatedError,
     ClientProviderError,
     ClientRateLimitError,
+    ClientRedirectError,
     ClientRequestTooLargeError,
     ClientServiceUnavailableError,
     ClientTimeoutError,
@@ -64,6 +68,23 @@ log = get_logger(__name__)
 
 class ProviderStatusError(httpx.HTTPStatusError):
     """A non-2xx answer; carries the response for retry-after."""
+
+
+class RedirectRefusedError(ProviderStatusError):
+    """A redirect that leaves the provider's own scheme, host and port."""
+
+    def __init__(self, target: httpx.URL, *, response: httpx.Response) -> None:
+        super().__init__("redirect refused", request=response.request, response=response)
+        self.host = target.host
+
+
+# A same-origin chain longer than this is a loop.
+_MAX_REDIRECTS = 5
+
+
+def _origin(url: httpx.URL) -> tuple[str, str, int | None, bytes]:
+    # userinfo too: httpx would send it in place of the key.
+    return url.scheme, url.host, url.port, url.userinfo
 
 
 class NoOptions(BaseModel):
@@ -250,18 +271,24 @@ class BaseLLMClient(LLMClient):
         finally:
             await answer.aclose()
 
+    async def validate_key(self) -> None:
+        url = self._context.spec.validate_url
+        if url is None:
+            await super().validate_key()
+            return
+        api_key = await self._api_key()
+        try:
+            await self._get(url, api_key)
+        except Exception as exc:
+            raise self._failed(exc, model=self._model, operation="validate_key") from None
+
     async def list_models(self) -> list[ListedModel]:
         api_key = await self._api_key()
         listed: list[ListedModel] = []
         query: dict[str, Any] | None = self._models_query()
         try:
             while query is not None:
-                request = self._http.build_request(
-                    "GET", self.models_path, params=query, headers=self._headers(api_key)
-                )
-                answer = await self._http.send(request)
-                if not answer.is_success:
-                    raise self._status_error(request, answer)
+                answer = await self._get(self.models_path, api_key, params=query)
                 page, query = self._listed(answer.json())
                 listed.extend(page)
             return listed
@@ -275,6 +302,42 @@ class BaseLLMClient(LLMClient):
         if effort is not None:
             set_path(body, self._context.spec.reasoning_effort_param, effort)
         return body
+
+    def _request_headers(self, api_key: SecretStr | None) -> httpx.Headers:
+        """The spec's extra_headers, under the adapter's own (key, API version)."""
+
+        headers = httpx.Headers(self._context.spec.extra_headers)
+        headers.update(self._headers(api_key))
+        return headers
+
+    async def _get(
+        self, url: str, api_key: SecretStr | None, *, params: dict[str, Any] | None = None
+    ) -> httpx.Response:
+        request = self._http.build_request(
+            "GET", url, params=params, headers=self._request_headers(api_key)
+        )
+        response = await self._open(request, stream=False)
+        if not response.is_success:
+            raise self._status_error(request, response)
+        return response
+
+    async def _open(self, request: httpx.Request, *, stream: bool) -> httpx.Response:
+        """
+        Send ``request``, following redirects within its own origin only.
+        httpx would drop the key for another host, but still send the prompt.
+        """
+
+        origin = _origin(request.url)
+        for _ in range(_MAX_REDIRECTS):
+            response = await self._http.send(request, stream=stream, follow_redirects=False)
+            following = response.next_request
+            if following is None:
+                return response
+            await response.aclose()
+            if _origin(following.url) != origin:
+                raise RedirectRefusedError(following.url, response=response)
+            request = following
+        raise self._status_error(request, response)
 
     async def _api_key(self) -> SecretStr | None:
         """This call's key; notes whose it is for the call's usage record."""
@@ -312,11 +375,11 @@ class BaseLLMClient(LLMClient):
                 "POST",
                 self.completions_path,
                 json=body,
-                headers=self._headers(api_key),
+                headers=self._request_headers(api_key),
                 timeout=self._context.timeouts.for_call(stream=stream),
             )
             try:
-                response = await self._http.send(request, stream=stream)
+                response = await self._open(request, stream=stream)
                 if response.is_success:
                     return response
                 await response.aread()
@@ -345,6 +408,8 @@ class BaseLLMClient(LLMClient):
         )
 
     def _retryable(self, exc: Exception) -> bool:
+        if isinstance(exc, RedirectRefusedError):
+            return False
         if isinstance(exc, ProviderStatusError):
             return self._retry_status(exc.response) or self._retry_at_once(exc.response)
         if isinstance(exc, httpx.TimeoutException):
@@ -364,10 +429,10 @@ class BaseLLMClient(LLMClient):
                 response.headers.get(self.request_id_header) if response is not None else None
             ),
         )
-        log.warning(
-            "LLM provider call failed.",
-            extra={"operation": f"{self.provider}_{operation}", **detail.log_fields()},
-        )
+        fields = {"operation": f"{self.provider}_{operation}", **detail.log_fields()}
+        if isinstance(exc, RedirectRefusedError):
+            fields["redirect_host"] = exc.host
+        log.warning("LLM provider call failed.", extra=fields)
         return self._error(exc, response, detail).with_detail(detail)
 
     def _error(
@@ -379,6 +444,8 @@ class BaseLLMClient(LLMClient):
             if isinstance(exc, httpx.RequestError):
                 return ClientConnectionError()
             return ClientProviderError(message=detail.summary())
+        if isinstance(exc, RedirectRefusedError):
+            return ClientRedirectError(provider=self.provider, host=exc.host)
         special = self._classify(response, detail)
         if special is not None:
             return special

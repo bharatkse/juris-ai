@@ -188,6 +188,15 @@ class LLMClient(ABC):
 
         return None
 
+    async def validate_key(self) -> None:
+        """
+        Whether the provider takes the current key: returns, or raises the
+        error of a failed call. Listing the models needs a key and uses no
+        tokens.
+        """
+
+        await self.list_models()
+
     async def list_models(self) -> list[ListedModel]:
         """
         The models the provider offers with its current key (no tokens

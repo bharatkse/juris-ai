@@ -188,6 +188,11 @@ and the web app show what it says. How to add a model or a provider:
   (a misspelt field, an unknown adapter or option, an agent budget longer
   than the turn, a hosted turn over 180 s) stops startup with its place and
   reason. A missing key doesn't: that provider is off.
+- `extra_headers` (sent on every request to the provider, never a secret) and
+  `validate_url` (what a key check asks instead of the model list; https, on
+  the base URL's host) are optional. Startup refuses a header that carries a
+  key, `Host` or `Content-Type`, and a `validate_url` on another host, also
+  when an env var moves the base URL. No provider sets either today.
 - `LLM_PROVIDERS_FILE` (env, a path) uses another file instead.
 - `LLM_PROVIDERS` (env, JSON object) selects and tunes providers of the
   spec: the ones it names stay, each with the given fields over the spec's.
@@ -899,7 +904,10 @@ no model: roles on that provider fall back (`no_key`) on their next read,
 and come back when a key does. The global default is never switched
 automatically. `POST /api/v1/settings/llm/keys/{provider}/test`
 tests the stored key (bounded by the provider's `check_timeout_s`) and
-returns an error code only, never the provider's text.
+returns an error code only, never the provider's text. It lists the
+provider's models, or GETs the spec's `validate_url` when set. Only a 401 or
+403 says the key is wrong (`auth_failed`); a timeout (`timeout`), a 5xx or an
+unreachable provider (`provider_error`) means it couldn't be checked.
 
 **Startup** (`check_startup`, from `main.py`) never fails on a key. It warns
 once per stored key that can't be opened, and per provider in use with no
@@ -923,9 +931,12 @@ held on a client.
 
 - Hosted calls go over plain httpx, no provider SDK: the key is read for the
   call and set on that request only.
-- The key is never sent to another host. Redirects are followed only for a
-  provider whose spec sets `follow_redirects` (Groq today); after one to
-  another host the prompt is sent there, without the key.
+- Redirects are followed only to the same scheme, host and port, for every
+  hosted provider. Any other fails the call at once (`ClientRedirectError`, no
+  retry): neither the key nor the prompt is sent on, and the log line adds only
+  the target's host (`redirect_host`).
+- The spec's `extra_headers` can't hold a key: startup refuses the headers that
+  carry one.
 
 Tests: `tests/unit/adapters/credentials/test_credential_redaction.py`,
 `tests/unit/adapters/clients/llm/test_provider_contract.py`.

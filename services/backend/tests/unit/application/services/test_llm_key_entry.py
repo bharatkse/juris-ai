@@ -21,7 +21,7 @@ async def test_storing_an_anthropic_key_from_the_ui_is_refused() -> None:
         MagicMock(),
         store=store,
         transport=transport,
-        lister=lister,
+        key_checker=lister,
         providers=default_llm_providers(),
     )
 

@@ -24,6 +24,7 @@ from pydantic import BaseModel, SecretStr
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
 from adapters.clients.llm.registry import AdapterContext, adapters, build_client
+from application.services.llm_credentials import check_error
 from config.llm_providers import ModelSpec, ProviderEntry, llm_spec
 from core.credentials import CredentialStore, KeySourceEnum, ResolvedApiKey
 from core.deadline import deadline_within
@@ -37,11 +38,13 @@ from core.exceptions.client import (
     ClientOutputTruncatedError,
     ClientProviderError,
     ClientRateLimitError,
+    ClientRedirectError,
     ClientRequestTooLargeError,
     ClientServiceUnavailableError,
     ClientTimeoutError,
 )
 from core.exceptions.credentials import LLMCredentialMissingError
+from core.llm_models import ModelCheckErrorEnum
 from core.runtime_config import RuntimeConfig
 from tests.builders.adapters.clients.llm import build_llm_message, build_llm_request
 from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
@@ -489,6 +492,8 @@ async def test_a_missing_key_fails_that_call_before_any_request(hosted: Provider
         _ = [chunk async for chunk in client.stream(request=_request())]
     with pytest.raises(LLMCredentialMissingError):
         await client.list_models()
+    with pytest.raises(LLMCredentialMissingError):
+        await client.validate_key()
 
     assert hosted.requests == []
 
@@ -554,17 +559,208 @@ async def test_concurrent_calls_each_send_their_own_key(hosted: Provider) -> Non
         assert request.headers["Authorization"] == f"Bearer key-{name}"
 
 
-async def test_a_redirect_is_never_followed_with_the_key(hosted: Provider) -> None:
-    hosted.answers = [
-        httpx.Response(307, headers={"location": "https://evil.example/v1"}),
-        httpx.Response(400),
-    ]
+# --- Redirects --------------------------------------------------------------------
+
+
+async def _generate(client: LLMClient) -> None:
+    await client.generate(request=_request())
+
+
+async def _stream(client: LLMClient) -> None:
+    _ = [chunk async for chunk in client.stream(request=_request())]
+
+
+async def _list(client: LLMClient) -> None:
+    await client.list_models()
+
+
+async def _validate(client: LLMClient) -> None:
+    await client.validate_key()
+
+
+CALLS = {"chat": _generate, "stream": _stream, "model list": _list, "key check": _validate}
+every_call = pytest.mark.parametrize("call", CALLS)
+
+
+def _answer(wire: Wire, call: str) -> httpx.Response:
+    return {
+        "chat": lambda: wire.answer("hello"),
+        "stream": lambda: wire.stream("hello"),
+    }.get(call, lambda: wire.models("model-a"))()
+
+
+def _moved(location: str) -> httpx.Response:
+    return httpx.Response(307, headers={"location": location})
+
+
+@every_call
+@pytest.mark.parametrize("absolute", [False, True])
+async def test_a_redirect_on_the_same_origin_is_followed_with_the_key_and_the_body(
+    hosted: Provider, call: str, absolute: bool
+) -> None:
+    base = httpx.URL(hosted.entry.base_url)
+    # The default port written out is the same port.
+    location = f"https://{base.host}:443/moved" if absolute else "/moved"
+    hosted.answers = [_moved(location), _answer(hosted.wire, call)]
+
+    await CALLS[call](hosted.client())
+
+    first, second = hosted.requests
+    assert (second.url.host, second.url.path) == (base.host, "/moved")
+    assert (second.method, second.content) == (first.method, first.content)
+    assert second.headers["Authorization"] == f"Bearer {KEY}"
+
+
+@every_call
+@pytest.mark.parametrize(
+    ("change", "host"),
+    [
+        ({"host": "evil.example"}, "evil.example"),
+        ({"scheme": "http"}, None),
+        ({"port": 8443}, None),
+        ({"username": "someone", "password": "else"}, None),
+    ],
+    ids=["host", "scheme", "port", "user name"],
+)
+async def test_any_other_redirect_fails_at_once_and_sends_nothing(
+    hosted: Provider,
+    sleep: AsyncMock,
+    caplog: pytest.LogCaptureFixture,
+    call: str,
+    change: dict[str, Any],
+    host: str | None,
+) -> None:
+    base = httpx.URL(hosted.entry.base_url)
+    target = base.copy_with(path="/collect", query=b"token=t0ken-in-url", **change)
+    hosted.answers = [_moved(str(target))]
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(ClientRedirectError) as caught:
+        await CALLS[call](hosted.client())
+
+    # One request, to the provider: no retry, and nothing to the target.
+    assert [request.url.host for request in hosted.requests] == [base.host]
+    sleep.assert_not_awaited()
+    expected = host or base.host
+    assert expected in caught.value.message
+    (record,) = (r for r in caplog.records if getattr(r, "redirect_host", None))
+    assert (record.redirect_host, record.status_code) == (expected, 307)  # type: ignore[attr-defined]
+    for text in (caught.value.message, *(_record(r) for r in caplog.records)):
+        assert "collect" not in text and "t0ken" not in text
+        assert KEY not in text and PROMPT not in text
+
+
+async def test_a_later_hop_off_the_origin_is_refused_too(hosted: Provider) -> None:
+    hosted.answers = [_moved("/moved"), _moved("https://evil.example/x")]
+
+    with pytest.raises(ClientRedirectError):
+        await hosted.client().generate(request=_request())
+
+    assert len(hosted.requests) == 2
+
+
+async def test_a_redirect_loop_ends(hosted: Provider, sleep: AsyncMock) -> None:
+    hosted.answers = [_moved("/again") for _ in range(20)]
 
     with pytest.raises(ClientProviderError):
         await hosted.client().generate(request=_request())
 
-    # Not followed at all, unless the spec says follow_redirects.
-    follows = hosted.entry.options.get("follow_redirects", False)
-    assert len(hosted.requests) == (2 if follows else 1)
-    for request in hosted.requests[1:]:
-        assert "test-key" not in str(request.headers.raw)
+    assert len(hosted.requests) == 5
+    sleep.assert_not_awaited()
+
+
+# --- The spec's extra_headers and validate_url ------------------------------------
+
+
+def _with(mocked: Provider, **fields: Any) -> Provider:
+    mocked.entry = ProviderEntry.model_validate(mocked.entry.model_dump() | fields)
+    return mocked
+
+
+@every_call
+async def test_the_extra_headers_are_on_every_request_beside_the_client_s_own(
+    provider: Provider, call: str
+) -> None:
+    before = _answer(provider.wire, call)
+    provider.answers = [before, _answer(provider.wire, call)]
+    await CALLS[call](provider.client())
+    _with(provider, extra_headers={"X-Team": "legal", "X-Region": "in"})
+    await CALLS[call](provider.client())
+
+    plain, extra = provider.requests
+    assert "x-team" not in plain.headers
+    assert (extra.headers["X-Team"], extra.headers["X-Region"]) == ("legal", "in")
+    for name in ("Authorization", "Content-Type", "Host", "anthropic-version"):
+        assert extra.headers.get_list(name) == plain.headers.get_list(name)
+    assert extra.content == plain.content
+
+
+async def test_the_adapter_s_own_headers_win_over_the_extra_ones(hosted: Provider) -> None:
+    hosted.answers = [hosted.wire.answer("a"), hosted.wire.answer("b")]
+    await hosted.client().generate(request=_request())
+    own = dict(hosted.client()._headers(SecretStr(KEY)))  # type: ignore[attr-defined]
+    changed = {name: "changed" for name in own if name != "Authorization"}
+    await _with(hosted, extra_headers=changed).client().generate(request=_request())
+
+    plain, extra = hosted.requests
+    assert all(extra.headers.get_list(name) == plain.headers.get_list(name) for name in own)
+
+
+async def test_a_key_check_lists_the_models_unless_the_spec_has_a_validate_url(
+    hosted: Provider,
+) -> None:
+    hosted.answers = [hosted.wire.models("a"), hosted.wire.models("a"), httpx.Response(200)]
+    client = hosted.client()
+    await client.list_models()
+    await client.validate_key()
+
+    url = f"https://{httpx.URL(hosted.entry.base_url).host}/me?check=1"
+    await _with(hosted, validate_url=url).client().validate_key()
+
+    listed, default, own = hosted.requests
+    assert (default.method, default.url) == (listed.method, listed.url)
+    assert (own.method, str(own.url), own.content) == ("GET", url, b"")
+    assert own.headers["Authorization"] == f"Bearer {KEY}"
+
+
+async def test_the_validate_url_is_used_for_nothing_else(hosted: Provider) -> None:
+    host = httpx.URL(hosted.entry.base_url).host
+    client = _with(hosted, validate_url=f"https://{host}/me").client()
+    calls = ("chat", "stream", "model list")
+    hosted.answers = [_answer(hosted.wire, call) for call in calls]
+
+    for call in calls:
+        await CALLS[call](client)
+
+    assert "/me" not in [request.url.path for request in hosted.requests]
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        (httpx.Response(401), ModelCheckErrorEnum.AUTH_FAILED),
+        (httpx.Response(403), ModelCheckErrorEnum.AUTH_FAILED),
+        (httpx.Response(500), ModelCheckErrorEnum.PROVIDER_ERROR),
+        (httpx.Response(503), ModelCheckErrorEnum.PROVIDER_ERROR),
+        (httpx.ReadTimeout("read"), ModelCheckErrorEnum.TIMEOUT),
+        (httpx.ConnectTimeout("connect"), ModelCheckErrorEnum.TIMEOUT),
+        (httpx.ConnectError("refused"), ModelCheckErrorEnum.PROVIDER_ERROR),
+        (_moved("https://evil.example/"), ModelCheckErrorEnum.PROVIDER_ERROR),
+    ],
+    ids=["401", "403", "500", "503", "read timeout", "connect timeout", "unreachable", "redirect"],
+)
+@pytest.mark.parametrize("own_url", [False, True], ids=["model list", "validate_url"])
+async def test_only_a_401_or_403_says_the_key_is_wrong(
+    hosted: Provider,
+    own_url: bool,
+    answer: httpx.Response | Exception,
+    code: ModelCheckErrorEnum,
+) -> None:
+    if own_url:
+        host = httpx.URL(hosted.entry.base_url).host
+        _with(hosted, validate_url=f"https://{host}/me")
+    hosted.answers = [answer]
+
+    with pytest.raises(ClientError) as caught:
+        await hosted.client().validate_key()
+
+    assert check_error(caught.value) is code

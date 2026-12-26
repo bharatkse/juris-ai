@@ -708,7 +708,7 @@ async def test_the_effort_goes_where_the_spec_says(tmp_path: Path) -> None:
     assert "reasoning_effort" not in server.bodies[0]
 
 
-# -- the base URL and redirects ------------------------------------------------------
+# -- the base URL ------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -719,27 +719,6 @@ async def test_a_base_url_without_the_api_s_path_gets_it(value: str) -> None:
     server = _Server(httpx.Response(200, json=_completion()))
     await hosted_client("groq", server, base_url=value).generate(request=build_llm_request())
     assert server.requests[0].url == "https://proxy.test/openai/v1/chat/completions"
-
-
-async def test_a_redirect_is_followed_where_the_spec_says_and_never_with_the_key_elsewhere() -> (
-    None
-):
-    def moved(location: str) -> httpx.Response:
-        return httpx.Response(307, headers={"location": location})
-
-    same = _Server(moved("/v2/chat"), httpx.Response(200, json=_completion()))
-    await hosted_client("groq", same).generate(request=build_llm_request())
-    assert same.requests[1].url.path == "/v2/chat"
-    assert same.requests[1].content == same.requests[0].content
-    assert "authorization" in same.requests[1].headers
-
-    other = _Server(moved("https://elsewhere.test/x"), httpx.Response(200, json=_completion()))
-    await hosted_client("groq", other).generate(request=build_llm_request())
-    assert "authorization" not in other.requests[1].headers
-
-    refused = _Server(moved("/v2/chat"))
-    with pytest.raises(ClientProviderError):
-        await _client(refused).generate(request=build_llm_request())
 
 
 async def test_an_unreadable_body_is_retried_as_a_connection_failure(no_sleep: AsyncMock) -> None:

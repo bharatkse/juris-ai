@@ -1019,7 +1019,7 @@ per provider; users don't store their own.
 |  `GET`   | `/settings/llm/key-encryption` | The transport key: `{kid, alg: "ECDH-ES+A256GCM", public_key_jwk}` (a P-256 JWK) |
 |  `PUT`   | `/settings/llm/keys/{provider}` | Body `{kid, epk_jwk, iv, ciphertext}` (the browser's ephemeral P-256 public key, the 12-byte IV and the AES-GCM ciphertext, base64url): set the provider's key, then fetch its model list in the background. Returns the provider as in the list. `422` `CREDENTIAL_TRANSPORT_KEY_INVALID` (with a `reason`) for a payload that doesn't open, names another provider, is stale or holds an unusable key; `422` `LLM_PROVIDER_INVALID` for local or an unknown provider; `422` `LLM_KEY_ENTRY_DISABLED` for a provider whose key is server-side only (`key_entry` false) |
 | `DELETE` | `/settings/llm/keys/{provider}` | Remove the stored key (the env key applies again, if set). The provider's models stay listed; a role on them falls back (`no_key`) until a key is back. Returns the provider |
-|  `POST`  | `/settings/llm/keys/{provider}/test` | Check the key in use (stored, else env) by listing the provider's models: `{ok, latency_ms, error_code?}` |
+|  `POST`  | `/settings/llm/keys/{provider}/test` | Check the key in use (stored, else env) with the provider (its model list, or the spec's `validate_url`): `{ok, latency_ms, error_code?}` |
 
 A provider's model is `{id, model, label, roles, status, status_detail?, checked_at?,
 provider_created_at?, is_latest}`. The list comes from the provider itself

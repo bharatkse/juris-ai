@@ -1591,7 +1591,7 @@
         "tags": [
           "Admin settings"
         ],
-        "summary": "Test a provider's key by listing its models (no tokens used)",
+        "summary": "Test a provider's key with the provider (no tokens used)",
         "operationId": "test_provider_key",
         "security": [
           {

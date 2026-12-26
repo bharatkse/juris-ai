@@ -76,8 +76,6 @@ providers:
     options:
       # GROQ_BASE_URL has always been the host alone (as Groq's SDK reads it).
       api_path: /openai/v1
-      # As that SDK does. httpx drops the key when the host changes.
-      follow_redirects: true
       max_tokens_param: max_tokens
       # Sends a stream's usage on its last chunk (x_groq), unasked.
       stream_include_usage: false

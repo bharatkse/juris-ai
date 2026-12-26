@@ -60,9 +60,6 @@ class OpenAICompatibleOptions(BaseModel):
     # The API's path, added to a base URL that doesn't end with it (an env
     # var that holds the host alone).
     api_path: str = ""
-    # Follow a redirect the provider answers with; httpx drops the key when
-    # it leads to another host.
-    follow_redirects: bool = False
     # Send a structured request's narrower response_schema (for agents, tool
     # names limited to the agent's own) instead of the response model's.
     send_response_schema: bool = False
@@ -112,7 +109,6 @@ class OpenAICompatibleClient(BaseLLMClient):
             replace(context, base_url=base_url.removesuffix(options.api_path) + options.api_path)
         )
         self._options = options
-        self._http.follow_redirects = options.follow_redirects
         self._sends_response_schema = self._options.send_response_schema
 
     def _body(self, request: LLMRequestDTO, *, stream: bool) -> dict[str, Any]:

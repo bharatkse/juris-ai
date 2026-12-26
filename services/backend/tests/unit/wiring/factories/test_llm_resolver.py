@@ -8,7 +8,7 @@ runtime config, and the providers checked for a key at startup.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -590,7 +590,9 @@ async def test_the_local_model_list_is_the_ollama_servers_with_no_dates(
 ) -> None:
     seen: list[tuple[str, float]] = []
 
-    async def list_ollama_models(*, base_url: str, timeout_seconds: float) -> list[str]:
+    async def list_ollama_models(
+        *, base_url: str, timeout_seconds: float, headers: Mapping[str, str]
+    ) -> list[str]:
         seen.append((base_url, timeout_seconds))
         return ["qwen3:8b", "llama3.2:3b"]
 

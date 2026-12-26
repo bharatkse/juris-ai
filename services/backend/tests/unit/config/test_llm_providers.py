@@ -31,10 +31,72 @@ from tests.unit.fixtures.adapters.credentials import StaticCredentialStore
 from wiring.factories.llm_resolver import build_llm_resolver
 
 
-def _hosted(**timeouts: float) -> ProviderSpec:
+def _hosted(**fields: Any) -> ProviderSpec:
     return ProviderSpec(
-        label="Hosted", base_url="https://h", needs_key=True, models_url="https://h", **timeouts
+        label="Hosted", base_url="https://h", needs_key=True, models_url="https://h", **fields
     )
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Authorization", "authorization", "Proxy-Authorization", "x-api-key", "X-API-Key", "api-key",
+     "X-Auth-Token", "Cookie", "Content-Type", "content-type", "Host", "Content-Length"],
+)  # fmt: skip
+def test_extra_headers_never_set_a_key_or_what_the_client_sets(name: str) -> None:
+    with pytest.raises(ValidationError, match="can't be set here"):
+        _hosted(extra_headers={name: "hidden-value"})
+
+
+@pytest.mark.parametrize(
+    ("headers", "problem"),
+    [
+        ({"X-Retries": 3}, "valid string"),
+        ({"X-On": True}, "valid string"),
+        ({"X-None": None}, "valid string"),
+        ({"X Team": "a"}, "not a header name"),
+        ({"": "a"}, "not a header name"),
+        ({"X-Team": "a\r\nHost: b"}, "one line"),
+        ({"X-Team": "a", "x-team": "b"}, "set twice"),
+    ],
+)
+def test_an_extra_header_that_cannot_be_sent_is_refused(
+    headers: dict[str, Any], problem: str
+) -> None:
+    with pytest.raises(ValidationError, match=problem):
+        _hosted(extra_headers=headers)
+
+
+@pytest.mark.parametrize(
+    ("url", "problem"),
+    [
+        ("http://h/me", "must be an https URL"),
+        ("/me", "must be an https URL"),
+        ("https://other/me", "must be on base_url's host"),
+        ("https://sub.h/me", "must be on base_url's host"),
+        ("https://user:pass@h/me", "must not hold a user name"),
+        ("https://h:port/me", "not a URL"),
+    ],
+)
+def test_a_validate_url_off_the_provider_s_host_is_refused(url: str, problem: str) -> None:
+    with pytest.raises(ValidationError, match=problem):
+        _hosted(validate_url=url)
+    assert _hosted(validate_url="https://H/me").validate_url == "https://H/me"
+
+
+def test_a_validate_url_needs_a_key_to_check() -> None:
+    with pytest.raises(ValidationError, match="needs a provider with a key"):
+        ProviderSpec(
+            label="Ours",
+            base_url="https://h",
+            needs_key=False,
+            models_url="https://h",
+            validate_url="https://h/me",
+        )
+
+
+def test_no_provider_sets_extra_headers_or_a_validate_url() -> None:
+    for spec in default_llm_providers().values():
+        assert (spec.extra_headers, spec.validate_url) == ({}, None)
 
 
 def test_an_agent_budget_longer_than_the_turn_is_refused() -> None:
@@ -283,6 +345,36 @@ def test_an_unknown_adapter_or_option_stops_startup(
 ) -> None:
     monkeypatch.setenv(SPEC_FILE_ENV, str(_write(tmp_path, change)))
     with pytest.raises(ClientConfigurationError, match=message):
+        build_llm_resolver(settings=Settings(), credentials=StaticCredentialStore())
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"extra_headers": {"X-Api-Key": "hidden-value"}}, r"providers\.xai.*'X-Api-Key' can't be"),
+        ({"extra_headers": {"X-Retries": 3}}, r"providers\.xai\.extra_headers\.X-Retries.*string"),
+        ({"validate_url": "https://elsewhere.test/me"}, r"providers\.xai.*must be on base_url's"),
+    ],
+)
+def test_a_bad_header_or_validate_url_stops_startup(
+    fields: dict[str, Any], message: str, tmp_path: Path
+) -> None:
+    path = _write(tmp_path, lambda data: _entry(data, "xai").update(fields))
+    with pytest.raises(LLMSpecError, match=message) as error:
+        load_llm_spec(path)
+    assert "hidden-value" not in str(error.value)
+
+
+def test_a_base_url_moved_by_its_env_var_takes_the_validate_url_s_host_with_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def change(data: dict[str, Any]) -> None:
+        _entry(data, "groq")["validate_url"] = "https://api.groq.com/me"
+
+    monkeypatch.setenv(SPEC_FILE_ENV, str(_write(tmp_path, change)))
+    build_llm_resolver(settings=Settings(), credentials=StaticCredentialStore())
+    monkeypatch.setenv("GROQ_BASE_URL", "https://proxy.test")
+    with pytest.raises(ClientConfigurationError, match=r"'groq': .*base_url's host \(proxy.test\)"):
         build_llm_resolver(settings=Settings(), credentials=StaticCredentialStore())
 
 

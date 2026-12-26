@@ -42,6 +42,7 @@ from adapters.clients.resolver import LLMResolver
 from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.persistence.sqlalchemy.session import session_factory
 from adapters.security.credential_crypto import StorageCipher, TransportKey
+from config.llm_providers import check_validate_url
 from config.model_catalog import ModelCapabilities, sendable_reasoning_effort
 from core.credentials import CredentialStore
 from core.dto.clients.llm import (
@@ -52,6 +53,7 @@ from core.dto.clients.llm import (
 )
 from core.dto.inference import LLMInferenceConfig, ReasoningEffort
 from core.enums import MessageRoleEnum
+from core.exceptions.client import ClientConfigurationError
 from core.llm_models import LOCAL_PROVIDER, ListedModel, ModelNotListedError
 from core.llm_roles import LLMRoleConfig, LLMRoleEnum
 from core.runtime_config import RuntimeConfig, current_runtime_config
@@ -149,6 +151,12 @@ class ResolverModelChecker:
 
         return [item for item in await client.list_models() if offered(item.model)]
 
+    async def validate_key(self, provider: str) -> None:
+        """The key check: the spec's validate_url, or the model list."""
+
+        client = self._resolver.client_for(provider, self._llm.default_model_for(provider))
+        await client.validate_key()
+
     async def check(self, provider: str, model: str) -> None:
         names = {item.model for item in await self.list_models(provider)}
         if model not in names and f"{model}:latest" not in names:
@@ -198,12 +206,19 @@ def build_llm_resolver(
     ``credentials``: the application's shared store (ClientContainer).
     Omitted (scripts, the one-off API dependency), one is built here.
     Raises ClientConfigurationError for a provider whose adapter is unknown
-    or doesn't take its options, so startup stops there.
+    or doesn't take its options, or whose validate_url isn't on its host, so
+    startup stops there.
     """
 
     store = credentials if credentials is not None else build_credential_store(settings=settings)
     llm = settings.llm
     check_adapters(llm.LLM_PROVIDERS, llm.adapter_options_for)
+    for name, spec in llm.LLM_PROVIDERS.items():
+        # Again with the URL in use: an env var (base_url_env) may replace it.
+        try:
+            check_validate_url(spec.label, spec.validate_url, llm.base_url_for(name))
+        except ValueError as exc:
+            raise ClientConfigurationError(message=f"LLM provider {name!r}: {exc}") from None
 
     def client(provider: str, model: str) -> LLMClient:
         return build_client(
