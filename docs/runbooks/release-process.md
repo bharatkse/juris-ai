@@ -35,7 +35,7 @@ Everything runs in GitHub Actions; nobody pushes images or tags by hand.
 Nothing is published unless **all** CI gates pass: actionlint, code quality
 (pre-commit + ruff), type check (mypy), backend unit tests, and coverage
 config validation. On a merge to `develop`, the smoke and e2e suites (real
-Postgres and Redis) must pass too; they also run on every PR into `develop`. The image scan is an additional gate on
+Postgres and Redis) must pass too. On a PR into `develop` only e2e runs. The image scan is an additional gate on
 the build.
 
 ## 1. Develop: build once, as a release candidate
@@ -64,7 +64,8 @@ rc.
 
 ### Smoke and e2e tests on develop
 
-PRs into `develop`, and the merges themselves, run `services/backend/tests/smoke` and `services/backend/tests/e2e`
+Merges to `develop` run `services/backend/tests/smoke` and `services/backend/tests/e2e`; PRs into
+`develop` run only the e2e suite
 ([`integration-tests.yaml`](../../.github/workflows/integration-tests.yaml))
 against service containers matching the local stack: `pgvector/pgvector:pg16`
 with the restricted app role created by the same SQL as
@@ -72,7 +73,7 @@ with the restricted app role created by the same SQL as
 MCP calls are mocked by the tests. They start alongside the other gates and
 take roughly 10–15 minutes.
 
-They are **not** run on PRs (too slow for every push). So a PR can pass
+The smoke tests are **not** run on PRs. So a PR can pass
 its own checks and still break them after merging. When that happens the
 develop run fails (a red "Smoke + E2E Tests" job on the `develop` commit,
 with the failing tests in its summary; GitHub emails whoever merged), **no

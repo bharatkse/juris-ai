@@ -44,8 +44,9 @@ needs no provider key.
 
 ## CI
 
-`integration-tests.yaml` runs smoke, e2e and the timing tests on every pull
-request into `develop` and again on the merge. There is no `.env`, so it sets
+`integration-tests.yaml` runs e2e and the timing tests on every pull request
+into `develop`, and again on the merge. Smoke runs only after the merge, so run
+`make test-smoke` before opening a pull request that could affect it. There is no `.env`, so it sets
 `TEST_READS_DOTENV=1` (without it the unit suite's dummy settings replace the
 workflow's, SQLite included) and every value as an explicit env var: `DB_HOST=localhost`, `DB_PORT=5432`, `DB_USER`, `DB_PASSWORD`,
 `DB_NAME=juris_ai_test`, `APP_DB_USER`, `APP_DB_PASSWORD`,
