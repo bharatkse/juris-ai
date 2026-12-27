@@ -24,6 +24,7 @@ from agentic.execution.schemas.result import ExecutionResultSchema
 from agentic.execution.schemas.state import ExecutionStateSchema
 from agentic.execution.session import ExecutionSession
 from agentic.execution.state.assembler import ExecutionStateAssembler
+from core.completion import Completion
 from core.dto.agent_action import AgentActionResponseDTO
 from core.dto.tool import RetrievedContentDTO
 from core.enums import (
@@ -556,6 +557,8 @@ def _build_real_graph_fixture():
         partial_response=decision.final_response,
     )
     handle.reasoning_context = ()
+    handle.completion = Completion()
+    handle.cut_off_signals = []
     handle.request = MagicMock()
     handle.request.context = context
 

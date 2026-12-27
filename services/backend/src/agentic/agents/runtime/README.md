@@ -111,7 +111,7 @@ wrote is stripped), no citation marks, relevance at
 least `min_relevance`) or replaces it with `NO_SOURCES_ANSWER_MESSAGE`
 (NO_EVIDENCE), without a corrective retrieval. After
 `NO_EVIDENCE_TOOL_STEPS` consecutive empty searches the loop calls
-`answer_without_library()`: one draft (`handle.draft_general_knowledge()`,
+`answer_without_library()`: one draft (`handle.write_answer()`,
 same step, iteration and clock budgets) gated the same way and accepted
 with `handle.accept_final()` (lifecycle COMPLETED).
 
@@ -130,6 +130,17 @@ statute rejection is redrafted once with `retry_reference()` as a USER
 `<statute_check>` block; a second rejection is `NO_SOURCES_ANSWER_MESSAGE`.
 A drafting FINAL reached through the decision loop (delegation) is gated
 the same way, without the retry.
+
+Before the gate scores an answer, `_rewrite_if_cut_off()` checks whether it
+stopped early (`evaluation/cut_off.py`). A flagged answer is rewritten at most
+once per execution (`handle.rewrite_answer()`), as plain text through
+`write_answer()`, and only while there is time for the call and the checks. A
+rewrite that fails or doesn't fit keeps the first answer. What is still flagged
+afterwards is `handle.cut_off_signals`: any signal but `short_list` makes the
+answer `incomplete`, and `short_list` alone `list_may_be_short`. An incomplete
+answer still goes through the gate, so an ungrounded one is still replaced.
+`operation=answer_cut_off` logs the signal, model and finish reason, never the
+text.
 
 Terminal states (COMPLETED, PARTIAL, FAILED, CANCELLED) are mutually
 exclusive and idempotent (`AgentTerminator`); the only change allowed

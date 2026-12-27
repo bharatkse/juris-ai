@@ -49,6 +49,30 @@ describe("turnStatusCopy", () => {
     expect(turnStatusCopy({ status: "complete" })).toBeNull();
   });
 
+  it("labels an answer whose text stopped early, saved or just streamed", () => {
+    for (const answer of [
+      { status: "incomplete" as const },
+      {
+        status: "complete" as const,
+        metadata: { completeness: "incomplete" as const },
+      },
+    ]) {
+      expect(turnStatusCopy(answer)).toMatchObject({
+        tone: "muted",
+        title: "This answer is incomplete",
+      });
+    }
+  });
+
+  it("only notes a list that may be short", () => {
+    expect(
+      turnStatusCopy({
+        status: "complete",
+        metadata: { completeness: "list_may_be_short" },
+      })?.title,
+    ).toBe("This answer may not list every item");
+  });
+
   it("says a turn that ran out of time isn't a full answer", () => {
     const copy = turnStatusCopy({
       status: "complete",

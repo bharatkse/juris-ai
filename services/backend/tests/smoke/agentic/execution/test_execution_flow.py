@@ -55,6 +55,7 @@ from agentic.execution.state import ExecutionStateAssembler
 from agentic.registry.tool import ToolRegistry
 from agentic.tools.base import Tool, ToolParams
 from agentic.tools.runtime.invocation import ToolExecutionService
+from core.completion import Completion
 from core.dto.agent import AgentContextDTO, AgentRequestDTO
 from core.dto.agent_action import AgentActionRequestDTO
 from core.dto.conversation import ConversationDTO
@@ -170,6 +171,7 @@ class SmokeHandle:
     ) -> None:
         self.request = _request()
         self.agent_id = "legal"
+        self.completion = Completion()
 
         self._last_decision = decision
         self._next_result = next_result

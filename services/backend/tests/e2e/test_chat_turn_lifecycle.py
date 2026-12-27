@@ -370,6 +370,60 @@ async def test_an_answer_resumed_after_approval_stores_citations_and_response_re
     assert answer.id in [row.message_id for row in returned]
 
 
+# On the question's subject: the gate replaces an irrelevant answer, cut off or not.
+CUT_OFF_ANSWER = (
+    "Section 2(1)(ta) of the IT Act 2000 defines 'electronic signature' "
+    "as authentication of an electronic record by a subscriber using the"
+)
+
+
+@pytest.mark.requires_rag
+@pytest.mark.parametrize("path", ["chat", "chat/stream"])
+@pytest.mark.parametrize("lifecycle", [True, False])
+@pytest.mark.asyncio
+async def test_an_answer_cut_off_twice_is_saved_and_listed_as_incomplete(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    statute_evidence: list[str],
+    request: pytest.FixtureRequest,
+    path: str,
+    lifecycle: bool,
+) -> None:
+    if lifecycle:
+        request.getfixturevalue("turn_lifecycle")
+    rewrites = []
+
+    async def cut_off_again(self, **kwargs):
+        rewrites.append(kwargs["unfinished"].text)
+        return CUT_OFF_ANSWER
+
+    async with _answering(CUT_OFF_ANSWER):
+        with patch.object(BaseAgent, "write_answer", cut_off_again):
+            response = await e2e_client.post(
+                f"/api/v1/{path}",
+                data={"conversation_id": conversation_id, "message": CHAT_MESSAGE},
+                headers=registered_user["headers"],
+            )
+
+    assert response.status_code == 200, response.text
+    if path == "chat":
+        sent = response.json()["data"]["assistant_message"]["metadata"]
+    else:
+        sent = _sse_events(response.text)[-1][1]["metadata"]["response_metadata"]
+    assert sent["completeness"] == "incomplete"
+    assert sent.get("groundedness") is None
+    assert rewrites == [CUT_OFF_ANSWER]
+
+    _user, assistant = await _messages(conversation_id)
+    assert (assistant.status, assistant.content) == ("incomplete", CUT_OFF_ANSWER)
+    listed = await e2e_client.get(
+        f"/api/v1/conversations/{conversation_id}/messages", headers=registered_user["headers"]
+    )
+    item = listed.json()["data"]["items"][-1]
+    assert (item["status"], item["metadata"]["completeness"]) == ("incomplete", "incomplete")
+
+
 @pytest_asyncio.fixture
 async def long_answer_cleanup(conversation_id: str) -> AsyncIterator[None]:
     """

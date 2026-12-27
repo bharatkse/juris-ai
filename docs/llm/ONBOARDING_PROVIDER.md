@@ -83,7 +83,7 @@ code:
 | `token_cap_in_error` | `false` | a request over the token cap comes back as a 429 whose text states the limit |
 | `auth_error_texts` | none | a bad key comes back as a 400: words from the provider's error message for it, at least 10 characters each, any case |
 | `model_id_prefix` | none | the API puts something before the model ids it reports, such as `models/`: it is taken off |
-| `merge_system_messages` | `false` | the API reads only one system message: ours are sent as one, in order. Not with `structured_output: json_object` (refused at startup) |
+| `merge_system_messages` | `false` | the API reads only one system message: ours are sent as one, in order. Not when the provider or any of its models has `structured_output: json_object` (refused at startup) |
 | `api_path` | none | the URL's env var may hold the host alone: this path is added when it is missing |
 | `send_response_schema` | `false` | agents should send their narrower decision schema (measure first) |
 
@@ -217,7 +217,7 @@ No change to wiring, the resolver, the settings API or the web app.
 | `extra_headers` | none | headers sent on every request; text values, never a secret |
 | `validate_url` | the model list | the https URL a key check GETs, on `base_url`'s host |
 | `http` | the `LLM_HTTP_*` settings | its own `connect_s`, `read_s`, `stream_idle_s` |
-| `structured_output` | `json_schema` | `json_object`: the API only promises JSON, so the schema goes in the prompt |
+| `structured_output` | `json_schema` | `json_object`: the API only promises JSON, so the schema goes in the prompt. One model can differ: set it on the model |
 | `streaming` | `true` | `false`: the answer arrives whole |
 | `reasoning_effort_param` | `reasoning_effort` | where the effort goes in the request, as a dotted path |
 | `options`, `options_env` | none | the adapter's options; env vars that replace them |
@@ -232,6 +232,7 @@ No change to wiring, the resolver, the settings API or the web app.
 | `enabled` | `true` | `false`: never offered |
 | `roles` | both | `routing` (planning), `query` (answers) |
 | `supports_structured_output` | `true` | both roles need it |
+| `structured_output` | the provider's | how this model is asked for JSON: `json_schema` or `json_object` |
 | `reasoning_efforts`, `default_reasoning_effort` | none | the efforts it takes; the one used when nobody chose |
 | `reasoning` | follows `reasoning_efforts` | it reasons, whether or not it takes an effort |
 | `input_price_per_mtok`, `output_price_per_mtok` | none | USD per million tokens, shown in the picker |
@@ -275,6 +276,31 @@ make lint type-check
   code outside the spec, the adapters and the tests.
 - With a real key, run `make llm-models-sync`, then ask a question with the new
   model as the answer model.
+
+### Required for every new model: does a long answer arrive whole?
+
+An API can cut a long text inside a JSON reply and still report a normal finish,
+so no error shows it. Groq's `qwen/qwen3.8-27b` ends every text field at about
+496 characters with `json_schema`; as plain text the same answer is complete.
+Check each model you add, also for a provider we already have.
+
+With a real key and public text only, through our client and the real agent
+prompt and schema (`AgentDecision`), ask for something long, such as every act
+listed in section 43(a) to (j) of the IT Act with an explanation of each. Do it
+twice. It passes when, both times:
+
+- the answer is **over 2,000 characters** (a shorter one proves nothing);
+- nothing is cut: every item is there and the last sentence is finished;
+- the reply fits the schema at the first attempt, and `finish_reason` is `stop`.
+
+If the model will also plan, check a planner reply with one step instruction
+over 500 characters in the same way.
+
+If text is cut, try `structured_output: json_object` on the model and run the
+whole check again, tool calls included. That mode doesn't make the API follow
+our schema, so also look for replies that are valid JSON of the wrong shape. If
+it still fails, limit the model with `roles`, or leave it out. Put the lengths
+and finish reasons in the PR.
 
 ### Required for a new provider: does it read the whole prompt?
 

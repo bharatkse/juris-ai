@@ -236,3 +236,47 @@ async def test_unsummarized_applies_the_anchor_and_the_context_filter(
 
     assert [m.content for m in after_anchor] == ["new", "new-a"]
     assert [m.content for m in everything] == ["old", "old-a", "new", "new-a"]
+
+
+@pytest.mark.asyncio
+async def test_an_incomplete_answer_stays_in_the_history_and_the_summary(
+    message_repository,
+    conversation,
+) -> None:
+    """Dropped, its question would be left in the context with no answer."""
+
+    turn = await _turn(
+        message_repository, conversation, minute=0, answer_status=MessageStatusEnum.INCOMPLETE
+    )
+    expected = [message.id for message in turn]
+
+    context = await message_repository.list_for_context(conversation_id=conversation.id, limit=10)
+    unsummarized = await message_repository.list_unsummarized(
+        conversation_id=conversation.id, after=None, limit=10
+    )
+
+    assert [message.id for message in context] == expected
+    assert [message.id for message in unsummarized] == expected
+
+
+@pytest.mark.asyncio
+async def test_an_incomplete_resumed_answer_hides_the_approval_placeholder(
+    message_repository,
+    conversation,
+) -> None:
+    user, placeholder = await _turn(message_repository, conversation, minute=0)
+    resumed = await message_repository.create(
+        MessageFactory.build(
+            conversation=conversation,
+            request_id=uuid4(),
+            assistant_message=True,
+            parent_message=user,
+            status=MessageStatusEnum.INCOMPLETE.value,
+            created_at=T0 + timedelta(minutes=5),
+        )
+    )
+
+    context = await message_repository.list_for_context(conversation_id=conversation.id, limit=10)
+
+    assert [message.id for message in context] == [user.id, resumed.id]
+    assert placeholder.id not in {message.id for message in context}

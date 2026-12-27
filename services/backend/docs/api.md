@@ -257,10 +257,10 @@ Each item:
 | `parent_message_id` | The user message an answer replies to. An answer saved after an approval points to the same user message as the reply that asked for the approval. Absent for a user message |
 | `parent_event_id` | **Deprecated:** the same value as `parent_message_id`, kept for older clients |
 | `role`            | `user` or `assistant` |
-| `status`          | `complete` for every user message and every finished answer. With `chat.turn_lifecycle` on, an answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved |
+| `status`          | `complete` for every user message and every finished answer. `incomplete` for an answer whose text stopped before it was finished, also after one rewrite: its `content` is what there is, and clients should say so. With `chat.turn_lifecycle` on, an answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved |
 | `error_code`      | Why a `failed` or `cancelled` answer has no content: the error code the request ended with (for example `PLANNING_TIMEOUT`), or `CLIENT_DISCONNECTED`. Absent otherwise |
 | `content`         | The message text |
-| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library`, `general_knowledge` or `tool_evidence`) and `answered` (`false` for a turn that produced no answer), and `intent` (`drafting` for a drafted document: show "Review with a lawyer before use"), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `approval` if it asked for another one |
+| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library`, `general_knowledge` or `tool_evidence`) and `answered` (`false` for a turn that produced no answer), and `intent` (`drafting` for a drafted document: show "Review with a lawyer before use"), `completeness` (`incomplete`, or `list_may_be_short` when the answer may miss items of a list in its sources; absent otherwise) and `generations` (per agent answer: `agent`, `provider`, `model`, `finish_reason` and `cut_off_signals`), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `completeness`, `generations`, and `approval` if it asked for another one |
 | `answer_basis`    | For an answer: `metadata.answer_basis` as a typed field (`library`, `general_knowledge` or `tool_evidence`). `general_knowledge` means nothing in the library covered the question (or document search is off), so the answer has no citations; its `content` carries no label for it, and clients show one. Absent for a user message and for an answer that was not gated |
 | `citations`       | Citations stored with an answer (same shape as in the chat response); `[]` when none |
 | `sources`         | Sources stored with an answer (same shape as in the chat response); `[]` when none |
@@ -276,8 +276,9 @@ followed by an assistant message with `status` `failed` or `cancelled`,
 empty `content` and an `error_code`, or `streaming` while the turn is still
 running. Don't assume each user message is followed by a finished answer.
 Those turns are not sent back to the model as conversation history. With
-the setting off, only finished turns are saved and every `status` is
-`complete`.
+the setting off, only turns with an answer are saved, and every `status` is
+`complete` or `incomplete`. An `incomplete` answer is sent back to the model as
+history like a `complete` one.
 
 ```json
 {
@@ -604,7 +605,9 @@ any correction), else the whole text (a refusal or fallback). `metadata`:
 `status: "complete"`, `citations`, `sources`, `usage`, `response_metadata`
 (its `answer_basis`: `library`, `general_knowledge` or `tool_evidence`; and
 `intent`: `drafting` when the turn drafted a document, for which clients
-show "Review with a lawyer before use", else absent),
+show "Review with a lawyer before use", else absent; and `completeness`, as in
+[Conversation Messages](#conversation-messages): `status` here stays `complete`
+for an incomplete answer, because it describes the stream),
 `approval`, `conversation_id`, `user_message_id`, `assistant_message_id`,
 the deprecated `user_event_id`, `assistant_event_id` (the same IDs, kept
 for older clients), and `usage_warning` (as in `/chat`'s response, or

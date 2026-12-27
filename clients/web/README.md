@@ -135,6 +135,8 @@ Copy lives in `src/constants/copy.ts`. UI copy never names the implementation: `
 
 **General-information answers.** An answer the library didn't cover carries `answer_basis: "general_knowledge"` (on the message, and in the stream `complete` event's `response_metadata`); its text has no label. The answer shows a warning-tone `Badge` "General information" above it with an `InfoTip` (a "document search isn't enabled" variant when RAG is off). Messages stored before the change start with the old sentence ("Not found in the indexed library; …" or "Document search isn't enabled in this deployment; …"): `presentAnswer()` (`src/features/chat/answer-basis.ts`) strips it from the start and shows the badge instead. Copy takes the stripped text, never the badge.
 
+**Incomplete answers.** `turnStatusCopy()` (`src/features/chat/turn-status.ts`) adds a note under an answer the server marked: "This answer is incomplete" (`status` or `completeness` `incomplete`; the turn can be retried) or "This answer may not list every item" (`completeness` `list_may_be_short`, `status` `complete`).
+
 ## Navigation and icons
 
 Work, settings, and profile menus are typed in `src/config/navigation.ts`. Rows render through `NavItem` (sidebar / settings) and `MenuItem` (popovers). Icons are Lucide only (`strokeWidth` 1.75). Sidebar rows are `h-9` (`h-10` on mobile), `px-2.5`, `gap-2.5`, with a 20px icon slot so labels share an x-offset. Expanded sidebar is `w-sidebar` (260px); collapsed rail is `w-sidebar-rail` (56px).

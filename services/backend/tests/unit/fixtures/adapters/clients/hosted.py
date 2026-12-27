@@ -57,6 +57,7 @@ def hosted_client(
                 credentials=credentials or StaticCredentialStore({provider: "test-key"}),
                 timeouts=timeouts or LLMHTTPTimeouts(),
                 options=entry.options | dict(options or {}),
+                model_structured_outputs=entry.model_structured_outputs(),
             )
         ),
     )

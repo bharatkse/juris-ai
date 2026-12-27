@@ -27,7 +27,7 @@ from application.authorization.approval_lifecycle.verifier import (
     approved_parameters,
 )
 from application.services.base import BaseService
-from application.services.message import citations_payload
+from application.services.message import answer_status, citations_payload
 from config.settings import get_settings
 from core.dto.planning import deserialize_plan
 from core.enums import (
@@ -344,7 +344,12 @@ class HitlResumeService(BaseService):
                     **run_ids,
                 )
 
-            metadata: dict[str, Any] = {"resumed_agent_action_id": agent_action.id}
+            metadata: dict[str, Any] = {
+                "resumed_agent_action_id": agent_action.id,
+                **response.metadata.model_dump(
+                    mode="json", include={"completeness", "generations"}
+                ),
+            }
 
             if response.approval is not None:
                 # The resumed turn proposed another gated action; its
@@ -387,6 +392,7 @@ class HitlResumeService(BaseService):
                 role=MessageRoleEnum.ASSISTANT,
                 content=response.content,
                 metadata=metadata,
+                status=answer_status(response),
                 **parity,
             )
 

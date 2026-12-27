@@ -39,7 +39,7 @@ from datetime import UTC, datetime
 
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
-from agentic.agents.base import BaseAgent
+from agentic.agents.base import AnswerStyle, BaseAgent, UnfinishedAnswer
 from agentic.agents.runtime.decision_metrics import RejectionCause, record_rejection
 from agentic.agents.runtime.feedback import runtime_feedback
 from agentic.agents.runtime.lifecycle.budget import AgentExecutionBudget
@@ -70,6 +70,7 @@ from agentic.policy.guard import AgentPolicyGuard
 from agentic.policy.schemas import AgentPolicy
 from agentic.registry.protocols import AgentRegistryProtocol, ToolRegistryProtocol
 from agentic.tools.constants import GATED_TOOLS
+from core.completion import Completion, completion_scope
 from core.deadline import deadline_within, remaining_seconds
 from core.dto.agent import AgentRequestDTO
 from core.dto.agent_action import AgentActionRequestDTO
@@ -88,6 +89,9 @@ from core.exceptions.client import (
 )
 
 logger = get_logger(__name__)
+
+# Kept back from a rewrite for the answer checks that follow it.
+_ANSWER_CHECKS_SECONDS = 10.0
 
 
 def llm_failure_message(exc: BaseException) -> str:
@@ -210,6 +214,13 @@ class AgentExecutionHandle:
         # decides, then "covered" or "miss" (no evidence, or the coverage
         # judge said the passages don't address it).
         self.evidence_coverage: str = "unknown"
+        # The call that wrote the current answer.
+        self.completion = Completion()
+        # Why the answer looked cut off (evaluation/cut_off.py): when it was
+        # first proposed, and again after its rewrite.
+        self.cut_off_signals: list[str] = []
+        # One rewrite of a cut-off answer per execution, whatever became of it.
+        self.answer_rewritten = False
         self._last_decision: AgentDecision | None = None
         self._closed = False
         self._reasoning_context = reasoning_context
@@ -493,16 +504,16 @@ class AgentExecutionHandle:
                 completed_at=datetime.now(UTC),
             )
 
-    async def draft_general_knowledge(
+    async def write_answer(
         self,
         *,
         question: str,
-        drafting: bool = False,
+        style: AnswerStyle,
         reference: tuple[RetrievedContentDTO, ...] = (),
         correction: str | None = None,
     ) -> str | None:
         """
-        One general-knowledge draft, under the same budgets as reason().
+        One answer as plain text, under the same budgets as reason().
 
         Uses a step and an iteration and runs within the turn's time
         left. Returns None when the lifecycle refused it or the call
@@ -524,21 +535,23 @@ class AgentExecutionHandle:
 
         self._reasoning_calls += 1
         try:
-            with deadline_within(max(turn_remaining, 0.0)):
-                return await self._agent.draft_general_knowledge(
+            with deadline_within(max(turn_remaining, 0.0)), completion_scope() as completion:
+                text = await self._agent.write_answer(
                     question=question,
-                    drafting=drafting,
+                    style=style,
                     reference=reference,
                     correction=correction,
                 )
+            self.completion = completion
+            return text
         except asyncio.CancelledError:
             self._lifecycle.cancel()
             raise
         except Exception as exc:
             logger.error(
-                "General-knowledge draft failed.",
+                "Writing the answer failed.",
                 extra={
-                    "operation": "agent_general_knowledge",
+                    "operation": "agent_write_answer",
                     "execution_id": self._request.context.execution_id,
                     "agent_id": self._agent_id,
                     "error_type": type(exc).__name__,
@@ -554,6 +567,61 @@ class AgentExecutionHandle:
                 self._lifecycle.fail(TerminationReason.FAILED_LLM)
             self._closed = True
             return None
+
+    async def rewrite_answer(
+        self,
+        *,
+        question: str,
+        style: AnswerStyle,
+        reference: tuple[RetrievedContentDTO, ...],
+        unfinished: UnfinishedAnswer,
+    ) -> str | None:
+        """
+        Write a cut-off answer again, whole, as plain text: once per
+        execution, and only if a whole call and the checks after it still fit
+        the turn. None when it wasn't written. Never ends the execution: the
+        caller still has the answer that was cut off.
+        """
+
+        time_left = self._retry_time_left() - _ANSWER_CHECKS_SECONDS
+        if (
+            self.answer_rewritten
+            or self._closed
+            or self._lifecycle.state.status is not AgentExecutionStatus.RUNNING
+            or not self._lifecycle.has_room_for_a_call()
+            or time_left < self._retry_policy.min_attempt_seconds
+        ):
+            return None
+
+        self.answer_rewritten = True
+        self._lifecycle.begin_step()
+        self._lifecycle.begin_iteration()
+        self._reasoning_calls += 1
+        try:
+            with deadline_within(time_left), completion_scope() as completion:
+                text = await self._agent.write_answer(
+                    question=question,
+                    style=style,
+                    reference=reference,
+                    unfinished=unfinished,
+                )
+        except asyncio.CancelledError:
+            self._lifecycle.cancel()
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Rewriting a cut-off answer failed; keeping the answer.",
+                extra={
+                    "operation": "agent_rewrite_answer",
+                    "execution_id": self._request.context.execution_id,
+                    "agent_id": self._agent_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return None
+        if text:
+            self.completion = completion
+        return text or None
 
     def accept_final(self, *, answer: str, reason: str) -> AgentExecutionResult:
         """
@@ -630,11 +698,12 @@ class AgentExecutionHandle:
 
         self._reasoning_calls += 1
         try:
-            with deadline_within(max(turn_remaining, 0.0)):
+            with deadline_within(max(turn_remaining, 0.0)), completion_scope() as completion:
                 decision = await self._agent._reason(
                     request=self._request,
                     context=self._reasoning_context,
                 )
+            self.completion = completion
         except Exception as exc:
             if isinstance(exc, ClientInvalidResponseError):
                 self._record_rejection(cause="parse_failure")

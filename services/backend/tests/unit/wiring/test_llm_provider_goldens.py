@@ -9,7 +9,8 @@ refactor, by this same file. The capture point is httpx's transport, below
 any SDK. Only what the golden holds is compared, so adding a model or a
 provider needs no change here; to pin a new one too, run
 ``UPDATE_LLM_GOLDENS=1 make test-unit TARGET=wiring/test_llm_provider_goldens.py``
-(the diff must only add lines for it).
+(the diff must only add lines for it). One change since: a local answer has its
+finish_reason (was null).
 """
 
 from __future__ import annotations

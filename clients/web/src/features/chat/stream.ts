@@ -54,6 +54,7 @@ const responseMetadataSchema = z
     approval: approvalSchema.nullish(),
     // Unknown values pass as a string; only "general_knowledge" gets a badge.
     answer_basis: z.string().nullish(),
+    completeness: z.string().nullish(),
   })
   .passthrough();
 

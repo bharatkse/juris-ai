@@ -23,7 +23,7 @@ from pydantic import BaseModel, ValidationError
 
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
-from config.llm_providers import ProviderSpec
+from config.llm_providers import ProviderSpec, StructuredOutputMode
 from core.credentials import CredentialStore
 from core.exceptions.client import ClientConfigurationError
 from core.runtime_config import RuntimeConfig, current_runtime_config
@@ -40,6 +40,9 @@ class AdapterContext:
     credentials: CredentialStore
     timeouts: LLMHTTPTimeouts = field(default_factory=LLMHTTPTimeouts)
     options: Mapping[str, Any] = field(default_factory=dict)
+    # Model id -> its structured_output, where it isn't the provider's. By id,
+    # not for ``model`` alone: a request can name another model.
+    model_structured_outputs: Mapping[str, StructuredOutputMode] = field(default_factory=dict)
     # The turn's settings, for an adapter that reads them on every call.
     runtime: Callable[[], RuntimeConfig] = current_runtime_config
 
@@ -81,10 +84,17 @@ def adapters() -> Mapping[str, type[Adapter]]:
 def build_client(context: AdapterContext) -> LLMClient:
     """The client for one (provider, model)."""
 
-    return _checked(context.provider, context.spec, context.options).from_context(context)
+    return _checked(
+        context.provider, context.spec, context.options, context.model_structured_outputs
+    ).from_context(context)
 
 
-def _checked(provider: str, spec: ProviderSpec, options: Mapping[str, Any]) -> type[Adapter]:
+def _checked(
+    provider: str,
+    spec: ProviderSpec,
+    options: Mapping[str, Any],
+    model_outputs: Mapping[str, StructuredOutputMode],
+) -> type[Adapter]:
     adapter = adapters().get(spec.adapter)
     if adapter is None:
         raise ClientConfigurationError(
@@ -92,8 +102,11 @@ def _checked(provider: str, spec: ProviderSpec, options: Mapping[str, Any]) -> t
             f"(known: {', '.join(sorted(adapters()))})."
         )
     try:
-        # The spec as context: an option may not fit one of the provider's fields.
-        adapter.options_model.model_validate(dict(options), context={"spec": spec})
+        # The modes as context: an option may not fit one of them.
+        adapter.options_model.model_validate(
+            dict(options),
+            context={"structured_outputs": {spec.structured_output, *model_outputs.values()}},
+        )
     except ValidationError as exc:
         problems = "; ".join(
             f"{'.'.join(map(str, error['loc']))}: {error['msg']}"
@@ -106,9 +119,11 @@ def _checked(provider: str, spec: ProviderSpec, options: Mapping[str, Any]) -> t
 
 
 def check_adapters(
-    providers: Mapping[str, ProviderSpec], options_for: Callable[[str], Mapping[str, Any]]
+    providers: Mapping[str, ProviderSpec],
+    options_for: Callable[[str], Mapping[str, Any]],
+    model_outputs_for: Callable[[str], Mapping[str, StructuredOutputMode]],
 ) -> None:
     """At startup: every provider's adapter exists and takes its options."""
 
     for name, spec in providers.items():
-        _checked(name, spec, options_for(name))
+        _checked(name, spec, options_for(name), model_outputs_for(name))

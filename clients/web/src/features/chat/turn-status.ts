@@ -3,7 +3,8 @@ import type { Message } from "@/types/api";
 
 /**
  * How an assistant row that did not complete reads (design decision 3),
- * and one that completed without a full answer: the turn ran out of time.
+ * and one that completed without a full answer: the text stopped early, may
+ * list too few items, or the turn ran out of time.
  */
 export interface TurnStatusCopy {
   tone: "error" | "muted";
@@ -36,6 +37,24 @@ export function turnStatusCopy(
       tone: "muted",
       title: "Still working",
       message: "This answer is still being written. Refresh to see it.",
+    };
+  }
+  if (
+    message.status === "incomplete" ||
+    message.metadata?.completeness === "incomplete"
+  ) {
+    return {
+      tone: "muted",
+      title: "This answer is incomplete",
+      message:
+        "It stopped before it was finished. Try again, or ask a narrower question.",
+    };
+  }
+  if (message.metadata?.completeness === "list_may_be_short") {
+    return {
+      tone: "muted",
+      title: "This answer may not list every item",
+      message: "Check its sources for the full list.",
     };
   }
   if (message.metadata?.termination_reason === "partial_timeout") {
@@ -99,6 +118,9 @@ export function retryableTurn(
       return null;
     return turn;
   }
-  const done = !assistant.status || assistant.status === "complete";
+  const done =
+    !assistant.status ||
+    assistant.status === "complete" ||
+    assistant.status === "incomplete";
   return finished && done ? turn : null;
 }

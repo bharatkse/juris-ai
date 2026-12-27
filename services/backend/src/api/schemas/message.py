@@ -47,8 +47,9 @@ class MessageResponse(BaseModel):
     status: MessageStatusEnum = Field(
         default=MessageStatusEnum.COMPLETE,
         description=(
-            "`complete` for every user message and every finished answer. An "
-            "answer is `streaming` while its turn runs, `failed` when the turn "
+            "`complete` for every user message and every finished answer; "
+            "`incomplete` for an answer whose text stopped before it was "
+            "finished. An answer is `streaming` while its turn runs, `failed` when the turn "
             "ended with an error and `cancelled` when the client left before it "
             "was saved; both then have empty content and an `error_code`."
         ),

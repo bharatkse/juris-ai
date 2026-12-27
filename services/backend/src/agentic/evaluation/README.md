@@ -13,6 +13,7 @@ backends, the ragas adapters, `OnlineEvalSampler`) lives here too, in
 |---|---|---|
 | `answer.py` | `AnswerEvaluator` | `evaluate(question, answer, evidence, reference_answer=None, citations=())` runs five scores concurrently (`asyncio.gather`) |
 | `answer.py` | `AnswerQualityPolicy` | Thresholds + `is_sufficient()`; empirically calibrated (see its docstring and `scripts/python/calibrate_answer_quality_thresholds.py`) |
+| `cut_off.py` | `CutOffSignal`, `find_cut_off()`, `find_short_list()` | Rules, no model: did the answer stop before it was finished, or list fewer items than the passage it cites? |
 | `similarity.py` | `EmbeddingSimilarity` | Cosine similarity over the shared embedding provider (`core.embeddings.EmbeddingProviderProtocol`) |
 | `judging/` | `Judge`, `RAGEvaluator`, `FaithfulnessBackend` (`LegacyFaithfulnessBackend`, `RagasFaithfulnessBackend`), `OnlineEvalSampler` | LLM-as-judge scoring, built by `wiring/factories/evaluation.py` |
 

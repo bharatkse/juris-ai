@@ -284,7 +284,11 @@ export function ConversationView({
             conversation_id: result.complete.metadata.conversation_id,
             parent_message_id: result.complete.metadata.user_message_id,
             role: "assistant" as const,
-            status: "complete" as const,
+            status:
+              result.complete.metadata.response_metadata.completeness ===
+              "incomplete"
+                ? ("incomplete" as const)
+                : ("complete" as const),
             content: result.complete.content,
             metadata: {
               ...result.complete.metadata.response_metadata,

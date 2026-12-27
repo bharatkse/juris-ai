@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agentic.orchestration.schemas.response import Citation, Source
-from core.enums import AnswerBasisEnum
+from agentic.orchestration.schemas.response import AnswerGeneration, Citation, Source
+from core.enums import AnswerBasisEnum, AnswerCompletenessEnum
 
 # Termination reasons a step ends with an answer. A turn is answered when
 # its aggregated reason is one of these, or None (a step that never set one).
@@ -45,6 +45,12 @@ class AggregationMetadata(BaseModel):
 
     # AnswerEvaluationSummary.answer_basis of the first response that has one.
     answer_basis: AnswerBasisEnum | None = None
+
+    # INCOMPLETE when any step's answer is, else LIST_MAY_BE_SHORT when one is.
+    completeness: AnswerCompletenessEnum | None = None
+
+    # One per step whose model call answered, in plan order.
+    generations: list[AnswerGeneration] = Field(default_factory=list)
 
 
 class AggregatedResponse(BaseModel):

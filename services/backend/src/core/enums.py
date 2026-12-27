@@ -52,6 +52,20 @@ class MessageRoleEnum(StrEnum):
     TEST = "test"
 
 
+class AnswerCompletenessEnum(StrEnum):
+    """
+    What clients say about an answer that may not be whole
+    (``completeness`` in the response metadata; absent for any other answer).
+    """
+
+    # It stopped before it was finished, twice. Saved with the message status
+    # of the same name.
+    INCOMPLETE = "incomplete"
+    # It lists fewer items than its source, twice. The check can be wrong, so
+    # the message status stays ``complete``.
+    LIST_MAY_BE_SHORT = "list_may_be_short"
+
+
 class MessageStatusEnum(StrEnum):
     """
     Lifecycle of a stored message (messages-design §4.1).
@@ -59,11 +73,14 @@ class MessageStatusEnum(StrEnum):
     USER messages are always COMPLETE. An ASSISTANT message is STREAMING
     from turn start until it is finalized: the turn is in progress (the
     answer is built whole before it is sent, so there is no partial
-    content). Stored as the value, in a plain varchar column.
+    content). INCOMPLETE: a finalized answer whose text stopped before it was
+    finished; it is an answer everywhere else (history, summaries). Stored
+    as the value, in a plain varchar column.
     """
 
     STREAMING = "streaming"
     COMPLETE = "complete"
+    INCOMPLETE = "incomplete"
     FAILED = "failed"
     CANCELLED = "cancelled"
 
