@@ -30,12 +30,28 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
+    # Tried twice: the installer's download sometimes gets a 503.
     - name: Install Poetry
+      id: install-poetry
+      continue-on-error: true
       uses: snok/install-poetry@v1
       with:
         version: ${{ inputs.poetry-version }}
         virtualenvs-create: true # Always use isolated virtualenv
         virtualenvs-in-project: true # Keeps .venv inside the project
+
+    - name: Wait before installing Poetry again
+      if: steps.install-poetry.outcome == 'failure'
+      shell: bash
+      run: sleep 20
+
+    - name: Install Poetry (second try)
+      if: steps.install-poetry.outcome == 'failure'
+      uses: snok/install-poetry@v1
+      with:
+        version: ${{ inputs.poetry-version }}
+        virtualenvs-create: true
+        virtualenvs-in-project: true
 
     - name: Derive cache label from poetry groups
       id: groups

@@ -8,8 +8,9 @@ name: Integration Tests
 # app connects as. LLM and outbound MCP calls are mocked by the tests
 # themselves; the RAG smoke tests download the embedding/reranker models.
 #
-# Runs on every pull request into develop, and is called from ci-server.yml
-# on the merge itself, where publishing waits for it. The PR trigger is here
+# Runs on every pull request into develop (e2e and timing only), and is called
+# from ci-server.yml on the merge itself, smoke included, where publishing
+# waits for it. The PR trigger is here
 # and not in ci-server.yml, which also runs on title and label edits: each of
 # those cancels the run before it. No repository secret is used.
 
@@ -146,8 +147,10 @@ jobs:
       # Two pytest sessions, not one: a session-scoped fixture's state
       # (e.g. the RAG smoke tests' ingested corpus, removed only when its
       # session ends) must not leak into the e2e tests. The e2e step runs
-      # even when smoke fails, so one run reports both.
+      # even when smoke fails, so one run reports both. Smoke runs only after
+      # the merge: event_name is the caller's, so "push" there.
       - name: Run smoke tests
+        if: ${{ github.event_name != 'pull_request' }}
         working-directory: services/backend
         run: |
           poetry run pytest tests/smoke \
@@ -184,6 +187,7 @@ jobs:
         working-directory: services/backend
         run: |
           python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import os
           import xml.etree.ElementTree as ET
           from pathlib import Path
 
@@ -194,6 +198,9 @@ jobs:
           ):
               path = Path(name)
               print(f"## {title}")
+              if name.startswith("smoke") and os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+                  print("Not run on pull requests: runs after the merge.\n")
+                  continue
               if not path.exists():
                   print("No results (the run failed before pytest finished).\n")
                   continue

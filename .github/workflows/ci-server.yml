@@ -245,7 +245,7 @@ jobs:
 
   # ===========================================================================
   # Smoke + E2E (real Postgres/Redis) -- on merges to develop; on pull
-  # requests integration-tests.yaml runs by itself
+  # requests integration-tests.yaml runs by itself, without smoke
   # ===========================================================================
 
   # Again after the merge, on the commit that will become the release
