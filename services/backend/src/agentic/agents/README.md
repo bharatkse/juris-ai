@@ -87,7 +87,7 @@ carries a narrower copy with `tool_name` limited to the tools in the
 agent's catalog (`decision_json_schema()`), which only the local Ollama
 client uses (Ollama decodes against it); Groq is sent the plain schema.
 Tools are never sent as a provider `tools=` parameter. The agents' LLM
-client is the `llm.query` role's model (Groq by default; Groq, xAI or local,
+client is the `llm.query` role's model (local by default, or a hosted one;
 see `services/backend/docs/configuration.md` "LLM roles"), resolved on every
 call from the turn's pinned runtime config. With `LLM_LOCAL=ollama` it is a
 `FailoverLLMClient` that repeats a call on the local Ollama model when the
