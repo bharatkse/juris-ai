@@ -345,7 +345,7 @@ class LocalLLMClient(LLMClient):
             content=content,
             provider=self.provider,
             model=model,
-            finish_reason=None,
+            finish_reason=response.done_reason,
             usage=_usage(response),
             metadata={
                 "done_reason": response.done_reason,

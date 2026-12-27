@@ -21,11 +21,13 @@ import httpx
 import pytest
 from pydantic import BaseModel, SecretStr
 
-from adapters.clients.llm.base import LLMClient
+from adapters.clients.llm.base import OUTPUT_CAP_FINISH_REASONS, LLMClient
 from adapters.clients.llm.http_timeouts import LLMHTTPTimeouts
 from adapters.clients.llm.registry import AdapterContext, adapters, build_client
+from agentic.evaluation.cut_off import CutOffSignal, find_cut_off
 from application.services.llm_credentials import check_error
 from config.llm_providers import ModelSpec, ProviderEntry, llm_spec
+from core.completion import completion_scope
 from core.credentials import CredentialStore, KeySourceEnum, ResolvedApiKey
 from core.deadline import deadline_within
 from core.dto.clients.llm import LLMRequestDTO
@@ -69,8 +71,6 @@ def _sse(*events: dict[str, Any]) -> httpx.Response:
 class Wire:
     """How an API answers; HOSTED_ERRORS is what a hosted one's failures become."""
 
-    # Whether a cut-off structured answer is told apart from a wrong one.
-    reports_truncation = True
     errors: dict[int, type[ClientError]] = {
         400: ClientProviderError,
         401: ClientAuthenticationError,
@@ -145,23 +145,23 @@ class AnthropicWire(Wire):
 
 
 class OllamaWire(Wire):
-    reports_truncation = False
     # Its SDK's errors: any status is a provider error.
     errors = {400: ClientProviderError, 404: ClientProviderError, 500: ClientProviderError}
 
     @staticmethod
-    def _chunk(text: str, *, done: bool) -> dict[str, Any]:
+    def _chunk(text: str, *, done: bool, reason: str = "stop") -> dict[str, Any]:
         chunk: dict[str, Any] = {
             "model": "m",
             "message": {"role": "assistant", "content": text},
             "done": done,
         }
         if done:
-            chunk |= {"done_reason": "stop", "prompt_eval_count": 5, "eval_count": 2}
+            chunk |= {"done_reason": reason, "prompt_eval_count": 5, "eval_count": 2}
         return chunk
 
     def answer(self, text: str, *, cut_off: bool = False) -> httpx.Response:
-        return httpx.Response(200, json=self._chunk(text, done=True))
+        reason = "length" if cut_off else "stop"
+        return httpx.Response(200, json=self._chunk(text, done=True, reason=reason))
 
     def stream(self, *parts: str) -> httpx.Response:
         chunks = [self._chunk(part, done=False) for part in parts] + [self._chunk("", done=True)]
@@ -404,15 +404,35 @@ async def test_an_empty_answer_is_an_invalid_response(provider: Provider) -> Non
 async def test_an_answer_cut_off_at_the_cap_is_reported_as_truncated(provider: Provider) -> None:
     provider.answers = [provider.wire.answer('{"verdict_kind": "fa', cut_off=True)]
 
-    expected = (
-        ClientOutputTruncatedError
-        if provider.wire.reports_truncation
-        else ClientInvalidResponseError
-    )
-    with pytest.raises(expected):
+    with pytest.raises(ClientOutputTruncatedError):
         await provider.client().generate_structured(request=_request(), response_model=Verdict)
 
     assert len(provider.requests) == 1
+
+
+@pytest.mark.parametrize("cut_off", [False, True])
+async def test_what_wrote_an_answer_and_why_it_stopped_are_noted(
+    provider: Provider, cut_off: bool
+) -> None:
+    """For structured answers too, which come back parsed. The deadline runs the call in a task."""
+
+    provider.answers = [
+        provider.wire.answer("Half of the", cut_off=cut_off),
+        provider.wire.answer('{"verdict_kind": "fair"}'),
+    ]
+    client = provider.client()
+
+    with deadline_within(30):
+        with completion_scope() as text:
+            await client.generate(request=_request())
+        with completion_scope() as structured:
+            await client.generate_structured(request=_request(), response_model=Verdict)
+
+    assert text.provider == structured.provider == provider.entry.id
+    assert text.model == structured.model == provider.entry.default_model
+    signal = find_cut_off("Whole.", finish_reason=text.finish_reason)
+    assert signal is (CutOffSignal.OUTPUT_CAP if cut_off else None)
+    assert structured.finish_reason not in (None, *OUTPUT_CAP_FINISH_REASONS)
 
 
 async def test_no_answer_before_the_cap_is_truncated_and_sent_once(hosted: Provider) -> None:

@@ -104,6 +104,18 @@ providers:
         context_window: 131072
         max_request_tokens: 8000
         max_output_tokens: 2048
+      # json_object: with json_schema (strict or not) it ends every text field
+      # near 500 characters, finish_reason "stop" (2026-12-27: 1 of section
+      # 43's 10 acts; json_object and plain text gave all 10). Planner only:
+      # with json_object nothing holds it to the agents' decision schema, and
+      # 1 of 5 live agent calls answered in another shape (2026-12-27; the
+      # 3 planner calls were right).
+      - id: qwen/qwen3.8-27b
+        roles: [routing]
+        structured_output: json_object
+        context_window: 131072
+        max_request_tokens: 8000
+        max_output_tokens: 2048
       # No json_schema mode, so neither can serve a role; budgets only.
       - id: llama-3.3-70b-versatile
         budget_only: true

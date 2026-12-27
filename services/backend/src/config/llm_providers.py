@@ -93,6 +93,9 @@ def check_validate_url(label: str, validate_url: str | None, base_url: str) -> N
         )
 
 
+StructuredOutputMode = Literal["json_schema", "json_object"]
+
+
 class ModelTokenBudget(BaseModel):
     """What one model may be sent."""
 
@@ -121,6 +124,8 @@ class ModelSpec(ModelCapabilities):
     # Most prompt tokens one request may carry; default: the whole window.
     max_request_tokens: int | None = Field(default=None, gt=0)
     max_output_tokens: int = Field(gt=0)
+    # Replaces the provider's structured_output for this model.
+    structured_output: StructuredOutputMode | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -193,7 +198,7 @@ class ProviderSpec(BaseModel):
 
     # json_schema: the provider enforces the schema. json_object: it only
     # promises JSON, so the schema is put in the prompt.
-    structured_output: Literal["json_schema", "json_object"] = "json_schema"
+    structured_output: StructuredOutputMode = "json_schema"
     # False: stream() sends one non-streamed call and yields its answer whole.
     streaming: bool = True
     # Where a reasoning effort goes in the request body, as a dotted path.
@@ -272,6 +277,15 @@ class ProviderEntry(ProviderSpec):
         if self.default_model not in ids:
             raise ValueError(f"{self.id}: default_model {self.default_model!r} is not in models")
         return self
+
+    def model_structured_outputs(self) -> dict[str, StructuredOutputMode]:
+        """The models with a structured_output of their own."""
+
+        return {
+            model.id: model.structured_output
+            for model in self.models
+            if model.structured_output is not None
+        }
 
     def provider(self) -> ProviderSpec:
         return ProviderSpec(

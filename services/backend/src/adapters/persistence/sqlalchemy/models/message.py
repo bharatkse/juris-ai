@@ -57,7 +57,7 @@ class Message(
         ),
         # ck_messages_status (naming convention).
         CheckConstraint(
-            "status IN ('streaming', 'complete', 'failed', 'cancelled')",
+            "status IN ('streaming', 'complete', 'incomplete', 'failed', 'cancelled')",
             name="status",
         ),
         # History, context, summarization and extraction ordering (MSG-1).

@@ -25,7 +25,7 @@ from application.services.conversation_summarization import UNSUMMARIZED_MESSAGE
 from application.services.internal_dto.chat import ChatResultDTO
 from application.services.internal_dto.stream import ChatStreamChunkDTO
 from core.dto.tool import ToolFileDTO
-from core.enums import ApprovalStatusEnum, MessageRoleEnum
+from core.enums import ApprovalStatusEnum, MessageRoleEnum, MessageStatusEnum
 from core.exceptions.httpx import ConversationInactiveError, NotFoundError
 from tests.builders.agentic.orchestrator import build_orchestrator_response
 from tests.unit.factories.conversation import ConversationFactory
@@ -157,6 +157,7 @@ async def test_chat_returns_chat_result(
             mode="json",
         ),
         citations=None,
+        status=MessageStatusEnum.COMPLETE,
     )
 
     chat_service.commit.assert_awaited_once_with()
@@ -305,6 +306,7 @@ async def test_chat_persists_citations_and_sources_when_present(
             "citations": [citation.model_dump(mode="json")],
             "sources": [source.model_dump(mode="json")],
         },
+        status=MessageStatusEnum.COMPLETE,
     )
 
 
@@ -1123,6 +1125,7 @@ async def test_stream_chat_yields_every_chunk_and_persists_the_final_response(
         content=response.content,
         metadata=response.metadata.model_dump(mode="json"),
         citations=None,
+        status=MessageStatusEnum.COMPLETE,
     )
 
     mock_compliance_log_service.record_request_received.assert_awaited_once_with(
@@ -1244,6 +1247,7 @@ async def test_stream_chat_merges_approval_and_guardrail_into_assistant_event_me
         content=response.content,
         metadata=expected_metadata,
         citations=None,
+        status=MessageStatusEnum.COMPLETE,
     )
 
 

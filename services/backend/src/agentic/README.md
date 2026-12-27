@@ -44,7 +44,8 @@ clients show one), else the "no sources"
 answer; no corrective retrieval. Inside the loop,
 `NO_EVIDENCE_TOOL_STEPS` (default 2) consecutive empty searches stop
 searching: `answer_without_library()` drafts one general-knowledge answer, gated
-the same way. `AIOrchestrator` logs one `turn_timing`
+the same way. An answer that stopped early is rewritten once, then marked
+`completeness=incomplete` (`evaluation/cut_off.py`). `AIOrchestrator` logs one `turn_timing`
 line per turn (authorize, plan, execute, validate, aggregate,
 guardrails) and sets the same numbers on the orchestration span.
 

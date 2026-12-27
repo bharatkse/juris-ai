@@ -81,6 +81,22 @@ class AgentLifecycle:
             now=now,
         )
 
+    def has_room_for_a_call(self) -> bool:
+        """
+        Whether begin_step() and begin_iteration() would both allow one more
+        reasoning call. Changes nothing: for an optional call, whose refusal
+        mustn't end the execution.
+        """
+
+        return all(
+            check.allowed
+            for check in (
+                self.check_time(),
+                self._guard.check_total_step(total_step_count=self._state.total_step_count),
+                self._guard.check_iteration(iteration_count=self._state.iteration_count),
+            )
+        )
+
     def begin_iteration(self) -> BudgetCheckResult:
         """
         Check and consume one reasoning-iteration budget unit.

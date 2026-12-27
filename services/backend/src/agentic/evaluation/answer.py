@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from agentic.evaluation.judging.faithfulness_backend import FaithfulnessBackend
-from core.enums import AnswerBasisEnum
+from core.enums import AnswerBasisEnum, AnswerCompletenessEnum
 from core.exceptions.rag import SimilarityUnavailableError
 from core.judge_availability import judge_availability_probe
 from core.usage import fallback_answered
@@ -316,6 +316,9 @@ class AnswerEvaluationSummary:
     # TOOL_EVIDENCE (RAG_ENABLED=false only): built from tool or upload
     # results, accepted without evidence scoring.
     answer_basis: AnswerBasisEnum = AnswerBasisEnum.LIBRARY
+    # Set when the answer still looked cut off after its one rewrite
+    # (evaluation/cut_off.py).
+    completeness: AnswerCompletenessEnum | None = None
 
 
 class AnswerEvaluator:

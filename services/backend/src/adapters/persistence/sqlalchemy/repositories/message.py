@@ -20,6 +20,10 @@ if TYPE_CHECKING:
     from core.types import ConversationId, MessageId
 
 
+# A finished message: its text is what was asked or answered.
+_ANSWERED = (MessageStatusEnum.COMPLETE.value, MessageStatusEnum.INCOMPLETE.value)
+
+
 class MessageRepository(
     BaseRepository[Message],
 ):
@@ -291,7 +295,8 @@ class MessageRepository(
     ) -> builtins.list[Message]:
         """
         The most recent ``limit`` messages that belong in the LLM context,
-        oldest first: complete messages only, without a HITL placeholder
+        oldest first: finished messages only (complete, and an answer
+        saved as incomplete), without a HITL placeholder
         whose resumed answer exists, and without the USER message of a
         turn that failed or was cancelled (decision 3).
         """
@@ -354,7 +359,7 @@ class MessageRepository(
         resumed_answer_exists = exists().where(
             later.parent_message_id == model.parent_message_id,
             later.role == MessageRoleEnum.ASSISTANT,
-            later.status == MessageStatusEnum.COMPLETE.value,
+            later.status.in_(_ANSWERED),
             later.created_at > model.created_at,
         )
 
@@ -368,7 +373,7 @@ class MessageRepository(
         )
 
         return (
-            model.status == MessageStatusEnum.COMPLETE.value,
+            model.status.in_(_ANSWERED),
             or_(
                 model.role != MessageRoleEnum.ASSISTANT,
                 and_(model.parent_message_id.is_not(None), ~resumed_answer_exists),

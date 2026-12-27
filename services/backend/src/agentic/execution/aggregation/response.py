@@ -16,6 +16,7 @@ from agentic.execution.aggregation.schemas import (
 )
 from core.dto.agent import AgentResponseDTO
 from core.dto.response import CitationDTO, SourceDTO
+from core.enums import AnswerCompletenessEnum
 from core.exceptions.aggregation import EmptyAggregationError
 
 logger = get_logger(__name__)
@@ -149,6 +150,9 @@ class ResponseAggregator(BaseAggregator):
             None,
         )
 
+        found = {response.metadata.get("completeness") for response in responses}
+        completeness = next((value for value in AnswerCompletenessEnum if value in found), None)
+
         return AggregationMetadata(
             agents=agents,
             merged_responses=len(responses),
@@ -156,4 +160,10 @@ class ResponseAggregator(BaseAggregator):
             groundedness=groundedness,
             relevance=relevance,
             answer_basis=answer_basis,
+            completeness=completeness,
+            generations=[
+                response.metadata["generation"]
+                for response in responses
+                if response.metadata.get("generation") is not None
+            ],
         )

@@ -18,6 +18,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy.exc import MissingGreenlet
 
+from agentic.orchestration.schemas.response import ResponseMetadata
 from agentic.tools.result import ToolResult
 from application.services import hitl_resume
 from application.services.hitl_resume import HitlResumeResult, HitlResumeService
@@ -132,6 +133,7 @@ def orchestrator() -> MagicMock:
             result=SimpleNamespace(
                 content="done",
                 approval=None,
+                metadata=ResponseMetadata(),
                 usage=SimpleNamespace(prompt_tokens=1200, completion_tokens=300),
             )
         )
@@ -259,7 +261,9 @@ async def test_the_resumed_turn_s_calls_stay_on_the_original_turn(
 
     seen: list[tuple[str | None, str | None, str]] = []
     spend = _spending(
-        result=SimpleNamespace(content="done", approval=None, usage=SimpleNamespace())
+        result=SimpleNamespace(
+            content="done", approval=None, usage=SimpleNamespace(), metadata=ResponseMetadata()
+        )
     )
 
     async def resume(**kwargs):

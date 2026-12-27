@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agentic.guardrails.schemas import GuardrailActionEnum
 from core.dto.agent_action import AgentActionRequestDTO
-from core.enums import AnswerBasisEnum, ApprovalStatusEnum
+from core.enums import AnswerBasisEnum, AnswerCompletenessEnum, ApprovalStatusEnum
 from core.types import ConversationId
 
 
@@ -96,6 +96,36 @@ class ResponseTokenUsage(BaseModel):
     latency_ms: float | None = None
 
 
+class AnswerGeneration(BaseModel):
+    """
+    The model call that wrote one agent's part of the answer.
+    """
+
+    model_config = ConfigDict(
+        frozen=True,
+        extra="forbid",
+    )
+
+    agent: str
+
+    provider: str | None = None
+
+    model: str
+
+    finish_reason: str | None = Field(
+        default=None,
+        description="As the provider gave it; `stop` doesn't prove the answer is whole.",
+    )
+
+    cut_off_signals: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Why the answer looked cut off: when first written, then after its "
+            "one rewrite. One signal and no `completeness`: the rewrite was whole."
+        ),
+    )
+
+
 class ResponseMetadata(BaseModel):
     """
     Execution metadata.
@@ -125,6 +155,23 @@ class ResponseMetadata(BaseModel):
             "is off: no citations; clients label it) or `tool_evidence` "
             "(tool or upload results with document search off). Absent when "
             "no answer was gated (a refusal, failure or approval request)."
+        ),
+    )
+    completeness: AnswerCompletenessEnum | None = Field(
+        default=None,
+        description=(
+            "Set when the answer may not be whole, for clients to say so: "
+            "`incomplete` (it stopped before it was finished; the message's "
+            "status is `incomplete` too) or `list_may_be_short` (it may not "
+            "list every item its source does; the status stays `complete`). "
+            "Absent for any other answer."
+        ),
+    )
+    generations: list[AnswerGeneration] | None = Field(
+        default=None,
+        description=(
+            "Which model wrote the answer and why it stopped, one per agent. "
+            "Absent when no model call answered."
         ),
     )
     intent: Literal["drafting"] | None = Field(

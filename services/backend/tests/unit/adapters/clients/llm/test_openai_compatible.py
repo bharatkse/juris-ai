@@ -520,6 +520,12 @@ TOO_LARGE = (
 )
 
 
+def _merging(server: _Server, *, on: bool = True) -> BaseLLMClient:
+    """On a provider with no json_object model: the two don't go together."""
+
+    return hosted_client("xai", server, options={"merge_system_messages": on})
+
+
 def _groq(server: _Server, **options: object) -> BaseLLMClient:
     """A provider with max_tokens, unasked stream usage, retry codes and a stated token cap."""
 
@@ -726,12 +732,12 @@ async def test_the_leading_system_messages_are_sent_as_one(
     request = _messages(*(("system", text) for text in system), *TURNS)
     plain = [{"role": m.role.value, "content": m.content} for m in request.messages]
     turns = [{"role": role, "content": content} for role, content in TURNS]
-    for options, expected in (
-        ({"merge_system_messages": True}, [{"role": "system", "content": merged}, *turns]),
-        ({}, plain),  # off: as before
+    for on, expected in (
+        (True, [{"role": "system", "content": merged}, *turns]),
+        (False, plain),  # off: as before
     ):
         server = _Server(httpx.Response(200, json=_completion()))
-        await _groq(server, **options).generate(request=request)
+        await _merging(server, on=on).generate(request=request)
         assert server.bodies[0]["messages"] == [m for m in expected if m["content"] is not None]
 
 
@@ -739,7 +745,7 @@ async def test_a_later_system_message_is_refused_not_moved(
     caplog: pytest.LogCaptureFixture, no_sleep: AsyncMock
 ) -> None:
     server = _Server()
-    client = _groq(server, merge_system_messages=True)
+    client = _merging(server)
     for before in ("user", "assistant"):
         request = _messages(("system", "rules"), (before, "secret-a"), ("system", "secret-b"))
 
@@ -759,6 +765,11 @@ def test_merging_with_json_object_stops_startup(tmp_path: Path) -> None:
     options = {"merge_system_messages": True}
     with pytest.raises(ClientConfigurationError, match="json_object"):
         _acme(tmp_path, _Server(), structured_output="json_object", options=options)
+    model = {"id": MODEL, "context_window": 8000, "max_output_tokens": 1000}
+    models = [{**model, "structured_output": "json_object"}]
+    (tmp_path / "model").mkdir()
+    with pytest.raises(ClientConfigurationError, match="json_object"):
+        _acme(tmp_path / "model", _Server(), models=models, options=options)
     (tmp_path / "json_schema").mkdir()  # another path: a spec file is cached by its own
     _acme(tmp_path / "json_schema", _Server(), options=options)
 
@@ -779,7 +790,7 @@ async def test_a_hostile_step_task_changes_nothing_before_it(task: str) -> None:
             request=build_agent_request(instruction=instruction), context=(), model=MODEL
         )
         server = _Server(httpx.Response(200, json=_completion()))
-        await _groq(server, merge_system_messages=True).generate(request=built)
+        await _merging(server).generate(request=built)
         messages = cast(list[dict[str, str]], server.bodies[0]["messages"])
         assert [m["role"] for m in messages].count("system") == 1
         assert messages[0]["role"] == "system"
@@ -906,6 +917,24 @@ async def test_a_json_object_provider_gets_the_schema_in_the_prompt(tmp_path: Pa
     assert body["response_format"] == {"type": "json_object"}
     messages = cast(list[dict[str, str]], body["messages"])
     assert messages[-1]["role"] == "system" and '"ok"' in messages[-1]["content"]
+
+
+async def test_a_model_can_have_its_own_structured_output(tmp_path: Path) -> None:
+    """By the model a request names: one client also serves other models."""
+
+    answers = [httpx.Response(200, json=_completion('{"ok": true}')) for _ in range(3)]
+    server = _Server(*answers)
+    budget = {"context_window": 8000, "max_output_tokens": 1000}
+    own = {"id": "own", "structured_output": "json_object", **budget}
+    client = _acme(tmp_path, server, models=[{"id": MODEL, **budget}, own])
+
+    for model in (None, "own", MODEL):
+        request = build_llm_request()
+        request = replace(request, inference=replace(request.inference, model=model))
+        await client.generate_structured(request=request, response_model=_Verdict)
+
+    formats = [cast(dict[str, str], body["response_format"])["type"] for body in server.bodies]
+    assert formats == ["json_schema", "json_object", "json_schema"]
 
 
 async def test_a_provider_that_does_not_stream_yields_its_answer_whole(tmp_path: Path) -> None:

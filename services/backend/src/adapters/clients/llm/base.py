@@ -20,6 +20,7 @@ from pydantic import BaseModel, ValidationError
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from adapters.observability.tracing import set_span_attributes, span
+from core.completion import note_completion
 from core.credentials import KeyUse, record_key_use
 from core.deadline import remaining_seconds
 from core.dto.clients.llm import (
@@ -312,6 +313,11 @@ class LLMClient(ABC):
         try:
             response = await self._generate_within_deadline(
                 request=request,
+            )
+            note_completion(
+                provider=response.provider,
+                model=response.model,
+                finish_reason=response.finish_reason,
             )
 
             return response

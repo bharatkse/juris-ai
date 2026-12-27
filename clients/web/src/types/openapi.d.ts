@@ -813,6 +813,35 @@ export interface components {
          * @enum {string}
          */
         AnswerBasisEnum: "library" | "general_knowledge" | "tool_evidence";
+        /**
+         * AnswerCompletenessEnum
+         * @description What clients say about an answer that may not be whole
+         *     (``completeness`` in the response metadata; absent for any other answer).
+         * @enum {string}
+         */
+        AnswerCompletenessEnum: "incomplete" | "list_may_be_short";
+        /**
+         * AnswerGeneration
+         * @description The model call that wrote one agent's part of the answer.
+         */
+        AnswerGeneration: {
+            /** Agent */
+            agent: string;
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model: string;
+            /**
+             * Finish Reason
+             * @description As the provider gave it; `stop` doesn't prove the answer is whole.
+             */
+            finish_reason?: string | null;
+            /**
+             * Cut Off Signals
+             * @description Why the answer looked cut off: when first written, then after its one rewrite. One signal and no `completeness`: the rewrite was whole.
+             */
+            cut_off_signals: string[];
+        };
         /** ApiResponseModel[ApprovalResponse] */
         ApiResponseModel_ApprovalResponse_: {
             /** Success */
@@ -1950,7 +1979,7 @@ export interface components {
             parent_message_id?: string | null;
             role: components["schemas"]["MessageRoleEnum"];
             /**
-             * @description `complete` for every user message and every finished answer. An answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved; both then have empty content and an `error_code`.
+             * @description `complete` for every user message and every finished answer; `incomplete` for an answer whose text stopped before it was finished. An answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved; both then have empty content and an `error_code`.
              * @default complete
              */
             status: components["schemas"]["MessageStatusEnum"];
@@ -1999,10 +2028,12 @@ export interface components {
          *     USER messages are always COMPLETE. An ASSISTANT message is STREAMING
          *     from turn start until it is finalized: the turn is in progress (the
          *     answer is built whole before it is sent, so there is no partial
-         *     content). Stored as the value, in a plain varchar column.
+         *     content). INCOMPLETE: a finalized answer whose text stopped before it was
+         *     finished; it is an answer everywhere else (history, summaries). Stored
+         *     as the value, in a plain varchar column.
          * @enum {string}
          */
-        MessageStatusEnum: "streaming" | "complete" | "failed" | "cancelled";
+        MessageStatusEnum: "streaming" | "complete" | "incomplete" | "failed" | "cancelled";
         /**
          * MetadataModel
          * @description Response metadata.
@@ -2263,6 +2294,13 @@ export interface components {
             relevance?: number | null;
             /** @description What the answer rests on: `library` (retrieved passages), `general_knowledge` (nothing in the library, or document search is off: no citations; clients label it) or `tool_evidence` (tool or upload results with document search off). Absent when no answer was gated (a refusal, failure or approval request). */
             answer_basis?: components["schemas"]["AnswerBasisEnum"] | null;
+            /** @description Set when the answer may not be whole, for clients to say so: `incomplete` (it stopped before it was finished; the message's status is `incomplete` too) or `list_may_be_short` (it may not list every item its source does; the status stays `complete`). Absent for any other answer. */
+            completeness?: components["schemas"]["AnswerCompletenessEnum"] | null;
+            /**
+             * Generations
+             * @description Which model wrote the answer and why it stopped, one per agent. Absent when no model call answered.
+             */
+            generations?: components["schemas"]["AnswerGeneration"][] | null;
             /**
              * Intent
              * @description `drafting` when the turn drafted a document (the planner's DRAFTING intent): clients show "Review with a lawyer before use" with the answer; the text carries no such note. Absent for any other request.

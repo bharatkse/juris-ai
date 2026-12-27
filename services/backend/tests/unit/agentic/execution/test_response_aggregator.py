@@ -39,3 +39,36 @@ async def test_an_unanswered_step_sets_the_turns_reason(
     result = await ResponseAggregator().aggregate([_step(reason) for reason in reasons])
 
     assert result.response.metadata.termination_reason == expected
+
+
+def _generated(agent: str, completeness: str | None) -> AgentResponseDTO:
+    generation = {
+        "agent": agent,
+        "provider": "groq",
+        "model": "m",
+        "finish_reason": "stop",
+        "cut_off_signals": [],
+    }
+    return build_agent_response(
+        agent_name=agent, metadata={"completeness": completeness, "generation": generation}
+    )
+
+
+@pytest.mark.parametrize(
+    ("steps", "expected"),
+    [
+        ([None, None], None),
+        ([None, "list_may_be_short"], "list_may_be_short"),
+        (["list_may_be_short", "incomplete"], "incomplete"),
+        (["incomplete", None], "incomplete"),
+    ],
+)
+async def test_one_incomplete_step_makes_the_whole_answer_incomplete(
+    steps: list[str | None], expected: str | None
+) -> None:
+    agents = ["legal", "contract"]
+    responses = [_generated(a, c) for a, c in zip(agents, steps, strict=True)]
+    metadata = (await ResponseAggregator().aggregate(responses)).response.metadata
+
+    assert metadata.completeness == expected
+    assert [generation.agent for generation in metadata.generations] == agents
