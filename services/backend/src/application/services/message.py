@@ -19,12 +19,13 @@ from adapters.persistence.sqlalchemy.repositories.message import (
     MessageRepository,
 )
 from application.services.base import BaseService
-from core.enums import MessageRoleEnum, MessageStatusEnum
+from core.enums import AnswerCompletenessEnum, MessageRoleEnum, MessageStatusEnum
 from core.exceptions.database import DatabaseError
 
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from agentic.orchestration.schemas.response import OrchestratorResponse
     from core.types import ConversationId, MessageId
 
 logger = get_logger(__name__)
@@ -48,6 +49,14 @@ def citations_payload(
         "citations": [item.model_dump(mode="json") for item in citations],
         "sources": [item.model_dump(mode="json") for item in sources],
     }
+
+
+def answer_status(response: OrchestratorResponse) -> MessageStatusEnum:
+    """The status an answer is saved with: incomplete when its text is."""
+
+    if response.metadata.completeness is AnswerCompletenessEnum.INCOMPLETE:
+        return MessageStatusEnum.INCOMPLETE
+    return MessageStatusEnum.COMPLETE
 
 
 class MessageService(BaseService):
@@ -79,6 +88,7 @@ class MessageService(BaseService):
         parent_message_id: MessageId | None = None,
         metadata: dict[str, Any] | None = None,
         citations: dict[str, Any] | None = None,
+        status: MessageStatusEnum = MessageStatusEnum.COMPLETE,
     ) -> Message:
         """
         Create and persist a message.
@@ -99,6 +109,7 @@ class MessageService(BaseService):
             content=content,
             message_metadata=metadata or {},
             citations=citations,
+            status=status.value,
         )
 
         try:
@@ -248,16 +259,17 @@ class MessageService(BaseService):
         content: str,
         metadata: dict[str, Any],
         citations: dict[str, Any] | None,
+        status: MessageStatusEnum = MessageStatusEnum.COMPLETE,
     ) -> Message:
         """
         Fill a ``streaming`` ASSISTANT message with its answer and mark it
-        complete. The caller commits.
+        finished (``status``). The caller commits.
         """
 
         message.content = content
         message.message_metadata = metadata
         message.citations = citations
-        message.status = MessageStatusEnum.COMPLETE.value
+        message.status = status.value
         message.error_code = None
 
         return await self._repository.finalize(message)

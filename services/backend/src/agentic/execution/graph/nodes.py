@@ -219,6 +219,8 @@ class AgentExecutionNode:
                     execution_id=handle.request.context.execution_id,
                     context=handle.reasoning_context,
                     evaluation_summary=evaluation_summary,
+                    completion=handle.completion,
+                    cut_off_signals=handle.cut_off_signals,
                 )
 
                 update["memory_updates"] = [
@@ -254,6 +256,8 @@ class AgentExecutionNode:
                         execution_id=handle.request.context.execution_id,
                         context=handle.reasoning_context,
                         evaluation_summary=evaluation_summary,
+                        completion=handle.completion,
+                        cut_off_signals=handle.cut_off_signals,
                     ),
                 ),
             ]

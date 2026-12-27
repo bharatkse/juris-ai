@@ -26,6 +26,8 @@ from langgraph.func import task as langgraph_task
 
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
+from agentic.agents.base import AnswerStyle, UnfinishedAnswer
+from agentic.agents.prompts.step_task import render_step_task
 from agentic.agents.runtime.decision_metrics import record_rejection
 from agentic.agents.runtime.execution import (
     AgentExecutionHandle,
@@ -52,6 +54,7 @@ from agentic.evaluation.answer import (
     AnswerEvaluator,
     AnswerQualityPolicy,
 )
+from agentic.evaluation.cut_off import CutOffSignal, find_cut_off, find_short_list
 from agentic.evaluation.evidence_coverage import EvidenceCoverageJudge
 from agentic.policy.guard import AgentPolicyGuard
 from agentic.tools.result import ToolResult
@@ -63,6 +66,7 @@ from core.dto.tool import RetrievedContentDTO
 from core.enums import (
     ActionTypeEnum,
     AnswerBasisEnum,
+    AnswerCompletenessEnum,
     ExecutionStatusEnum,
     IntentEnum,
     MessageRoleEnum,
@@ -1003,7 +1007,7 @@ class AgentContinuationService:
         decision = result.decision
         answer = decision.final_response if decision is not None else None
 
-        if not answer:
+        if decision is None or not answer:
             return None, None
 
         if handle.lifecycle.state.status is not AgentExecutionStatus.RUNNING:
@@ -1023,6 +1027,16 @@ class AgentContinuationService:
             and self._general_knowledge_allowed(handle)
         )
 
+        completeness: AnswerCompletenessEnum | None = None
+        if evidence or general_knowledge or not self._answer_quality_policy.require_evidence:
+            # Not with no evidence where it is required: that answer is
+            # replaced whatever it says.
+            whole, completeness = await self._rewrite_if_cut_off(handle=handle, answer=answer)
+            if whole != answer:
+                answer = whole
+                decision.final_response = whole
+                handle.lifecycle.set_partial_response(whole)
+
         self._publish_draft_unless_rejected(
             answer=answer,
             evidence=evidence,
@@ -1039,6 +1053,7 @@ class AgentContinuationService:
                 handle=handle,
                 decision=decision,
                 answer=answer,
+                completeness=completeness,
             )
 
         if not self._library_available_fn():
@@ -1055,6 +1070,7 @@ class AgentContinuationService:
                 groundedness=None,
                 relevance=None,
                 answer_basis=AnswerBasisEnum.TOOL_EVIDENCE,
+                completeness=completeness,
             )
 
         evaluation = await self._answer_evaluator.evaluate(
@@ -1083,8 +1099,15 @@ class AgentContinuationService:
 
         if self._answer_quality_policy.is_sufficient(evaluation):
             return None, AnswerEvaluationSummary(
-                groundedness=evaluation.groundedness,
+                # Half an answer can be fully grounded: the score would
+                # vouch for what is missing.
+                groundedness=(
+                    None
+                    if completeness is AnswerCompletenessEnum.INCOMPLETE
+                    else evaluation.groundedness
+                ),
                 relevance=evaluation.relevance,
+                completeness=completeness,
             )
 
         if evaluation.groundedness_detail.judge_unavailable:
@@ -1153,6 +1176,88 @@ class AgentContinuationService:
             )
 
         return next_result, None
+
+    async def _rewrite_if_cut_off(
+        self,
+        *,
+        handle: AgentExecutionHandle,
+        answer: str,
+    ) -> tuple[str, AnswerCompletenessEnum | None]:
+        """
+        ``answer``, or when it looks cut off its one rewrite as plain text,
+        and what to say about it if that one does too (or couldn't be
+        written). Before anything is published or judged: the caller's checks
+        all run on the text returned.
+        """
+
+        signal = self._cut_off_signal(handle=handle, answer=answer)
+        if signal is None:
+            return answer, None
+
+        first = handle.completion
+        rewritten = await handle.rewrite_answer(
+            question=self._request_question(handle.request),
+            style=self._answer_style(handle),
+            reference=self._evidence_items(handle),
+            unfinished=UnfinishedAnswer(
+                text=answer,
+                too_long=signal is CutOffSignal.OUTPUT_CAP,
+                task=render_step_task(
+                    instruction=handle.request.instruction,
+                    arguments=handle.request.arguments,
+                ),
+            ),
+        )
+        if rewritten is not None:
+            again = self._cut_off_signal(handle=handle, answer=rewritten)
+            if again is None:
+                return rewritten, None
+            # Both cut off: the one that may only be short, else the longer.
+            if (again is CutOffSignal.SHORT_LIST, len(rewritten)) >= (
+                signal is CutOffSignal.SHORT_LIST,
+                len(answer),
+            ):
+                answer, signal = rewritten, again
+            else:
+                handle.completion = first
+
+        if signal is CutOffSignal.SHORT_LIST:
+            return answer, AnswerCompletenessEnum.LIST_MAY_BE_SHORT
+        return answer, AnswerCompletenessEnum.INCOMPLETE
+
+    def _cut_off_signal(self, *, handle: AgentExecutionHandle, answer: str) -> CutOffSignal | None:
+        """evaluation/cut_off.py's verdict, logged and kept with the signal only."""
+
+        completion = handle.completion
+        signal = find_cut_off(answer, finish_reason=completion.finish_reason)
+        if signal is None and not _is_drafting(handle):
+            signal = find_short_list(
+                answer=answer,
+                question=self._request_question(handle.request),
+                evidence=[item.content for item in self._evidence_items(handle)],
+            )
+        if signal is None:
+            return None
+        handle.cut_off_signals.append(signal.value)
+        logger.warning(
+            "An answer looks cut off.",
+            extra={
+                "operation": "answer_cut_off",
+                "execution_id": handle.request.context.execution_id,
+                "agent_id": handle.agent_id,
+                "signal": signal.value,
+                "provider": completion.provider,
+                "model": completion.model,
+                "finish_reason": completion.finish_reason,
+                "rewritten": handle.answer_rewritten,
+            },
+        )
+        return signal
+
+    def _answer_style(self, handle: AgentExecutionHandle) -> AnswerStyle:
+        if _is_drafting(handle):
+            return "drafting"
+        return "evidence" if self._evidence_items(handle) else "general_knowledge"
 
     def _publish_draft_unless_rejected(
         self,
@@ -1449,11 +1554,12 @@ class AgentContinuationService:
         correction: str | None = None
         outcome = _GateOutcome(summary=None)
         body = ""
+        completeness: AnswerCompletenessEnum | None = None
 
         for attempt in (1, 2):
-            draft = await handle.draft_general_knowledge(
+            draft = await handle.write_answer(
                 question=question,
-                drafting=drafting,
+                style="drafting" if drafting else "general_knowledge",
                 reference=reference,
                 correction=correction,
             )
@@ -1466,6 +1572,7 @@ class AgentContinuationService:
                     tool_results=tool_results,
                 )
 
+            draft, completeness = await self._rewrite_if_cut_off(handle=handle, answer=draft)
             body = _strip_label(draft)
             self._publish_draft_unless_rejected(
                 answer=draft, evidence=evidence, general_knowledge=True, drafting=drafting
@@ -1504,7 +1611,7 @@ class AgentContinuationService:
         if outcome.summary is None:
             return self._no_sources(handle=handle, tool_results=tool_results)
 
-        summary = outcome.summary
+        summary = replace(outcome.summary, completeness=completeness)
         if reference:
             summary = replace(summary, answer_basis=AnswerBasisEnum.LIBRARY)
 
@@ -1628,6 +1735,7 @@ class AgentContinuationService:
         handle: AgentExecutionHandle,
         decision: AgentDecision | None,
         answer: str,
+        completeness: AnswerCompletenessEnum | None,
     ) -> tuple[AgentExecutionResult | None, AnswerEvaluationSummary]:
         """_gate_final's branch for a FINAL on a library miss."""
 
@@ -1646,7 +1754,7 @@ class AgentContinuationService:
         if decision is not None:
             decision.final_response = body
         handle.lifecycle.set_partial_response(body)
-        return None, summary
+        return None, replace(summary, completeness=completeness)
 
     @staticmethod
     def _reject_no_sources(

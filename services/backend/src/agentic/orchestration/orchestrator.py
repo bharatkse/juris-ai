@@ -299,6 +299,8 @@ def _to_response_metadata(
         groundedness=metadata.groundedness,
         relevance=metadata.relevance,
         answer_basis=metadata.answer_basis,
+        completeness=metadata.completeness,
+        generations=metadata.generations or None,
         # Only DRAFTING is surfaced: clients label a drafted document.
         intent="drafting" if intent == IntentEnum.DRAFTING else None,
         # A real reply the model may see again in history. Every other

@@ -23,7 +23,7 @@ from application.services.conversation_summarization import (
 )
 from application.services.internal_dto.chat import ChatResultDTO
 from application.services.internal_dto.stream import ChatStreamChunkDTO
-from application.services.message import citations_payload
+from application.services.message import answer_status, citations_payload
 from core.constants import ERROR_CLIENT_DISCONNECTED, ERROR_INTERNAL_SERVER_ERROR
 from core.enums import MessageRoleEnum, MessageStatusEnum
 from core.exceptions.base import AppError
@@ -578,6 +578,7 @@ class ChatService(BaseService):
                 citations=response.citations,
                 sources=response.sources,
             ),
+            status=answer_status(response),
         )
 
         await self._compliance_log_service.record_response_returned(
@@ -962,7 +963,7 @@ class ChatService(BaseService):
         response: OrchestratorResponse,
     ) -> Message:
         """
-        Commit #2: the answer onto the ASSISTANT message (`complete`),
+        Commit #2: the answer onto the ASSISTANT message (answer_status()),
         RESPONSE_RETURNED, and the turn's agent actions, approvals and
         summary; then hand the conversation to memory extraction.
         """
@@ -975,6 +976,7 @@ class ChatService(BaseService):
                 citations=response.citations,
                 sources=response.sources,
             ),
+            status=answer_status(response),
         )
 
         await self._compliance_log_service.record_response_returned(

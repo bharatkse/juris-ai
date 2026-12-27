@@ -605,111 +605,137 @@ test("general-information answers show a badge, not the old sentence", async ({
   );
 });
 
-test("an answer cut short by the time limit says so, streamed and stored", async ({
-  page,
-}) => {
-  await authenticate(page);
-  const partial = "Under Article 21, the right to life";
-  const ranOut =
-    "This question ran out of time before the answer was finished, so it isn't a full answer. Try again, or ask a narrower question.";
-  const row = (
-    id: string,
-    role: "user" | "assistant",
-    content: string,
-    extra: Partial<MessageResponse> = {},
-  ) =>
-    ({
-      id,
-      conversation_id: conversation.id,
-      parent_message_id: null,
-      role,
-      status: "complete",
-      content,
-      metadata: {},
-      citations: [],
-      sources: [],
-      created_at: "2026-09-15T10:00:00Z",
-      ...extra,
-    }) satisfies MessageResponse;
-  let history: MessageResponse[] = [];
+for (const { name, outcome, status, title, message } of [
+  {
+    name: "an answer cut short by the time limit",
+    outcome: { termination_reason: "partial_timeout", answered: false },
+    status: "complete",
+    title: "Incomplete answer",
+    message:
+      "This question ran out of time before the answer was finished, so it isn't a full answer. Try again, or ask a narrower question.",
+  },
+  {
+    name: "an answer that stopped early",
+    outcome: { completeness: "incomplete", answered: true },
+    status: "incomplete",
+    title: "This answer is incomplete",
+    message:
+      "It stopped before it was finished. Try again, or ask a narrower question.",
+  },
+  {
+    name: "an answer that may miss list items",
+    outcome: { completeness: "list_may_be_short", answered: true },
+    status: "complete",
+    title: "This answer may not list every item",
+    message: "Check its sources for the full list.",
+  },
+] as const) {
+  test(`${name} says so, streamed and stored`, async ({ page }) => {
+    await authenticate(page);
+    const partial = "Under Article 21, the right to life";
+    const row = (
+      id: string,
+      role: "user" | "assistant",
+      content: string,
+      extra: Partial<MessageResponse> = {},
+    ) =>
+      ({
+        id,
+        conversation_id: conversation.id,
+        parent_message_id: null,
+        role,
+        status: "complete",
+        content,
+        metadata: {},
+        citations: [],
+        sources: [],
+        created_at: "2026-09-15T10:00:00Z",
+        ...extra,
+      }) satisfies MessageResponse;
+    let history: MessageResponse[] = [];
 
-  await page.route("**/api/backend/**", async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname.replace("/api/backend", "");
-    if (path === "/conversations") {
-      await fulfillJson(route, conversationPage([conversation]));
-      return;
-    }
-    if (path === `/conversations/${conversation.id}`) {
-      await fulfillJson(route, conversation);
-      return;
-    }
-    if (path === `/conversations/${conversation.id}/messages`) {
-      await fulfillJson(route, messagePage(history));
-      return;
-    }
-    if (path === "/chat/stream" && request.method() === "POST") {
-      const metadata = {
-        agents: ["legal"],
-        termination_reason: "partial_timeout",
-        answered: false,
-      };
-      history = [
-        row("u_new", "user", "Explain Article 21"),
-        row("a_new", "assistant", partial, {
-          parent_message_id: "u_new",
-          metadata,
-          created_at: "2026-09-15T10:00:01Z",
-        }),
-      ];
-      const completion = {
-        content: partial,
-        is_final: true,
-        metadata: {
-          status: "complete",
-          citations: [],
-          sources: [],
-          usage: { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 },
-          response_metadata: metadata,
-          approval: null,
-          conversation_id: conversation.id,
-          user_message_id: "u_new",
-          assistant_message_id: "a_new",
-          user_event_id: "u_new",
-          assistant_event_id: "a_new",
-          usage_warning: null,
-        },
-      } satisfies ChatStreamComplete;
-      await route.fulfill({
-        status: 200,
-        contentType: "text/event-stream",
-        body: `event: complete\ndata: ${JSON.stringify(completion)}\n\n`,
-      });
-      return;
-    }
-    await route.fulfill({ status: 404, body: "Unhandled mock route" });
+    await page.route("**/api/backend/**", async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname.replace("/api/backend", "");
+      if (path === "/conversations") {
+        await fulfillJson(route, conversationPage([conversation]));
+        return;
+      }
+      if (path === `/conversations/${conversation.id}`) {
+        await fulfillJson(route, conversation);
+        return;
+      }
+      if (path === `/conversations/${conversation.id}/messages`) {
+        await fulfillJson(route, messagePage(history));
+        return;
+      }
+      if (path === "/chat/stream" && request.method() === "POST") {
+        const metadata = {
+          agents: ["legal"],
+          ...outcome,
+        };
+        history = [
+          row("u_new", "user", "Explain Article 21"),
+          row("a_new", "assistant", partial, {
+            parent_message_id: "u_new",
+            status,
+            metadata,
+            created_at: "2026-09-15T10:00:01Z",
+          }),
+        ];
+        const completion = {
+          content: partial,
+          is_final: true,
+          metadata: {
+            status: "complete",
+            citations: [],
+            sources: [],
+            usage: {
+              prompt_tokens: 20,
+              completion_tokens: 8,
+              total_tokens: 28,
+            },
+            response_metadata: metadata,
+            approval: null,
+            conversation_id: conversation.id,
+            user_message_id: "u_new",
+            assistant_message_id: "a_new",
+            user_event_id: "u_new",
+            assistant_event_id: "a_new",
+            usage_warning: null,
+          },
+        } satisfies ChatStreamComplete;
+        await route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: `event: complete\ndata: ${JSON.stringify(completion)}\n\n`,
+        });
+        return;
+      }
+      await route.fulfill({ status: 404, body: "Unhandled mock route" });
+    });
+
+    await page.goto(`/app/c/${conversation.id}`);
+    await page.getByLabel("Legal question").fill("Explain Article 21");
+    await page.getByRole("button", { name: "Send" }).click();
+
+    const answer = page.getByRole("article", { name: "Juris AI response" });
+    await expect(answer.getByText(partial)).toBeVisible({ timeout: 30_000 });
+    const notice = answer.getByRole("status").filter({
+      hasText: title,
+    });
+    await expect(notice).toContainText(message);
+
+    // The stored message says the same after a reload.
+    await page.reload();
+    await expect(
+      page
+        .getByRole("article", { name: "Juris AI response" })
+        .getByRole("status")
+        .filter({ hasText: title }),
+    ).toContainText(message);
   });
-
-  await page.goto(`/app/c/${conversation.id}`);
-  await page.getByLabel("Legal question").fill("Explain Article 21");
-  await page.getByRole("button", { name: "Send" }).click();
-
-  const answer = page.getByRole("article", { name: "Juris AI response" });
-  await expect(answer.getByText(partial)).toBeVisible({ timeout: 30_000 });
-  const notice = answer.getByRole("status").filter({
-    hasText: "Incomplete answer",
-  });
-  await expect(notice).toContainText(ranOut);
-
-  // The stored message says the same after a reload.
-  await page.reload();
-  await expect(
-    page
-      .getByRole("article", { name: "Juris AI response" })
-      .getByRole("status")
-      .filter({ hasText: "Incomplete answer" }),
-  ).toContainText(ranOut);
-});
+}
 
 test("a minute rate limit offers a retry; a used-up allowance locks the composer", async ({
   page,

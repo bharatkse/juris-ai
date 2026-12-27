@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from agentic.agents.runtime.feedback import is_feedback
 from agentic.agents.runtime.lifecycle.state import AgentState
 from agentic.evaluation.answer import AnswerEvaluationSummary
+from core.completion import Completion
 from core.dto.agent import AgentResponseDTO
 from core.dto.response import CitationDTO, SourceDTO
 from core.dto.tool import RetrievedContentDTO
@@ -31,6 +33,8 @@ class AgentResponseMapper:
         execution_id: str,
         context: tuple[RetrievedContentDTO, ...] = (),
         evaluation_summary: AnswerEvaluationSummary | None = None,
+        completion: Completion | None = None,
+        cut_off_signals: Sequence[str] = (),
     ) -> AgentResponseDTO:
         """
         Args:
@@ -54,6 +58,9 @@ class AgentResponseMapper:
                 surfaced here, with ``answer_verified``, so the
                 compliance log (AIOrchestrator's AGENT_DECISION write)
                 can read real scores instead of always None.
+            completion / cut_off_signals:
+                The call that wrote the answer and why it looked cut off
+                (AgentExecutionHandle), kept as the answer's generation.
         """
         # The runtime's and the gate's own notes to the model are not
         # sources: they are never cited or treated as evidence text.
@@ -72,6 +79,18 @@ class AgentResponseMapper:
             metadata["relevance"] = evaluation_summary.relevance
             metadata["answer_verified"] = evaluation_summary.verified
             metadata["answer_basis"] = evaluation_summary.answer_basis.value
+            metadata["completeness"] = (
+                evaluation_summary.completeness.value if evaluation_summary.completeness else None
+            )
+
+        if completion is not None and completion.model is not None:
+            metadata["generation"] = {
+                "agent": self._agent_name,
+                "provider": completion.provider,
+                "model": completion.model,
+                "finish_reason": completion.finish_reason,
+                "cut_off_signals": list(cut_off_signals),
+            }
 
         # Full, untruncated retrieved-evidence text -- the same
         # evidence _gate_final actually evaluated the answer against

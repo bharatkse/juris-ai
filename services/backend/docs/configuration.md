@@ -69,13 +69,14 @@ draft is withdrawn by a `correction`. Off: only the reviewed answer streams.
 
 **Turn lifecycle** (`chat.turn_lifecycle`): each chat turn is committed
 twice, once when it starts (the user message plus an assistant message with
-`status` `streaming`) and once when its answer is saved (`complete`). A turn
-that fails is marked `failed` with its error code, and one the client leaves
-before the answer is saved is marked `cancelled` (`CLIENT_DISCONNECTED`);
-both stay in history and are kept out of the model's context. Off: one
-commit at the end, and nothing is saved for a turn that doesn't finish.
-Keep it off until the stuck-turn sweeper (MSG-4) exists: a process that
-dies mid-turn leaves its answer `streaming` with nothing to close it.
+`status` `streaming`) and once when its answer is saved (`complete`, or
+`incomplete` when its text stopped early). A turn that fails is marked
+`failed` with its error code, and one the client leaves before the answer is
+saved is marked `cancelled` (`CLIENT_DISCONNECTED`); both stay in history
+and are kept out of the model's context. Off: one commit at the end, and
+nothing is saved for a turn that doesn't finish. Keep it off until the
+stuck-turn sweeper (MSG-4) exists: a process that dies mid-turn leaves its
+answer `streaming` with nothing to close it.
 
 ## LLM roles
 
@@ -127,6 +128,7 @@ each `AgentDecision` against a JSON schema. Default:
 | Provider | Model | Structured output | Reasoning | `reasoning_effort` sent | Default effort |
 |---|---|---|---|---|---|
 | `groq` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b` | yes | yes | `low`, `medium`, `high` | `low` |
+| `groq` | `qwen/qwen3.8-27b` (planning only, see [Groq Qwen](#groq-qwen)) | yes | no | never | -- |
 | `xai` | `grok-4.7`, `grok-4.6`, `grok-4.5` | yes | yes | `low`, `medium`, `high` | `low` |
 | `xai` | `grok-4.3` | yes | yes | `low`, `medium` (xAI: `high` from 4.5) | `low` |
 | `xai` | `grok-4.20-0309-reasoning` | yes | yes | never (xAI doesn't document it for this model) | -- |
@@ -1088,6 +1090,32 @@ documents:** Google may use free-tier content to improve its products.
 |---|---|
 | `GEMINI_API_KEY` | Bootstrap key; a stored key wins over it. |
 | `GEMINI_BASE_URL` | Default `https://generativelanguage.googleapis.com/v1beta/openai`. |
+
+### Groq Qwen
+
+With `json_schema`, Groq ends every text field of a `qwen/qwen3.8-27b` reply at
+about 496 characters and reports `finish_reason` `stop` (measured 2026-12-27;
+`json_object` and plain text aren't cut). So the spec sets
+`structured_output: json_object` on that model.
+
+It is offered for planning only (`roles: [routing]`): in the live check one of
+five agent replies was valid JSON of the wrong shape. A stored default or pick
+of it for answers falls back with `fallback_reason` `model_disabled`; choose
+another model in Settings → Models.
+
+## Cut-off answers
+
+Every agent answer is checked before it is saved: the output cap was hit; a code
+block, quotation or bracket was left open; the text ends on a comma, a connecting
+word or a colon; or it lists fewer items than the passage it cites
+(`agentic/evaluation/cut_off.py`). A flagged answer is rewritten once. If the
+rewrite is flagged too, it is saved with `status` `incomplete`; when only the
+list check flags it, the status stays `complete` and `completeness` is
+`list_may_be_short`, because that check can be wrong. Nothing to configure.
+
+Each detection is logged as `operation=answer_cut_off` with the signal,
+provider, model and finish reason, never the text. Each answer's metadata keeps
+its `generations` (model and finish reason).
 
 ## Model list
 

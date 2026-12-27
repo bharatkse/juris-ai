@@ -11,7 +11,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agentic.orchestration.schemas.response import Citation, Source
+from agentic.orchestration.schemas.response import (
+    AnswerGeneration,
+    Citation,
+    ResponseMetadata,
+    Source,
+)
 from application.services.hitl_resume import HitlResumeService
 from core.enums import HitlResumeStatusEnum
 from core.runtime_config import RuntimeConfig, runtime_config_scope
@@ -42,6 +47,7 @@ def _answer(**overrides):
         "citations": [CITATION],
         "sources": [SOURCE],
         "usage": SimpleNamespace(prompt_tokens=10, completion_tokens=5),
+        "metadata": ResponseMetadata(),
     }
     values.update(overrides)
     answer = SimpleNamespace(**values)
@@ -166,6 +172,29 @@ async def test_resumed_answer_without_citations_stores_none(
         await _resume(lifecycle_service)
 
     assert messages.create.await_args.kwargs["citations"] is None
+
+
+@pytest.mark.parametrize("lifecycle", [True, False])
+@pytest.mark.asyncio
+async def test_an_incomplete_resumed_answer_is_saved_as_one(
+    lifecycle_service: HitlResumeService,
+    orchestrator,  # noqa: F811
+    messages: MagicMock,
+    lifecycle: bool,
+) -> None:
+    generation = AnswerGeneration(
+        agent="legal", model="m", finish_reason="length", cut_off_signals=["output_cap"] * 2
+    )
+    metadata = ResponseMetadata(completeness="incomplete", generations=[generation])
+    orchestrator.resume = AsyncMock(side_effect=_answer(metadata=metadata))
+
+    with runtime_config_scope(RuntimeConfig(chat_turn_lifecycle=lifecycle)):
+        await _resume(lifecycle_service)
+
+    saved = messages.create.await_args.kwargs
+    assert saved["status"] == "incomplete"
+    assert saved["metadata"]["completeness"] == "incomplete"
+    assert saved["metadata"]["generations"] == [generation.model_dump()]
 
 
 @pytest.mark.asyncio

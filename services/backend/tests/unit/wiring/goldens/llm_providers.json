@@ -80,6 +80,11 @@
       "max_output_tokens": 2048,
       "max_request_tokens": 8000
     },
+    "qwen/qwen3.8-27b": {
+      "context_window": 131072,
+      "max_output_tokens": 2048,
+      "max_request_tokens": 8000
+    },
     "qwen3:4b": {
       "context_window": 32768,
       "max_output_tokens": 1024,
@@ -2437,6 +2442,203 @@
         ]
       }
     },
+    "groq/qwen/qwen3.8-27b": {
+      "agent_budget_s": 50.0,
+      "capabilities": {
+        "cost_gated": false,
+        "default_reasoning_effort": null,
+        "input_price_per_mtok": null,
+        "output_price_per_mtok": null,
+        "reasoning": false,
+        "reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "supports_reasoning_effort": false,
+        "supports_structured_output": true
+      },
+      "generate": {
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-groq",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "qwen/qwen3.8-27b",
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.groq.com/openai/v1/chat/completions"
+          }
+        ],
+        "response": {
+          "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
+          "finish_reason": "stop",
+          "model": "qwen/qwen3.8-27b",
+          "provider": "groq",
+          "usage": {
+            "completion": 7,
+            "prompt": 11,
+            "reasoning": 3,
+            "total": 18
+          }
+        }
+      },
+      "planner_timeout_s": 30.0,
+      "role": {
+        "max_tokens": null,
+        "model": "qwen/qwen3.8-27b",
+        "provider": "groq",
+        "reasoning_effort": null,
+        "temperature": null
+      },
+      "sends_response_schema": false,
+      "stream": {
+        "chunks": [
+          {
+            "content": "He",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "llo",
+            "finish_reason": null,
+            "is_final": false,
+            "usage": null
+          },
+          {
+            "content": "",
+            "finish_reason": "stop",
+            "is_final": true,
+            "usage": {
+              "completion": 7,
+              "prompt": 11,
+              "reasoning": 3,
+              "total": 18
+            }
+          }
+        ],
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-groq",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                }
+              ],
+              "model": "qwen/qwen3.8-27b",
+              "stream": true,
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 30.0,
+              "write": 10.0
+            },
+            "url": "https://api.groq.com/openai/v1/chat/completions"
+          }
+        ]
+      },
+      "structured": {
+        "answer": {
+          "arguments": null,
+          "confidence": 0.5,
+          "kind": "FINAL",
+          "notes": []
+        },
+        "requests": [
+          {
+            "api_version": null,
+            "authorization": "Bearer key-groq",
+            "body": {
+              "max_tokens": 777,
+              "messages": [
+                {
+                  "content": "You are careful.",
+                  "role": "system"
+                },
+                {
+                  "content": "Hello",
+                  "role": "user"
+                },
+                {
+                  "content": "Hi",
+                  "role": "assistant"
+                },
+                {
+                  "content": "Decide.",
+                  "role": "user"
+                },
+                {
+                  "content": "Answer with one JSON object that fits this JSON Schema, and nothing else:\n{\"description\": \"A schema with the features the real ones use.\", \"properties\": {\"kind\": {\"enum\": [\"TOOL_CALL\", \"FINAL\"], \"title\": \"Kind\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1, \"minimum\": 0, \"title\": \"Confidence\", \"type\": \"number\"}, \"arguments\": {\"anyOf\": [{\"additionalProperties\": true, \"type\": \"object\"}, {\"type\": \"null\"}], \"default\": null, \"title\": \"Arguments\"}, \"notes\": {\"items\": {\"type\": \"string\"}, \"maxItems\": 3, \"title\": \"Notes\", \"type\": \"array\"}}, \"required\": [\"kind\", \"confidence\"], \"title\": \"Decision\", \"type\": \"object\"}",
+                  "role": "system"
+                }
+              ],
+              "model": "qwen/qwen3.8-27b",
+              "response_format": {
+                "type": "json_object"
+              },
+              "temperature": 0.0,
+              "top_p": 0.9
+            },
+            "method": "POST",
+            "timeout": {
+              "connect": 10.0,
+              "pool": 10.0,
+              "read": 90.0,
+              "write": 10.0
+            },
+            "url": "https://api.groq.com/openai/v1/chat/completions"
+          }
+        ]
+      }
+    },
     "local/qwen3:4b": {
       "agent_budget_s": 300.0,
       "capabilities": {
@@ -2501,7 +2703,7 @@
         ],
         "response": {
           "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
-          "finish_reason": null,
+          "finish_reason": "stop",
           "model": "qwen3:4b",
           "provider": "local",
           "usage": {
@@ -2813,7 +3015,7 @@
         ],
         "response": {
           "content": "{\"kind\": \"FINAL\", \"confidence\": 0.5, \"arguments\": null, \"notes\": []}",
-          "finish_reason": null,
+          "finish_reason": "stop",
           "model": "qwen3:8b",
           "provider": "local",
           "usage": {

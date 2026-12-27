@@ -84,12 +84,8 @@ class OpenAICompatibleOptions(BaseModel):
 
     @model_validator(mode="after")
     def _fits_the_provider(self, info: ValidationInfo) -> OpenAICompatibleOptions:
-        spec = (info.context or {}).get("spec")
-        if (
-            self.merge_system_messages
-            and spec is not None
-            and spec.structured_output == "json_object"
-        ):
+        modes = (info.context or {}).get("structured_outputs", ())
+        if self.merge_system_messages and "json_object" in modes:
             # That mode adds a system message at the end: every call would be refused.
             raise ValueError(
                 "merge_system_messages can't be used with structured_output json_object"
@@ -183,8 +179,9 @@ class OpenAICompatibleClient(BaseLLMClient):
         messages: Iterable[LLMMessageDTO] = request.messages
         if self._options.merge_system_messages:
             messages = _merged_system(messages)
+        model = inference.model or self._model
         body: dict[str, Any] = {
-            "model": inference.model or self._model,
+            "model": model,
             "messages": [
                 {"role": message.role.value, "content": message.content} for message in messages
             ],
@@ -201,7 +198,10 @@ class OpenAICompatibleClient(BaseLLMClient):
         if request.response_format is not None:
             body["response_format"] = request.response_format
             schema = response_schema(request)
-            if self._context.spec.structured_output == "json_object" and schema is not None:
+            mode = self._context.model_structured_outputs.get(
+                model, self._context.spec.structured_output
+            )
+            if mode == "json_object" and schema is not None:
                 body["response_format"] = {"type": "json_object"}
                 body["messages"].append(
                     {

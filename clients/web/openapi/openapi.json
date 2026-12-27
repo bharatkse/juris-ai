@@ -2427,6 +2427,67 @@
         "title": "AnswerBasisEnum",
         "description": "What an accepted assistant answer rests on (``answer_basis`` in its\nmetadata). The answer text carries no label for it; clients show one.\n\nLIBRARY: judged against passages retrieved from the indexed library.\nGENERAL_KNOWLEDGE: the library had nothing on the question (or\ndocument search is off), so the answer comes from general knowledge\nand cites nothing. TOOL_EVIDENCE: built from tool or upload results\nwith document search off, accepted without evidence scoring."
       },
+      "AnswerCompletenessEnum": {
+        "type": "string",
+        "enum": [
+          "incomplete",
+          "list_may_be_short"
+        ],
+        "title": "AnswerCompletenessEnum",
+        "description": "What clients say about an answer that may not be whole\n(``completeness`` in the response metadata; absent for any other answer)."
+      },
+      "AnswerGeneration": {
+        "properties": {
+          "agent": {
+            "type": "string",
+            "title": "Agent"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "finish_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Reason",
+            "description": "As the provider gave it; `stop` doesn't prove the answer is whole."
+          },
+          "cut_off_signals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cut Off Signals",
+            "description": "Why the answer looked cut off: when first written, then after its one rewrite. One signal and no `completeness`: the rewrite was whole."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "agent",
+          "model",
+          "cut_off_signals"
+        ],
+        "title": "AnswerGeneration",
+        "description": "The model call that wrote one agent's part of the answer."
+      },
       "ApiResponseModel_ApprovalResponse_": {
         "properties": {
           "success": {
@@ -5501,7 +5562,7 @@
           },
           "status": {
             "$ref": "#/components/schemas/MessageStatusEnum",
-            "description": "`complete` for every user message and every finished answer. An answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved; both then have empty content and an `error_code`.",
+            "description": "`complete` for every user message and every finished answer; `incomplete` for an answer whose text stopped before it was finished. An answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved; both then have empty content and an `error_code`.",
             "default": "complete"
           },
           "error_code": {
@@ -5606,11 +5667,12 @@
         "enum": [
           "streaming",
           "complete",
+          "incomplete",
           "failed",
           "cancelled"
         ],
         "title": "MessageStatusEnum",
-        "description": "Lifecycle of a stored message (messages-design §4.1).\n\nUSER messages are always COMPLETE. An ASSISTANT message is STREAMING\nfrom turn start until it is finalized: the turn is in progress (the\nanswer is built whole before it is sent, so there is no partial\ncontent). Stored as the value, in a plain varchar column."
+        "description": "Lifecycle of a stored message (messages-design §4.1).\n\nUSER messages are always COMPLETE. An ASSISTANT message is STREAMING\nfrom turn start until it is finalized: the turn is in progress (the\nanswer is built whole before it is sent, so there is no partial\ncontent). INCOMPLETE: a finalized answer whose text stopped before it was\nfinished; it is an answer everywhere else (history, summaries). Stored\nas the value, in a plain varchar column."
       },
       "MetadataModel": {
         "properties": {
@@ -6246,6 +6308,32 @@
               }
             ],
             "description": "What the answer rests on: `library` (retrieved passages), `general_knowledge` (nothing in the library, or document search is off: no citations; clients label it) or `tool_evidence` (tool or upload results with document search off). Absent when no answer was gated (a refusal, failure or approval request)."
+          },
+          "completeness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnswerCompletenessEnum"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the answer may not be whole, for clients to say so: `incomplete` (it stopped before it was finished; the message's status is `incomplete` too) or `list_may_be_short` (it may not list every item its source does; the status stays `complete`). Absent for any other answer."
+          },
+          "generations": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AnswerGeneration"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generations",
+            "description": "Which model wrote the answer and why it stopped, one per agent. Absent when no model call answered."
           },
           "intent": {
             "anyOf": [

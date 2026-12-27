@@ -42,7 +42,7 @@ from adapters.clients.resolver import LLMResolver
 from adapters.credentials.encrypted_store import EncryptedCredentialStore
 from adapters.persistence.sqlalchemy.session import session_factory
 from adapters.security.credential_crypto import StorageCipher, TransportKey
-from config.llm_providers import check_validate_url
+from config.llm_providers import StructuredOutputMode, check_validate_url, llm_spec
 from config.model_catalog import ModelCapabilities, sendable_reasoning_effort
 from core.credentials import CredentialStore
 from core.dto.clients.llm import (
@@ -212,7 +212,11 @@ def build_llm_resolver(
 
     store = credentials if credentials is not None else build_credential_store(settings=settings)
     llm = settings.llm
-    check_adapters(llm.LLM_PROVIDERS, llm.adapter_options_for)
+
+    def model_outputs(provider: str) -> Mapping[str, StructuredOutputMode]:
+        return llm_spec().entry(provider).model_structured_outputs()
+
+    check_adapters(llm.LLM_PROVIDERS, llm.adapter_options_for, model_outputs)
     for name, spec in llm.LLM_PROVIDERS.items():
         # Again with the URL in use: an env var (base_url_env) may replace it.
         try:
@@ -230,6 +234,7 @@ def build_llm_resolver(
                 credentials=store,
                 timeouts=llm_http_timeouts(settings, provider),
                 options=llm.adapter_options_for(provider),
+                model_structured_outputs=model_outputs(provider),
             )
         )
 
