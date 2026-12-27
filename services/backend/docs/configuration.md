@@ -46,7 +46,7 @@ The registry of keys, their types and validation is
 | `llm.local.num_ctx` | `LLM_LOCAL_NUM_CTX` | int | `32768` | next call (reloads the model) | 2048 to 131072 |
 | `llm.local.keep_alive` | `LLM_LOCAL_KEEP_ALIVE` | duration | `30m` | next call | e.g. `30m`, `1h`, `90s` |
 | `llm.local.think` | `LLM_LOCAL_THINK` | bool | `false` | next call | -- |
-| `planner.timeout_s` | `PLANNER_TIMEOUT_S` | float or unset | unset: the routing role's provider's `planner_timeout_s` (local 120, Groq/xAI 30) | next request | 1 to 300; set, it replaces the local provider's only (hosted providers keep their own; an env value logs a startup WARNING). See [Provider timeouts](#provider-timeouts) |
+| `planner.timeout_s` | `PLANNER_TIMEOUT_S` | float or unset | unset: the routing role's provider's `planner_timeout_s` (local 120, hosted 30) | next request | 1 to 300; set, it replaces the local provider's only (hosted providers keep their own; an env value logs a startup WARNING). See [Provider timeouts](#provider-timeouts) |
 | `turn.deadline_s` | `TURN_DEADLINE_S` | float | unset: per provider (see [Provider timeouts](#provider-timeouts)) | next turn | 10 to 300, or empty |
 | `turn.answer_reserve_s` | `TURN_ANSWER_RESERVE_S` | float | `15` | next turn | 0 to 120, less than `turn.deadline_s` (unset: less than the shortest provider deadline, 90) |
 | `llm.routing` | `LLM_ROUTING_PROVIDER`, `LLM_ROUTING_MODEL` | LLM role | `{"provider": "local", "model": "qwen3:8b"}` | next turn | see [LLM roles](#llm-roles); with `routing.provider=local`, provider must be `local` |
@@ -488,7 +488,7 @@ leaves a window at 80% or more carries `usage_warning`; so does the
 approval response of a turn resumed after an approval, which is never
 refused.
 
-- **What counts:** calls to a remote provider (Groq, xAI) made for a
+- **What counts:** calls to a hosted provider made for a
   signed-in user, including the planner, agents, judges and a turn resumed
   after an approval. Local Ollama calls and calls with no user are recorded
   but never counted.
