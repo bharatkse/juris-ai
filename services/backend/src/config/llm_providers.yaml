@@ -244,3 +244,60 @@ providers:
         context_window: 1000000
         max_request_tokens: 100000
         max_output_tokens: 16384
+
+  # ai.google.dev/gemini-api/docs/openai, /models/<id>, /thinking, /pricing
+  # (read 2026-12-26).
+  - id: gemini
+    label: Google Gemini
+    adapter: openai_compatible
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    base_url_env: GEMINI_BASE_URL
+    api_key_env: GEMINI_API_KEY
+    # Its model list has image, audio, video and embedding models too.
+    catalog_only: true
+    default_model: gemini-3.5-flash-lite
+    models_url: https://ai.google.dev/gemini-api/docs/models
+    hint: Use a paid-tier key for client documents. Google may use free-tier content to improve its products.
+    # The other hosted providers' starting values.
+    planner_timeout_s: 30
+    agent_budget_s: 50
+    turn_deadline_s: 90
+    options:
+      # A bad key is a 400 there, not a 401 (seen 2026-12-26): the first for a
+      # standard key, the second for an auth key (every key since 2026-05-28).
+      auth_error_texts: [pass a valid API key, Invalid Auth key]
+      model_id_prefix: models/                     # its model list: models/<id>
+      # It reads only the last system message and drops the others without an
+      # error (seen 2026-12-26: 73 prompt tokens counted of about 1,940 sent).
+      merge_system_messages: true
+    # max_request_tokens: far below the window; it bounds a runaway history.
+    # max_output_tokens: ours, not Google's 65,536. Thinking counts toward it.
+    # Prices: 3.8 Flash from 2027-01-01, half of it until then. Cached input (not
+    # shown): 0.15 for 3.8 Flash, 0.03 for 3.5 Flash-Lite.
+    models:
+      # Low, not Google's own default (`minimal`, which isn't one of our efforts
+      # and was never tested).
+      - id: gemini-3.5-flash-lite
+        reasoning_efforts: [low, medium, high]
+        default_reasoning_effort: low
+        input_price_per_mtok: 0.30
+        output_price_per_mtok: 2.50
+        context_window: 1048576
+        max_request_tokens: 100000
+        max_output_tokens: 8192
+      # Off: on 2026-12-26 nearly every call was a 503 ("high demand"), a 429 or
+      # no answer at all, so it couldn't be tested. Before switching it on, all of
+      # these must pass live, through our client: streaming with usage, the
+      # planner's and the agents' real schemas, total_tokens including thinking,
+      # and low against medium effort on the planner's schema (low must not be
+      # worse). It stays a choice: making it default_model is a separate decision.
+      # `minimal` is an error on this model.
+      - id: gemini-3.8-flash
+        enabled: false
+        reasoning_efforts: [low, medium, high]
+        default_reasoning_effort: low
+        input_price_per_mtok: 1.50
+        output_price_per_mtok: 7.50
+        context_window: 1048576
+        max_request_tokens: 100000
+        max_output_tokens: 8192

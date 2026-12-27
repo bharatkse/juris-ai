@@ -219,14 +219,14 @@ class BaseLLMClient(LLMClient):
             ) from None
 
         structured = request.response_format is not None
-        if (
-            structured
-            and self.cap_always_truncates
-            and response.finish_reason in OUTPUT_CAP_FINISH_REASONS
+        empty = not response.content.strip()
+        # Nothing written before the cap: hidden reasoning used all of it.
+        if response.finish_reason in OUTPUT_CAP_FINISH_REASONS and (
+            empty or (structured and self.cap_always_truncates)
         ):
             log_truncated(response, request=request)
             raise ClientOutputTruncatedError()
-        if not response.content.strip():
+        if empty:
             log.error(
                 "Provider '%s' returned an empty completion.",
                 self.provider,

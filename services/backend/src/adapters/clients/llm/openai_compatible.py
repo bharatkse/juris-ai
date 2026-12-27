@@ -16,22 +16,27 @@ import json
 import re
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import replace
-from typing import Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationInfo, model_validator
 
 from adapters.clients.llm.base import listed_model
 from adapters.clients.llm.http_client import BaseLLMClient, int_or_none, response_schema
 from adapters.clients.llm.registry import AdapterContext, register_adapter
 from core.dto.clients.llm import (
+    LLMMessageDTO,
     LLMRequestDTO,
     LLMResponseDTO,
     LLMStreamChunkDTO,
     LLMTokenUsageDTO,
 )
+from core.enums import MessageRoleEnum
 from core.exceptions.client import (
+    ClientAuthenticationError,
+    ClientConfigurationError,
     ClientError,
+    ClientInvalidResponseError,
     ClientProviderError,
     ClientRequestTooLargeError,
     ProviderErrorDetail,
@@ -42,6 +47,9 @@ from core.llm_models import ListedModel
 # order isn't something to depend on.
 _REQUESTED = re.compile(r"Requested\s+(\d+)")
 _LIMIT = re.compile(r"Limit\s+(\d+)")
+
+# Long enough not to match an ordinary error by accident.
+_ErrorText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10)]
 
 
 class OpenAICompatibleOptions(BaseModel):
@@ -54,6 +62,9 @@ class OpenAICompatibleOptions(BaseModel):
     # Codes in a 400's body that mean the model's output didn't parse: a
     # sampling failure, tried again at once.
     retry_error_codes: tuple[str, ...] = ()
+    # For an API that answers a bad key with a 400, not a 401: a 400 whose
+    # error message contains one of these (any case) is a refused key.
+    auth_error_texts: tuple[_ErrorText, ...] = ()
     # The error text gives the token cap ("Limit N, Requested M"): a 429 with
     # M over N is a request too large, never worth a retry.
     token_cap_in_error: bool = False
@@ -63,6 +74,44 @@ class OpenAICompatibleOptions(BaseModel):
     # Send a structured request's narrower response_schema (for agents, tool
     # names limited to the agent's own) instead of the response model's.
     send_response_schema: bool = False
+    # What the API puts before the ids it reports ("models/" + id), in its
+    # model list and its answers: taken off, so an id is the spec's everywhere.
+    model_id_prefix: str = ""
+    # For an API that reads only one system message: the system messages, which
+    # all come first, are sent as one, in order and otherwise unchanged. A later
+    # one is refused, never moved: its place says what it refers to.
+    merge_system_messages: bool = False
+
+    @model_validator(mode="after")
+    def _fits_the_provider(self, info: ValidationInfo) -> OpenAICompatibleOptions:
+        spec = (info.context or {}).get("spec")
+        if (
+            self.merge_system_messages
+            and spec is not None
+            and spec.structured_output == "json_object"
+        ):
+            # That mode adds a system message at the end: every call would be refused.
+            raise ValueError(
+                "merge_system_messages can't be used with structured_output json_object"
+            )
+        return self
+
+
+def _merged_system(messages: Iterable[LLMMessageDTO]) -> list[LLMMessageDTO]:
+    """The leading system messages as one, separated by a blank line, then the rest."""
+
+    rest = list(messages)
+    system: list[str] = []
+    while rest and rest[0].role is MessageRoleEnum.SYSTEM:
+        system.append(rest.pop(0).content)
+    if any(message.role is MessageRoleEnum.SYSTEM for message in rest):
+        raise ClientConfigurationError(
+            message="A system message after a user or assistant message can't be sent to "
+            "a provider with merge_system_messages."
+        )
+    if not system:
+        return rest
+    return [LLMMessageDTO(role=MessageRoleEnum.SYSTEM, content="\n\n".join(system)), *rest]
 
 
 def _token_numbers(text: str) -> tuple[int | None, int | None]:
@@ -71,6 +120,24 @@ def _token_numbers(text: str) -> tuple[int | None, int | None]:
         int(requested.group(1)) if requested else None,
         int(limit.group(1)) if limit else None,
     )
+
+
+def _error_message(response: httpx.Response) -> str:
+    """
+    The provider's own error message (``error.message``), "" without one.
+    Never the rest of the body, which can echo the prompt. Some APIs wrap the
+    error object in a list.
+    """
+
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    if isinstance(body, list) and body:
+        body = body[0]
+    error = body.get("error") if isinstance(body, dict) else None
+    message = error.get("message") if isinstance(error, dict) else None
+    return message if isinstance(message, str) else ""
 
 
 def _usage(usage: Any) -> LLMTokenUsageDTO | None:
@@ -113,11 +180,13 @@ class OpenAICompatibleClient(BaseLLMClient):
 
     def _body(self, request: LLMRequestDTO, *, stream: bool) -> dict[str, Any]:
         inference = request.inference
+        messages: Iterable[LLMMessageDTO] = request.messages
+        if self._options.merge_system_messages:
+            messages = _merged_system(messages)
         body: dict[str, Any] = {
             "model": inference.model or self._model,
             "messages": [
-                {"role": message.role.value, "content": message.content}
-                for message in request.messages
+                {"role": message.role.value, "content": message.content} for message in messages
             ],
             "temperature": inference.temperature,
         }
@@ -145,11 +214,12 @@ class OpenAICompatibleClient(BaseLLMClient):
 
     def _parse(self, payload: Any, *, requested_model: str) -> LLMResponseDTO:
         choice = payload["choices"][0]
-        content = choice["message"]["content"]
+        # Left out by some APIs when the model wrote no answer.
+        content = (choice.get("message") or {}).get("content")
         return LLMResponseDTO(
             content=content if isinstance(content, str) else "",
             provider=self.provider,
-            model=payload.get("model") or requested_model,
+            model=self._plain_id(payload.get("model") or requested_model),
             finish_reason=choice.get("finish_reason"),
             usage=_usage(payload.get("usage")),
             metadata={"id": payload.get("id")},
@@ -163,7 +233,13 @@ class OpenAICompatibleClient(BaseLLMClient):
 
         final: tuple[str, str] | None = None
         usage: LLMTokenUsageDTO | None = None
-        async for chunk in events:
+        async for event in events:
+            # Some APIs wrap an error event in a list.
+            chunk = event[0] if isinstance(event, list) and event else event
+            if not isinstance(chunk, dict):
+                raise ClientInvalidResponseError(
+                    message=f"Provider '{self.provider}' sent a stream event of an unknown shape."
+                )
             if chunk.get("error"):
                 # Its text can echo the prompt: not kept.
                 raise ClientProviderError(
@@ -183,9 +259,12 @@ class OpenAICompatibleClient(BaseLLMClient):
                 content=final[0], is_final=True, finish_reason=final[1], usage=usage
             )
 
+    def _plain_id(self, model_id: str) -> str:
+        return model_id.removeprefix(self._options.model_id_prefix)
+
     def _listed(self, payload: Any) -> tuple[Iterable[ListedModel], dict[str, Any] | None]:
         return [
-            listed_model(item["id"], item.get("created"))
+            listed_model(self._plain_id(item["id"]), item.get("created"))
             for item in payload.get("data", [])
             if isinstance(item, dict) and isinstance(item.get("id"), str)
         ], None
@@ -211,6 +290,10 @@ class OpenAICompatibleClient(BaseLLMClient):
     def _classify(
         self, response: httpx.Response, detail: ProviderErrorDetail
     ) -> ClientError | None:
+        if response.status_code == 400 and self._options.auth_error_texts:
+            message = _error_message(response).lower()
+            if any(text.lower() in message for text in self._options.auth_error_texts):
+                return ClientAuthenticationError()
         # 401/403 first: a key problem whatever the text says.
         if response.status_code in (401, 403) or not self._over_cap(response):
             return None
