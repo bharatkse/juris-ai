@@ -15,6 +15,8 @@ from core.enums import (
     ApprovalDecisionEnum,
     ApprovalPolicyDecisionEnum,
     ApprovalStatusEnum,
+    HitlResumeStatusEnum,
+    SendOutcomeEnum,
 )
 
 
@@ -199,3 +201,19 @@ class ApprovalResponseDTO:
         """
 
         return self.status == ApprovalStatusEnum.WAITING and not self.is_expired
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalStateDTO:
+    """What a user is shown about an approval and the action it covers."""
+
+    status: ApprovalStatusEnum
+
+    # None while undecided.
+    resume_status: HitlResumeStatusEnum | None = None
+
+    # None while undecided, and for a rejection.
+    send_outcome: SendOutcomeEnum | None = None
+
+    # Whether POST /approvals/{id}/resume would be accepted.
+    can_retry: bool = False

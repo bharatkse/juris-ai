@@ -43,7 +43,14 @@ Notes:
   (`application/authorization/approval_lifecycle/verifier.py`) accepts
   that token for the exact payload, once. The Gmail/Slack MCP servers
   are registered only when `MCP_GMAIL_SERVER_URL` / `MCP_SLACK_SERVER_URL`
-  are set.
+  are set, or when `MCP_GATEWAY_ROUTES` sends them through the MCP gateway
+  (`docs/configuration.md`, "MCP gateway"). A send whose result was
+  never confirmed (`MCPOutcomeUnknownError`), through the gateway or
+  directly, comes back marked
+  `outcome_unknown`; the runtime ends the step and never retries it. After
+  any other failure the agent carries on. Behind a gateway that is down, the
+  tools are not offered and calls are refused. Recipients, channels and
+  message text are never logged.
 - A `BraveClient` exists in `adapters/clients/search_engine/brave.py`
   but isn't wired in; `web_research` uses SearXNG.
 
@@ -79,6 +86,7 @@ sequenceDiagram
     alt tool_name in GATED_TOOLS (email_send, slack_post)
         RT->>CS: action_type = SEND
         CS->>TES: check_parameters (a malformed draft is fed back, not sent for approval)
+        CS->>CS: the same send already made this turn: the agent is told so, no approval
         CS->>CS: interrupt() -> approval (decided only by the requesting user);<br/>on approve/edit, HitlResumeService runs the tool with the approval token
     else any other tool
         CS->>TES: execute(tool_name, parameters) inside a LangGraph @task (replay-safe)

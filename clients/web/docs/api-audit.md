@@ -52,8 +52,8 @@ Auth: JWT bearer (except register, login, health, root). Roles are DB-backed on 
 | POST | `/memory/items` | Add a memory | user | `{content, kind?}` | MemoryItem (201, or 200 if you had it) | no | yes | Memory |
 | PATCH | `/memory/items/{id}` | Edit a memory | user | `{content?, kind?}` | MemoryItem | no | yes | Memory |
 | DELETE | `/memory/items` | Clear all | user | — | 204 | no | yes | Memory |
-| POST | `/approvals/{id}` | Decide HITL | requester | `{decision, edited_payload?, decision_reason?}` | ApprovalResponse + resume_status, usage_warning | no | yes | Approval card |
-| POST | `/approvals/{id}/resume` | Retry resume | requester | `force?` | ApprovalResponse + usage_warning | no | yes | Approval card |
+| POST | `/approvals/{id}` | Decide HITL | requester | `{decision, edited_payload?, decision_reason?}` | ApprovalResponse + resume_status, send_outcome, can_retry, usage_warning | no | yes | Approval card |
+| POST | `/approvals/{id}/resume` | Retry resume | requester | none | ApprovalResponse + send_outcome, can_retry, usage_warning | no | yes | Approval card |
 | GET | `/me/usage` | My daily/weekly meters, today's questions | user | — | MyTokenUsageResponse | no | yes | Usage page, composer warning/lock |
 | GET | `/admin/settings/quota` | Usage limits per role and user | admin | — | QuotaSettingsResponse | no | yes | Usage page (admin) |
 | PUT | `/admin/settings/quota` | Replace the usage limits | admin | UpdateQuotaSettingsRequest (with both versions) | QuotaSettingsResponse | no | yes | Usage page (admin) |

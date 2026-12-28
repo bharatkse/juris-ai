@@ -10,7 +10,10 @@ is committed before the graph resumes, so retry() never runs it twice.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from itertools import chain, repeat
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID
@@ -19,15 +22,25 @@ import pytest
 from sqlalchemy.exc import MissingGreenlet
 
 from agentic.orchestration.schemas.response import ResponseMetadata
-from agentic.tools.result import ToolResult
+from agentic.tools.result import NOT_SENT_KEY, OUTCOME_UNKNOWN_KEY, REFUSED_KEY, ToolResult
 from application.services import hitl_resume
 from application.services.hitl_resume import HitlResumeResult, HitlResumeService
 from application.services.token_quota import TokenQuotaService
-from core.enums import AgentActionStatusEnum, ApprovalDecisionEnum, HitlResumeStatusEnum
-from core.exceptions.approval import (
-    ApprovalResumeNeedsConfirmationError,
-    ApprovalResumeNotAllowedError,
+from core.enums import (
+    AgentActionStatusEnum,
+    ApprovalDecisionEnum,
+    ApprovalStatusEnum,
+    HitlResumeStatusEnum,
+    SendOutcomeEnum,
 )
+from core.exceptions.approval import (
+    ApprovalError,
+    ApprovalOutcomeUnknownError,
+    ApprovalResumeInProgressError,
+    ApprovalResumeNotAllowedError,
+    ApprovalSendExpiredError,
+)
+from core.exceptions.registry import ToolNotFoundError
 from core.quota import QuotaStatus, QuotaWindowStatus
 from core.request_context import bind_request_context, current_request_context
 from core.usage import record_llm_usage, usage_scope
@@ -112,15 +125,21 @@ def loaded_action(state: dict) -> _Action:
 
 @pytest.fixture
 def refetched_action() -> SimpleNamespace:
-    return SimpleNamespace(id=ACTION_ID, status=AgentActionStatusEnum.EXECUTING, result=None)
+    return SimpleNamespace(
+        id=ACTION_ID,
+        message_id="evt-1",
+        status=AgentActionStatusEnum.EXECUTING,
+        result=None,
+        updated_at=datetime.now(UTC),
+    )
 
 
 @pytest.fixture
 def repository(loaded_action: _Action, refetched_action: SimpleNamespace) -> MagicMock:
     repository = MagicMock()
-    repository.get = AsyncMock(side_effect=[loaded_action, refetched_action])
+    repository.get = AsyncMock(side_effect=chain([loaded_action], repeat(refetched_action)))
     # The atomic claim (see test_hitl_resume_concurrency.py for the real one).
-    repository.claim = AsyncMock(return_value=True)
+    repository.claim_resume = AsyncMock(return_value=True)
     return repository
 
 
@@ -221,6 +240,7 @@ async def _resume_result(
         approval_id=APPROVAL_ID,
         agent_action_id=ACTION_ID,
         decision_type=decision,
+        decided_at=datetime.now(UTC),
         roles=ROLES,
         edited_payload=edited_payload,
     )
@@ -240,12 +260,12 @@ async def test_successful_resume_commits_and_reports_completed(
 ) -> None:
     assert await _resume(service) is HitlResumeStatusEnum.COMPLETED
 
-    # One commit storing the tool result before the graph resumes, one
-    # for the finished turn.
-    assert session.commit.await_count == 3  # the claim, the stored call result, the resume
+    # The claim, the stored call result, the finished turn.
+    assert session.commit.await_count == 3
     session.rollback.assert_not_awaited()
     assert loaded_action.status is AgentActionStatusEnum.COMPLETED
     assert loaded_action.result["tool_result"] == SENT.to_dict()
+    assert loaded_action.result["send_outcome"] == "sent"
     assert loaded_action.result["content"] == "done"
 
 
@@ -297,16 +317,201 @@ async def test_resume_failure_does_not_touch_expired_state_or_raise(
     """
 
     orchestrator.resume.side_effect = RuntimeError("resume failed")
+    refetched_action.result = {"tool_result": SENT.to_dict(), "send_outcome": "sent"}
+
+    result = await _resume_result(service)
+
+    assert (result.status, result.send_outcome) == (
+        HitlResumeStatusEnum.FAILED,
+        SendOutcomeEnum.SENT,
+    )
+    assert result.can_retry
+    session.rollback.assert_awaited_once()
+    # The failure is recorded on a re-fetched action, in its own commit.
+    assert refetched_action.status is AgentActionStatusEnum.FAILED
+    assert refetched_action.result == {
+        "tool_result": SENT.to_dict(),
+        "send_outcome": "sent",
+        "error": "RuntimeError",
+        "approval_id": APPROVAL_ID,
+    }
+    # The claim, the stored call result, the failure record.
+    assert session.commit.await_count == 3
+
+
+def _failed(**marks: object) -> ToolResult:
+    return ToolResult(
+        tool_name="email_send",
+        success=False,
+        content="",
+        execution_metadata=marks,
+        error="failed",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause", ["tool_says_so", "tool_switched_off", "error_before_the_call"])
+async def test_a_call_that_was_not_sent_leaves_the_approval_unused(
+    service: HitlResumeService,
+    orchestrator: MagicMock,
+    authorization: MagicMock,
+    refetched_action: SimpleNamespace,
+    cause: str,
+) -> None:
+    """No stored result (the token's single use) and the graph stays paused."""
+
+    error = "not_sent"
+    if cause == "tool_says_so":
+        orchestrator.run_approved_tool.return_value = _failed(**{NOT_SENT_KEY: True})
+    elif cause == "tool_switched_off":
+        orchestrator.run_approved_tool.side_effect = ToolNotFoundError(message="no such tool")
+    else:
+        authorization.authorize_action.side_effect = RuntimeError("db down")
+        error = "RuntimeError"
 
     result = await _resume_result(service)
 
     assert result.status is HitlResumeStatusEnum.FAILED
-    session.rollback.assert_awaited_once()
-    # The failure is recorded on a re-fetched action, in its own commit.
+    assert result.send_outcome is SendOutcomeEnum.NOT_SENT
+    assert result.can_retry
+    orchestrator.resume.assert_not_awaited()
+    service._message_service.create.assert_not_awaited()
     assert refetched_action.status is AgentActionStatusEnum.FAILED
-    assert refetched_action.result == {"error": "RuntimeError", "approval_id": APPROVAL_ID}
-    # The tool-result commit, then the failure record's own commit.
-    assert session.commit.await_count == 3  # the claim, the stored call result, the failure record
+    assert refetched_action.result == {
+        "error": error,
+        "send_outcome": "not_sent",
+        "approval_id": APPROVAL_ID,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool_result", "outcome"),
+    [
+        (SENT, SendOutcomeEnum.SENT),
+        (_failed(**{REFUSED_KEY: True}), SendOutcomeEnum.REFUSED),
+        (_failed(**{OUTCOME_UNKNOWN_KEY: True}), SendOutcomeEnum.UNKNOWN),
+        # A failure that doesn't say what happened proves nothing.
+        (_failed(error_type="RuntimeError"), SendOutcomeEnum.UNKNOWN),
+        (RuntimeError("connection reset"), SendOutcomeEnum.UNKNOWN),
+    ],
+)
+async def test_the_call_s_outcome_is_stored_and_reported(
+    service: HitlResumeService,
+    orchestrator: MagicMock,
+    loaded_action: _Action,
+    tool_result: ToolResult | Exception,
+    outcome: SendOutcomeEnum,
+) -> None:
+    orchestrator.run_approved_tool.side_effect = [tool_result]
+
+    result = await _resume_result(service)
+
+    assert (result.status, result.send_outcome) == (HitlResumeStatusEnum.COMPLETED, outcome)
+    assert not result.can_retry
+    assert loaded_action.result["send_outcome"] == outcome.value
+    # The agent is told to stop exactly when nobody knows.
+    marks = orchestrator.resume.await_args.kwargs["tool_result"].execution_metadata
+    assert bool(marks.get(OUTCOME_UNKNOWN_KEY)) is (outcome is SendOutcomeEnum.UNKNOWN)
+
+
+@pytest.mark.asyncio
+async def test_a_call_that_takes_too_long_is_unknown(
+    service: HitlResumeService, orchestrator: MagicMock, loaded_action: _Action
+) -> None:
+    async def hangs(**_kwargs):
+        await asyncio.sleep(30)
+
+    orchestrator.run_approved_tool.side_effect = hangs
+    limit = SimpleNamespace(mcp_gateway=SimpleNamespace(approved_send_limit_s=0.01))
+
+    with patch.object(hitl_resume, "get_settings", return_value=limit):
+        result = await _resume_result(service)
+
+    assert result.send_outcome is SendOutcomeEnum.UNKNOWN
+    assert loaded_action.result["send_outcome"] == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_send_stays_unknown_when_the_conversation_breaks(
+    service: HitlResumeService, orchestrator: MagicMock, repository: MagicMock
+) -> None:
+    unknown = _failed(**{OUTCOME_UNKNOWN_KEY: True})
+    orchestrator.run_approved_tool.return_value = unknown
+    orchestrator.resume.side_effect = RuntimeError("resume failed")
+    first = repository.get.side_effect.__next__()
+    stored = SimpleNamespace(
+        id=ACTION_ID,
+        status=AgentActionStatusEnum.EXECUTING,
+        result={"tool_result": unknown.to_dict(), "send_outcome": "unknown"},
+        updated_at=datetime.now(UTC),
+    )
+    repository.get.side_effect = [first, stored]
+
+    result = await _resume_result(service)
+
+    assert result.status is HitlResumeStatusEnum.FAILED
+    assert result.send_outcome is SendOutcomeEnum.UNKNOWN
+    assert not result.can_retry
+
+
+@pytest.mark.asyncio
+async def test_a_result_that_fails_to_store_is_stored_on_a_second_try(
+    service: HitlResumeService,
+    orchestrator: MagicMock,
+    session: MagicMock,
+    state: dict,
+    repository: MagicMock,
+    loaded_action: _Action,
+) -> None:
+    """The connection was cut right after the send; a new one takes the result."""
+
+    session.commit.side_effect = [None, RuntimeError("connection lost"), None, None]
+
+    async def get(_action_id: str, *, fresh: bool = False) -> _Action:
+        state["rolled_back"] = False  # reading the row reloads it
+        return loaded_action
+
+    repository.get.side_effect = get
+
+    result = await _resume_result(service)
+
+    assert (result.status, result.send_outcome) == (
+        HitlResumeStatusEnum.COMPLETED,
+        SendOutcomeEnum.SENT,
+    )
+    orchestrator.run_approved_tool.assert_awaited_once()
+    assert loaded_action.result["send_outcome"] == "sent"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rollback_fails", [False, True])
+async def test_a_send_whose_result_could_not_be_stored_is_unknown_and_stays_claimed(
+    service: HitlResumeService,
+    orchestrator: MagicMock,
+    session: MagicMock,
+    refetched_action: SimpleNamespace,
+    rollback_fails: bool,
+) -> None:
+    """
+    The message went out, then the database failed. Marking the action
+    FAILED would let a plain retry send it again.
+    """
+
+    session.commit.side_effect = [None, RuntimeError("db down"), RuntimeError("db down")]
+    session.invalidate = AsyncMock()
+    if rollback_fails:
+        session.rollback.side_effect = RuntimeError("connection is closed")
+
+    result = await _resume_result(service)
+
+    assert result.status is HitlResumeStatusEnum.FAILED
+    assert result.send_outcome is SendOutcomeEnum.UNKNOWN
+    assert not result.can_retry
+    orchestrator.run_approved_tool.assert_awaited_once()
+    orchestrator.resume.assert_not_awaited()
+    assert refetched_action.status is AgentActionStatusEnum.EXECUTING
+    assert session.commit.await_count == 3
 
 
 @pytest.mark.asyncio
@@ -428,11 +633,14 @@ async def test_failure_after_the_call_keeps_its_stored_result(
 def _approval(
     decision: ApprovalDecisionEnum | None = ApprovalDecisionEnum.APPROVE,
     edited_payload: dict | None = None,
+    decided_ago: timedelta = timedelta(minutes=1),
 ) -> SimpleNamespace:
     return SimpleNamespace(
         approval_id=APPROVAL_ID,
         agent_action_id=ACTION_ID,
+        status=ApprovalStatusEnum.APPROVED,
         decision_type=decision,
+        decided_at=datetime.now(UTC) - decided_ago,
         edited_payload=edited_payload,
     )
 
@@ -440,11 +648,7 @@ def _approval(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "status",
-    [
-        AgentActionStatusEnum.FAILED,
-        AgentActionStatusEnum.PENDING_APPROVAL,
-        AgentActionStatusEnum.EXECUTING,
-    ],
+    [AgentActionStatusEnum.FAILED, AgentActionStatusEnum.PENDING_APPROVAL],
 )
 async def test_retry_resumes_a_stuck_action(
     service: HitlResumeService,
@@ -454,6 +658,8 @@ async def test_retry_resumes_a_stuck_action(
     status: AgentActionStatusEnum,
 ) -> None:
     loaded_action.status = status
+    if status is AgentActionStatusEnum.FAILED:
+        loaded_action.result = {"error": "not_sent", "send_outcome": "not_sent"}
     repository.get.side_effect = [loaded_action, loaded_action]
 
     result = await service.retry(
@@ -478,6 +684,8 @@ async def test_retry_refuses_a_finished_resume(
 ) -> None:
     loaded_action.status = status
     repository.get.side_effect = [loaded_action]
+
+    loaded_action.result = {"tool_result": SENT.to_dict(), "send_outcome": "sent"}
 
     with pytest.raises(ApprovalResumeNotAllowedError):
         await service.retry(approval=_approval(), roles=ROLES)
@@ -554,37 +762,54 @@ async def test_a_resume_that_loses_the_claim_runs_nothing(
     service: HitlResumeService,
     repository: MagicMock,
     orchestrator: MagicMock,
+    refetched_action: SimpleNamespace,
 ) -> None:
     """Another request holds the action: no send, no graph resume."""
 
-    repository.claim.return_value = False
+    repository.claim_resume.return_value = False
+    repository.get.side_effect = [refetched_action]
 
-    result = await service.resume_after_decision(
-        approval_id="appr-1",
-        agent_action_id=ACTION_ID,
-        decision_type=ApprovalDecisionEnum.APPROVE,
-        roles=ROLES,
+    result = await _resume_result(service)
+
+    assert result == HitlResumeResult(
+        status=HitlResumeStatusEnum.IN_PROGRESS,
+        send_outcome=SendOutcomeEnum.SENDING,
+        claimed=False,
     )
-
-    assert result.status is HitlResumeStatusEnum.IN_PROGRESS
     orchestrator.run_approved_tool.assert_not_awaited()
     orchestrator.resume.assert_not_awaited()
-    repository.get.assert_not_awaited()
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "stored", "refusal"),
+    [
+        (AgentActionStatusEnum.EXECUTING, None, ApprovalResumeInProgressError),
+        # The other request has finished in the meantime.
+        (AgentActionStatusEnum.COMPLETED, "sent", ApprovalResumeNotAllowedError),
+        (AgentActionStatusEnum.COMPLETED, "unknown", ApprovalOutcomeUnknownError),
+        # It failed again: this one may be retried, but did nothing.
+        (AgentActionStatusEnum.FAILED, "not_sent", ApprovalResumeInProgressError),
+    ],
+)
 async def test_a_retry_that_loses_the_claim_is_refused(
     service: HitlResumeService,
     repository: MagicMock,
     loaded_action: _Action,
+    refetched_action: SimpleNamespace,
     orchestrator: MagicMock,
+    status: AgentActionStatusEnum,
+    stored: str | None,
+    refusal: type[ApprovalError],
 ) -> None:
-    loaded_action.status = AgentActionStatusEnum.EXECUTING
-    repository.get.side_effect = [loaded_action]
-    repository.claim.return_value = False
+    refetched_action.status = status
+    refetched_action.result = {"send_outcome": stored} if stored else None
+    if status is AgentActionStatusEnum.COMPLETED:
+        refetched_action.result["tool_result"] = SENT.to_dict()
+    repository.claim_resume.return_value = False
 
-    with pytest.raises(ApprovalResumeNotAllowedError):
-        await service.retry(approval=_approval(ApprovalDecisionEnum.APPROVE), roles=ROLES)
+    with pytest.raises(refusal):
+        await service.retry(approval=_approval(), roles=ROLES)
 
     orchestrator.run_approved_tool.assert_not_awaited()
 
@@ -596,45 +821,94 @@ def _stuck(action: _Action) -> None:
     action.updated_at = datetime.now(UTC) - timedelta(hours=1)
 
 
+def _recent(action: _Action) -> None:
+    action.status = AgentActionStatusEnum.EXECUTING
+
+
+def _stored(outcome: str, status: AgentActionStatusEnum) -> Callable[[_Action], None]:
+    def apply(action: _Action) -> None:
+        action.status = status
+        action.result = {"tool_result": _failed().to_dict(), "send_outcome": outcome}
+
+    return apply
+
+
 @pytest.mark.asyncio
-async def test_a_stale_send_is_not_retried_without_confirmation(
+@pytest.mark.parametrize(
+    ("prepare", "refusal", "code"),
+    [
+        (_stuck, ApprovalOutcomeUnknownError, "APPROVAL_OUTCOME_UNKNOWN"),
+        (
+            _stored("unknown", AgentActionStatusEnum.FAILED),
+            ApprovalOutcomeUnknownError,
+            "APPROVAL_OUTCOME_UNKNOWN",
+        ),
+        (
+            _stored("unknown", AgentActionStatusEnum.COMPLETED),
+            ApprovalOutcomeUnknownError,
+            "APPROVAL_OUTCOME_UNKNOWN",
+        ),
+        (_recent, ApprovalResumeInProgressError, "APPROVAL_RESUME_IN_PROGRESS"),
+        (
+            _stored("sent", AgentActionStatusEnum.EXECUTING),
+            ApprovalResumeInProgressError,
+            "APPROVAL_RESUME_IN_PROGRESS",
+        ),
+        (
+            _stored("refused", AgentActionStatusEnum.COMPLETED),
+            ApprovalResumeNotAllowedError,
+            "APPROVAL_RESUME_NOT_ALLOWED",
+        ),
+    ],
+)
+async def test_a_refused_retry_says_why_and_claims_nothing(
     service: HitlResumeService,
     repository: MagicMock,
     loaded_action: _Action,
     orchestrator: MagicMock,
+    prepare: Callable[[_Action], None],
+    refusal: type[ApprovalError],
+    code: str,
 ) -> None:
-    _stuck(loaded_action)
-    repository.get.side_effect = [loaded_action]
+    prepare(loaded_action)
 
-    with pytest.raises(ApprovalResumeNeedsConfirmationError) as exc_info:
+    with pytest.raises(refusal) as raised:
         await service.retry(approval=_approval(), roles=ROLES)
 
-    assert exc_info.value.status_code == 409
-    assert exc_info.value.details == {"possibly_sent": True}
-    repository.claim.assert_not_awaited()
+    assert (raised.value.status_code, raised.value.error_code) == (409, code)
+    repository.claim_resume.assert_not_awaited()
     orchestrator.run_approved_tool.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_a_confirmed_retry_of_a_stale_send_is_logged_and_sends_once(
+@pytest.mark.parametrize(
+    ("decided_ago", "allowed"),
+    [(timedelta(hours=23, minutes=59), True), (timedelta(hours=24, seconds=1), False)],
+)
+async def test_an_unsent_message_can_be_sent_for_24_hours_after_the_decision(
     service: HitlResumeService,
     repository: MagicMock,
     loaded_action: _Action,
     orchestrator: MagicMock,
+    decided_ago: timedelta,
+    allowed: bool,
 ) -> None:
-    _stuck(loaded_action)
-    repository.get.side_effect = [loaded_action, loaded_action]
+    loaded_action.status = AgentActionStatusEnum.FAILED
+    loaded_action.result = {"error": "not_sent", "send_outcome": "not_sent"}
+    repository.get.side_effect = repeat(loaded_action)
+    approval = _approval(decided_ago=decided_ago)
 
-    with patch.object(hitl_resume, "logger") as logger:
-        result = await service.retry(approval=_approval(), roles=ROLES, force=True)
-
-    assert result.status is HitlResumeStatusEnum.COMPLETED
-    assert repository.claim.await_args.kwargs["stale_before"] is not None
-    orchestrator.run_approved_tool.assert_awaited_once()
-    logger.warning.assert_called_once()
-    extra = logger.warning.call_args.kwargs["extra"]
-    assert extra["agent_action_id"] == ACTION_ID
-    assert extra["user_id"] == "user-1"
+    if allowed:
+        result = await service.retry(approval=approval, roles=ROLES)
+        assert result.send_outcome is SendOutcomeEnum.SENT
+        # The claim checks the limit again, in the database.
+        limit = repository.claim_resume.await_args.kwargs["decided_after"]
+        assert abs(datetime.now(UTC) - timedelta(hours=24) - limit) < timedelta(seconds=5)
+    else:
+        with pytest.raises(ApprovalSendExpiredError) as raised:
+            await service.retry(approval=approval, roles=ROLES)
+        assert (raised.value.status_code, raised.value.error_code) == (409, "APPROVAL_SEND_EXPIRED")
+        orchestrator.run_approved_tool.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -647,7 +921,7 @@ async def test_a_confirmed_retry_of_a_stale_send_is_logged_and_sends_once(
         (ApprovalDecisionEnum.REJECT, False),
     ],
 )
-async def test_a_stale_resume_that_cannot_send_again_needs_no_confirmation(
+async def test_a_conversation_with_nothing_left_to_send_can_be_finished_any_time(
     service: HitlResumeService,
     repository: MagicMock,
     loaded_action: _Action,
@@ -657,34 +931,36 @@ async def test_a_stale_resume_that_cannot_send_again_needs_no_confirmation(
 ) -> None:
     _stuck(loaded_action)
     if stored:
-        loaded_action.result = {"tool_result": SENT.to_dict(), "approval_id": APPROVAL_ID}
+        loaded_action.result = {"tool_result": SENT.to_dict(), "send_outcome": "sent"}
     repository.get.side_effect = [loaded_action, loaded_action]
 
-    result = await service.retry(approval=_approval(decision), roles=ROLES)
+    result = await service.retry(
+        approval=_approval(decision, decided_ago=timedelta(days=30)), roles=ROLES
+    )
 
     assert result.status is HitlResumeStatusEnum.COMPLETED
-    assert repository.claim.await_args.kwargs["stale_before"] is not None
+    assert repository.claim_resume.await_args.kwargs["stale_before"] is not None
     orchestrator.run_approved_tool.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("force", [False, True])
-async def test_a_recent_claim_is_never_taken_over(
+async def test_a_retry_uses_the_row_as_it_is_after_the_claim(
     service: HitlResumeService,
     repository: MagicMock,
     loaded_action: _Action,
     orchestrator: MagicMock,
-    force: bool,
 ) -> None:
-    """Not stale: may still be sending in another worker, force or not."""
+    """Another request sent it, and then failed, after this one first looked."""
 
-    loaded_action.status = AgentActionStatusEnum.EXECUTING
-    repository.get.side_effect = [loaded_action]
-    repository.claim.return_value = False
+    sent_meanwhile = _Action({"rolled_back": False})
+    sent_meanwhile.result = {"tool_result": SENT.to_dict(), "send_outcome": "sent"}
+    repository.get.side_effect = [loaded_action, sent_meanwhile]
 
-    with pytest.raises(ApprovalResumeNotAllowedError):
-        await service.retry(approval=_approval(), roles=ROLES, force=force)
+    assert (await service.retry(approval=_approval(), roles=ROLES)).send_outcome is (
+        SendOutcomeEnum.SENT
+    )
 
+    assert repository.get.await_args.kwargs == {"fresh": True}
     orchestrator.run_approved_tool.assert_not_awaited()
 
 
@@ -694,7 +970,7 @@ async def test_a_decision_never_takes_over_a_stale_claim(
 ) -> None:
     await _resume(service)
 
-    assert repository.claim.await_args.kwargs["stale_before"] is None
+    assert repository.claim_resume.await_args.kwargs["stale_before"] is None
 
 
 def _quota(daily_used: int, daily_limit: int) -> QuotaStatus:
@@ -748,7 +1024,8 @@ async def test_a_failed_resume_has_no_warning(
 
     result = await _resume_result(service)
 
-    assert result == HitlResumeResult(status=HitlResumeStatusEnum.FAILED)
+    assert result.status is HitlResumeStatusEnum.FAILED
+    assert result.usage_warning is None
 
 
 @pytest.mark.asyncio

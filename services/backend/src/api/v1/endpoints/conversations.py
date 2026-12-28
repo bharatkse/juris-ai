@@ -7,6 +7,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query, Response, status
 
 from adapters.observability.logger import get_logger
+from api.dependencies.approval import get_approval_state_service
 from api.dependencies.auth import get_current_user
 from api.dependencies.chat import get_message_service
 from api.dependencies.conversation import get_conversation_service
@@ -17,8 +18,9 @@ from api.schemas.conversation import (
     CreateConversationRequest,
     UpdateConversationMemoryRequest,
 )
-from api.schemas.message import MessageResponse
+from api.schemas.message import MessageResponse, approval_id_of
 from api.utilities.api_response import ApiResponse
+from application.services.approval_state import ApprovalStateService
 from application.services.conversation import ConversationService
 from application.services.message import MessageService
 from core.constants import MAX_PAGE_SIZE
@@ -177,10 +179,14 @@ async def list_conversation_messages(
     message_service: MessageService = Depends(
         get_message_service,
     ),
+    approval_state_service: ApprovalStateService = Depends(
+        get_approval_state_service,
+    ),
 ) -> ApiResponse:
     """
     The messages stored in a conversation, oldest first, including an
-    answer saved after an approval was decided.
+    answer saved after an approval was decided. A message that asked for an
+    approval carries the approval's current state.
     """
 
     logger.info(
@@ -206,9 +212,18 @@ async def list_conversation_messages(
         limit=limit,
     )
 
+    approvals = await approval_state_service.for_user(
+        approval_ids=[
+            approval_id for message in messages if (approval_id := approval_id_of(message))
+        ],
+        user_id=current_user.id,
+    )
+
     return ApiResponse(
         data=ConversationMessageListResponse(
-            items=[MessageResponse.from_message(message) for message in messages],
+            items=[
+                MessageResponse.from_message(message, approvals=approvals) for message in messages
+            ],
             pagination={
                 "offset": offset,
                 "limit": limit,

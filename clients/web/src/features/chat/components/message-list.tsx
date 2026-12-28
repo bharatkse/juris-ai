@@ -17,6 +17,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { ApprovalCard } from "@/features/approvals/components/approval-card";
+import { currentApproval } from "@/features/approvals/logic";
 import { AssistantMarkdown } from "@/features/chat/components/assistant-markdown";
 import {
   DRAFT_REVIEW_NOTICE,
@@ -478,7 +479,7 @@ function AssistantMessage({
       editedPayload?: Record<string, unknown>;
     },
   ) => Promise<void>;
-  onApprovalResume?: (approvalId: string, force?: boolean) => Promise<void>;
+  onApprovalResume?: (approvalId: string) => Promise<void>;
 }) {
   // With RAG off for this deployment there is no library to cite: the
   // citations panel is hidden (GET /capabilities), not shown empty.
@@ -561,8 +562,7 @@ function AssistantMessage({
             }
             onResume={
               onApprovalResume
-                ? (force) =>
-                    onApprovalResume(messageApproval.approval_id, force)
+                ? () => onApprovalResume(messageApproval.approval_id)
                 : undefined
             }
           />
@@ -657,7 +657,7 @@ export function MessageList({
       editedPayload?: Record<string, unknown>;
     },
   ) => Promise<void>;
-  onApprovalResume?: (approvalId: string, force?: boolean) => Promise<void>;
+  onApprovalResume?: (approvalId: string) => Promise<void>;
   /** Re-send the user message of the latest failed turn (design decision 3). */
   onRetryTurn?: (userMessage: Message, files: File[]) => void;
   retryDisabled?: boolean;
@@ -755,7 +755,10 @@ export function MessageList({
         }
         approval={
           message.metadata.approval
-            ? approvalStates[message.metadata.approval.approval_id]
+            ? currentApproval(
+                message.metadata.approval,
+                approvalStates[message.metadata.approval.approval_id],
+              )
             : undefined
         }
         approvalPending={

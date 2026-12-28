@@ -217,7 +217,7 @@ async def test_switching_rag_on_starts_the_build_in_the_background() -> None:
 def test_the_retriever_is_visible_only_while_rag_is_on(
     config: RuntimeConfig, visible: bool
 ) -> None:
-    registries: RegistryContainer = create_registries()
+    registries: RegistryContainer = create_registries(mcp_registry=MagicMock())
     clients = MagicMock()
     register_tools(clients=clients, registries=registries, approval_service=MagicMock())
     registry = registries.tool_registry

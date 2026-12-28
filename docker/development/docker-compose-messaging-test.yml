@@ -41,3 +41,12 @@ services:
       SLACK_TEST_BOT_TOKEN: ${SLACK_TEST_BOT_TOKEN:-}
     ports:
       - "127.0.0.1:8765:8765"
+    # default: Mailpit. juris_ai_network: the MCP gateway reaches it there as
+    # sandbox-mcp:8765 (docker/mcp-gateway/docker-compose.yml).
+    networks:
+      - default
+      - juris_ai_network
+
+networks:
+  juris_ai_network:
+    external: true

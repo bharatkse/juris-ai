@@ -52,6 +52,9 @@ export const CHAT_ERROR_COPY: Readonly<Record<string, string>> = {
   APPROVAL_NOT_FOUND: "This approval could not be found. Refresh the conversation.",
   APPROVAL_ALREADY_DECIDED: "This approval was already decided. Refresh the conversation.",
   APPROVAL_EXPIRED: "This approval has expired. Refresh the conversation.",
+  APPROVAL_OUTCOME_UNKNOWN: "This may already have been sent. Check whether it arrived.",
+  APPROVAL_RESUME_IN_PROGRESS: "This approval is being carried out. Wait a moment.",
+  APPROVAL_SEND_EXPIRED: "This approval has expired. Ask again to send it.",
   APPROVAL_RESUME_NOT_ALLOWED: "This approval can no longer be processed. Refresh the conversation.",
 };
 

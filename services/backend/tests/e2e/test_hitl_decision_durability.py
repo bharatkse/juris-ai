@@ -36,6 +36,7 @@ from adapters.persistence.sqlalchemy.repositories.agent_action import (
 from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.orchestration.orchestrator import AIOrchestrator
+from application.services.hitl_resume import HitlResumeService
 from application.services.message import MessageService
 from core.enums import (
     AgentActionStatusEnum,
@@ -371,7 +372,7 @@ async def test_a_user_demoted_after_approving_cannot_send_on_retry(
     async def failing_before_send(self, **kwargs):
         raise RuntimeError("resume failed before the send")
 
-    with patch.object(AIOrchestrator, "run_approved_tool", failing_before_send):
+    with patch.object(HitlResumeService, "_approved_tool_result", failing_before_send):
         first = await e2e_client.post(
             f"/api/v1/approvals/{approval_id}",
             json={"decision": "approve"},

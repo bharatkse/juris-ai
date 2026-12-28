@@ -283,7 +283,10 @@ async def test_lifespan(
         settings=main.settings,
         runtime_config=runtime_settings.current.return_value,
         credentials=credential_store,
+        # The MCP gateway is off by default.
+        mcp_gateway=None,
     )
+    assert app.state.mcp_gateway is None
     # Provider API keys: the store's cache follows credential writes on
     # every worker, and a stored key that can't be opened is only a warning.
     # The model catalog too, on model-list changes. Both registered before

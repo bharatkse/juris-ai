@@ -24,6 +24,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/.well-known/jwks.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public keys of the MCP gateway tokens */
+        get: operations["jwks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -194,7 +211,8 @@ export interface paths {
         /**
          * List a conversation's messages
          * @description The messages stored in a conversation, oldest first, including an
-         *     answer saved after an approval was decided.
+         *     answer saved after an approval was decided. A message that asked for an
+         *     approval carries the approval's current state.
          */
         get: operations["list_conversation_messages"];
         put?: never;
@@ -393,8 +411,9 @@ export interface paths {
          *     The decision is committed first (ApprovalLifecycleService). An
          *     APPROVE/REJECT decision then resumes the paused execution
          *     (HitlResumeService); a resume failure never rolls back or hides the
-         *     committed decision. The response reports the resume outcome in
-         *     ``resume_status`` alongside it.
+         *     committed decision. The response reports how the conversation went on
+         *     in ``resume_status``, and what happened to an approved message in
+         *     ``send_outcome``.
          */
         post: operations["process_approval"];
         delete?: never;
@@ -419,10 +438,14 @@ export interface paths {
          *     stopped before it finished).
          *
          *     Only the approval's requester may retry (403 otherwise, 404 for an
-         *     unknown id). 409 when the approval isn't decided or its resume
-         *     already finished. An approved call that already ran is not run
-         *     again: its stored result is reused. A send that stopped long ago
-         *     with no recorded outcome needs force=true (409 otherwise).
+         *     unknown id). An approved message that was never sent is sent now; one
+         *     that was sent is not sent again, only the conversation continues.
+         *
+         *     409, sending nothing:
+         *     APPROVAL_OUTCOME_UNKNOWN: the message may already have been sent.
+         *     APPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.
+         *     APPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.
+         *     APPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.
          */
         post: operations["retry_approval_resume"];
         delete?: never;
@@ -1172,7 +1195,16 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+            /** @description Whether the conversation continued after the decision. */
             resume_status?: components["schemas"]["HitlResumeStatusEnum"] | null;
+            /** @description What happened to the approved message. `not_sent`: proven not to have started. `unknown`: it may have been sent, and is never sent again. Absent for a rejection. */
+            send_outcome?: components["schemas"]["SendOutcomeEnum"] | null;
+            /**
+             * Can Retry
+             * @description Whether `POST /approvals/{id}/resume` would be accepted. False with `send_outcome` `not_sent`: the approval is too old to send it.
+             * @default false
+             */
+            can_retry: boolean;
             usage_warning?: components["schemas"]["UsageWarning"] | null;
         };
         /**
@@ -1669,6 +1701,10 @@ export interface components {
             version: string;
             /** Environment */
             environment: string;
+            /** Mcp Gateway */
+            mcp_gateway?: {
+                [key: string]: string;
+            } | null;
         };
         /**
          * HitlResumeStatusEnum
@@ -1679,6 +1715,46 @@ export interface components {
          * @enum {string}
          */
         HitlResumeStatusEnum: "completed" | "failed" | "not_resumed" | "in_progress";
+        /**
+         * JsonWebKey
+         * @description One public P-256 signing key.
+         */
+        JsonWebKey: {
+            /**
+             * Kty
+             * @constant
+             */
+            kty: "EC";
+            /**
+             * Crv
+             * @constant
+             */
+            crv: "P-256";
+            /** X */
+            x: string;
+            /** Y */
+            y: string;
+            /** Kid */
+            kid: string;
+            /**
+             * Use
+             * @constant
+             */
+            use: "sig";
+            /**
+             * Alg
+             * @constant
+             */
+            alg: "ES256";
+        };
+        /** JsonWebKeySet */
+        JsonWebKeySet: {
+            /**
+             * Keys
+             * @description Active keys: the signing key, then the secondary one during a rotation. Empty while the MCP gateway is off.
+             */
+            keys: components["schemas"]["JsonWebKey"][];
+        };
         /** KeyEncryptionResponse */
         KeyEncryptionResponse: {
             /**
@@ -1992,7 +2068,7 @@ export interface components {
             content: string;
             /**
              * Metadata
-             * @description What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`.
+             * @description What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one (its `status`, `resume_status`, `send_outcome` and `can_retry` are current, as in the approvals API) and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`.
              */
             metadata: {
                 [key: string]: unknown;
@@ -2369,6 +2445,13 @@ export interface components {
              */
             weekly_tokens?: number | null;
         };
+        /**
+         * SendOutcomeEnum
+         * @description What happened to the message a user approved, apart from whether the
+         *     conversation went on afterwards (HitlResumeStatusEnum).
+         * @enum {string}
+         */
+        SendOutcomeEnum: "sending" | "sent" | "not_sent" | "refused" | "unknown";
         /** SetLLMDefaultRequest */
         SetLLMDefaultRequest: {
             /**
@@ -2936,6 +3019,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseModel_HealthResponse_"];
+                };
+            };
+        };
+    };
+    jwks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonWebKeySet"];
                 };
             };
         };
@@ -3675,10 +3778,7 @@ export interface operations {
     };
     retry_approval_resume: {
         parameters: {
-            query?: {
-                /** @description Confirm retrying a send that stopped long ago with no recorded outcome, which may already have gone out (409 APPROVAL_RESUME_NEEDS_CONFIRMATION without it). */
-                force?: boolean;
-            };
+            query?: never;
             header?: never;
             path: {
                 approval_id: string;

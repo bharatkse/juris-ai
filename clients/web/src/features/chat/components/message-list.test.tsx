@@ -258,6 +258,55 @@ describe("MessageList failed and cancelled turns", () => {
   });
 });
 
+describe("MessageList approval after a reload", () => {
+  it.each([
+    ["unknown", /check whether it arrived/i, false],
+    ["not_sent", /not sent\. retry to send it/i, true],
+    ["sent", /^sent\.$/i, false],
+  ] as const)(
+    "shows %s from the stored message, not a request to approve again",
+    (sendOutcome, text, retry) => {
+      const message: Message = {
+        id: "a1",
+        conversation_id: "c",
+        parent_message_id: null,
+        role: "assistant",
+        status: "complete",
+        content: "This needs your approval before I can continue.",
+        metadata: {
+          approval: {
+            approval_id: "appr_1",
+            status: "approved",
+            send_outcome: sendOutcome,
+            can_retry: retry,
+            expires_at: "2026-09-15T10:15:00Z",
+          },
+        },
+        created_at: "2026-09-15T10:00:00Z",
+      };
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MessageList
+            messages={[message]}
+            answerDetails={{}}
+            approvalStates={{}}
+            userFiles={{}}
+            onOpenCitations={vi.fn()}
+            onApprovalDecision={vi.fn()}
+            onApprovalResume={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
+
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+      expect(screen.queryAllByRole("button", { name: "Retry" })).toHaveLength(
+        retry ? 1 : 0,
+      );
+    },
+  );
+});
+
 describe("MessageList general-information badge", () => {
   const BODY = "Article 21 protects life and personal liberty.";
 

@@ -54,7 +54,7 @@ def create_ai_orchestrator(
     authorization = create_authorization()
 
     clients = clients or create_clients(settings=settings)
-    registries = create_registries()
+    registries = create_registries(mcp_registry=clients.mcp_registry)
 
     collaboration_bus = CollaborationBus()
 

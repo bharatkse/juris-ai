@@ -1,6 +1,10 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
 
 import {
   decideApproval,
@@ -14,6 +18,8 @@ import type {
   ApprovalDecisionResponse,
   ApprovalMetadata,
   ConversationApprovalCache,
+  Message,
+  Paginated,
 } from "@/types/api";
 
 function approvalMetadata(approval: ApprovalDecisionResponse): ApprovalMetadata {
@@ -25,6 +31,8 @@ function approvalMetadata(approval: ApprovalDecisionResponse): ApprovalMetadata 
     created_at: approval.created_at,
     expires_at: approval.expires_at,
     resume_status: approval.resume_status,
+    send_outcome: approval.send_outcome,
+    can_retry: approval.can_retry,
   };
 }
 
@@ -40,6 +48,36 @@ function writeApproval(
       [metadata.approval_id]: metadata,
     }),
   );
+  // Also on the loaded messages, whose own state is what a card shows once
+  // the approval is decided.
+  queryClient.setQueryData<InfiniteData<Paginated<Message>>>(
+    conversationKeys.history(conversationId),
+    (history) =>
+      history && {
+        ...history,
+        pages: history.pages.map((page) => ({
+          ...page,
+          items: page.items.map((message) =>
+            message.metadata.approval?.approval_id === metadata.approval_id
+              ? {
+                  ...message,
+                  metadata: {
+                    ...message.metadata,
+                    approval: { ...message.metadata.approval, ...metadata },
+                  },
+                }
+              : message,
+          ),
+        })),
+      },
+  );
+  refreshHistory(queryClient, conversationId);
+}
+
+function refreshHistory(
+  queryClient: ReturnType<typeof useQueryClient>,
+  conversationId: string,
+) {
   void queryClient.invalidateQueries({
     queryKey: conversationKeys.history(conversationId),
   });
@@ -74,6 +112,8 @@ export function useApprovalDecision(conversationId: string) {
           }),
         );
       }
+      // The decision may have been recorded although its answer got lost.
+      refreshHistory(queryClient, conversationId);
     },
   });
 }
@@ -82,13 +122,8 @@ export function useApprovalResume(conversationId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      approvalId,
-      force,
-    }: {
-      approvalId: string;
-      force?: boolean;
-    }) => retryApprovalResume(approvalId, force),
+    mutationFn: ({ approvalId }: { approvalId: string }) =>
+      retryApprovalResume(approvalId),
     onSuccess: (response) => {
       writeApproval(queryClient, conversationId, approvalMetadata(response));
       // A decision that resumed the paused turn spent tokens on it.
@@ -96,5 +131,7 @@ export function useApprovalResume(conversationId: string) {
         recordTurnUsage(queryClient, response.usage_warning);
       }
     },
+    // A refusal means the card is out of date.
+    onError: () => refreshHistory(queryClient, conversationId),
   });
 }

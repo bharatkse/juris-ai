@@ -104,7 +104,12 @@ export type ApprovalMetadata = Schemas["ChatStreamApproval"] &
   Partial<
     Pick<
       ApprovalDecisionResponse,
-      "agent_action_id" | "requested_by" | "created_at" | "resume_status"
+      | "agent_action_id"
+      | "requested_by"
+      | "created_at"
+      | "resume_status"
+      | "send_outcome"
+      | "can_retry"
     >
   > & {
     payload?: Record<string, unknown> | null;

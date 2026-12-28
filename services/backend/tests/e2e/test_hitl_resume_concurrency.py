@@ -103,15 +103,14 @@ async def _approve(e2e_client: AsyncClient, approval_id: str, user: dict):
     )
 
 
-async def _retry(e2e_client: AsyncClient, approval_id: str, user: dict, *, force: bool = False):
+async def _retry(e2e_client: AsyncClient, approval_id: str, user: dict):
     return await e2e_client.post(
         f"/api/v1/approvals/{approval_id}/resume",
-        params={"force": "true"} if force else None,
         headers=user["headers"],
     )
 
 
-async def _fetch_action(approval_id: str) -> AgentAction:
+async def fetch_action(approval_id: str) -> AgentAction:
     async with session_factory() as session:
         approval = await ApprovalRepository(session=session).get(approval_id)
         assert approval is not None
@@ -120,7 +119,9 @@ async def _fetch_action(approval_id: str) -> AgentAction:
     return action
 
 
-async def _commit_decision_only(approval_id: str, user_id: str) -> None:
+async def commit_decision_only(
+    approval_id: str, user_id: str, *, decided_ago: timedelta = timedelta(0)
+) -> None:
     """
     The state a crash leaves between the decision commit and the resume:
     the approval APPROVED, its action still PENDING_APPROVAL.
@@ -134,14 +135,14 @@ async def _commit_decision_only(approval_id: str, user_id: str) -> None:
                 status=ApprovalStatusEnum.APPROVED,
                 decision_type=ApprovalDecisionEnum.APPROVE,
                 approved_by=user_id,
-                decided_at=datetime.now(UTC),
+                decided_at=datetime.now(UTC) - decided_ago,
             )
         )
         await session.commit()
 
 
-async def _set_action(approval_id: str, **values: Any) -> None:
-    action = await _fetch_action(approval_id)
+async def set_action(approval_id: str, **values: Any) -> None:
+    action = await fetch_action(approval_id)
     async with session_factory() as session:
         await session.execute(
             update(AgentAction).where(AgentAction.id == action.id).values(**values)
@@ -171,7 +172,7 @@ async def test_concurrent_approvals_send_once(
     loser = second if winner is first else first
     assert winner.json()["data"]["resume_status"] == HitlResumeStatusEnum.COMPLETED.value
     assert loser.json()["error"]["code"] == "APPROVAL_ALREADY_DECIDED"
-    assert (await _fetch_action(approval_id)).status == AgentActionStatusEnum.COMPLETED
+    assert (await fetch_action(approval_id)).status == AgentActionStatusEnum.COMPLETED
 
 
 @pytest.mark.asyncio
@@ -224,7 +225,7 @@ async def test_concurrent_approve_and_reject_one_wins(
     assert stored is not None
     assert stored.status == expected_status
     assert len(_sends(mcp_calls)) == (1 if won == "approve" else 0)
-    assert (await _fetch_action(approval_id)).status == (
+    assert (await fetch_action(approval_id)).status == (
         AgentActionStatusEnum.COMPLETED if won == "approve" else AgentActionStatusEnum.REJECTED
     )
 
@@ -238,7 +239,7 @@ async def test_concurrent_retries_send_once(
     mcp_calls: list[dict[str, Any]],
 ) -> None:
     approval_id = pending_approval["approval_id"]
-    await _commit_decision_only(approval_id, registered_user["user_id"])
+    await commit_decision_only(approval_id, registered_user["user_id"])
 
     first, second = await asyncio.gather(
         _retry(e2e_client, approval_id, registered_user),
@@ -250,8 +251,12 @@ async def test_concurrent_retries_send_once(
     winner = first if first.status_code == 200 else second
     loser = second if winner is first else first
     assert winner.json()["data"]["resume_status"] == HitlResumeStatusEnum.COMPLETED.value
-    assert loser.json()["error"]["code"] == "APPROVAL_RESUME_NOT_ALLOWED"
-    assert (await _fetch_action(approval_id)).status == AgentActionStatusEnum.COMPLETED
+    # The other request holds it, or has just finished.
+    assert loser.json()["error"]["code"] in {
+        "APPROVAL_RESUME_IN_PROGRESS",
+        "APPROVAL_RESUME_NOT_ALLOWED",
+    }
+    assert (await fetch_action(approval_id)).status == AgentActionStatusEnum.COMPLETED
 
 
 @pytest.mark.asyncio
@@ -268,14 +273,14 @@ async def test_retry_while_sending_is_refused(
     # Retry once the approve has claimed the action and is sending.
     for _ in range(50):
         await asyncio.sleep(SEND_SECONDS / 10)
-        if (await _fetch_action(approval_id)).status == AgentActionStatusEnum.EXECUTING:
+        if (await fetch_action(approval_id)).status == AgentActionStatusEnum.EXECUTING:
             break
 
     during = await _retry(e2e_client, approval_id, registered_user)
     approved = await approve
 
     assert during.status_code == 409, during.text
-    assert during.json()["error"]["code"] == "APPROVAL_RESUME_NOT_ALLOWED"
+    assert during.json()["error"]["code"] == "APPROVAL_RESUME_IN_PROGRESS"
     assert approved.json()["data"]["resume_status"] == HitlResumeStatusEnum.COMPLETED.value
     assert len(_sends(mcp_calls)) == 1
 
@@ -300,93 +305,6 @@ async def test_retry_after_sent_is_refused(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("force", [False, True])
-async def test_a_recent_unfinished_send_is_not_retried(
-    e2e_client: AsyncClient,
-    registered_user: dict,
-    pending_approval: dict,
-    mcp_calls: list[dict[str, Any]],
-    force: bool,
-) -> None:
-    """
-    An action claimed moments ago (EXECUTING, no stored result) may still
-    be sending in another worker: a retry is refused, even with force.
-    """
-
-    approval_id = pending_approval["approval_id"]
-    await _commit_decision_only(approval_id, registered_user["user_id"])
-    await _set_action(
-        approval_id,
-        status=AgentActionStatusEnum.EXECUTING,
-        updated_at=datetime.now(UTC),
-    )
-
-    retried = await _retry(e2e_client, approval_id, registered_user, force=force)
-
-    assert retried.status_code == 409, retried.text
-    assert retried.json()["error"]["code"] == "APPROVAL_RESUME_NOT_ALLOWED"
-    assert _sends(mcp_calls) == []
-
-
-async def _stuck_send(approval_id: str, user_id: str) -> None:
-    """
-    The worker that claimed the action stopped before any result was
-    stored, longer ago than HITL_RESUME_STALE_SECONDS: the message may or
-    may not have been sent.
-    """
-
-    await _commit_decision_only(approval_id, user_id)
-    await _set_action(
-        approval_id,
-        status=AgentActionStatusEnum.EXECUTING,
-        updated_at=datetime.now(UTC) - timedelta(hours=1),
-    )
-
-
-@pytest.mark.asyncio
-async def test_a_stuck_send_needs_confirmation_before_it_is_retried(
-    e2e_client: AsyncClient,
-    registered_user: dict,
-    pending_approval: dict,
-    mcp_calls: list[dict[str, Any]],
-) -> None:
-    approval_id = pending_approval["approval_id"]
-    await _stuck_send(approval_id, registered_user["user_id"])
-
-    retried = await _retry(e2e_client, approval_id, registered_user)
-
-    assert retried.status_code == 409, retried.text
-    error = retried.json()["error"]
-    assert error["code"] == "APPROVAL_RESUME_NEEDS_CONFIRMATION"
-    assert error["details"] == {"possibly_sent": True}
-    assert _sends(mcp_calls) == []
-    assert (await _fetch_action(approval_id)).status == AgentActionStatusEnum.EXECUTING
-
-
-@pytest.mark.asyncio
-async def test_a_confirmed_retry_of_a_stuck_send_sends_once(
-    e2e_client: AsyncClient,
-    registered_user: dict,
-    pending_approval: dict,
-    slow_sender: None,
-    mcp_calls: list[dict[str, Any]],
-) -> None:
-    approval_id = pending_approval["approval_id"]
-    await _stuck_send(approval_id, registered_user["user_id"])
-
-    first, second = await asyncio.gather(
-        _retry(e2e_client, approval_id, registered_user, force=True),
-        _retry(e2e_client, approval_id, registered_user, force=True),
-    )
-
-    assert sorted(response.status_code for response in (first, second)) == [200, 409]
-    winner = first if first.status_code == 200 else second
-    assert winner.json()["data"]["resume_status"] == HitlResumeStatusEnum.COMPLETED.value
-    assert len(_sends(mcp_calls)) == 1
-    assert (await _fetch_action(approval_id)).status == AgentActionStatusEnum.COMPLETED
-
-
-@pytest.mark.asyncio
 async def test_a_stuck_send_with_a_stored_result_is_not_sent_again(
     e2e_client: AsyncClient,
     registered_user: dict,
@@ -399,7 +317,7 @@ async def test_a_stuck_send_with_a_stored_result_is_not_sent_again(
     """
 
     approval_id = pending_approval["approval_id"]
-    await _commit_decision_only(approval_id, registered_user["user_id"])
+    await commit_decision_only(approval_id, registered_user["user_id"])
     stored_result = {
         "tool_name": "email_send",
         "success": True,
@@ -408,7 +326,7 @@ async def test_a_stuck_send_with_a_stored_result_is_not_sent_again(
         "execution_metadata": {},
         "error": None,
     }
-    await _set_action(
+    await set_action(
         approval_id,
         status=AgentActionStatusEnum.EXECUTING,
         result={"tool_result": stored_result, "approval_id": approval_id},

@@ -338,9 +338,9 @@ export function ConversationView({
     }
   }
 
-  async function resumeApproval(approvalId: string, force?: boolean) {
+  async function resumeApproval(approvalId: string) {
     try {
-      await approvalResume.mutateAsync({ approvalId, force });
+      await approvalResume.mutateAsync({ approvalId });
       void history.refetch();
     } catch {
       // Card shows the mutation error via approvalError when ids match.

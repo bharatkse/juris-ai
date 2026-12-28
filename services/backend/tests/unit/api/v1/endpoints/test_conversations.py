@@ -283,6 +283,7 @@ async def test_list_conversation_messages_checks_ownership_then_lists() -> None:
         current_user=current_user,
         service=service,
         message_service=message_service,
+        approval_state_service=MagicMock(for_user=AsyncMock(return_value={})),
     )
 
     service.get_or_raise.assert_awaited_once_with(
@@ -352,6 +353,7 @@ async def test_list_conversation_messages_never_lists_when_ownership_fails(
             current_user=current_user,
             service=service,
             message_service=message_service,
+            approval_state_service=MagicMock(for_user=AsyncMock(return_value={})),
         )
 
     message_service.list_page.assert_not_awaited()

@@ -16,6 +16,7 @@ import {
   listConversations,
   setConversationMemoryDisabled,
 } from "@/features/conversations/api";
+import { approvalRefreshInterval } from "@/features/approvals/logic";
 import type {
   Conversation,
   ConversationAnswerCache,
@@ -170,6 +171,12 @@ export function useConversationHistory(id: string) {
       const offset = Math.max(0, currentOffset - HISTORY_PAGE_SIZE);
       return { offset, limit: currentOffset - offset };
     },
+    refetchInterval: (query) =>
+      approvalRefreshInterval(
+        flattenConversationMessages(query.state.data).flatMap(
+          (message) => message.metadata.approval ?? [],
+        ),
+      ),
   });
 }
 

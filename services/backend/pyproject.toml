@@ -140,6 +140,11 @@ ollama = "^0.6.2"
 # MCP
 # -------------------------------------------------
 mcp = { extras = ["cli"], version = "^2.1.0" }
+# Both come with mcp; declared because the MCP gateway client and its tokens
+# (adapters/clients/mcp/gateway_client.py, adapters/security/gateway_token.py)
+# import them directly.
+httpx2 = "^2.13.0"
+pyjwt = { extras = ["crypto"], version = "^2.14.0" }
 
 # -------------------------------------------------
 # Optional LLM Provider SDKs

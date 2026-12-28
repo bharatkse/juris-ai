@@ -21,7 +21,6 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
@@ -36,9 +35,13 @@ from adapters.persistence.sqlalchemy.repositories.approval import ApprovalReposi
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision, AgentToolCall
-from application.authorization.approval_lifecycle.verifier import TOOL_RESULT_KEY
-from application.services import hitl_resume
-from core.enums import AgentActionStatusEnum, ApprovalStatusEnum, HitlResumeStatusEnum
+from core.constants import TOOL_RESULT_KEY
+from core.enums import (
+    AgentActionStatusEnum,
+    ApprovalStatusEnum,
+    HitlResumeStatusEnum,
+    SendOutcomeEnum,
+)
 from tests.e2e.hitl_helpers import (
     final_decision,
     legal_agent_may_send,
@@ -83,8 +86,8 @@ async def pending_approval(
         tool_call=AgentToolCall(tool_name=channel.tool_name, parameters=channel.parameters(marker)),
     )
     # The node replays from the top on each resume: the same send
-    # decision again, then FINAL. Enough for a forced retry too.
-    script = [send, send, final_decision(), send, final_decision()]
+    # decision again, then FINAL.
+    script = [send, send, final_decision()]
 
     async with legal_agent_may_send(channel.tool_name):
         with scripted_boundaries(script, None):
@@ -103,12 +106,10 @@ async def _decide(client: AsyncClient, approval_id: str, user: dict, decision: s
     )
 
 
-async def _retry(
-    client: AsyncClient, approval_id: str, user: dict, *, force: bool = False
-) -> Response:
+async def _retry(client: AsyncClient, approval_id: str, user: dict, **params: str) -> Response:
     return await client.post(
         f"/api/v1/approvals/{approval_id}/resume",
-        params={"force": "true"} if force else None,
+        params=params,
         headers=user["headers"],
     )
 
@@ -151,6 +152,7 @@ async def test_approve_delivers_exactly_one_message(
 
     assert approved.status_code == 200, approved.text
     assert approved.json()["data"]["resume_status"] == HitlResumeStatusEnum.COMPLETED.value
+    assert approved.json()["data"]["send_outcome"] == SendOutcomeEnum.SENT.value
     assert await delivered(channel.verifier, marker, expected=1) == 1
     await _assert_sent(approval_id)
 
@@ -223,7 +225,7 @@ async def test_retry_after_sent_is_refused_and_sends_nothing(
 
 
 @pytest.mark.asyncio
-async def test_a_stale_send_needs_force_and_then_sends_once_more(
+async def test_a_send_with_no_recorded_outcome_is_never_repeated(
     channel: Channel,
     e2e_client: AsyncClient,
     registered_user: dict,
@@ -233,8 +235,7 @@ async def test_a_stale_send_needs_force_and_then_sends_once_more(
     """
     A worker delivered the message, then stopped before storing the
     result: the action is left EXECUTING, long enough ago to be stale, with
-    no recorded outcome. A retry needs the user's confirmation; a
-    confirmed one sends again (the documented, accepted duplicate).
+    no recorded outcome.
     """
 
     approval_id = pending_approval["approval_id"]
@@ -248,18 +249,9 @@ async def test_a_stale_send_needs_force_and_then_sends_once_more(
         updated_at=datetime.now(UTC) - timedelta(hours=1),
     )
 
-    unconfirmed = await _retry(e2e_client, approval_id, registered_user)
+    for params in ({}, {"force": "true"}):
+        retried = await _retry(e2e_client, approval_id, registered_user, **params)
+        assert retried.status_code == 409, retried.text
+        assert retried.json()["error"]["code"] == "APPROVAL_OUTCOME_UNKNOWN"
 
-    assert unconfirmed.status_code == 409, unconfirmed.text
-    error = unconfirmed.json()["error"]
-    assert error["code"] == "APPROVAL_RESUME_NEEDS_CONFIRMATION"
-    assert error["details"] == {"possibly_sent": True}
     assert await delivered(channel.verifier, marker, expected=1) == 1
-
-    with patch.object(hitl_resume.logger, "warning", wraps=hitl_resume.logger.warning) as warning:
-        confirmed = await _retry(e2e_client, approval_id, registered_user, force=True)
-
-    assert confirmed.status_code == 200, confirmed.text
-    assert await delivered(channel.verifier, marker, expected=2) == 2
-    assert any("may be sent twice" in call.args[0] for call in warning.call_args_list)
-    await _assert_sent(approval_id)
