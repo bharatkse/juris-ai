@@ -5,13 +5,13 @@
 `juris_rag` owns the **RAG data plane**: turning the legal-document
 corpus into searchable representations and retrieving relevant chunks for
 agents. It is an installable Poetry package (`juris-rag`,
-`src/juris_rag/`), separate from the backend (`services/backend/`): it
+`src/juris_rag/`), separate from the backend (`services/juris-api/`): it
 does not execute agents, call an LLM, manage conversation state, or own a
 database schema.
 
 **It imports nothing from the backend.** What it needs from its host is a
 port (`juris_rag.ports`, `juris_rag.protocols`), which the backend
-implements and injects from its composition root (`services/backend/src/wiring/`).
+implements and injects from its composition root (`services/juris-api/src/wiring/`).
 Configuration (models, rerank limits, cache TTL) is passed in by the
 caller; there is no `os.getenv` in the package. Both directions are
 enforced by import-linter (this package's `pyproject.toml`, and the
@@ -36,7 +36,7 @@ sentence-transformers; the models load on first use.
 ## How the backend wires it
 
 The backend builds the pipeline in one place,
-`services/backend/src/wiring/factories/rag.py`, and only when RAG is on:
+`services/juris-api/src/wiring/factories/rag.py`, and only when RAG is on:
 `wiring/rag_runtime.py` (`RagRuntime`) is the single guard, and with
 `RAG_ENABLED=false` the app never imports `juris_rag`.
 
@@ -61,7 +61,7 @@ owns its own embedding and retrieval contracts (`core/embeddings.py`,
 ### Composition roots (in the backend)
 
 These build the stores with the backend's persistence and settings, so
-they live in `services/backend/`, not here:
+they live in `services/juris-api/`, not here:
 
 - `src/wiring/cli/ingest_offline.py` — offline ingestion
   (`scripts/bash/ingest_offline.sh` wraps it).
@@ -91,8 +91,8 @@ runs the package on its own (its own `poetry.lock` and venv, no backend):
 Ingest a corpus (repository-root-relative path, default `sample_data`):
 
 ```bash
-services/backend/scripts/bash/ingest_offline.sh
-# or: cd services/backend && PYTHONPATH=src poetry run python -m wiring.cli.ingest_offline ../juris_rag/tests/datasets/rag/raw_datasets
+services/juris-api/scripts/bash/ingest_offline.sh
+# or: cd services/juris-api && PYTHONPATH=src poetry run python -m wiring.cli.ingest_offline ../juris_rag/tests/datasets/rag/raw_datasets
 ```
 
 Golden datasets and the corpus copy they are written against:
@@ -148,7 +148,7 @@ flowchart TD
   the current ingestion path is file-based.
 - **Injection screening** happens immediately after parsing, before
   validation or chunking — the injected `ContentSanitizer` (the backend's
-  `SecuritySanitizer`, `services/backend/src/core/security/content_sanitizer.py`)
+  `SecuritySanitizer`, `services/juris-api/src/core/security/content_sanitizer.py`)
   drops the whole block on any detected threat at ingestion time. This
   is a stricter default than the two other call sites that reuse the
   same sanitizer (the backend's `agentic/tools/search_engine/content_fetch.py`
@@ -157,7 +157,7 @@ flowchart TD
   drop a user's uploaded file or a whole search result).
 
 Offline entry point: the backend's `src/wiring/cli/ingest_offline.py`, run via
-`services/backend/scripts/bash/ingest_offline.sh`. Persistence of the
+`services/juris-api/scripts/bash/ingest_offline.sh`. Persistence of the
 resulting chunks/embeddings is owned by the backend's
 `application/services/knowledge_chunk_indexing.py` +
 `rag_index_persistence.py` — indexing *logic* stays here,
@@ -214,7 +214,7 @@ The mode is recorded as the `retrieval.mode` attribute on the
 `juris_ai_retrieval_searches_total{mode}` metric.
 
 The query-embedding cache (the backend's, Redis by default) fails open
-(`services/backend/src/adapters/cache/fail_open.py`): with Redis unreachable or slower than
+(`services/juris-api/src/adapters/cache/fail_open.py`): with Redis unreachable or slower than
 1 s, embeddings are computed instead, so retrieval stays `full`; each
 failure is a warning and counts in `juris_ai_cache_unavailable_total`, and
 Redis is skipped for 30 s after one (review R23).
@@ -261,7 +261,7 @@ sequenceDiagram
     Runner-->>Script: RetrievalEvaluationReport
 ```
 
-Run it from `services/backend/` (the script is a backend composition root):
+Run it from `services/juris-api/` (the script is a backend composition root):
 `PYTHONPATH=src poetry run python scripts/python/evaluate_rag_retrieval.py
 [--mode full|keyword_only|no_rerank] [--min-pass-rate 65] [--summary FILE]`,
 or `make rag-eval RAG_EVAL_MODE=<mode>` from the repository root.
@@ -312,7 +312,7 @@ check"). `--min-mrr` uses `RetrievalQualityGate`
 (`evaluation/models/quality_gate.py`): the pass rate only checks that the
 evidence is in the top 5, so a ranking regression needs its own floor.
 All three appear in the job summary.
-Other entry points (in `services/backend/`): `scripts/python/compare_rag_retrieval.py` (compare two
+Other entry points (in `services/juris-api/`): `scripts/python/compare_rag_retrieval.py` (compare two
 configurations), `scripts/python/evaluate_rag_retrieval_comparison.py`.
 
 **Live result, captured 2026-09-13** against the indexed IT Act 2000
@@ -330,7 +330,7 @@ trusting retrieval quality on those queries specifically.
 hand-rolled `RAGEvaluator.faithfulness()` and the ragas-backed one,
 selected by `settings.llm.faithfulness_backend` — are answer judging, which
 the backend's answer gate uses in both RAG modes, so they live in the
-backend: `services/backend/src/agentic/evaluation/judging/`, built by
+backend: `services/juris-api/src/agentic/evaluation/judging/`, built by
 `wiring/factories/evaluation.py::build_faithfulness_backend()`.
 
 ## Error handling

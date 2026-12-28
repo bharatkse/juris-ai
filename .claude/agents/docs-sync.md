@@ -15,10 +15,10 @@ nothing. With nothing, use `git diff HEAD` plus untracked files
 (`git ls-files --others --exclude-standard`).
 
 ## Which docs to check
-1. Always: `services/backend/docs/api.md`,
+1. Always: `services/juris-api/docs/api.md`,
    `docs/architecture/overview.md`,
-   `services/backend/src/agentic/orchestration/README.md`,
-   `services/backend/src/agentic/README.md`, root `README.md`, root `CLAUDE.md`.
+   `services/juris-api/src/agentic/orchestration/README.md`,
+   `services/juris-api/src/agentic/README.md`, root `README.md`, root `CLAUDE.md`.
 2. For each changed file, every `CLAUDE.md` and `README.md` in its directory
    and each ancestor directory up to the repo root.
 3. Any other `*.md` that greps up a changed symbol (below).

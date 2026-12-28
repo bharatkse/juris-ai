@@ -37,7 +37,7 @@ fi
 
 # 2. Anything to sync?
 develop_sha=$(gh api "repos/${repo}/git/ref/heads/develop" --jq .object.sha)
-gh api "repos/${repo}/contents/services/backend/pyproject.toml?ref=${develop_sha}" --jq .content |
+gh api "repos/${repo}/contents/services/juris-api/pyproject.toml?ref=${develop_sha}" --jq .content |
   base64 -d > "${work}/develop-pyproject.toml"
 # The web client's version files (bump_version.py sets them with the
 # pyproject version). package-lock.json is ~400 KB, under the contents
@@ -98,7 +98,7 @@ gh pr create --base develop --head "$branch" --title "$title" --body-file - << E
 github-actions (release workflow)
 
 ## Summary of Proposed Changes
-Syncs release v${version} back to develop: the version in \`services/backend/pyproject.toml\`, \`clients/web/package.json\` and \`package-lock.json\`, and the regenerated \`CHANGELOG.md\`. Release: ${GITHUB_SERVER_URL:-https://github.com}/${repo}/releases/tag/v${version}
+Syncs release v${version} back to develop: the version in \`services/juris-api/pyproject.toml\`, \`clients/web/package.json\` and \`package-lock.json\`, and the regenerated \`CHANGELOG.md\`. Release: ${GITHUB_SERVER_URL:-https://github.com}/${repo}/releases/tag/v${version}
 
 ## Type of Change
 - [x] Release housekeeping (no code changes)

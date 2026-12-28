@@ -4,7 +4,7 @@
 #   make gateway-logs     follow its log
 #   make gateway-stop     stop it
 #
-# It deliberately gets no env_file: services/backend/.env holds the token
+# It deliberately gets no env_file: services/juris-api/.env holds the token
 # signing key and the database credentials, and the gateway needs neither.
 name: juris-ai-mcp-gateway
 

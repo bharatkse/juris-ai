@@ -1,6 +1,6 @@
 """
 setup.sh's environment step (prepare_env), run in a temporary copy: it writes
-services/backend/.env from env.example, and a missing GROQ_API_KEY is a
+services/juris-api/.env from env.example, and a missing GROQ_API_KEY is a
 warning, never a failure. No Docker command runs.
 """
 
@@ -18,9 +18,11 @@ REPO = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
-    backend = tmp_path / "services" / "backend"
+    backend = tmp_path / "services" / "juris-api"
     backend.mkdir(parents=True)
-    shutil.copy(REPO / "services" / "backend" / "env.example", backend / "env.example")
+    shutil.copy(
+        REPO / "services" / "juris-api" / "env.example", backend / "env.example"
+    )
     source = (REPO / "setup.sh").read_text()
     assert source.rstrip().endswith('main "$@"')
     # Only the function under test, in place of the whole run.
@@ -43,7 +45,7 @@ def _run(
         text=True,
         timeout=30,
     )
-    lines = (checkout / "services" / "backend" / ".env").read_text().splitlines()
+    lines = (checkout / "services" / "juris-api" / ".env").read_text().splitlines()
     [saved] = [line for line in lines if line.startswith("GROQ_API_KEY=")]
     return done, saved.partition("=")[2]
 

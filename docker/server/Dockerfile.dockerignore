@@ -3,10 +3,10 @@
 # never enter the context.
 *
 
-!services/backend/pyproject.toml
-!services/backend/poetry.lock
-!services/backend/alembic.ini
-!services/backend/src
+!services/juris-api/pyproject.toml
+!services/juris-api/poetry.lock
+!services/juris-api/alembic.ini
+!services/juris-api/src
 
 !packages/rag/pyproject.toml
 !packages/rag/poetry.lock

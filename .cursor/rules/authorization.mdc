@@ -1,6 +1,6 @@
 ---
 description: Deterministic RBAC double-check (intent then action); no LLM on the authorization path.
-globs: services/backend/src/application/authorization/**/*.py,services/backend/src/agentic/policy/**/*.py,services/backend/src/api/dependencies/authorization.py,services/backend/src/wiring/factories/authorization.py,services/backend/src/wiring/factories/roles.py
+globs: services/juris-api/src/application/authorization/**/*.py,services/juris-api/src/agentic/policy/**/*.py,services/juris-api/src/api/dependencies/authorization.py,services/juris-api/src/wiring/factories/authorization.py,services/juris-api/src/wiring/factories/roles.py
 alwaysApply: false
 ---
 

@@ -1,5 +1,5 @@
 # Build context: the repo root (docker/server/docker-compose.yml,
-# publish-image.yaml), so both the backend (services/backend) and the
+# publish-image.yaml), so both the backend (services/juris-api) and the
 # juris-rag package it depends on (a path dependency, ../../packages/rag) are
 # reachable. The backend stays at /juris_api; juris-rag goes to
 # /packages/rag, so the path dependency resolves the same way as in the repo.
@@ -35,7 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
     && pip install --no-cache-dir "poetry==${POETRY_VERSION}"
 
-COPY services/backend/pyproject.toml services/backend/poetry.lock* ./
+COPY services/juris-api/pyproject.toml services/juris-api/poetry.lock* ./
 COPY packages/rag/pyproject.toml packages/rag/poetry.lock* /packages/rag/
 
 # Install dependencies.
@@ -115,13 +115,13 @@ RUN mkdir -p "$TIKTOKEN_CACHE_DIR" \
     && chown -R appuser:appuser /juris_api/.cache
 
 # Copy project definition files.
-COPY --chown=appuser:appuser services/backend/pyproject.toml services/backend/poetry.lock* ./
+COPY --chown=appuser:appuser services/juris-api/pyproject.toml services/juris-api/poetry.lock* ./
 
 # Copy application configuration.
-COPY --chown=appuser:appuser services/backend/alembic.ini ./alembic.ini
+COPY --chown=appuser:appuser services/juris-api/alembic.ini ./alembic.ini
 
 # Copy source code.
-COPY --chown=appuser:appuser services/backend/src ./src
+COPY --chown=appuser:appuser services/juris-api/src ./src
 
 # The juris_rag package (installed editable from this path in the
 # builder stage).

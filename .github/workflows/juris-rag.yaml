@@ -36,7 +36,7 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
 
     env:
-      # Only the package itself is importable: no services/backend/src.
+      # Only the package itself is importable: no services/juris-api/src.
       PYTHONPATH: src
 
     steps:
