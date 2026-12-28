@@ -163,6 +163,8 @@ describe("retrying", () => {
       await result.current.resume.mutateAsync({ approvalId: "appr_1" });
     });
 
-    expect(outcome()).toBe("sent");
+    // React Query tells the card in a timer of its own. The reload can't be
+    // what shows it: the stubbed fetch above never answers.
+    await waitFor(() => expect(outcome()).toBe("sent"));
   });
 });
