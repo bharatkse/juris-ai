@@ -1,0 +1,27 @@
+# MCP servers this gateway may call. A server or tool not listed here does
+# not exist for callers.
+#
+#   sandbox:  true for a server that is not a real vendor connection. Writes
+#             run only on sandbox servers until Phase 4, and sandbox servers
+#             never run in production.
+#   internal: run by us (true) or by a third party (false).
+#   access:   read or write, decided here, never taken from the vendor's
+#             annotations. Left out, it means write.
+#   sha256:   hash of the name, description and schemas that were reviewed. A
+#             tool whose live definition differs is quarantined. To print a
+#             running server's hashes, from services/mcp-gateway:
+#             PYTHONPATH=src python -m mcp_gateway.registry.schema_hash <url>
+servers:
+  - name: sandbox-messaging
+    # services/mcp-sandbox-messaging; MCP_GATEWAY_UPSTREAM_URLS overrides the
+    # address per environment.
+    url: http://sandbox-mcp:8765/mcp
+    sandbox: true
+    internal: true
+    tools:
+      - name: send_message
+        access: write
+        sha256: 1c06ce4cc21fbfe41a5626fb329d9c35d386dfd372beaa46092ecf8b18a52823
+      - name: chat_postMessage
+        access: write
+        sha256: 73f58073abbf6fe28fc4762f458ecb2efa7b43ba5fd0d4371115393dde558771

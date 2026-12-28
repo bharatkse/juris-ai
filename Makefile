@@ -46,6 +46,7 @@ RESET  := $(shell tput -Txterm sgr0)
 PROJECT_ROOT := $(CURDIR)
 SERVER_DIR   := $(PROJECT_ROOT)/services/backend
 RAG_DIR      := $(PROJECT_ROOT)/packages/rag
+GATEWAY_DIR  := $(PROJECT_ROOT)/services/mcp-gateway
 
 # Prefix for every recipe line that must run with services/backend/ as its working
 # directory (poetry, alembic, pytest, ruff, mypy, sam, services/backend/scripts).
@@ -64,6 +65,12 @@ export PYTHONPATH
 # against the shared venv: it would remove the backend's dependencies.
 RAG_VENV_BIN := $(PROJECT_ROOT)/.venv/bin
 IN_RAG       := cd $(RAG_DIR) && PYTHONPATH=$(RAG_DIR)/src
+
+# services/mcp-gateway: its own project and lock, a subset of the backend's
+# dependencies, so it also uses the shared venv's tools. Same rule: only its
+# own src/ is importable, and never `poetry install --sync` from there.
+IN_GATEWAY      := cd $(GATEWAY_DIR) && PYTHONPATH=$(GATEWAY_DIR)/src
+GATEWAY_COMPOSE := docker compose -f docker/mcp-gateway/docker-compose.yml
 
 # ragas (imported transitively wherever agentic.evaluation.judging.faithfulness_backend
 # is, regardless of which backend is selected) starts a background
@@ -345,6 +352,22 @@ PROFILE_DIR := services/backend/profiles
 
 .PHONY: server-run server-run-profile
 
+# The MCP gateway container (services/mcp-gateway/README.md).
+.PHONY: gateway-run gateway-stop gateway-logs gateway-key
+
+gateway-run: ## Build and start the MCP gateway (127.0.0.1:8010)
+	@$(GATEWAY_COMPOSE) up -d --build
+
+gateway-stop: ## Stop the MCP gateway
+	@$(GATEWAY_COMPOSE) down
+
+gateway-logs: ## Follow the MCP gateway's log
+	@$(GATEWAY_COMPOSE) logs -f --tail=100
+
+gateway-key: ## Print a new MCP_GATEWAY_SIGNING_KEY line for services/backend/.env (a secret)
+	@openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+		| awk 'BEGIN { printf "MCP_GATEWAY_SIGNING_KEY=" } { printf "%s\\n", $$0 } END { print "" }'
+
 server-run: ## (Re)build if needed and (re)start the API with services/backend/.env only
 	@$(SERVER_COMPOSE) up -d --build --force-recreate --no-deps $(API_SERVICE)
 
@@ -463,9 +486,10 @@ poetry-export: ## Export main dependencies to requirements.txt
 # ============================================================================
 
 .PHONY: lint lint-imports format type-check ci pre-commit install-hooks \
-        rag-lint rag-lint-imports rag-type-check
+        rag-lint rag-lint-imports rag-type-check \
+        gateway-lint gateway-lint-imports gateway-type-check
 
-lint: rag-lint ## Run Ruff linter (backend and juris_rag)
+lint: rag-lint gateway-lint ## Run Ruff linter (backend, juris_rag and mcp-gateway)
 	@echo '$(CYAN)Running linter...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run ruff check .
 	@echo '$(GREEN)Linting passed$(RESET)'
@@ -475,16 +499,23 @@ rag-lint: ## Run Ruff linter on packages/rag
 	@$(IN_RAG) $(RAG_VENV_BIN)/ruff check .
 	@echo '$(GREEN)Linting passed (juris_rag)$(RESET)'
 
+gateway-lint: ## Run Ruff linter on services/mcp-gateway
+	@echo '$(CYAN)Running linter (mcp-gateway)...$(RESET)'
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/ruff check .
+	@echo '$(GREEN)Linting passed (mcp-gateway)$(RESET)'
+
 format: ## Format code and run pre-commit hooks
 	@echo '$(CYAN)Running auto-formatters...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run ruff check . --fix
 	@$(IN_SERVER) $(POETRY) run ruff format .
 	@$(IN_RAG) $(RAG_VENV_BIN)/ruff check . --fix
 	@$(IN_RAG) $(RAG_VENV_BIN)/ruff format .
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/ruff check . --fix
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/ruff format .
 	@$(IN_SERVER) $(POETRY) run pre-commit run -c $(PROJECT_ROOT)/.pre-commit-config.yaml --all-files
 	@echo '$(GREEN)Auto-formatting complete$(RESET)'
 
-lint-imports: rag-lint-imports ## Check layer-boundary import contracts (import-linter, both packages)
+lint-imports: rag-lint-imports gateway-lint-imports ## Check layer-boundary import contracts (import-linter, all packages)
 	@echo '$(CYAN)Checking import contracts...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run lint-imports
 	@echo '$(GREEN)Import contracts kept$(RESET)'
@@ -494,7 +525,12 @@ rag-lint-imports: ## Check that packages/rag imports nothing from the backend
 	@$(IN_RAG) $(RAG_VENV_BIN)/lint-imports
 	@echo '$(GREEN)Import contracts kept (juris_rag)$(RESET)'
 
-type-check: rag-type-check ## Run mypy type checker (backend and juris_rag)
+gateway-lint-imports: ## Check mcp-gateway's layers and that it imports nothing from the backend
+	@echo '$(CYAN)Checking import contracts (mcp-gateway)...$(RESET)'
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/lint-imports
+	@echo '$(GREEN)Import contracts kept (mcp-gateway)$(RESET)'
+
+type-check: rag-type-check gateway-type-check ## Run mypy type checker (backend, juris_rag and mcp-gateway)
 	@echo '$(CYAN)Running type checks...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run mypy src/ scripts/
 	@echo '$(GREEN)Type checking passed$(RESET)'
@@ -503,6 +539,11 @@ rag-type-check: ## Run mypy on packages/rag
 	@echo '$(CYAN)Running type checks (juris_rag)...$(RESET)'
 	@$(IN_RAG) $(RAG_VENV_BIN)/mypy src/
 	@echo '$(GREEN)Type checking passed (juris_rag)$(RESET)'
+
+gateway-type-check: ## Run mypy on services/mcp-gateway
+	@echo '$(CYAN)Running type checks (mcp-gateway)...$(RESET)'
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/mypy src/ tests/
+	@echo '$(GREEN)Type checking passed (mcp-gateway)$(RESET)'
 
 ci: ## Run lint, import contracts, type-check, and tests
 	@echo '$(CYAN)Running CI pipeline...$(RESET)'
@@ -730,7 +771,7 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 # ============================================================================
 
 .PHONY: test test-root test-unit test-smoke test-e2e test-timing \
-        test-cov test-failed test-path test-watch test-rag-off rag-test rag-eval
+        test-cov test-failed test-path test-watch test-rag-off rag-test rag-eval gateway-test
 
 # Tests run on the host, but services/backend/.env names Postgres and Redis by their
 # compose hostnames (DB_HOST=postgres, REDIS_HOST=redis), which only resolve
@@ -769,15 +810,20 @@ test-db: ## Create/migrate the disposable test database (<DB_NAME>_test) -- idem
 	@TEST_DB_NAME=$(TEST_DB_NAME) $(SERVER_DIR)/scripts/bash/setup_test_db.sh >/dev/null
 	@$(IN_SERVER) $(TEST_ENV) DB_NAME=$(TEST_DB_NAME) $(POETRY) run alembic upgrade head
 
-test: test-db ## Run all tests, backend and juris_rag [TARGET=<backend path>]
+test: test-db ## Run all tests, backend, juris_rag and mcp-gateway [TARGET=<backend path>]
 	@$(IN_SERVER) $(PYTEST_DB) $(TARGET) -v -s
-	@if [ -z "$(TARGET)" ]; then $(MAKE) --no-print-directory rag-test; fi
+	@if [ -z "$(TARGET)" ]; then $(MAKE) --no-print-directory rag-test gateway-test; fi
 
 # packages/rag's tests (unit tests: no DB, no models downloaded),
 # with only packages/rag/src importable. TARGET is relative to
 # packages/rag/ (e.g. tests/unit/ingestion).
 rag-test: ## Run packages/rag tests [TARGET=<path under packages/rag>]
 	@$(IN_RAG) $(RAG_VENV_BIN)/pytest $(if $(TARGET),"$(TARGET)",tests) -v
+
+# services/mcp-gateway's tests: real sockets on localhost, no DB. The flow
+# from the API through the gateway is tests/e2e/test_mcp_gateway.py (test-e2e).
+gateway-test: ## Run services/mcp-gateway tests [TARGET=<path under services/mcp-gateway>]
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/pytest $(if $(TARGET),"$(TARGET)",tests) -v
 
 # The golden-dataset retrieval gate (what rag-eval.yaml runs nightly),
 # against the database the tests use. The corpus must be ingested first
@@ -800,9 +846,9 @@ test-root: ## Run repo-root tests/ [TARGET=<path>]
 		$(PROJECT_ROOT)/.venv/bin/pytest "$(PROJECT_ROOT)/tests/$(TARGET)" -v; \
 	fi
 
-test-unit: ## Run unit tests, backend and juris_rag [TARGET=<backend path>]
+test-unit: ## Run unit tests, backend, juris_rag and mcp-gateway [TARGET=<backend path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/unit -v -s && $(MAKE) -C $(PROJECT_ROOT) --no-print-directory rag-test; \
+		$(PYTEST) tests/unit -v -s && $(MAKE) -C $(PROJECT_ROOT) --no-print-directory rag-test gateway-test; \
 	elif [ -e "$(TARGET)" ]; then \
 		$(PYTEST) "$(TARGET)" -v -s; \
 	else \

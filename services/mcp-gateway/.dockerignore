@@ -1,0 +1,6 @@
+# Allowlist: only what the image copies.
+*
+!pyproject.toml
+!poetry.lock
+!src
+**/__pycache__
