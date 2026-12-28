@@ -208,3 +208,29 @@ def test_check_parameters_accepts_a_valid_draft() -> None:
     service = _service(_mcp_registry(), DenyAllApprovalVerifier())
 
     assert service.check_parameters(tool_name="email_send", parameters=DRAFT) is None
+
+
+@pytest.mark.parametrize("level", ["DEBUG", "INFO"])
+async def test_no_recipient_channel_or_text_in_the_logs(
+    caplog: pytest.LogCaptureFixture, level: str
+) -> None:
+    """An address, or the channel of a direct message, identifies a person."""
+
+    registry = _mcp_registry()
+    post = {"channel": "@asha.rao", "text": "Hearing moved to Friday."}
+
+    with caplog.at_level(level):
+        await EmailSendTool(
+            mcp_registry=registry,
+            approval_service=ExactPayloadVerifier(action="email_send", payload=DRAFT),
+        ).execute(**DRAFT, approval_token=TOKEN)
+        await SlackPostTool(
+            mcp_registry=registry,
+            approval_service=ExactPayloadVerifier(action="slack_post", payload=post),
+        ).execute(**post, approval_token=TOKEN)
+        await SlackTool(mcp_registry=registry).execute(channel="@asha.rao")
+        await EmailTool(mcp_registry=registry).execute(query="from:client@example.org")
+
+    assert registry.call_tool.await_count == 4
+    for value in ("example.org", "asha.rao", "Hearing", DRAFT["subject"], DRAFT["body"]):
+        assert value not in caplog.text
