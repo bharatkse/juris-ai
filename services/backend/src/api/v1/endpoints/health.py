@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, status
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from api.dependencies.context import get_request_context
+from api.dependencies.mcp_gateway import get_gateway_status
 from api.schemas.health import HealthResponse
 from api.utilities.api_response import ApiResponse
 from config.settings import get_settings
@@ -35,6 +36,7 @@ async def health(
     context: RequestContext = Depends(
         get_request_context,
     ),
+    mcp_gateway: dict[str, str] | None = Depends(get_gateway_status),
 ) -> ApiResponse:
     """
     Return the application health status.
@@ -57,6 +59,7 @@ async def health(
             "service": settings.app.APP_NAME,
             "version": settings.app.APP_VERSION,
             "environment": settings.app.ENVIRONMENT,
+            **({"mcp_gateway": mcp_gateway} if mcp_gateway is not None else {}),
         },
         metadata=context.to_metadata(),
     )

@@ -55,6 +55,7 @@ from api.dependencies.chat import get_chat_service, get_message_service
 from api.dependencies.context import get_request_context
 from api.dependencies.conversation import get_conversation_service
 from api.dependencies.hitl_resume import get_hitl_resume_service
+from api.dependencies.mcp_gateway import get_gateway_jwks
 from api.dependencies.rate_limit import enforce_usage_limits
 from api.dependencies.system_settings import (
     get_capabilities_service,
@@ -961,10 +962,35 @@ def _health() -> dict[Callable[..., Any], Any]:
     }
 
 
+def _jwks() -> dict[Callable[..., Any], Any]:
+    return {
+        get_gateway_jwks: lambda: {
+            "keys": [
+                {
+                    "kty": "EC",
+                    "crv": "P-256",
+                    "x": "golden-x",
+                    "y": "golden-y",
+                    "kid": "golden-kid",
+                    "use": "sig",
+                    "alg": "ES256",
+                }
+            ]
+        },
+    }
+
+
 CHAT_FORM = {"data": {"conversation_id": CONV_ID, "message": "What does Article 21 protect?"}}
 
 CASES: list[Case] = [
     Case("health", "GET", "/api/v1/health", "/api/v1/health", _health),
+    Case(
+        "jwks",
+        "GET",
+        "/api/v1/.well-known/jwks.json",
+        "/api/v1/.well-known/jwks.json",
+        _jwks,
+    ),
     Case(
         "auth_login",
         "POST",
@@ -1349,7 +1375,7 @@ def _api_routes() -> dict[tuple[str, str], APIRoute]:
 def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
-    assert len(CASES) == 48
+    assert len(CASES) == 49
     assert covered == set(_api_routes())
 
 

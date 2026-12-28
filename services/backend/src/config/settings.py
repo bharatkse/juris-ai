@@ -13,6 +13,7 @@ from config.features import FeatureSettings
 from config.guardrails import GuardrailSettings
 from config.llm import LLMSettings
 from config.logging import LoggingSettings
+from config.mcp_gateway import MCPGatewaySettings
 from config.rate_limit import RateLimitSettings
 from config.security import SecuritySettings
 from core.enums import EnvironmentEnum
@@ -32,6 +33,7 @@ class Settings(BaseAppSettings):
     guardrails: GuardrailSettings = Field(default_factory=GuardrailSettings)
     compliance: ComplianceSettings = Field(default_factory=ComplianceSettings)
     features: FeatureSettings = Field(default_factory=FeatureSettings)
+    mcp_gateway: MCPGatewaySettings = Field(default_factory=MCPGatewaySettings)
 
     # --------------------------------------------------------------------------
     # Backward Compatibility Proxies

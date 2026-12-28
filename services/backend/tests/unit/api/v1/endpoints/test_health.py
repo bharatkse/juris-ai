@@ -4,12 +4,17 @@ Unit tests for health API endpoint.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from api.middleware.request_context import RequestContextMiddleware
 from api.utilities.api_response import ApiResponse
-from api.v1.endpoints.health import health
+from api.v1.endpoints.health import health, router
 from core.request_context import RequestContext
 
 
@@ -23,6 +28,7 @@ async def test_health_returns_application_health() -> None:
 
     response = await health(
         context=context,
+        mcp_gateway=None,
     )
 
     assert isinstance(
@@ -53,6 +59,7 @@ async def test_health_builds_expected_response(
     ) as mock_to_metadata:
         await health(
             context=context,
+            mcp_gateway=None,
         )
 
     from api.v1.endpoints.health import settings
@@ -70,3 +77,29 @@ async def test_health_builds_expected_response(
     )
 
     mock_to_metadata.assert_called_once_with()
+
+
+@pytest.fixture
+def app() -> Iterator[FastAPI]:
+    app = FastAPI()
+    app.add_middleware(RequestContextMiddleware)
+    app.include_router(router)
+    yield app
+
+
+def test_gateway_state_is_left_out_while_it_is_off(app: FastAPI) -> None:
+    app.state.mcp_gateway = None
+    assert "mcp_gateway" not in TestClient(app).get("/health").json()["data"]
+
+
+@pytest.mark.parametrize("state", ["ready", "unavailable", "refused"])
+def test_an_unavailable_gateway_is_shown_but_the_api_stays_healthy(
+    app: FastAPI, state: str
+) -> None:
+    app.state.mcp_gateway = SimpleNamespace(status=lambda: {"gmail": state})
+
+    response = TestClient(app).get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["data"]["status"] == "healthy"
+    assert response.json()["data"]["mcp_gateway"] == {"gmail": state}

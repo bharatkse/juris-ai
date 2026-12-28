@@ -18,6 +18,7 @@ from api.v1.endpoints import (
     chat,
     conversations,
     health,
+    jwks,
     llm_settings,
     memory,
     system_settings,
@@ -30,6 +31,7 @@ api_router = APIRouter(prefix="/api/v1")
 
 # Order matters for OpenAPI grouping — health first, then domain routes
 api_router.include_router(health.router)
+api_router.include_router(jwks.router)
 api_router.include_router(auth.router)
 api_router.include_router(users.router)
 # api_router.include_router(auth.router)

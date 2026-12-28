@@ -58,6 +58,7 @@ from wiring.factories.user_memory import (
     create_memory_extraction_scheduler,
 )
 from wiring.llm_turn_config import UserTurnConfig
+from wiring.mcp_gateway import build_mcp_gateway
 from wiring.runtime_settings import RuntimeSettingsService, listen_dsn_for
 
 logger = get_logger(__name__)
@@ -314,6 +315,15 @@ async def lifespan(
                 expected_providers=hosted_providers_in_use(settings, runtime_settings.current()),
             )
 
+            # MCP servers called through the gateway (None while it is off).
+            # A gateway that is down doesn't stop the start: its servers stay
+            # unavailable until it confirms them. Before create_clients(),
+            # and read by the JWKS and health routes.
+            mcp_gateway = build_mcp_gateway(settings=settings)
+            app.state.mcp_gateway = mcp_gateway
+            if mcp_gateway is not None:
+                await mcp_gateway.start()
+
             # Built once and shared: the orchestrator and user memory
             # must use the same process-lifetime embedding model, not
             # two loaded copies (see wiring/factories/rag.py).
@@ -321,6 +331,7 @@ async def lifespan(
                 settings=settings,
                 runtime_config=runtime_settings.current(),
                 credentials=credential_store,
+                mcp_gateway=mcp_gateway,
             )
             # Provider keys and user models: the store keys are written
             # through, the P-256 key the browser encrypts a key to (derived
@@ -426,6 +437,8 @@ async def lifespan(
                 await memory_extraction_scheduler.shutdown(
                     timeout_seconds=MEMORY_EXTRACTION_SHUTDOWN_TIMEOUT_SECONDS,
                 )
+                if mcp_gateway is not None:
+                    await mcp_gateway.stop()
                 await local_model_warmer.stop()
                 await llm_models.sync.aclose()
                 for warm_up in (rag_warm_up, token_counter_warm_up):
