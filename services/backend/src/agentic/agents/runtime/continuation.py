@@ -43,6 +43,7 @@ from agentic.agents.runtime.lifecycle.termination import (
     TURN_TIMED_OUT_MESSAGE,
     AgentExecutionStatus,
     TerminationReason,
+    message_for,
 )
 from agentic.agents.runtime.statutes import StatuteProblem, check_statutes, retry_reference
 from agentic.collaboration.bus import CollaborationBus
@@ -57,7 +58,7 @@ from agentic.evaluation.answer import (
 from agentic.evaluation.cut_off import CutOffSignal, find_cut_off, find_short_list
 from agentic.evaluation.evidence_coverage import EvidenceCoverageJudge
 from agentic.policy.guard import AgentPolicyGuard
-from agentic.tools.result import ToolResult
+from agentic.tools.result import OUTCOME_UNKNOWN_KEY, ToolResult
 from agentic.tools.retrieval import NON_EVIDENCE_CONTENT
 from agentic.tools.runtime.invocation import ToolExecutionService
 from agentic.tools.runtime.result_converter import ToolResultConverter
@@ -406,6 +407,20 @@ class AgentContinuationService:
                     tool_result = await self._execute_tool(
                         handle=handle,
                         action=action,
+                    )
+
+                if tool_result.execution_metadata.get(OUTCOME_UNKNOWN_KEY):
+                    # It may have run: no further reasoning, or the model
+                    # could propose the same call again. Before any budget
+                    # check, so nothing else can replace the message.
+                    handle.lifecycle.set_partial_response(
+                        message_for(TerminationReason.OUTCOME_UNKNOWN)
+                    )
+                    handle.lifecycle.partial(TerminationReason.OUTCOME_UNKNOWN)
+
+                    return AgentContinuationResult(
+                        result=handle.terminal_result(),
+                        tool_results=(*tool_results, tool_result),
                     )
 
                 # Retain the tool result only after the lifecycle confirms

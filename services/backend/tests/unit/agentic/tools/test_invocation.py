@@ -7,6 +7,7 @@ import pytest
 from agentic.registry.tool import ToolRegistry
 from agentic.tools.base import Tool, ToolParams
 from agentic.tools.library.parser import ParserTool
+from agentic.tools.result import REFUSED_KEY
 from agentic.tools.retrieval import RetrieverTool
 from agentic.tools.runtime.invocation import ToolExecutionService
 from agentic.tools.search_engine.case_law_search import CaseLawSearchTool
@@ -94,6 +95,7 @@ async def test_unknown_parameter_is_rejected_with_a_sanitized_error() -> None:
     # decision-rejection measurement (review M1).
     assert result.execution_metadata == {
         "error_type": "InvalidParameters",
+        REFUSED_KEY: True,
         "rejected_parameters": ("not_a_param",),
     }
     retrieve.assert_not_awaited()

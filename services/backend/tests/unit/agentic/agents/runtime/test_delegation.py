@@ -26,6 +26,7 @@ from agentic.agents.runtime.continuation import AgentContinuationService
 from agentic.agents.runtime.delegation import DelegatedAgentRunner
 from agentic.agents.runtime.execution import AgentExecution
 from agentic.agents.runtime.feedback import is_feedback
+from agentic.agents.runtime.lifecycle.termination import TerminationReason
 from agentic.agents.runtime.retry import RetryClassifier
 from agentic.collaboration.bus import CollaborationBus
 from agentic.decisions.decision import AgentDecisionType
@@ -45,6 +46,7 @@ from core.dto.agent import AgentContextDTO, AgentRequestDTO
 from core.dto.conversation import ConversationDTO
 from core.dto.message import MessageDTO
 from core.enums import ExecutionStatusEnum, MessageRoleEnum
+from core.exceptions.mcp import MCPOutcomeUnknownError
 
 CLAUSE_TEXT = "Clause 7: either party may terminate on 30 days' notice."
 CHILD_ANSWER = "Under clause 7, either party may terminate on 30 days' notice."
@@ -301,3 +303,32 @@ async def test_a_delegated_turn_without_a_verified_answer_reaches_the_parent_as_
     )
     assert "could not produce a verified answer" in note.content
     assert "case_search" not in note.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=(
+        "Blocks enabling delegation: a delegated turn that ends with outcome_unknown is "
+        "turned into a note, and the delegating agent keeps reasoning, so it could "
+        "repeat a send that may have gone through. Production never delegates "
+        "(allow_delegation is False). Tracked in docs/status/pending.md (MCP-1)."
+    ),
+)
+async def test_an_unknown_outcome_in_a_delegated_turn_stops_the_delegating_agent() -> None:
+    legal = _llm(DELEGATE, _final(PARENT_ANSWER))
+    contract = _llm(_clause_call(query="termination notice"))
+    runtime = _Runtime(legal=legal, contract=contract)
+    runtime.clause_lookup.execute = AsyncMock(  # type: ignore[method-assign]
+        side_effect=MCPOutcomeUnknownError("sent, no answer")
+    )
+
+    handle, _result = await runtime.run_legal()
+
+    # Not part of what fails: the delegated agent itself did stop.
+    if contract.generate_structured.await_count != 1:
+        pytest.fail("the delegated agent was asked again", pytrace=False)
+
+    assert legal.generate_structured.await_count == 1
+    assert handle.state.termination_reason is TerminationReason.OUTCOME_UNKNOWN

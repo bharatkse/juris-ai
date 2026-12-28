@@ -3,6 +3,18 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+# ToolResult.execution_metadata: the call was sent but not answered, so it
+# may have taken effect. The runtime ends the step; nothing retries it.
+OUTCOME_UNKNOWN_KEY = "outcome_unknown"
+
+# ToolResult.execution_metadata: the call never reached the tool, so an
+# approved one may be sent again (HitlResumeService).
+NOT_SENT_KEY = "not_sent"
+
+# ToolResult.execution_metadata: the call was turned down before it could take
+# effect, and repeating it would be too.
+REFUSED_KEY = "refused"
+
 
 @dataclass(frozen=True, slots=True)
 class ToolEvidence:

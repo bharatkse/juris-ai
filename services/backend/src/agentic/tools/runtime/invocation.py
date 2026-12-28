@@ -42,7 +42,15 @@ from pydantic import BaseModel, ValidationError
 from adapters.observability.logger import get_logger
 from agentic.registry.protocols import ToolRegistryProtocol
 from agentic.tools.base import Tool
-from agentic.tools.result import ToolEvidence, ToolResult
+from agentic.tools.result import (
+    NOT_SENT_KEY,
+    OUTCOME_UNKNOWN_KEY,
+    REFUSED_KEY,
+    ToolEvidence,
+    ToolResult,
+)
+from core.dto.clients.mcp import MCPCallOutcome
+from core.exceptions.mcp import MCPOutcomeUnknownError, MCPToolCallError
 
 logger = get_logger(__name__)
 
@@ -142,6 +150,57 @@ class ToolExecutionService:
             # anything the model didn't pass.
             content = await tool.execute(**arguments)
 
+        except MCPOutcomeUnknownError:
+            # The call was sent and may have run. Marked, so the runtime
+            # ends the step instead of offering the model another try.
+            logger.warning(
+                "Tool call outcome unknown; it will not be retried: tool=%s.",
+                tool_name,
+            )
+            failed = self._failed(
+                tool_name=tool_name,
+                error=f"The outcome of tool '{tool_name}' is unknown.",
+                error_type=MCPOutcomeUnknownError.__name__,
+            )
+            failed.execution_metadata[OUTCOME_UNKNOWN_KEY] = True
+            return failed
+
+        except MCPToolCallError as exc:
+            # "Not sent" is worth telling the model: it can say that nothing
+            # happened, instead of only that something failed.
+            logger.warning(
+                "MCP tool call failed: tool=%s outcome=%s.",
+                tool_name,
+                exc.outcome.value if exc.outcome else None,
+            )
+            not_sent = exc.outcome is MCPCallOutcome.NOT_SENT
+            failed = self._failed(
+                tool_name=tool_name,
+                error=(
+                    f"Tool '{tool_name}' is unavailable right now. The call was not sent, "
+                    "so nothing was changed."
+                    if not_sent
+                    else f"Tool '{tool_name}' failed while running."
+                ),
+                error_type=type(exc).__name__,
+            )
+            if not_sent:
+                failed.execution_metadata[NOT_SENT_KEY] = True
+            elif exc.outcome is MCPCallOutcome.FAILED:
+                failed.execution_metadata[REFUSED_KEY] = True
+            return failed
+
+        except PermissionError as exc:
+            # A gated tool's own check: this approval doesn't cover the call.
+            logger.warning("Tool refused the call: tool=%s.", tool_name, exc_info=True)
+            failed = self._failed(
+                tool_name=tool_name,
+                error=f"Tool '{tool_name}' failed while running.",
+                error_type=type(exc).__name__,
+            )
+            failed.execution_metadata[REFUSED_KEY] = True
+            return failed
+
         except Exception as exc:
             logger.exception(
                 "Tool execution failed: tool=%s.",
@@ -204,11 +263,13 @@ class ToolExecutionService:
                 tool_name,
             )
 
-            return self._failed(
+            failed = self._failed(
                 tool_name=tool_name,
                 error=f"Tool '{tool_name}' can't be called by an agent.",
                 error_type="ToolNotCallable",
             )
+            failed.execution_metadata[REFUSED_KEY] = True
+            return failed
 
         try:
             params = tool.params_model.model_validate(parameters or {})
@@ -225,6 +286,7 @@ class ToolExecutionService:
                 error=_describe_invalid_parameters(tool_name=tool_name, error=exc),
                 error_type="InvalidParameters",
             )
+            failed.execution_metadata[REFUSED_KEY] = True
             # The rejected parameter names (never values), for the
             # decision-rejection measurement (review M1).
             failed.execution_metadata["rejected_parameters"] = tuple(

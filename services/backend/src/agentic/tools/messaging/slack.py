@@ -84,9 +84,8 @@ class SlackPostTool(Tool, GatedMCPTool):
         # Never the channel: a DM channel identifies a person.
         log.info("Posting approved Slack message.")
 
-        return await self._call_mcp(
+        return await self._send(
             server_name=SLACK_SERVER_NAME,
             tool_name="chat_postMessage",
             arguments={"channel": channel, "text": text},
-            failure_message="Slack post failed.",
         )
