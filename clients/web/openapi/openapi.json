@@ -28,6 +28,27 @@
         }
       }
     },
+    "/.well-known/jwks.json": {
+      "get": {
+        "tags": [
+          "MCP gateway"
+        ],
+        "summary": "Public keys of the MCP gateway tokens",
+        "operationId": "jwks",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonWebKeySet"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/login": {
       "post": {
         "tags": [
@@ -520,7 +541,7 @@
           "Conversations"
         ],
         "summary": "List a conversation's messages",
-        "description": "The messages stored in a conversation, oldest first, including an\nanswer saved after an approval was decided.",
+        "description": "The messages stored in a conversation, oldest first, including an\nanswer saved after an approval was decided. A message that asked for an\napproval carries the approval's current state.",
         "operationId": "list_conversation_messages",
         "security": [
           {
@@ -1117,7 +1138,7 @@
           "Approvals"
         ],
         "summary": "Process approval request",
-        "description": "Process a human decision for an approval request.\n\nThe decision is committed first (ApprovalLifecycleService). An\nAPPROVE/REJECT decision then resumes the paused execution\n(HitlResumeService); a resume failure never rolls back or hides the\ncommitted decision. The response reports the resume outcome in\n``resume_status`` alongside it.",
+        "description": "Process a human decision for an approval request.\n\nThe decision is committed first (ApprovalLifecycleService). An\nAPPROVE/REJECT decision then resumes the paused execution\n(HitlResumeService); a resume failure never rolls back or hides the\ncommitted decision. The response reports how the conversation went on\nin ``resume_status``, and what happened to an approved message in\n``send_outcome``.",
         "operationId": "process_approval",
         "security": [
           {
@@ -1175,7 +1196,7 @@
           "Approvals"
         ],
         "summary": "Retry resuming a decided approval",
-        "description": "Retry the resume of an approval that was decided but whose\nconversation never continued (the resume failed, or the server\nstopped before it finished).\n\nOnly the approval's requester may retry (403 otherwise, 404 for an\nunknown id). 409 when the approval isn't decided or its resume\nalready finished. An approved call that already ran is not run\nagain: its stored result is reused. A send that stopped long ago\nwith no recorded outcome needs force=true (409 otherwise).",
+        "description": "Retry the resume of an approval that was decided but whose\nconversation never continued (the resume failed, or the server\nstopped before it finished).\n\nOnly the approval's requester may retry (403 otherwise, 404 for an\nunknown id). An approved message that was never sent is sent now; one\nthat was sent is not sent again, only the conversation continues.\n\n409, sending nothing:\nAPPROVAL_OUTCOME_UNKNOWN: the message may already have been sent.\nAPPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.\nAPPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.\nAPPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.",
         "operationId": "retry_approval_resume",
         "security": [
           {
@@ -1191,18 +1212,6 @@
               "type": "string",
               "title": "Approval Id"
             }
-          },
-          {
-            "name": "force",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "description": "Confirm retrying a send that stopped long ago with no recorded outcome, which may already have gone out (409 APPROVAL_RESUME_NEEDS_CONFIRMATION without it).",
-              "default": false,
-              "title": "Force"
-            },
-            "description": "Confirm retrying a send that stopped long ago with no recorded outcome, which may already have gone out (409 APPROVAL_RESUME_NEEDS_CONFIRMATION without it)."
           }
         ],
         "responses": {
@@ -3902,7 +3911,25 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Whether the conversation continued after the decision."
+          },
+          "send_outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SendOutcomeEnum"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What happened to the approved message. `not_sent`: proven not to have started. `unknown`: it may have been sent, and is never sent again. Absent for a rejection."
+          },
+          "can_retry": {
+            "type": "boolean",
+            "title": "Can Retry",
+            "description": "Whether `POST /approvals/{id}/resume` would be accepted. False with `send_outcome` `not_sent`: the approval is too old to send it.",
+            "default": false
           },
           "usage_warning": {
             "anyOf": [
@@ -3922,7 +3949,8 @@
           "requested_by",
           "status",
           "created_at",
-          "expires_at"
+          "expires_at",
+          "can_retry"
         ],
         "title": "ApprovalResponse",
         "description": "Approval request returned by the API.\n\nField names mirror ApprovalResponseDTO (core/dto/approval.py)\nexactly -- ApprovalLifecycleService.process() returns that DTO\n(via the persisted Approval entity's to_dto()), and this schema is\nbuilt from it with from_attributes=True, so a name here that\ndoesn't exist on the DTO fails validation on every call. Previously\nnamed `action_id`/`action_fingerprint`, neither a real attribute on\nthe DTO (it has `agent_action_id`, no fingerprint field at all --\nthat lives on AgentAction, not Approval) -- this endpoint 500'd on\nevery decision, after the decision itself was already durably\nrecorded. Found while building the HITL approve-flow E2E test\n(tests/e2e/test_hitl_approval_flow.py), which exercises this\nresponse shape for real."
@@ -4864,6 +4892,20 @@
           "environment": {
             "type": "string",
             "title": "Environment"
+          },
+          "mcp_gateway": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Gateway"
           }
         },
         "type": "object",
@@ -4886,6 +4928,71 @@
         ],
         "title": "HitlResumeStatusEnum",
         "description": "Outcome of resuming a paused execution after an approval decision.\n\nReported alongside the decision, which is committed before resume\nruns and stands whatever this outcome is."
+      },
+      "JsonWebKey": {
+        "properties": {
+          "kty": {
+            "type": "string",
+            "const": "EC",
+            "title": "Kty"
+          },
+          "crv": {
+            "type": "string",
+            "const": "P-256",
+            "title": "Crv"
+          },
+          "x": {
+            "type": "string",
+            "title": "X"
+          },
+          "y": {
+            "type": "string",
+            "title": "Y"
+          },
+          "kid": {
+            "type": "string",
+            "title": "Kid"
+          },
+          "use": {
+            "type": "string",
+            "const": "sig",
+            "title": "Use"
+          },
+          "alg": {
+            "type": "string",
+            "const": "ES256",
+            "title": "Alg"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kty",
+          "crv",
+          "x",
+          "y",
+          "kid",
+          "use",
+          "alg"
+        ],
+        "title": "JsonWebKey",
+        "description": "One public P-256 signing key."
+      },
+      "JsonWebKeySet": {
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/JsonWebKey"
+            },
+            "type": "array",
+            "title": "Keys",
+            "description": "Active keys: the signing key, then the secondary one during a rotation. Empty while the MCP gateway is off."
+          }
+        },
+        "type": "object",
+        "required": [
+          "keys"
+        ],
+        "title": "JsonWebKeySet"
       },
       "KeyEncryptionResponse": {
         "properties": {
@@ -5585,7 +5692,7 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Metadata",
-            "description": "What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`."
+            "description": "What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one (its `status`, `resume_status`, `send_outcome` and `can_retry` are current, as in the approvals API) and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`."
           },
           "answer_basis": {
             "anyOf": [
@@ -6502,6 +6609,18 @@
           "role"
         ],
         "title": "RoleQuotaLimitResponse"
+      },
+      "SendOutcomeEnum": {
+        "type": "string",
+        "enum": [
+          "sending",
+          "sent",
+          "not_sent",
+          "refused",
+          "unknown"
+        ],
+        "title": "SendOutcomeEnum",
+        "description": "What happened to the message a user approved, apart from whether the\nconversation went on afterwards (HitlResumeStatusEnum)."
       },
       "SetLLMDefaultRequest": {
         "properties": {

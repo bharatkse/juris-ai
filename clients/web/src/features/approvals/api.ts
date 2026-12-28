@@ -34,11 +34,9 @@ export async function decideApproval(
 
 export async function retryApprovalResume(
   approvalId: string,
-  force = false,
 ): Promise<ApprovalDecisionResponse> {
-  const params = force ? "?force=true" : "";
   return apiFetch<ApprovalDecisionResponse>(
-    `/api/backend/approvals/${encodeURIComponent(approvalId)}/resume${params}`,
+    `/api/backend/approvals/${encodeURIComponent(approvalId)}/resume`,
     { method: "POST" },
   );
 }
