@@ -1,4 +1,4 @@
-"""Tests for .github/scripts/rc-tag.sh (the rc-tag job in ci-server.yml).
+"""Tests for .github/scripts/rc-tag.sh (the rc-tag job in ci.yml).
 
 The script runs against a stub `gh` (tests/gh_stub.py) that fails the way the
 real gh does: exit 1, the raw error JSON on stdout and

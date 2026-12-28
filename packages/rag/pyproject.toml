@@ -2,7 +2,7 @@
 # juris-rag: chunking, ingestion, embeddings, vector/keyword stores,
 # hybrid retrieval, reranking and retrieval evaluation for Juris-AI.
 #
-# Imports nothing from the backend (services/backend). The backend depends
+# Imports nothing from the backend (services/juris-api). The backend depends
 # on this package as a path dependency and is its only composition root:
 # it injects settings, persistence, metrics, tracing and the content
 # sanitizer through the ports in juris_rag.ports. See README.md.
@@ -22,7 +22,7 @@ dynamic = ["dependencies"]
 packages = [{ include = "juris_rag", from = "src" }]
 
 
-# Same CPU-only PyTorch index as the backend (services/backend/pyproject.toml):
+# Same CPU-only PyTorch index as the backend (services/juris-api/pyproject.toml):
 # the CPU wheels keep CUDA/NVIDIA packages out of the application image.
 [[tool.poetry.source]]
 name = "pytorch-cpu"
@@ -60,7 +60,7 @@ import-linter = "^2.15"
 
 
 # -------------------------------------------------
-# Ruff (same conventions as services/backend)
+# Ruff (same conventions as services/juris-api)
 # -------------------------------------------------
 [tool.ruff]
 line-length = 100
@@ -85,7 +85,7 @@ line-ending = "auto"
 
 
 # -------------------------------------------------
-# MyPy (same settings as services/backend)
+# MyPy (same settings as services/juris-api)
 # -------------------------------------------------
 [tool.mypy]
 python_version = "3.11"
@@ -124,7 +124,7 @@ addopts = "--strict-markers --tb=short -v -p no:langsmith_plugin"
 markers = [
   "unit: Unit tests — no I/O, no DB, no external services",
   "slow: Tests that take more than 5 seconds",
-  "requires_rag: needs RAG; skipped while RAG_ENABLED=false (same marker as services/backend)",
+  "requires_rag: needs RAG; skipped while RAG_ENABLED=false (same marker as services/juris-api)",
 ]
 
 

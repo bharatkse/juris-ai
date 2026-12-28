@@ -2,7 +2,7 @@
 Unit tests: the public API imports, and so does every module behind it.
 
 The backend may use juris_rag, juris_rag.errors, juris_rag.ports and
-juris_rag.evaluation (services/backend/tests/unit/wiring/test_rag_public_api.py
+juris_rag.evaluation (services/juris-api/tests/unit/wiring/test_rag_public_api.py
 checks that it uses nothing else). Here, with only this package importable,
 every name those modules list in __all__ must resolve, and every module in the
 package must import, so a rename or a broken import fails this package's own

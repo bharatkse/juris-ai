@@ -3,14 +3,14 @@ Build the GraphQL createCommitOnBranch request for the release sync PR.
 
 Prints JSON for `gh api graphql --input -`. The commit:
   - sets the version in develop's own copies of every version file
-    (bump_version.py: services/backend/pyproject.toml, clients/web/package.json
+    (bump_version.py: services/juris-api/pyproject.toml, clients/web/package.json
     and package-lock.json), changing only those lines; develop may have
     changed the rest since the release was cut
   - replaces CHANGELOG.md with the one semantic-release regenerated
 
 Commits made through this API with the workflow token are signed by GitHub,
 which develop's signed-commit ruleset requires. Called by the `release` job
-in .github/workflows/ci-server.yml; runnable locally (no network).
+in .github/workflows/ci.yml; runnable locally (no network).
 """
 
 from __future__ import annotations

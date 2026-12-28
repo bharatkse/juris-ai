@@ -100,7 +100,7 @@ The API and the gateway can start in either order. The gateway fetches the
 API's keys with the first call, and the API checks every 15 seconds whether the
 gateway is there (`mcp_gateway` in `GET /api/v1/health`).
 
-Then turn it on for the API, in `services/backend/.env`, and restart the API:
+Then turn it on for the API, in `services/juris-api/.env`, and restart the API:
 
 ```bash
 MCP_GATEWAY_ENABLED=true
@@ -111,7 +111,7 @@ MCP_GATEWAY_SIGNING_KEY=…                    # the line `make gateway-key` pri
 
 Mail the app sends now goes to Mailpit (<http://localhost:8025>) and never to
 the real recipient. The API's side is described in
-[`configuration.md`](../backend/docs/configuration.md#mcp-gateway).
+[`configuration.md`](../juris-api/docs/configuration.md#mcp-gateway).
 
 ## Register a server or tool
 
@@ -141,7 +141,7 @@ Two keys can be active at once.
 part of `make lint`, `type-check`, `test-unit` and `test`). They use the shared
 root `.venv`. CI installs this project from its own lock
 (`.github/workflows/mcp-gateway.yaml`). The flow from the API through the
-gateway to the sandbox is `services/backend/tests/e2e/test_mcp_gateway.py`.
+gateway to the sandbox is `services/juris-api/tests/e2e/test_mcp_gateway.py`.
 
 `mcp` is pinned to an exact version because the header checks above live in
 it. Read its source again before moving the pin.

@@ -1,7 +1,7 @@
 # docs/
 
 Project-wide documentation. Component docs live next to their code:
-[`services/backend/docs/`](../services/backend/docs/README.md),
+[`services/juris-api/docs/`](../services/juris-api/docs/README.md),
 [`clients/web/docs/`](../clients/web/docs/README.md),
 [`packages/rag/README.md`](../packages/rag/README.md).
 

@@ -93,7 +93,7 @@ no backup.
   unlike guard-git-index.py. The check reads the whole command text, so a
   command that only mentions such SQL next to a Postgres client name (a
   heredoc editing a doc, say) is denied too; use the Edit tool or a file.
-- It can't see SQL that test code sends; `services/backend/tests/db_guard.py`
+- It can't see SQL that test code sends; `services/juris-api/tests/db_guard.py`
   covers that (test runs touch only `*_test` databases).
 - Independent of guard-git-index.py: each returns its own decision and the
   strictest wins. Fails towards a human: a parser exception returns `ask`.
@@ -160,7 +160,7 @@ anything that rewrites or publishes history stays with a human. `git mv`,
 as do `gh pr create` (it can push the branch itself) and `gh pr merge`.
 
 `make db-query` is safe to auto-allow only because
-`services/backend/scripts/bash/db_query.sh` validates the SQL first: `BEGIN READ WRITE`
+`services/juris-api/scripts/bash/db_query.sh` validates the SQL first: `BEGIN READ WRITE`
 would otherwise reopen writes, and psql's `\!` runs a shell as root in the
 Postgres container (both reproduced). See the script's header.
 To let Claude commit on your machine only, add `allow` rules in
@@ -180,7 +180,7 @@ write files; tighten if that ever matters.
 checks table with deltas against the previous run
 (`.git/claude-phase-baseline.json`; logs in `.git/claude-phase-logs/`) and
 the changed files, flagging the docs that must change with code if
-`services/backend/src` changed and they didn't. Claude then fills in the "actually
+`services/juris-api/src` changed and they didn't. Claude then fills in the "actually
 wrong vs. assumed" table and the sign-off list, and ends with
 `report-staged-changes.py --report`.
 

@@ -1,5 +1,5 @@
 # Groups the PR list GitHub generates for a release (`gh release create
-# --generate-notes` in ci-server.yml's release job; it follows the
+# --generate-notes` in ci.yml's release job; it follows the
 # CHANGELOG.md section). Labels come from each PR's Conventional Commit
 # title, set by .github/workflows/pr-labels.yaml.
 changelog:

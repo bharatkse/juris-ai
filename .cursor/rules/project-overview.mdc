@@ -5,11 +5,11 @@ alwaysApply: true
 
 # Juris-AI
 
-Agentic legal assistant with RAG over Indian acts. Python lives in `services/backend/` (`services/backend/pyproject.toml`) and the RAG package `packages/rag/` (its own `pyproject.toml`; the backend depends on it as a path dependency, see `rag-pipeline.mdc`). Run `make` from the repo root. FastAPI is published on `${API_PORT:-8001}`. Next.js client: `clients/web/` (port 3100).
+Agentic legal assistant with RAG over Indian acts. Python lives in `services/juris-api/` (`services/juris-api/pyproject.toml`) and the RAG package `packages/rag/` (its own `pyproject.toml`; the backend depends on it as a path dependency, see `rag-pipeline.mdc`). Run `make` from the repo root. FastAPI is published on `${API_PORT:-8001}`. Next.js client: `clients/web/` (port 3100).
 
 **Stack**: Python 3.11.9, FastAPI, SQLAlchemy 2 async + pgvector, Alembic, LangGraph + Postgres checkpointer, Groq (agents/judge) and Ollama (planner first), sentence-transformers 6.1 / transformers 5, SearXNG, Presidio, Redis fail-open, OTel + LangSmith SDK. **No LangChain on the request path** (see `observability.mdc`).
 
-**Layers** (`services/backend/src/`, import-linter in `services/backend/pyproject.toml`):
+**Layers** (`services/juris-api/src/`, import-linter in `services/juris-api/pyproject.toml`):
 
 | Layer | Role |
 |---|---|

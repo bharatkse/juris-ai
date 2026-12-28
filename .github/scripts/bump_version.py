@@ -2,7 +2,7 @@
 """
 Set or check the app version in every file that carries it.
 
-The source of truth is [project].version in services/backend/pyproject.toml
+The source of truth is [project].version in services/juris-api/pyproject.toml
 (the file python-semantic-release versions). These copies must agree with it:
 
   clients/web/package.json            top-level "version"
@@ -10,7 +10,7 @@ The source of truth is [project].version in services/backend/pyproject.toml
 
 Not synced, on purpose:
   - packages/rag (juris-rag) keeps its own version. It's a library the backend
-    takes as a path dependency, and services/backend/poetry.lock records its
+    takes as a path dependency, and services/juris-api/poetry.lock records its
     version: bumping it means `poetry lock`, which neither semantic-release nor
     the release sync PR can run.
   - The backend reads its version at runtime (config/version.py), and the
@@ -37,7 +37,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-PYPROJECT = "services/backend/pyproject.toml"
+PYPROJECT = "services/juris-api/pyproject.toml"
 PACKAGE_JSON = "clients/web/package.json"
 PACKAGE_LOCK = "clients/web/package-lock.json"
 

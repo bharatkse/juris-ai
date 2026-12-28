@@ -20,7 +20,7 @@
 #   - Docker base images: a FROM line, or an ARG *_IMAGE default, changed in
 #     any Dockerfile
 #
-# Called by cut-release.sh and the promote job (ci-server.yml); runnable
+# Called by cut-release.sh and the promote job (ci.yml); runnable
 # locally with full history and tags.
 set -euo pipefail
 

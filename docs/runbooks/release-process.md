@@ -8,7 +8,7 @@ digest, same signature, same SBOM).
 
 Everything runs in GitHub Actions; nobody pushes images or tags by hand.
 
-- Workflow: [`.github/workflows/ci-server.yml`](../../.github/workflows/ci-server.yml)
+- Workflow: [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - The only image build: [`.github/workflows/publish-image.yaml`](../../.github/workflows/publish-image.yaml)
 - Scripts it runs (all runnable locally): [`.github/scripts/`](../../.github/scripts/)
 - Image: `ghcr.io/bharatkse/juris-ai`
@@ -64,7 +64,7 @@ rc.
 
 ### Smoke and e2e tests on develop
 
-Merges to `develop` run `services/backend/tests/smoke` and `services/backend/tests/e2e`; PRs into
+Merges to `develop` run `services/juris-api/tests/smoke` and `services/juris-api/tests/e2e`; PRs into
 `develop` run only the e2e suite
 ([`integration-tests.yaml`](../../.github/workflows/integration-tests.yaml))
 against service containers matching the local stack: `pgvector/pgvector:pg16`
@@ -84,7 +84,7 @@ merge produces the next rc.
 ### Release candidate numbers
 
 [python-semantic-release](https://python-semantic-release.readthedocs.io/)
-(config: `[tool.semantic_release]` in `services/backend/pyproject.toml`) reads the
+(config: `[tool.semantic_release]` in `services/juris-api/pyproject.toml`) reads the
 Conventional Commits since the last release and decides **whether a release
 is pending, and its version**:
 
@@ -156,14 +156,14 @@ when the release is already a minor or major.
 
 ### The version files
 
-`[project].version` in `services/backend/pyproject.toml` is the source of
+`[project].version` in `services/juris-api/pyproject.toml` is the source of
 truth; `clients/web/package.json` and the two root `version` fields of
 `clients/web/package-lock.json` carry copies.
 [`bump_version.py`](../../.github/scripts/bump_version.py) sets them all
 (`bump_version.py X.Y.Z [--dry-run]`) and checks they agree
 (`--check [--expect X.Y.Z]`). CI's **Version Consistency** job runs the
 check on every run, and it gates image publishing and promotion.
-`packages/rag` keeps its own version: `services/backend/poetry.lock` records
+`packages/rag` keeps its own version: `services/juris-api/poetry.lock` records
 it, so changing it needs `poetry lock`, which neither semantic-release nor the
 sync PR can run.
 
@@ -502,7 +502,7 @@ Create the label once under Issues → Labels.
   includes it.
 
   ```bash
-  gh workflow run ci-server.yml --ref develop -f dry_run=true
+  gh workflow run ci.yml --ref develop -f dry_run=true
   ```
 
 - **The next rc, locally** (full history needed):

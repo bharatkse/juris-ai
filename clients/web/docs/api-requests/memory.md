@@ -4,7 +4,7 @@ Shipped: `GET/PUT /memory/settings`, `GET /memory/items`,
 `GET /memory/items/{id}`, `DELETE /memory/items/{id}`, and since JA-118
 `POST /memory/items`, `PATCH /memory/items/{id}` and `DELETE /memory/items`
 (clear all, leaving the setting on). Contract:
-[`services/backend/docs/api.md`](../../../../services/backend/docs/api.md#memory).
+[`services/juris-api/docs/api.md`](../../../../services/juris-api/docs/api.md#memory).
 
 How the web client uses them (`src/features/memory/adapters/http.ts`):
 

@@ -3,7 +3,7 @@
 # through this service (juris-api -> mcp-gateway -> MCP server). See README.md.
 #
 # Its own project and lock: it imports nothing from the backend
-# (services/backend), and the backend talks to it only over HTTP.
+# (services/juris-api), and the backend talks to it only over HTTP.
 # -------------------------------------------------
 [project]
 name = "juris-mcp-gateway"
@@ -47,7 +47,7 @@ types-pyyaml = "^6.0.12"
 
 
 # -------------------------------------------------
-# Ruff (same conventions as services/backend)
+# Ruff (same conventions as services/juris-api)
 # -------------------------------------------------
 [tool.ruff]
 line-length = 100
@@ -69,7 +69,7 @@ line-ending = "auto"
 
 
 # -------------------------------------------------
-# MyPy (same settings as services/backend)
+# MyPy (same settings as services/juris-api)
 # -------------------------------------------------
 [tool.mypy]
 python_version = "3.11"

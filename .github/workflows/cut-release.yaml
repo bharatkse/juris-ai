@@ -3,7 +3,7 @@ name: Cut Release
 
 # Manual "ship it": opens the release PR from develop's HEAD into main
 # (branch release/cut-vX.Y.Z). It never merges. Merging that PR, after
-# review and its checks, is what releases: ci-server.yml's promote and
+# review and its checks, is what releases: ci.yml's promote and
 # release jobs run on the push to main.
 #
 # The version is whatever promotion would release for develop's HEAD (its
