@@ -11,6 +11,7 @@ from adapters.persistence.sqlalchemy.repositories.approval import ApprovalReposi
 from adapters.persistence.sqlalchemy.session import get_db_session
 from api.dependencies.compliance_log import get_compliance_log_service
 from application.services.approval_lifecycle import ApprovalLifecycleService
+from application.services.approval_state import ApprovalStateService
 from application.services.compliance_log import ComplianceLogService
 
 
@@ -26,6 +27,18 @@ def get_approval_repository(
     return ApprovalRepository(
         session=session,
     )
+
+
+def get_approval_state_service(
+    repository: ApprovalRepository = Depends(
+        get_approval_repository,
+    ),
+) -> ApprovalStateService:
+    """
+    Create the service that reads approval states.
+    """
+
+    return ApprovalStateService(repository=repository)
 
 
 def get_approval_lifecycle_service(

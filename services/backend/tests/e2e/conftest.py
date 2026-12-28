@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import pytest
@@ -107,6 +108,14 @@ class LLMStub:
 
 @pytest.fixture(autouse=True)
 def hermetic_llm(monkeypatch: pytest.MonkeyPatch) -> Iterator[LLMStub]:
+    """See hermetic_llm_patches(). Every e2e test runs with it."""
+
+    with hermetic_llm_patches(monkeypatch) as stub:
+        yield stub
+
+
+@contextmanager
+def hermetic_llm_patches(monkeypatch: pytest.MonkeyPatch) -> Iterator[LLMStub]:
     """
     No e2e test reaches a real LLM provider.
 
@@ -348,7 +357,7 @@ async def registered_user(e2e_client: AsyncClient) -> dict:
     "headers" is ready to merge into any authenticated request.
     """
 
-    return await _register_and_login(e2e_client)
+    return await register_and_login(e2e_client)
 
 
 @pytest_asyncio.fixture
@@ -358,7 +367,7 @@ async def second_registered_user(e2e_client: AsyncClient) -> dict:
     Same shape as ``registered_user``.
     """
 
-    return await _register_and_login(e2e_client)
+    return await register_and_login(e2e_client)
 
 
 @pytest_asyncio.fixture
@@ -368,10 +377,10 @@ async def register_user(e2e_client: AsyncClient) -> Callable[[], Awaitable[dict]
     several (one per role, say). Same shape as ``registered_user``.
     """
 
-    return lambda: _register_and_login(e2e_client)
+    return lambda: register_and_login(e2e_client)
 
 
-async def _register_and_login(e2e_client: AsyncClient) -> dict:
+async def register_and_login(e2e_client: AsyncClient) -> dict:
     email = f"e2e-{uuid.uuid4().hex[:16]}@example.com"
     password = "Str0ng-E2E-Passw0rd!"
 

@@ -4,7 +4,7 @@ Approval API routes.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, status
 
 from adapters.observability.logger import get_logger
 from api.dependencies.approval import get_approval_lifecycle_service
@@ -26,6 +26,8 @@ def _approval_response(approval: ApprovalResponseDTO, resume: HitlResumeResult) 
     return ApprovalResponse.model_validate(approval, from_attributes=True).model_copy(
         update={
             "resume_status": resume.status,
+            "send_outcome": resume.send_outcome,
+            "can_retry": resume.can_retry,
             "usage_warning": (
                 UsageWarning.model_validate(resume.usage_warning.to_payload())
                 if resume.usage_warning is not None
@@ -64,8 +66,9 @@ async def process_approval(
     The decision is committed first (ApprovalLifecycleService). An
     APPROVE/REJECT decision then resumes the paused execution
     (HitlResumeService); a resume failure never rolls back or hides the
-    committed decision. The response reports the resume outcome in
-    ``resume_status`` alongside it.
+    committed decision. The response reports how the conversation went on
+    in ``resume_status``, and what happened to an approved message in
+    ``send_outcome``.
     """
 
     logger.info(
@@ -93,6 +96,7 @@ async def process_approval(
             approval_id=result.approval_id,
             agent_action_id=result.agent_action_id,
             decision_type=result.decision_type,
+            decided_at=result.decided_at,
             roles=(current_user.role,),
             edited_payload=result.edited_payload,
         )
@@ -137,14 +141,6 @@ async def process_approval(
 )
 async def retry_approval_resume(
     approval_id: str,
-    force: bool = Query(
-        default=False,
-        description=(
-            "Confirm retrying a send that stopped long ago with no recorded "
-            "outcome, which may already have gone out (409 "
-            "APPROVAL_RESUME_NEEDS_CONFIRMATION without it)."
-        ),
-    ),
     current_user=Depends(get_current_user),
     service: ApprovalLifecycleService = Depends(
         get_approval_lifecycle_service,
@@ -159,10 +155,14 @@ async def retry_approval_resume(
     stopped before it finished).
 
     Only the approval's requester may retry (403 otherwise, 404 for an
-    unknown id). 409 when the approval isn't decided or its resume
-    already finished. An approved call that already ran is not run
-    again: its stored result is reused. A send that stopped long ago
-    with no recorded outcome needs force=true (409 otherwise).
+    unknown id). An approved message that was never sent is sent now; one
+    that was sent is not sent again, only the conversation continues.
+
+    409, sending nothing:
+    APPROVAL_OUTCOME_UNKNOWN: the message may already have been sent.
+    APPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.
+    APPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.
+    APPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.
     """
 
     logger.info(
@@ -171,7 +171,6 @@ async def retry_approval_resume(
             "operation": "retry_approval_resume",
             "approval_id": approval_id,
             "user_id": str(current_user.id),
-            "force": force,
         },
     )
 
@@ -183,7 +182,6 @@ async def retry_approval_resume(
     resume = await hitl_resume_service.retry(
         approval=approval,
         roles=(current_user.role,),
-        force=force,
     )
 
     return ApiResponse(

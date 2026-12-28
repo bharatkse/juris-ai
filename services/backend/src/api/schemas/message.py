@@ -6,6 +6,8 @@ GET /conversations/{id}/messages.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import asdict
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +19,15 @@ from core.types import ConversationId, MessageId
 
 if TYPE_CHECKING:
     from adapters.persistence.sqlalchemy.models.message import Message
+    from core.dto.approval import ApprovalStateDTO
+
+
+def approval_id_of(message: Message) -> str | None:
+    """The approval a stored message asked for, if any."""
+
+    approval = (message.message_metadata or {}).get("approval")
+    approval_id = approval.get("approval_id") if isinstance(approval, dict) else None
+    return approval_id if isinstance(approval_id, str) else None
 
 
 class MessageResponse(BaseModel):
@@ -70,7 +81,8 @@ class MessageResponse(BaseModel):
         description=(
             "What was stored with the message. An assistant answer carries the "
             "agents and workflow that produced it, plus `approval` when it asked "
-            "for one and `guardrail` when a guardrail acted. An answer saved "
+            "for one (its `status`, `resume_status`, `send_outcome` and `can_retry` "
+            "are current, as in the approvals API) and `guardrail` when a guardrail acted. An answer saved "
             "after an approval carries `resumed_agent_action_id`."
         ),
     )
@@ -108,15 +120,24 @@ class MessageResponse(BaseModel):
     def from_message(
         cls,
         message: Message,
+        *,
+        approvals: Mapping[str, ApprovalStateDTO] | None = None,
     ) -> MessageResponse:
         """
         Build the response from a stored message, whose ``citations``
         column holds {"citations": [...], "sources": [...]} or None.
+
+        approvals: current approval states by id. The stored ``approval`` is
+        the request as it was made, so its state is replaced by this one.
         """
 
         stored = message.citations or {}
         metadata = message.message_metadata or {}
         basis = metadata.get("answer_basis")
+
+        state = (approvals or {}).get(approval_id_of(message) or "")
+        if state is not None:
+            metadata = {**metadata, "approval": {**metadata["approval"], **asdict(state)}}
 
         return cls(
             id=message.id,

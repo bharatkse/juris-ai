@@ -1,0 +1,196 @@
+"""
+E2E: approved sends across real API processes: one killed between the send and
+storing its result, then restarted; and two that are asked to resume the same
+approval at once.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+from contextlib import ExitStack
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+
+from adapters.persistence.sqlalchemy.session import dispose_engine
+from config.settings import get_settings
+from core.enums import AgentActionStatusEnum
+from tests.e2e.conftest import register_and_login
+from tests.e2e.hitl_helpers import FINAL_ANSWER, legal_agent_may_send, start_pending_send
+from tests.e2e.processes import free_port, python_process, wait_for_port
+from tests.e2e.test_hitl_resume_concurrency import (
+    commit_decision_only,
+    fetch_action,
+    set_action,
+)
+
+BACKEND = Path(__file__).resolve().parents[2]
+
+
+class ApiProcesses:
+    def __init__(self, tmp_path: Path) -> None:
+        self._tmp_path = tmp_path
+        self._running = ExitStack()
+        self._count = 0
+        self.sent_file = tmp_path / "sent.txt"
+        self.sent_file.touch()
+
+    @property
+    def sent(self) -> list[str]:
+        return self.sent_file.read_text().splitlines()
+
+    def launch(
+        self, *, decisions: str, answer_delay_s: float
+    ) -> tuple[subprocess.Popen[bytes], int, Path]:
+        self._count += 1
+        port, log = free_port(), self._tmp_path / f"api-{self._count}.log"
+        process = self._running.enter_context(
+            python_process(
+                ["-m", "tests.e2e.api_process", str(port)],
+                cwd=BACKEND,
+                env={
+                    **os.environ,
+                    "PYTHONPATH": f"src{os.pathsep}.",
+                    "RAG_ENABLED": "false",
+                    "SENT_FILE": str(self.sent_file),
+                    "DECISIONS": decisions,
+                    "ANSWER_DELAY_S": str(answer_delay_s),
+                },
+                log=log,
+            )
+        )
+        return process, port, log
+
+    async def start(self, **options: Any) -> tuple[subprocess.Popen[bytes], AsyncClient]:
+        process, port, log = self.launch(**options)
+        await wait_for_port(port, process, log)
+        return process, self._client(port)
+
+    @staticmethod
+    def _client(port: int) -> AsyncClient:
+        return AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=60)
+
+    async def __aenter__(self) -> ApiProcesses:
+        await dispose_engine()  # connections of another test's event loop
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        self._running.close()
+        await dispose_engine()
+
+
+async def _pending(client: AsyncClient) -> tuple[dict, str, str]:
+    user = await register_and_login(client)
+    conversation = await client.post("/api/v1/conversations", json={}, headers=user["headers"])
+    conversation_id = conversation.json()["data"]["id"]
+    approval = await start_pending_send(client, user=user, conversation_id=conversation_id)
+    return user, conversation_id, approval["approval_id"]
+
+
+async def _messages(client: AsyncClient, user: dict, conversation_id: str) -> list[dict[str, Any]]:
+    response = await client.get(
+        f"/api/v1/conversations/{conversation_id}/messages", headers=user["headers"]
+    )
+    assert response.status_code == 200, response.text
+    return list(response.json()["data"]["items"])
+
+
+@pytest.mark.asyncio
+async def test_a_process_killed_after_the_send_never_sends_again(tmp_path: Path) -> None:
+    async with ApiProcesses(tmp_path) as apis:
+        process, client = await apis.start(decisions="send,send,final", answer_delay_s=600)
+        async with client, legal_agent_may_send():
+            user, conversation_id, approval_id = await _pending(client)
+            approving = asyncio.create_task(
+                client.post(
+                    f"/api/v1/approvals/{approval_id}",
+                    json={"decision": "approve"},
+                    headers=user["headers"],
+                )
+            )
+            async with asyncio.timeout(30):
+                while not apis.sent:
+                    await asyncio.sleep(0.05)
+            process.kill()
+            process.wait(timeout=10)
+            with pytest.raises(Exception, match=""):
+                await approving
+
+        _, client = await apis.start(decisions="send,final", answer_delay_s=0)
+        async with client:
+
+            async def card() -> tuple[str, str, bool]:
+                approval = (await _messages(client, user, conversation_id))[1]["metadata"][
+                    "approval"
+                ]
+                assert approval["status"] == "approved"
+                return approval["resume_status"], approval["send_outcome"], approval["can_retry"]
+
+            async def refused(**params: str) -> str:
+                response = await client.post(
+                    f"/api/v1/approvals/{approval_id}/resume",
+                    params=params,
+                    headers=user["headers"],
+                )
+                assert response.status_code == 409, response.text
+                return str(response.json()["error"]["code"])
+
+            async def claimed(seconds_ago: float) -> None:
+                await set_action(
+                    approval_id, updated_at=datetime.now(UTC) - timedelta(seconds=seconds_ago)
+                )
+
+            # Both sides of the limit, set in the row instead of waited for.
+            limit = get_settings().mcp_gateway.sending_shown_s
+            await claimed(limit - 30)
+            assert await card() == ("in_progress", "sending", False)
+            assert await refused() == "APPROVAL_RESUME_IN_PROGRESS"
+            assert await refused(force="true") == "APPROVAL_RESUME_IN_PROGRESS"
+
+            for seconds_ago in (limit + 1, 7 * 24 * 3600):
+                await claimed(seconds_ago)
+                assert await card() == ("failed", "unknown", False)
+                assert await refused() == "APPROVAL_OUTCOME_UNKNOWN"
+                assert await refused(force="true") == "APPROVAL_OUTCOME_UNKNOWN"
+
+    assert len(apis.sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_two_processes_resuming_one_approval_send_once(tmp_path: Path) -> None:
+    async with ApiProcesses(tmp_path) as apis:
+        (_, first), (_, second) = await asyncio.gather(
+            apis.start(decisions="send,send,final", answer_delay_s=0.5),
+            apis.start(decisions="send,final", answer_delay_s=0.5),
+        )
+        async with first, second, legal_agent_may_send():
+            user, conversation_id, approval_id = await _pending(first)
+            await commit_decision_only(approval_id, user["user_id"])
+
+            responses = await asyncio.gather(
+                *(
+                    client.post(f"/api/v1/approvals/{approval_id}/resume", headers=user["headers"])
+                    for client in (first, second, first, second)
+                )
+            )
+
+            codes = [
+                response.json()["error"]["code"]
+                for response in responses
+                if response.status_code == 409
+            ]
+            (done,) = [response for response in responses if response.status_code == 200]
+            assert done.json()["data"]["send_outcome"] == "sent"
+            assert len(codes) == 3
+            assert set(codes) <= {"APPROVAL_RESUME_IN_PROGRESS", "APPROVAL_RESUME_NOT_ALLOWED"}
+
+            messages = await _messages(second, user, conversation_id)
+            assert [message["content"] for message in messages[2:]] == [FINAL_ANSWER]
+
+        assert (await fetch_action(approval_id)).status is AgentActionStatusEnum.COMPLETED
+    assert len(apis.sent) == 1

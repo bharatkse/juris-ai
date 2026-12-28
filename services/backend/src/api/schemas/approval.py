@@ -10,7 +10,12 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.schemas.chat import UsageWarning
-from core.enums import ApprovalDecisionEnum, ApprovalStatusEnum, HitlResumeStatusEnum
+from core.enums import (
+    ApprovalDecisionEnum,
+    ApprovalStatusEnum,
+    HitlResumeStatusEnum,
+    SendOutcomeEnum,
+)
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -67,7 +72,27 @@ class ApprovalResponse(BaseModel):
 
     # Not on ApprovalResponseDTO: the endpoint sets these from
     # HitlResumeService's result after the decision is committed.
-    resume_status: HitlResumeStatusEnum | None = None
+    resume_status: HitlResumeStatusEnum | None = Field(
+        default=None,
+        description="Whether the conversation continued after the decision.",
+    )
+
+    send_outcome: SendOutcomeEnum | None = Field(
+        default=None,
+        description=(
+            "What happened to the approved message. `not_sent`: proven not to have "
+            "started. `unknown`: it may have been sent, and is never sent again. "
+            "Absent for a rejection."
+        ),
+    )
+
+    can_retry: bool = Field(
+        default=False,
+        description=(
+            "Whether `POST /approvals/{id}/resume` would be accepted. False with "
+            "`send_outcome` `not_sent`: the approval is too old to send it."
+        ),
+    )
 
     # As on /chat: the resumed turn left a token quota window at 80% or
     # more (absent otherwise).

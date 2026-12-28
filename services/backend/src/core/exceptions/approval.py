@@ -75,13 +75,31 @@ class ApprovalResumeNotAllowedError(ApprovalError):
     error_code = "APPROVAL_RESUME_NOT_ALLOWED"
 
 
-class ApprovalResumeNeedsConfirmationError(ApprovalError):
+class ApprovalResumeInProgressError(ApprovalError):
     """
-    Raised when a retry would take over a resume that stopped mid-send
-    long ago (HITL_RESUME_STALE_SECONDS) with no recorded outcome: the
-    message may already have gone out. The retry runs only when the
-    requester confirms it (force); details carry possibly_sent.
+    Raised when another request is resuming the approval, or may still be
+    sending its message.
     """
 
     status_code = HTTP_409_CONFLICT
-    error_code = "APPROVAL_RESUME_NEEDS_CONFIRMATION"
+    error_code = "APPROVAL_RESUME_IN_PROGRESS"
+
+
+class ApprovalOutcomeUnknownError(ApprovalError):
+    """
+    Raised when the approved message may already have been sent. Nothing
+    overrides this: the user checks, and asks again if it didn't arrive.
+    """
+
+    status_code = HTTP_409_CONFLICT
+    error_code = "APPROVAL_OUTCOME_UNKNOWN"
+
+
+class ApprovalSendExpiredError(ApprovalError):
+    """
+    Raised when an approved message was never sent and was approved longer
+    ago than HITL_SEND_WINDOW_HOURS.
+    """
+
+    status_code = HTTP_409_CONFLICT
+    error_code = "APPROVAL_SEND_EXPIRED"

@@ -21,14 +21,10 @@ from adapters.persistence.sqlalchemy.repositories.agent_action import (
     AgentActionRepository,
 )
 from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
+from core.constants import TOOL_RESULT_KEY
 from core.enums import AgentActionStatusEnum, ApprovalStatusEnum
 
 logger = get_logger(__name__)
-
-# Key on AgentAction.result under which the resume path stores the result
-# of an approved gated call (HitlResumeService). Its presence means the
-# call already ran, so the token is spent.
-TOOL_RESULT_KEY = "tool_result"
 
 _APPROVED_STATUSES = frozenset({ApprovalStatusEnum.APPROVED, ApprovalStatusEnum.EDITED})
 
@@ -66,10 +62,9 @@ class ApprovalRecordVerifier:
     - the action hasn't already run (no stored tool result, not
       completed/rejected/expired) -- a token is single-use.
 
-    Approval expiry is not checked here: it bounds the time to decide
-    (ApprovalLifecycleService refuses late decisions), not the time to
-    carry out a decision already made, which a retried resume may do
-    later.
+    Time limits are not checked here. Approval expiry bounds the time to
+    decide (ApprovalLifecycleService), and HITL_SEND_WINDOW_HOURS the time
+    to carry out a decision (AgentActionRepository.claim_resume()).
     """
 
     def __init__(

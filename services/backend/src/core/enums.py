@@ -366,6 +366,23 @@ class HitlResumeStatusEnum(StrEnum):
     IN_PROGRESS = "in_progress"
 
 
+class SendOutcomeEnum(StrEnum):
+    """
+    What happened to the message a user approved, apart from whether the
+    conversation went on afterwards (HitlResumeStatusEnum).
+    """
+
+    # Claimed by a request that may still be sending it.
+    SENDING = "sending"
+    SENT = "sent"
+    # Proven not to have started, so the same approval can still send it.
+    NOT_SENT = "not_sent"
+    # Definitely not carried out, and it won't be.
+    REFUSED = "refused"
+    # It may have been sent. Never sent again; the user has to check.
+    UNKNOWN = "unknown"
+
+
 # ============================================================================
 # Actors
 # ============================================================================

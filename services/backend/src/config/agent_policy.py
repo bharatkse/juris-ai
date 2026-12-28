@@ -54,12 +54,15 @@ class AgentPolicySettings(BaseAppSettings):
     # one 429 retry.
     TURN_ANSWER_RESERVE_S: float = Field(default=15.0, ge=0, le=120)
 
-    # How long a claimed HITL resume may go without progress before a
-    # retry may claim it again (application/services/hitl_resume.py).
-    # A worker that stopped mid-resume leaves its action EXECUTING; until
-    # this has passed the retry is refused, since the resume may still be
-    # running in another worker. Longer than a whole resume can take (the
-    # 300 s graph timeout plus the send). A stored send result is always
-    # reused; a send with no recorded outcome is repeated only when the
-    # user confirms the retry (force=true), since it may already have run.
+    # How long a claimed HITL resume may go without progress before a retry
+    # may claim it again (application/services/hitl_resume.py). A worker that
+    # stopped mid-resume leaves its action EXECUTING; until this has passed
+    # the resume may still be running in another worker. Longer than a whole
+    # resume can take (the 300 s graph timeout plus the send). Only a resume
+    # that has nothing left to send can be taken over: a rejection, or a send
+    # whose result is stored.
     HITL_RESUME_STALE_SECONDS: float = Field(default=600.0, gt=0)
+
+    # How long after the decision an approved message that was never sent may
+    # still be sent by a retry. Later, the user has to ask again.
+    HITL_SEND_WINDOW_HOURS: float = Field(default=24.0, gt=0)
