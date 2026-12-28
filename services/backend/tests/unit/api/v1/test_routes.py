@@ -18,6 +18,7 @@ PUBLIC_ROUTES = {
     ("POST", "/api/v1/auth/login"),
     ("POST", "/api/v1/auth/access-token"),  # validated with the refresh token
     ("POST", "/api/v1/users"),  # registration
+    ("GET", "/api/v1/.well-known/jwks.json"),  # public keys, read by the MCP gateway
 }
 
 

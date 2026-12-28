@@ -41,7 +41,7 @@ class SlackTool(Tool, MCPMessagingTool):
     params_model = SlackParams
 
     async def read(self, *, channel: str, limit: int = 20) -> str:
-        log.debug("SlackTool.read(channel=%r, limit=%d).", channel, limit)
+        log.debug("SlackTool.read(limit=%d).", limit)
 
         return await self._call_mcp(
             server_name=SLACK_SERVER_NAME,
@@ -81,11 +81,11 @@ class SlackPostTool(Tool, GatedMCPTool):
             payload={"channel": channel, "text": text},
         )
 
-        log.info("Posting approved Slack message to channel=%s.", channel)
+        # Never the channel: a DM channel identifies a person.
+        log.info("Posting approved Slack message.")
 
-        return await self._call_mcp(
+        return await self._send(
             server_name=SLACK_SERVER_NAME,
             tool_name="chat_postMessage",
             arguments={"channel": channel, "text": text},
-            failure_message="Slack post failed.",
         )

@@ -8,8 +8,16 @@ from pydantic import BaseModel, ValidationError
 
 from adapters.persistence.sqlalchemy.models.message import Message
 from api.schemas.chat import ChatResponse, ChatStreamCompleteMetadata
-from api.schemas.message import MessageResponse
-from core.enums import AnswerBasisEnum, MessageRoleEnum, MessageStatusEnum
+from api.schemas.message import MessageResponse, approval_id_of
+from core.dto.approval import ApprovalStateDTO
+from core.enums import (
+    AnswerBasisEnum,
+    ApprovalStatusEnum,
+    HitlResumeStatusEnum,
+    MessageRoleEnum,
+    MessageStatusEnum,
+    SendOutcomeEnum,
+)
 from core.types import MessageId
 from tests.unit.factories.message import MessageFactory
 
@@ -134,3 +142,40 @@ def test_answer_basis_is_an_enum_in_the_message_and_stream_schemas() -> None:
     assert {"$ref": "#/$defs/AnswerBasisEnum"} in complete["$defs"]["ResponseMetadata"][
         "properties"
     ]["answer_basis"]["anyOf"]
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        # Every message saved so far, whatever happened to its approval.
+        {"approval_id": "appr_1", "status": "waiting", "expires_at": "2026-12-01T00:00:00Z"},
+        {"approval_id": "appr_1"},
+    ],
+)
+def test_an_approval_is_shown_with_its_current_state(stored: dict) -> None:
+    message = MessageFactory.build(assistant_message=True, message_metadata={"approval": stored})
+    state = ApprovalStateDTO(
+        status=ApprovalStatusEnum.APPROVED,
+        resume_status=HitlResumeStatusEnum.FAILED,
+        send_outcome=SendOutcomeEnum.SENT,
+        can_retry=True,
+    )
+
+    response = MessageResponse.from_message(message, approvals={"appr_1": state})
+
+    assert response.model_dump(mode="json")["metadata"]["approval"] == {
+        **stored,
+        "status": "approved",
+        "resume_status": "failed",
+        "send_outcome": "sent",
+        "can_retry": True,
+    }
+    assert message.message_metadata == {"approval": stored}
+
+
+@pytest.mark.parametrize("metadata", [None, {}, {"approval": None}, {"approval": "appr_1"}])
+def test_a_message_without_an_approval_is_left_alone(metadata: dict | None) -> None:
+    message = MessageFactory.build(assistant_message=True, message_metadata=metadata)
+
+    assert approval_id_of(message) is None
+    assert MessageResponse.from_message(message, approvals={}).metadata == (metadata or {})

@@ -133,7 +133,7 @@ def _registries() -> Any:
 
     settings = get_settings()
     clients = create_clients(settings=settings)
-    registries = create_registries()
+    registries = create_registries(mcp_registry=clients.mcp_registry)
     register_tools(
         clients=clients,
         registries=registries,

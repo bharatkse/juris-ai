@@ -93,11 +93,11 @@ class EmailSendTool(Tool, GatedMCPTool):
             payload={"to": to, "subject": subject, "body": body},
         )
 
-        log.info("Sending approved email to=%s.", to)
+        # Never the recipient: an address is personal data.
+        log.info("Sending approved email.")
 
-        return await self._call_mcp(
+        return await self._send(
             server_name=GMAIL_SERVER_NAME,
             tool_name="send_message",
             arguments={"to": to, "subject": subject, "body": body},
-            failure_message="Email send failed.",
         )

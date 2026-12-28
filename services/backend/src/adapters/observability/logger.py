@@ -111,6 +111,8 @@ def setup_logging(
     # Reduce noise
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
+    # One line per request, and the MCP gateway is checked every 15 s.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
 
 
 def get_logger(name: str) -> logging.Logger:

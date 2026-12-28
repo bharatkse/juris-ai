@@ -18,6 +18,17 @@ class MCPTransport(str, Enum):
     STREAMABLE_HTTP = "streamable_http"
 
 
+class MCPCallOutcome(str, Enum):
+    """What is known about a tool call that gave no result."""
+
+    # Refused, or failed before it was sent: the tool did not run.
+    NOT_SENT = "not_sent"
+    # A definite error, or a read that failed.
+    FAILED = "failed"
+    # A write was sent and nothing confirms its result: it may have run.
+    UNKNOWN = "unknown"
+
+
 @dataclass(frozen=True, slots=True)
 class MCPServerConfig:
     """

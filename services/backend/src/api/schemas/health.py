@@ -19,3 +19,8 @@ class HealthResponse(BaseModel):
     version: str
 
     environment: str
+
+    # Left out while the MCP gateway is off. Per server that goes through it:
+    # "ready", "unavailable" (not confirmed, retried) or "refused" (a sandbox
+    # in production). Never affects ``status``: the rest keeps working.
+    mcp_gateway: dict[str, str] | None = None

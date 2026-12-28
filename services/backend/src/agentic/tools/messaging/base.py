@@ -15,7 +15,14 @@ from typing import Protocol
 
 from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.observability.logger import get_logger
-from core.exceptions.mcp import MCPError
+from core.dto.clients.mcp import MCPCallOutcome
+from core.exceptions.mcp import (
+    MCPConnectionError,
+    MCPError,
+    MCPOutcomeUnknownError,
+    MCPServerNotConfiguredError,
+    MCPToolCallError,
+)
 
 log = get_logger(__name__)
 
@@ -79,10 +86,7 @@ class MCPMessagingTool:
         arguments: dict[str, object],
         failure_message: str,
     ) -> str:
-        """
-        Call an MCP tool with consistent logging and error handling.
-        Used for both ungated reads and (post-approval) gated sends.
-        """
+        """Call a reading MCP tool with consistent logging and error handling."""
 
         try:
             result = await self._mcp_registry.call_tool(
@@ -149,3 +153,58 @@ class GatedMCPTool(MCPMessagingTool):
                 list(payload.keys()),
             )
             raise PermissionError(f"'{action}' is not approved for this payload.")
+
+    async def _send(
+        self,
+        *,
+        server_name: str,
+        tool_name: str,
+        arguments: dict[str, object],
+    ) -> str:
+        """
+        Make the approved call, once. A failure is an MCPToolCallError with
+        its outcome when it proves the message was not sent; anything else is
+        MCPOutcomeUnknownError, so it is never sent again. The MCP gateway
+        says which. A server called directly doesn't, so there only a failure
+        to connect counts as proof.
+        """
+
+        try:
+            result = await self._mcp_registry.call_tool(
+                server_name=server_name,
+                tool_name=tool_name,
+                arguments=arguments,
+            )
+
+        except MCPOutcomeUnknownError:
+            raise
+
+        except (MCPConnectionError, MCPServerNotConfiguredError) as exc:
+            log.warning("Not sent: MCP server '%s' could not be reached.", server_name)
+            raise MCPToolCallError(
+                f"MCP server '{server_name}' could not be reached.",
+                outcome=MCPCallOutcome.NOT_SENT,
+            ) from exc
+
+        except Exception as exc:
+            if isinstance(exc, MCPToolCallError) and exc.outcome is not None:
+                raise
+            log.warning(
+                "A send failed without a confirmed result: server=%s tool=%s error=%s.",
+                server_name,
+                tool_name,
+                type(exc).__name__,
+            )
+            raise MCPOutcomeUnknownError(
+                message=f"'{tool_name}' was sent, but its outcome is unknown."
+            ) from exc
+
+        if result.is_error:
+            log.warning(
+                "A send answered with an error result: server=%s tool=%s.", server_name, tool_name
+            )
+            raise MCPOutcomeUnknownError(
+                message=f"'{tool_name}' was sent and answered with an error."
+            )
+
+        return result.as_text()

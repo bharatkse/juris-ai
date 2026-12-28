@@ -254,6 +254,13 @@ DEFAULT_REFRESH_TOKEN_TTL_SECONDS: int = 7 * 24 * 60 * 60
 # browser); later, it counts as reuse and revokes the token's family.
 REFRESH_TOKEN_REUSE_GRACE_SECONDS: int = 10
 
+# Keys of agent_actions.result for an approved call. "tool_result" is present
+# once the call was made (or refused), so it is never made again.
+# "send_outcome" is a SendOutcomeEnum value; rows written before it existed
+# don't have it (application/services/approval_state.py).
+TOOL_RESULT_KEY: str = "tool_result"
+SEND_OUTCOME_KEY: str = "send_outcome"
+
 # RBAC role given to every user unless changed in the database (the
 # users.role column default). What a role grants is data, in the roles
 # table, not code.

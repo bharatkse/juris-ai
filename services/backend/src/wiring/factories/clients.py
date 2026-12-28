@@ -25,6 +25,7 @@ from wiring.rag_runtime import LazyHybridRetriever, RagRuntime, SwitchableEmbedd
 
 if TYPE_CHECKING:
     from config.settings import Settings
+    from wiring.mcp_gateway import McpGateway
 
 log = get_logger(__name__)
 
@@ -34,6 +35,7 @@ def create_clients(
     settings: Settings,
     runtime_config: RuntimeConfig | None = None,
     credentials: EncryptedCredentialStore | None = None,
+    mcp_gateway: McpGateway | None = None,
 ) -> ClientContainer:
     """
     ``runtime_config``: the effective runtime settings at startup
@@ -42,12 +44,14 @@ def create_clients(
 
     ``credentials``: the provider API key store main.py built and checked
     at startup (build_credential_store()). Omitted: one is built.
+
+    ``mcp_gateway``: the MCP servers called through it; None while it is off.
     """
 
     config = runtime_config or current_runtime_config()
     credential_store = credentials or build_credential_store(settings=settings)
     llm_resolver: LLMResolver = build_llm_resolver(settings=settings, credentials=credential_store)
-    mcp_registry: MCPServerRegistry = build_mcp_registry(settings=settings)
+    mcp_registry: MCPServerRegistry = build_mcp_registry(settings=settings, mcp_gateway=mcp_gateway)
     # Built once, shared by build_rag_pipeline() (embedding memoization)
     # and build_faithfulness_backend() (judge memoization, wired in
     # factories/executor.py) -- see wiring/factories/cache.py.

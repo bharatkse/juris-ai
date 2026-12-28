@@ -15,9 +15,12 @@ from core.dto.clients.mcp import MCPServerConfig, MCPTransport
 
 if TYPE_CHECKING:
     from config.settings import Settings
+    from wiring.mcp_gateway import McpGateway
 
 
-def build_mcp_registry(*, settings: Settings) -> MCPServerRegistry:
+def build_mcp_registry(
+    *, settings: Settings, mcp_gateway: McpGateway | None = None
+) -> MCPServerRegistry:
     urls = {
         "rag-server": settings.llm.mcp_rag_server_url,
         # Names must match GMAIL_SERVER_NAME / SLACK_SERVER_NAME in
@@ -25,6 +28,9 @@ def build_mcp_registry(*, settings: Settings) -> MCPServerRegistry:
         "gmail": settings.llm.MCP_GMAIL_SERVER_URL,
         "slack": settings.llm.MCP_SLACK_SERVER_URL,
     }
+    # Names in MCP_GATEWAY_ROUTES go through the MCP gateway, and their
+    # direct URL above is not used; none while the gateway is off.
+    routed = mcp_gateway.client_factories() if mcp_gateway is not None else {}
 
     return MCPServerRegistry(
         servers={
@@ -34,6 +40,8 @@ def build_mcp_registry(*, settings: Settings) -> MCPServerRegistry:
                 url=url,
             )
             for name, url in urls.items()
-            if url
-        }
+            if url and name not in routed
+        },
+        gateway_clients=routed,
+        gateway_ready=mcp_gateway.is_ready if mcp_gateway is not None else (lambda _name: False),
     )

@@ -28,6 +28,7 @@ class ToolRegistry(ToolRegistryProtocol):
         self,
         *,
         available: Callable[[str], bool] | None = None,
+        offered: Callable[[str], bool] | None = None,
     ) -> None:
         # Which registered tools the current request may see (wiring decides
         # from the runtime settings, e.g. "retriever" only with rag.enabled).
@@ -35,6 +36,10 @@ class ToolRegistry(ToolRegistryProtocol):
         # resolvable, so neither the planner, an agent's prompt nor an
         # execution can reach it. None: every registered tool.
         self._available = available or (lambda _name: True)
+        # Also left out of describe(), but still resolvable: the server
+        # behind it can't be used right now. A send approved earlier must
+        # still run its course and report that nothing was sent.
+        self._offered = offered or (lambda _name: True)
         self._tools: dict[
             str,
             Tool,
@@ -114,7 +119,10 @@ class ToolRegistry(ToolRegistryProtocol):
         for name in sorted(set(names)):
             tool = self._tools.get(name)
 
-            if tool is None or tool.params_model is None or not self._available(name):
+            if tool is None or tool.params_model is None:
+                continue
+
+            if not self._available(name) or not self._offered(name):
                 continue
 
             specs.append(

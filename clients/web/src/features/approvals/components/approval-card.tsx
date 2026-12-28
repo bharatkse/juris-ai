@@ -8,6 +8,7 @@ import {
   Pencil,
   RefreshCw,
   ShieldAlert,
+  TriangleAlert,
   XCircle,
 } from "lucide-react";
 
@@ -17,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { approvalToolPayload } from "@/features/approvals/api";
 import {
+  approvalOutcome,
   effectiveApprovalStatus,
   formatApprovalCountdown,
   secondsUntilApprovalExpiry,
@@ -81,7 +83,7 @@ export function ApprovalCard({
       editedPayload?: Record<string, unknown>;
     },
   ) => Promise<void>;
-  onResume?: (force?: boolean) => Promise<void>;
+  onResume?: () => Promise<void>;
 }) {
   const payload = approvalToolPayload(approval);
   const [reason, setReason] = useState("");
@@ -110,12 +112,20 @@ export function ApprovalCard({
 
   if (status !== "waiting") {
     const config = statusConfig[status];
-    const Icon = config.icon;
+    const outcome = approvalOutcome(approval);
+    const problem = outcome?.tone === "problem";
+    const Icon = problem
+      ? TriangleAlert
+      : outcome?.tone === "busy"
+        ? Clock3
+        : config.icon;
     return (
       <div
         className={cn(
           "mt-5 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2.5 font-sans text-body",
-          config.className,
+          problem
+            ? "border-warning/30 bg-warning/15 text-warning"
+            : config.className,
         )}
         role="status"
       >
@@ -126,34 +136,30 @@ export function ApprovalCard({
         />
         <span className="font-semibold">{config.label}</span>
         <span className="text-caption opacity-80">
-          {status === "approved"
-            ? "The external action was authorized."
-            : status === "rejected"
-              ? "The external action was not authorized."
-              : status === "expired"
-                ? "Send a new message to request this action again."
-                : "The approval was updated."}
+          {outcome?.text ??
+            (status === "approved"
+              ? "The external action was authorized."
+              : status === "rejected"
+                ? "The external action was not authorized."
+                : status === "expired"
+                  ? "Send a new message to request this action again."
+                  : "The approval was updated.")}
         </span>
-        {approval.resume_status ? (
-          <span className="w-full text-caption opacity-80">
-            Resume: {approval.resume_status}
-          </span>
-        ) : null}
-        {onResume && status !== "expired" ? (
+        {onResume && approval.can_retry ? (
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="ml-auto"
             loading={pending}
-            onClick={() => void onResume(false)}
+            onClick={() => void onResume()}
           >
             <RefreshCw
               className={ICON_SIZES.chip}
               strokeWidth={ICON_STROKE}
               aria-hidden="true"
             />
-            Retry resume
+            Retry
           </Button>
         ) : null}
       </div>

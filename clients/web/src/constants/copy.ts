@@ -55,6 +55,18 @@ export const COPY = {
     "Matters are stored in this browser for now and won't sync to other devices.",
   approvalPayloadMissing:
     "This approval's details couldn't be loaded. Refresh the page.",
+  approvalSending: "Sending…",
+  approvalSent: "Sent.",
+  approvalSentRetry:
+    "Sent. The conversation couldn't continue. Retry to finish it; it won't be sent again.",
+  approvalNotSent: "Not sent. Retry to send it.",
+  approvalNotSentExpired:
+    "Not sent. This approval has expired. Ask again to send it.",
+  approvalRefused: "Not sent: the request was refused.",
+  approvalOutcomeUnknown:
+    "This may already have been sent, but nothing confirmed it. Check whether it arrived before you ask for it again.",
+  approvalResumeFailed:
+    "The conversation couldn't continue after your decision. Retry to finish it.",
   preferencesStorage:
     "These settings are stored in this browser for now and won't sync to other devices.",
   avatarStorage:

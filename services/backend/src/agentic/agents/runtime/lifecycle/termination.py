@@ -39,6 +39,10 @@ class TerminationReason(StrEnum):
     # Evidence is required (A1) but retrieval found none, so no answer
     # could be grounded.
     NO_EVIDENCE = "no_evidence"
+    # A tool call was sent but not answered, so it may have taken effect.
+    # Not FAILED_TOOL: the step must end here, never be tried again, and the
+    # user must be told to check.
+    OUTCOME_UNKNOWN = "outcome_unknown"
 
     FAILED_TOOL = "failed_tool"
     FAILED_LLM = "failed_llm"
@@ -109,6 +113,10 @@ TERMINATION_MESSAGES: dict[TerminationReason, str] = {
     TerminationReason.PARTIAL_NO_PROGRESS: "I stopped because further steps were not adding anything new.",
     TerminationReason.QUALITY_GATE_EXHAUSTED: "I couldn't verify that answer against the sources I found.",
     TerminationReason.NO_EVIDENCE: "I couldn't find this in the indexed library, so I don't have a sourced answer.",
+    TerminationReason.OUTCOME_UNKNOWN: (
+        "I sent this request but got no confirmation, so I can't tell whether it went "
+        "through. It may already have been completed. Please check before trying again."
+    ),
     TerminationReason.FAILED_TOOL: "A tool I needed for this answer failed. Please try again.",
     TerminationReason.FAILED_LLM: FAILED_LLM_MESSAGE,
     TerminationReason.FAILED_VALIDATION: "I couldn't turn the model's reply into a valid next step. Please try again.",

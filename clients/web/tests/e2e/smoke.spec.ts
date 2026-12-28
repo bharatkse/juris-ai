@@ -359,6 +359,9 @@ test("approves an inline action and appends the resumed message", async ({
                       approval_id: "approval_e2e",
                       status: "approved",
                       expires_at: "2099-01-01T00:00:00Z",
+                      resume_status: "completed",
+                      send_outcome: "sent",
+                      can_retry: false,
                     },
                   },
                 },
@@ -378,7 +381,9 @@ test("approves an inline action and appends the resumed message", async ({
         status: "approved",
         created_at: "2026-09-15T10:02:00Z",
         expires_at: "2099-01-01T00:00:00Z",
-        resume_status: "resumed",
+        resume_status: "completed",
+        send_outcome: "sent",
+        can_retry: false,
       });
       return;
     }
@@ -393,6 +398,7 @@ test("approves an inline action and appends the resumed message", async ({
   await page.getByRole("button", { name: "Approve" }).click();
 
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sent.", { exact: true })).toBeVisible();
   await expect(page.getByText("The approved action completed.")).toBeVisible();
 });
 

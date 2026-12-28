@@ -1,0 +1,586 @@
+"""
+E2E: juris-api -> mcp-gateway -> sandbox MCP server, over real HTTP.
+
+The gateway (services/mcp-gateway) and the sandbox server
+(services/mcp-sandbox-messaging) run as their own processes, the API's JWKS is
+served on a socket, and a small SMTP server here receives the mail. What's
+patched is what tests/e2e/hitl_helpers.py patches (LLM and judge), not the
+MCP hop.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+from collections.abc import AsyncIterator
+from contextlib import ExitStack
+from dataclasses import dataclass, field
+from email import message_from_string
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import httpx2
+import pytest
+import pytest_asyncio
+import uvicorn
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from httpx import AsyncClient, Response
+from pydantic import SecretStr
+
+from adapters.persistence.sqlalchemy.repositories.message import MessageRepository
+from adapters.persistence.sqlalchemy.session import session_factory
+from adapters.security.gateway_token import GatewayTokenIssuer
+from agentic.agents.runtime.lifecycle.termination import TerminationReason, message_for
+from agentic.orchestration.orchestrator import AIOrchestrator
+from application.services.message import MessageService
+from config.mcp_gateway import MCPGatewaySettings
+from config.settings import get_settings
+from core.request_context import bind_request_context
+from main import app as fastapi_app
+from tests.e2e.hitl_helpers import (
+    DRAFT,
+    FINAL_ANSWER,
+    approve_then_final_script,
+    final_decision,
+    legal_agent_may_send,
+    scripted_boundaries,
+    start_pending_send,
+)
+from tests.e2e.processes import free_port, python_process, wait_for_port
+from wiring import mcp_gateway
+from wiring.factories.mcp import build_mcp_registry
+
+SERVICES = Path(__file__).resolve().parents[3]
+
+
+def _clean_env(**env: str) -> dict[str, str]:
+    """Only what a process needs: nothing of the backend's settings."""
+
+    return {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ} | env
+
+
+@dataclass
+class MailServer:
+    """Accepts mail like Mailpit; can hold back its answer to a message."""
+
+    port: int = 0
+    messages: list[str] = field(default_factory=list)
+    answer_delay_s: float = 0
+    hang_up_after_message: bool = False
+
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        async def reply(text: str) -> None:
+            writer.write(f"{text}\r\n".encode())
+            await writer.drain()
+
+        try:
+            await reply("220 test")
+            while line := (await reader.readline()).decode().strip():
+                command = line.split()[0].upper()
+                if command == "DATA":
+                    await reply("354 go ahead")
+                    data = (await reader.readuntil(b"\r\n.\r\n")).decode()
+                    self.messages.append(data.removesuffix("\r\n.\r\n"))
+                    if self.hang_up_after_message:
+                        break
+                    await asyncio.sleep(self.answer_delay_s)
+                    await reply("250 accepted")
+                elif command == "QUIT":
+                    await reply("221 bye")
+                    break
+                else:
+                    await reply("250 ok")
+        except (ConnectionError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            writer.close()
+
+
+@dataclass
+class Stack:
+    mail: MailServer
+    gateway_port: int
+    gateway_env: dict[str, str]
+    gateway_log: Path
+    _running: ExitStack[bool | None] = field(default_factory=ExitStack)
+    _gateway: subprocess.Popen[bytes] | None = None
+
+    @property
+    def gateway_url(self) -> str:
+        return f"http://127.0.0.1:{self.gateway_port}"
+
+    async def start_gateway(self) -> None:
+        self._gateway = self._running.enter_context(
+            python_process(
+                [
+                    "-m",
+                    "uvicorn",
+                    "--factory",
+                    "mcp_gateway.main:app",
+                    "--port",
+                    str(self.gateway_port),
+                ],
+                cwd=SERVICES / "mcp-gateway",
+                env=_clean_env(**self.gateway_env),
+                log=self.gateway_log,
+            )
+        )
+        await wait_for_port(self.gateway_port, self._gateway, self.gateway_log)
+
+    def stop_gateway(self) -> None:
+        self._running.close()
+
+    def kill_gateway(self) -> None:
+        assert self._gateway is not None
+        self._gateway.kill()
+
+
+@pytest_asyncio.fixture
+async def mail() -> AsyncIterator[MailServer]:
+    server = MailServer()
+    listener = await asyncio.start_server(server.handle, "127.0.0.1", 0)
+    server.port = listener.sockets[0].getsockname()[1]
+    yield server
+    listener.close()
+
+
+@pytest_asyncio.fixture
+async def stack_without_gateway(
+    mail: MailServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[Stack]:
+    """
+    Everything outside the API but the gateway, which the API is already
+    configured for. Must be requested before e2e_client: the app reads its
+    settings at startup.
+    """
+
+    api_port, gateway_port, sandbox_port = (free_port() for _ in range(3))
+    gateway_url = f"http://127.0.0.1:{gateway_port}"
+    sandbox_origin = f"http://127.0.0.1:{sandbox_port}"
+    key = ec.generate_private_key(ec.SECP256R1()).private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    # So that a gateway which comes up is noticed at once.
+    monkeypatch.setattr(mcp_gateway, "_CHECK_INTERVAL_S", 0.2)
+    monkeypatch.setattr(
+        get_settings(),
+        "mcp_gateway",
+        MCPGatewaySettings(
+            MCP_GATEWAY_ENABLED=True,
+            MCP_GATEWAY_URL=gateway_url,
+            MCP_GATEWAY_ROUTES={"gmail": "sandbox-messaging"},
+            MCP_GATEWAY_SIGNING_KEY=SecretStr(key.decode()),
+        ),
+    )
+
+    # The real app on a socket, for its JWKS route only: e2e_client runs its
+    # lifespan, which puts the token issuer on app.state.
+    api = uvicorn.Server(
+        uvicorn.Config(
+            fastapi_app, host="127.0.0.1", port=api_port, lifespan="off", log_config=None
+        )
+    )
+    api_task = asyncio.create_task(api.serve())
+
+    sandbox_log, gateway_log = tmp_path / "sandbox.log", tmp_path / "gateway.log"
+    with python_process(
+        ["server.py"],
+        cwd=SERVICES / "mcp-sandbox-messaging",
+        env=_clean_env(
+            SANDBOX_MCP_PORT=str(sandbox_port),
+            SANDBOX_SMTP_HOST="127.0.0.1",
+            SANDBOX_SMTP_PORT=str(mail.port),
+        ),
+        log=sandbox_log,
+    ) as sandbox:
+        await wait_for_port(sandbox_port, sandbox, sandbox_log)
+        running = Stack(
+            mail=mail,
+            gateway_port=gateway_port,
+            gateway_log=gateway_log,
+            gateway_env={
+                "PYTHONPATH": "src",
+                "MCP_GATEWAY_ENVIRONMENT": "testing",
+                "MCP_GATEWAY_JWKS_URL": f"http://127.0.0.1:{api_port}/api/v1/.well-known/jwks.json",
+                "MCP_GATEWAY_UPSTREAM_URLS": f'{{"sandbox-messaging": "{sandbox_origin}/mcp"}}',
+                "MCP_GATEWAY_EGRESS_ALLOWLIST": sandbox_origin,
+                "MCP_GATEWAY_UPSTREAM_CALL_TIMEOUT_S": "2",
+                "MCP_GATEWAY_LOG_LEVEL": "DEBUG",
+            },
+        )
+        yield running
+        running.stop_gateway()
+
+    api.should_exit = True
+    await api_task
+
+
+@pytest_asyncio.fixture
+async def stack(stack_without_gateway: Stack) -> Stack:
+    await stack_without_gateway.start_gateway()
+    return stack_without_gateway
+
+
+@pytest.fixture
+def issued(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every token the API signs."""
+
+    tokens: list[str] = []
+    original = GatewayTokenIssuer.issue
+
+    def issue(self: GatewayTokenIssuer, *, user_id: str) -> str:
+        tokens.append(original(self, user_id=user_id))
+        return tokens[-1]
+
+    monkeypatch.setattr(GatewayTokenIssuer, "issue", issue)
+    return tokens
+
+
+@pytest_asyncio.fixture
+async def may_send() -> AsyncIterator[None]:
+    async with legal_agent_may_send():
+        yield
+
+
+async def _answers(conversation_id: str) -> list[str]:
+    async with session_factory() as session:
+        messages = await MessageService(
+            session=session, repository=MessageRepository(session=session)
+        ).list(conversation_id=conversation_id, limit=20)
+    return [
+        message.content
+        for message in messages
+        if (message.message_metadata or {}).get("resumed_agent_action_id")
+    ]
+
+
+async def _card(client: AsyncClient, conversation_id: str, user: dict) -> tuple[str, str, bool]:
+    """What a reloaded conversation shows about its approval."""
+
+    response = await client.get(
+        f"/api/v1/conversations/{conversation_id}/messages", headers=user["headers"]
+    )
+    (approval,) = (
+        message["metadata"]["approval"]
+        for message in response.json()["data"]["items"]
+        if message["metadata"].get("approval")
+    )
+    assert approval["status"] == "approved"
+    return approval["resume_status"], approval["send_outcome"], approval["can_retry"]
+
+
+@pytest.mark.asyncio
+async def test_lists_and_calls_a_sandbox_tool(
+    stack: Stack, e2e_client: AsyncClient, issued: list[str]
+) -> None:
+    registry = build_mcp_registry(
+        settings=get_settings(), mcp_gateway=fastapi_app.state.mcp_gateway
+    )
+
+    with bind_request_context() as context:
+        context.user_id = "user-1"
+        tools = await registry.client_for(server_name="gmail").list_tools()
+        result = await registry.call_tool(
+            server_name="gmail", tool_name="send_message", arguments=dict(DRAFT)
+        )
+
+    assert [tool.name for tool in tools] == ["send_message", "chat_postMessage"]
+    assert not result.is_error, result.as_text()
+    assert len(stack.mail.messages) == 1
+    assert len(issued) == 2
+
+
+@pytest.mark.asyncio
+async def test_approved_draft_is_sent_through_the_gateway(
+    stack: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+    issued: list[str],
+) -> None:
+    with scripted_boundaries(approve_then_final_script(), None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        assert stack.mail.messages == []
+        response = await e2e_client.post(
+            f"/api/v1/approvals/{approval['approval_id']}",
+            json={"decision": "approve"},
+            headers=registered_user["headers"],
+        )
+    assert response.json()["data"]["resume_status"] == "completed", response.text
+
+    (sent,) = stack.mail.messages
+    mail = message_from_string(sent)
+    assert (mail["To"], mail["Subject"]) == (DRAFT["to"], DRAFT["subject"])
+    assert await _answers(conversation_id) == [FINAL_ANSWER]
+
+    log = stack.gateway_log.read_text()
+    assert registered_user["user_id"] in log
+    assert '"verdict": "allowed"' in log
+    assert len(issued) == 2  # the tool list, then the send
+    for token in issued:
+        for secret in (token, token.split(".")[2], DRAFT["to"], DRAFT["body"]):
+            assert secret not in log
+
+
+async def _approve(client: AsyncClient, approval_id: str, user: dict) -> str:
+    response = await client.post(
+        f"/api/v1/approvals/{approval_id}", json={"decision": "approve"}, headers=user["headers"]
+    )
+    assert response.status_code == 200, response.text
+    return str(response.json()["data"]["send_outcome"])
+
+
+async def _resume(client: AsyncClient, approval_id: str, user: dict, **params: str) -> Response:
+    return await client.post(
+        f"/api/v1/approvals/{approval_id}/resume", params=params, headers=user["headers"]
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lost", ["mail_server_is_slow", "gateway_dies"])
+async def test_unknown_outcome_stops_the_run_and_blocks_resume(
+    stack: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+    lost: str,
+) -> None:
+    """
+    The mail server has the message, but its answer never reaches us: it
+    comes after the gateway's timeout, or the gateway is gone by then. The
+    script ends before FINAL, so asking the model again would fail the test.
+    """
+
+    stack.mail.answer_delay_s = 5
+
+    async def kill_gateway_once_the_mail_is_in() -> None:
+        while not stack.mail.messages:
+            await asyncio.sleep(0.01)
+        stack.kill_gateway()
+
+    with scripted_boundaries(approve_then_final_script()[:2], None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        approval_id = approval["approval_id"]
+        killer = (
+            asyncio.create_task(kill_gateway_once_the_mail_is_in())
+            if lost == "gateway_dies"
+            else None
+        )
+        assert await _approve(e2e_client, approval_id, registered_user) == "unknown"
+        if killer is not None:
+            await killer
+
+        for params in ({}, {"force": "true"}):
+            retry = await _resume(e2e_client, approval_id, registered_user, **params)
+            assert retry.status_code == 409, retry.text
+            assert retry.json()["error"]["code"] == "APPROVAL_OUTCOME_UNKNOWN"
+
+    assert await _answers(conversation_id) == [message_for(TerminationReason.OUTCOME_UNKNOWN)]
+    assert len(stack.mail.messages) == 1
+    assert await _card(e2e_client, conversation_id, registered_user) == (
+        "completed",
+        "unknown",
+        False,
+    )
+    if lost == "mail_server_is_slow":
+        assert '"outcome": "unknown"' in stack.gateway_log.read_text()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("noticed", [True, False], ids=["gateway_known_down", "connection_refused"])
+async def test_a_send_that_was_not_sent_is_resumed_once_the_gateway_is_back(
+    stack: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+    noticed: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    The gateway is gone when the send is approved. The approval stays
+    unused: resuming it while the gateway is still down is no error, and
+    resuming it afterwards sends the approved message once.
+    """
+
+    async def gateway_is(state: str) -> None:
+        async with asyncio.timeout(10):
+            while fastapi_app.state.mcp_gateway.status() != {"gmail": state}:
+                await asyncio.sleep(0.05)
+
+    with scripted_boundaries(decisions := approve_then_final_script(), None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        approval_id = approval["approval_id"]
+        waiting = len(decisions)
+        if noticed:
+            stack.stop_gateway()
+            await gateway_is("unavailable")
+        else:
+            # The API still believes it is there, so the call itself fails.
+            monkeypatch.setattr(fastapi_app.state.mcp_gateway, "check", AsyncMock())
+            stack.stop_gateway()
+
+        assert await _approve(e2e_client, approval_id, registered_user) == "not_sent"
+        still_down = await _resume(e2e_client, approval_id, registered_user)
+        assert still_down.status_code == 200, still_down.text
+        assert still_down.json()["data"]["send_outcome"] == "not_sent"
+        assert stack.mail.messages == []
+        assert await _answers(conversation_id) == []
+        card = await _card(e2e_client, conversation_id, registered_user)
+        assert card == ("failed", "not_sent", True)
+        assert len(decisions) == waiting, "the agent went on without the send"
+
+        await stack.start_gateway()
+        await gateway_is("ready")
+
+        # Two at once: one sends, the other finds it taken or finished.
+        resumed = await asyncio.gather(
+            *(_resume(e2e_client, approval_id, registered_user) for _ in range(2))
+        )
+        assert sorted(response.status_code for response in resumed) == [200, 409]
+        (done,) = (response for response in resumed if response.status_code == 200)
+        assert done.json()["data"]["resume_status"] == "completed"
+
+        again = await _resume(e2e_client, approval_id, registered_user, force="true")
+        assert again.status_code == 409, again.text
+
+    (sent,) = stack.mail.messages
+    mail = message_from_string(sent)
+    assert (mail["To"], mail["Subject"]) == (DRAFT["to"], DRAFT["subject"])
+    assert mail.get_payload().strip() == DRAFT["body"]
+    assert await _answers(conversation_id) == [FINAL_ANSWER]
+    assert await _card(e2e_client, conversation_id, registered_user) == (
+        "completed",
+        "sent",
+        False,
+    )
+
+
+@pytest.mark.asyncio
+async def test_resume_that_broke_after_an_unknown_send_never_sends_again(
+    stack: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+) -> None:
+    """
+    The call's outcome is stored, then resuming the graph fails. /resume is
+    refused, although the conversation didn't continue.
+    """
+
+    stack.mail.answer_delay_s = 5
+    with scripted_boundaries(approve_then_final_script()[:2], None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        approval_id = approval["approval_id"]
+        with patch.object(AIOrchestrator, "resume", side_effect=RuntimeError("database gone")):
+            assert await _approve(e2e_client, approval_id, registered_user) == "unknown"
+
+        stack.mail.answer_delay_s = 0
+        retry = await _resume(e2e_client, approval_id, registered_user)
+        assert retry.status_code == 409, retry.text
+        assert retry.json()["error"]["code"] == "APPROVAL_OUTCOME_UNKNOWN"
+
+    assert await _answers(conversation_id) == []
+    assert len(stack.mail.messages) == 1
+    card = await _card(e2e_client, conversation_id, registered_user)
+    assert card == ("failed", "unknown", False)
+
+
+@pytest.mark.asyncio
+async def test_a_send_that_answers_with_an_error_result_is_unknown(
+    stack: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+) -> None:
+    """The mail server takes the message, then hangs up: the tool returns isError."""
+
+    stack.mail.hang_up_after_message = True
+    with scripted_boundaries(approve_then_final_script()[:2], None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        assert await _approve(e2e_client, approval["approval_id"], registered_user) == "unknown"
+        retry = await _resume(e2e_client, approval["approval_id"], registered_user)
+        assert retry.status_code == 409, retry.text
+
+    assert await _answers(conversation_id) == [message_for(TerminationReason.OUTCOME_UNKNOWN)]
+    assert len(stack.mail.messages) == 1
+    assert "A write answered with an error result." in stack.gateway_log.read_text()
+
+
+@pytest.mark.asyncio
+async def test_api_starts_and_chats_without_the_gateway_and_picks_it_up(
+    stack_without_gateway: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+) -> None:
+    stack = stack_without_gateway
+
+    async def gateway_state() -> dict[str, str]:
+        health = await e2e_client.get("/api/v1/health")
+        assert health.status_code == 200
+        assert health.json()["data"]["status"] == "healthy"
+        return dict(health.json()["data"]["mcp_gateway"])
+
+    assert await gateway_state() == {"gmail": "unavailable"}
+
+    with scripted_boundaries([final_decision()], None):
+        chat = await e2e_client.post(
+            "/api/v1/chat",
+            data={"conversation_id": conversation_id, "message": "What does Article 21 protect?"},
+            headers=registered_user["headers"],
+        )
+    assert chat.status_code == 200, chat.text
+    assert chat.json()["data"]["assistant_message"]["content"] == FINAL_ANSWER
+
+    with scripted_boundaries(approve_then_final_script(), None):
+        refused = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        assert await _approve(e2e_client, refused["approval_id"], registered_user) == "not_sent"
+    assert stack.mail.messages == []
+
+    await stack.start_gateway()
+    async with asyncio.timeout(10):
+        while await gateway_state() != {"gmail": "ready"}:
+            await asyncio.sleep(0.1)
+
+    with scripted_boundaries(approve_then_final_script(), None):
+        sent = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        assert await _approve(e2e_client, sent["approval_id"], registered_user) == "sent"
+    assert len(stack.mail.messages) == 1
+
+
+@pytest.mark.asyncio
+async def test_jwks_is_public_and_401_points_to_the_metadata(
+    stack: Stack, e2e_client: AsyncClient
+) -> None:
+    jwks = await e2e_client.get("/api/v1/.well-known/jwks.json")
+    assert jwks.status_code == 200
+    assert len(jwks.json()["keys"]) == 1
+
+    async with httpx2.AsyncClient() as client:
+        refused = await client.post(f"{stack.gateway_url}/servers/sandbox-messaging/mcp")
+        assert refused.status_code == 401
+        assert "resource_metadata=" in refused.headers["www-authenticate"]

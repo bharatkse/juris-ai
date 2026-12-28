@@ -16,9 +16,16 @@ from api.v1.endpoints.approval import process_approval
 from application.services.approval_lifecycle import ApprovalLifecycleService
 from application.services.hitl_resume import HitlResumeResult, HitlResumeService
 from core.dto.approval import ApprovalDecisionRequestDTO
-from core.enums import ApprovalDecisionEnum, ApprovalStatusEnum, HitlResumeStatusEnum
+from core.enums import (
+    ApprovalDecisionEnum,
+    ApprovalStatusEnum,
+    HitlResumeStatusEnum,
+    SendOutcomeEnum,
+)
 from core.exceptions.authorization import AuthorizationError
 from core.quota import QuotaWindowStatus
+
+DECIDED_AT = datetime(2026, 1, 1, 0, 5, tzinfo=UTC)
 
 
 def build_current_user() -> SimpleNamespace:
@@ -45,6 +52,7 @@ def build_approval_result() -> SimpleNamespace:
         status=ApprovalStatusEnum.APPROVED,
         decision_type=ApprovalDecisionEnum.APPROVE,
         edited_payload=None,
+        decided_at=DECIDED_AT,
         created_at=datetime(2026, 1, 1, tzinfo=UTC),
         expires_at=datetime(2026, 1, 1, 0, 15, tzinfo=UTC),
     )
@@ -59,6 +67,7 @@ def build_hitl_resume_service() -> MagicMock:
     service.resume_after_decision = AsyncMock(
         return_value=HitlResumeResult(
             status=HitlResumeStatusEnum.COMPLETED,
+            send_outcome=SendOutcomeEnum.SENT,
             usage_warning=QuotaWindowStatus(
                 window="daily",
                 used=1_700_000,
@@ -109,6 +118,8 @@ async def test_process_approval_returns_success_response() -> None:
     assert result["data"]["approval_id"] == "approval-123"
     assert result["data"]["status"] == "approved"
     assert result["data"]["resume_status"] == "completed"
+    assert result["data"]["send_outcome"] == "sent"
+    assert result["data"]["can_retry"] is False
     # The resumed turn's warning, as a chat turn carries it.
     assert result["data"]["usage_warning"] == {
         "quota_window": "daily",
@@ -123,6 +134,7 @@ async def test_process_approval_returns_success_response() -> None:
         approval_id="approval-123",
         agent_action_id="action-123",
         decision_type=ApprovalDecisionEnum.APPROVE,
+        decided_at=DECIDED_AT,
         roles=("member",),
         edited_payload=None,
     )

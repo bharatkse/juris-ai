@@ -1,0 +1,238 @@
+"""
+Routing by flag, and when a routed server may be used: only once the gateway
+has said what is behind it. The app itself starts without the gateway.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import MagicMock
+
+import httpx2
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from adapters.clients.mcp.client import MCPClientImpl
+from adapters.clients.mcp.gateway_client import GatewayMCPClient
+from config.mcp_gateway import MCPGatewaySettings
+from core.enums import EnvironmentEnum
+from core.exceptions.mcp import MCPServerNotConfiguredError
+from wiring.factories.mcp import build_mcp_registry
+from wiring.factories.registries import create_registries
+from wiring.factories.tools import register_tools
+from wiring.mcp_gateway import McpGateway, build_mcp_gateway
+
+SIGNING_KEY = (
+    ec.generate_private_key(ec.SECP256R1())
+    .private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    .decode()
+)
+
+
+def _settings(
+    *, enabled: bool = True, environment: EnvironmentEnum = EnvironmentEnum.DEVELOPMENT
+) -> Any:
+    return SimpleNamespace(
+        app=SimpleNamespace(ENVIRONMENT=environment),
+        llm=SimpleNamespace(
+            mcp_rag_server_url="http://rag/mcp",
+            MCP_GMAIL_SERVER_URL="http://gmail/mcp",
+            MCP_SLACK_SERVER_URL="http://slack/mcp",
+        ),
+        mcp_gateway=MCPGatewaySettings(
+            MCP_GATEWAY_ENABLED=enabled,
+            MCP_GATEWAY_URL="http://gateway:8010/",
+            MCP_GATEWAY_ROUTES={"gmail": "sandbox-messaging"},
+            MCP_GATEWAY_SIGNING_KEY=SIGNING_KEY,
+        ),
+    )
+
+
+class Metadata:
+    """The gateway's metadata endpoint; ``answer`` can change while running."""
+
+    def __init__(self, answer: Any) -> None:
+        self.answer = answer
+
+    def transport(self) -> httpx2.MockTransport:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            assert request.url.path == (
+                "/.well-known/oauth-protected-resource/servers/sandbox-messaging/mcp"
+            )
+            assert "authorization" not in request.headers
+            if self.answer is None:
+                raise httpx2.ConnectError("down")
+            if isinstance(self.answer, int):
+                return httpx2.Response(self.answer)
+            return httpx2.Response(200, json=self.answer)
+
+        return httpx2.MockTransport(handler)
+
+
+SANDBOX = {"juris_sandbox": True}
+REAL = {"juris_sandbox": False}
+NOT_CONFIRMED = {
+    "down": None,
+    "http_500": 500,
+    "unknown_server": 404,
+    "not_stated": {},
+    "not_a_boolean": {"juris_sandbox": "false"},
+}
+
+
+def _gateway(answer: Any, *, production: bool = False) -> tuple[McpGateway, Metadata]:
+    settings = _settings()
+    metadata = Metadata(answer)
+    built = build_mcp_gateway(settings=settings)
+    assert built is not None
+    return (
+        McpGateway(
+            settings=settings.mcp_gateway,
+            tokens=built.tokens,
+            production=production,
+            transport=metadata.transport(),
+            check_interval_s=0.01,
+        ),
+        metadata,
+    )
+
+
+async def _until(condition: Any) -> None:
+    async with asyncio.timeout(2):
+        while not condition():
+            await asyncio.sleep(0.005)
+
+
+# --- Routing -------------------------------------------------------------------
+
+
+def test_flag_off_calls_every_server_directly() -> None:
+    settings = _settings(enabled=False)
+    gateway = build_mcp_gateway(settings=settings)
+    assert gateway is None
+
+    registry = build_mcp_registry(settings=settings, mcp_gateway=gateway)
+    for name in ("gmail", "slack", "rag-server"):
+        assert registry.is_available(server_name=name)
+        assert type(registry.client_for(server_name=name)) is MCPClientImpl
+        assert registry.get_config(server_name=name).url == f"http://{name.split('-')[0]}/mcp"
+
+
+async def test_flag_on_routes_only_the_mapped_server() -> None:
+    gateway, _ = _gateway(SANDBOX)
+    await gateway.check()
+    registry = build_mcp_registry(settings=_settings(), mcp_gateway=gateway)
+
+    client = registry.client_for(server_name="gmail")
+    assert isinstance(client, GatewayMCPClient)
+    assert client._url == "http://gateway:8010/servers/sandbox-messaging/mcp"
+    # Its direct address is gone, so nothing can fall back to it.
+    with pytest.raises(MCPServerNotConfiguredError):
+        registry.get_config(server_name="gmail")
+
+    assert type(registry.client_for(server_name="slack")) is MCPClientImpl
+
+
+def test_environment_decides_whether_it_is_production() -> None:
+    production = build_mcp_gateway(settings=_settings(environment=EnvironmentEnum.PRODUCTION))
+    development = build_mcp_gateway(settings=_settings())
+    assert production is not None and production._production
+    assert development is not None and not development._production
+
+
+# --- Starting without the gateway ------------------------------------------------
+
+
+@pytest.mark.parametrize("production", [False, True])
+@pytest.mark.parametrize("answer", NOT_CONFIRMED.values(), ids=NOT_CONFIRMED)
+async def test_starts_unconfirmed_with_the_route_unavailable(answer: Any, production: bool) -> None:
+    gateway, _ = _gateway(answer, production=production)
+
+    await gateway.start()
+    try:
+        assert not gateway.is_ready("gmail")
+        assert gateway.status() == {"gmail": "unavailable"}
+    finally:
+        await gateway.stop()
+
+
+async def test_becomes_ready_and_unavailable_without_a_restart(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    gateway, metadata = _gateway(None)
+    with caplog.at_level(logging.INFO):
+        await gateway.start()
+        metadata.answer = SANDBOX
+        await _until(lambda: gateway.is_ready("gmail"))
+        await asyncio.sleep(0.05)
+        metadata.answer = None
+        await _until(lambda: not gateway.is_ready("gmail"))
+        await gateway.stop()
+
+    # One line per change, however many checks ran.
+    states = [getattr(record, "state", None) for record in caplog.records]
+    assert [state for state in states if state] == ["unavailable", "ready", "unavailable"]
+
+
+async def test_production_uses_a_confirmed_real_server() -> None:
+    gateway, _ = _gateway(REAL, production=True)
+    await gateway.start()
+    assert gateway.status() == {"gmail": "ready"}
+    await gateway.stop()
+
+
+async def test_production_does_not_start_on_a_confirmed_sandbox() -> None:
+    gateway, _ = _gateway(SANDBOX, production=True)
+    with pytest.raises(RuntimeError, match="gmail.*refusing to start in production"):
+        await gateway.start()
+
+
+async def test_sandbox_found_after_a_production_start_is_refused_for_good() -> None:
+    gateway, metadata = _gateway(None, production=True)
+    await gateway.start()
+    metadata.answer = SANDBOX
+    await _until(lambda: gateway.status() == {"gmail": "refused"})
+    assert not gateway.is_ready("gmail")
+    await gateway.stop()
+
+
+async def test_active_map_is_logged_without_secrets(caplog: pytest.LogCaptureFixture) -> None:
+    gateway, _ = _gateway(None)
+    with caplog.at_level(logging.INFO):
+        await gateway.start()
+        await gateway.stop()
+
+    assert "gmail -> sandbox-messaging" in caplog.text
+    logged = " ".join(str(vars(record)) for record in caplog.records)
+    assert "PRIVATE KEY" not in logged
+    assert SIGNING_KEY.splitlines()[1] not in logged
+
+
+# --- What agents see ---------------------------------------------------------------
+
+
+async def test_tools_of_an_unconfirmed_server_are_not_offered() -> None:
+    gateway, metadata = _gateway(None)
+    mcp_registry = build_mcp_registry(settings=_settings(), mcp_gateway=gateway)
+    registries = create_registries(mcp_registry=mcp_registry)
+    register_tools(clients=MagicMock(), registries=registries, approval_service=MagicMock())
+    tools = registries.tool_registry
+    names = ["email", "email_send", "slack", "slack_post", "web_research"]
+
+    await gateway.check()
+    offered = [spec.name for spec in tools.describe(names=names)]
+    assert offered == ["slack", "slack_post", "web_research"]
+    # Still there for a send approved earlier, which is then refused.
+    assert tools.resolve(key="email_send").name == "email_send"
+
+    metadata.answer = SANDBOX
+    await gateway.check()
+    assert [spec.name for spec in tools.describe(names=names)] == names

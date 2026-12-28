@@ -4,9 +4,13 @@ Approval persistence repository.
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
+from adapters.persistence.sqlalchemy.models.agent_action import AgentAction
 from adapters.persistence.sqlalchemy.models.approval import Approval
 from adapters.persistence.sqlalchemy.repositories.base import BaseRepository
 from core.enums import ApprovalStatusEnum
@@ -74,6 +78,32 @@ class ApprovalRepository(
         )
 
         return result.scalar_one_or_none()
+
+    async def list_with_actions(
+        self,
+        *,
+        approval_ids: Collection[str],
+        requested_by: str,
+    ) -> list[tuple[Approval, AgentAction]]:
+        """One user's approvals among these ids, each with its action, in one query."""
+
+        statement = (
+            select(self._model, AgentAction)
+            .join(AgentAction, AgentAction.id == self._model.agent_action_id)
+            .where(
+                self._model.id.in_(approval_ids),
+                self._model.requested_by == requested_by,
+            )
+            # Only what their state is made of; a plan snapshot is large.
+            .options(
+                load_only(self._model.status, self._model.decision_type, self._model.decided_at),
+                load_only(AgentAction.status, AgentAction.result, AgentAction.updated_at),
+            )
+        )
+
+        rows = await self._session.execute(statement)
+
+        return [tuple(row) for row in rows]
 
     async def save(
         self,
