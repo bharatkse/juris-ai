@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Open the release PR: release/cut-vX.Y.Z (at develop's HEAD) -> main.
 # Merging that PR is what releases (promote + release jobs in
-# ci-server.yml); this script never merges anything.
+# ci.yml); this script never merges anything.
 #
 # Usage: cut-release.sh [expected-version] [force-minor]
 #   force-minor  "true": release a pending PATCH as the next MINOR (see

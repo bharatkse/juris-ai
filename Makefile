@@ -2,8 +2,8 @@
 # Juris AI - Local Development Makefile
 #
 # Lives at the repo root, next to ./setup.sh, because it drives paths outside
-# services/backend/ (docker/, iac/). Run `make` from the repo root. Python-side tooling
-# (poetry, alembic, pytest, ruff, sam, services/backend/scripts) runs inside services/backend/ via
+# services/juris-api/ (docker/, iac/). Run `make` from the repo root. Python-side tooling
+# (poetry, alembic, pytest, ruff, sam, services/juris-api/scripts) runs inside services/juris-api/ via
 # the IN_SERVER prefix below.
 #
 # Purpose:
@@ -44,12 +44,12 @@ RESET  := $(shell tput -Txterm sgr0)
 # -------------------------------------------------
 
 PROJECT_ROOT := $(CURDIR)
-SERVER_DIR   := $(PROJECT_ROOT)/services/backend
+SERVER_DIR   := $(PROJECT_ROOT)/services/juris-api
 RAG_DIR      := $(PROJECT_ROOT)/packages/rag
 GATEWAY_DIR  := $(PROJECT_ROOT)/services/mcp-gateway
 
-# Prefix for every recipe line that must run with services/backend/ as its working
-# directory (poetry, alembic, pytest, ruff, mypy, sam, services/backend/scripts).
+# Prefix for every recipe line that must run with services/juris-api/ as its working
+# directory (poetry, alembic, pytest, ruff, mypy, sam, services/juris-api/scripts).
 IN_SERVER := cd $(SERVER_DIR) &&
 
 PYTHONPATH := $(SERVER_DIR)/src
@@ -57,7 +57,7 @@ PYTHONPATH := $(SERVER_DIR)/src
 export PYTHONPATH
 
 # packages/rag: an installable package the backend depends on as a
-# path dependency (services/backend/pyproject.toml), so it is already
+# path dependency (services/juris-api/pyproject.toml), so it is already
 # installed (editable) in the shared repo-root .venv. Its targets run that
 # venv's tools directly, from packages/rag/, with ONLY the package's
 # own src/ on PYTHONPATH: a test or type check that needed backend code
@@ -137,7 +137,7 @@ ENDPOINT   := http://localhost:4566
 
 MAIN_TEMPLATE  := iac/cloud/template.yaml
 ECS_TEMPLATE   := iac/cloud/ecs-template.yaml
-# Relative to services/backend/, where `sam build` / `sam deploy` run (see IN_SERVER).
+# Relative to services/juris-api/, where `sam build` / `sam deploy` run (see IN_SERVER).
 BUILD_TEMPLATE := .aws-sam/build/template.yaml
 
 POETRY  := poetry
@@ -153,12 +153,12 @@ STACK_DEPLOY := main
 # ============================================================================
 # Project names come from `name:` in each compose file (single source of truth,
 # shared with ./setup.sh); do not pass --project-name here.
-DOCKER_COMPOSE := docker compose --env-file services/backend/.env
+DOCKER_COMPOSE := docker compose --env-file services/juris-api/.env
 
 SERVER_COMPOSE        := $(DOCKER_COMPOSE) -f docker/server/docker-compose.yml
 OBSERVABILITY_COMPOSE := $(DOCKER_COMPOSE) -f docker/observability/docker-compose.yml
 OLLAMA_COMPOSE        := $(DOCKER_COMPOSE) -f docker/development/docker-compose-llm.yml
-# Do not pass services/backend/.env here (DB secrets). Web env is compose defaults / WEB_PORT.
+# Do not pass services/juris-api/.env here (DB secrets). Web env is compose defaults / WEB_PORT.
 CLIENTS_COMPOSE       := docker compose -f docker/clients/docker-compose.yml
 WEB_DIR               := $(PROJECT_ROOT)/clients/web
 WEB_IMAGE             := juris-ai-web:local
@@ -339,16 +339,16 @@ docker-ps: ## Show application containers
 docker-exec-app: ## Open shell in application container
 	@$(SERVER_COMPOSE) exec $(API_SERVICE) bash
 
-# Feature profiles (services/backend/docs/configuration.md): bootstrap values for
+# Feature profiles (services/juris-api/docs/configuration.md): bootstrap values for
 # RAG_ENABLED, ROUTING_LLM_PROVIDER and the other runtime settings, from
-# services/backend/profiles/<name>.profile added after services/backend/.env. Both targets
+# services/juris-api/profiles/<name>.profile added after services/juris-api/.env. Both targets
 # recreate only the API container. Runtime changes go through the admin
 # settings API and need no restart.
 # Both build the image first (--build, from the layer cache, so a no-op when
 # nothing changed): the dev container bind-mounts the source but runs from the
 # image's WORKDIR, PYTHONPATH and venv, so an image built before a Dockerfile,
 # dependency or layout change would otherwise keep running stale code.
-PROFILE_DIR := services/backend/profiles
+PROFILE_DIR := services/juris-api/profiles
 
 .PHONY: server-run server-run-profile
 
@@ -364,14 +364,14 @@ gateway-stop: ## Stop the MCP gateway
 gateway-logs: ## Follow the MCP gateway's log
 	@$(GATEWAY_COMPOSE) logs -f --tail=100
 
-gateway-key: ## Print a new MCP_GATEWAY_SIGNING_KEY line for services/backend/.env (a secret)
+gateway-key: ## Print a new MCP_GATEWAY_SIGNING_KEY line for services/juris-api/.env (a secret)
 	@openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
 		| awk 'BEGIN { printf "MCP_GATEWAY_SIGNING_KEY=" } { printf "%s\\n", $$0 } END { print "" }'
 
-server-run: ## (Re)build if needed and (re)start the API with services/backend/.env only
+server-run: ## (Re)build if needed and (re)start the API with services/juris-api/.env only
 	@$(SERVER_COMPOSE) up -d --build --force-recreate --no-deps $(API_SERVICE)
 
-server-run-profile: ## (Re)start the API with a feature profile [PROFILE=<name> in services/backend/profiles/]
+server-run-profile: ## (Re)start the API with a feature profile [PROFILE=<name> in services/juris-api/profiles/]
 ifndef PROFILE
 	$(error Usage: make server-run-profile PROFILE=<name> (one of: $(notdir $(basename $(wildcard $(PROFILE_DIR)/*.profile)))))
 endif
@@ -444,12 +444,12 @@ llm-ps: ## Show Ollama LLM infrastructure container
 .PHONY: venv poetry-install poetry-update poetry-lock \
         poetry-check poetry-show poetry-activate poetry-export
 
-# The venv lives at the repo root; services/backend/.venv is a symlink so Poetry
-# (in-project = true) installs into it. Created from services/backend/ so pyenv's
-# services/backend/.python-version picks the interpreter.
-venv: ## Create repo-root .venv and link services/backend/.venv to it
+# The venv lives at the repo root; services/juris-api/.venv is a symlink so Poetry
+# (in-project = true) installs into it. Created from services/juris-api/ so pyenv's
+# services/juris-api/.python-version picks the interpreter.
+venv: ## Create repo-root .venv and link services/juris-api/.venv to it
 	@if [ -d $(SERVER_DIR)/.venv ] && [ ! -L $(SERVER_DIR)/.venv ]; then \
-		echo "services/backend/.venv is a real directory; move it aside to use the root .venv"; \
+		echo "services/juris-api/.venv is a real directory; move it aside to use the root .venv"; \
 		exit 1; \
 	fi
 	@test -d $(PROJECT_ROOT)/.venv || $(IN_SERVER) python3 -m venv ../../.venv
@@ -566,7 +566,7 @@ install-hooks: ## Install pre-commit and pre-push git hooks (pre-push runs mypy)
 # Alembic / Database Migrations
 #
 # Run INSIDE the already-running api container via `docker compose exec`,
-# not on the host: services/backend/.env's DB_HOST=postgres is a compose-internal
+# not on the host: services/juris-api/.env's DB_HOST=postgres is a compose-internal
 # hostname that only resolves on the compose network, so a host-run
 # `poetry run alembic` fails with "failed to resolve host 'postgres'".
 # This mirrors setup.sh's own run_server_migrations() exactly (`compose
@@ -773,7 +773,7 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 .PHONY: test test-root test-unit test-smoke test-e2e test-timing \
         test-cov test-failed test-path test-watch test-rag-off rag-test rag-eval gateway-test
 
-# Tests run on the host, but services/backend/.env names Postgres and Redis by their
+# Tests run on the host, but services/juris-api/.env names Postgres and Redis by their
 # compose hostnames (DB_HOST=postgres, REDIS_HOST=redis), which only resolve
 # inside the compose network -- so smoke/e2e tests failed on the host with
 # "Temporary failure in name resolution". Both services publish their
@@ -797,9 +797,9 @@ TEST_ENV := DB_HOST=$(TEST_SERVICES_HOST) \
 TEST_DB_NAME ?= $(shell grep -E '^DB_NAME=' $(SERVER_DIR)/.env 2>/dev/null | tail -n1 | cut -d= -f2)_test
 PYTEST := $(TEST_ENV) DB_NAME=$(TEST_DB_NAME) $(POETRY) run pytest
 # Suites with a real database (smoke, e2e) still read
-# services/backend/.env for the DB credentials (TEST_READS_DOTENV=1); the unit
-# suite never does (services/backend/conftest.py gives it dummy values). In CI every
-# DB setting is an explicit env var (services/backend/docs/testing.md).
+# services/juris-api/.env for the DB credentials (TEST_READS_DOTENV=1); the unit
+# suite never does (services/juris-api/conftest.py gives it dummy values). In CI every
+# DB setting is an explicit env var (services/juris-api/docs/testing.md).
 PYTEST_DB := TEST_READS_DOTENV=1 $(PYTEST)
 
 # Optional path/module selector
@@ -829,13 +829,13 @@ gateway-test: ## Run services/mcp-gateway tests [TARGET=<path under services/mcp
 # against the database the tests use. The corpus must be ingested first
 # (rag-eval.yaml: python -m wiring.cli.ingest_offline <raw_datasets dir>).
 # evaluate_rag_retrieval.py is a backend composition root (it builds the
-# stores with the backend's persistence), so it runs from services/backend.
+# stores with the backend's persistence), so it runs from services/juris-api.
 RAG_EVAL_MODE ?= full
 rag-eval: ## Golden-dataset retrieval eval [RAG_EVAL_MODE=full|keyword_only|no_rerank]
 	@$(IN_SERVER) $(TEST_ENV) $(POETRY) run python scripts/python/evaluate_rag_retrieval.py --mode $(RAG_EVAL_MODE)
 
 # Repo-level tests (e.g. Claude hooks) live in the root tests/ dir, outside
-# services/backend/, so they run from the repo root with the root venv's pytest.
+# services/juris-api/, so they run from the repo root with the root venv's pytest.
 test-root: ## Run repo-root tests/ [TARGET=<path>]
 	@target="$(TARGET)"; \
 	if [ -z "$$target" ]; then \
@@ -869,10 +869,10 @@ test-e2e: test-db ## Run e2e tests, less the timing tests [TARGET=<path>]
 test-timing: test-db ## Run the timing e2e tests alone (wall-clock bounds; keep the machine idle)
 	@$(IN_SERVER) $(PYTEST_DB) tests/e2e -m timing -v
 
-test-live-messaging: test-db ## Live email/Slack send tests (sandbox up first; services/backend/docs/testing/messaging-live-test.md) [TARGET=<path>]
+test-live-messaging: test-db ## Live email/Slack send tests (sandbox up first; services/juris-api/docs/testing/messaging-live-test.md) [TARGET=<path>]
 	@$(IN_SERVER) RUN_LIVE_MESSAGING=1 $(PYTEST_DB) $(if $(TARGET),"$(TARGET)",tests/e2e/live_messaging) -m live_messaging -v
 
-slack-test-check: ## Check the Slack test bot, token and channel (services/backend/docs/testing/slack-test-workspace-setup.md)
+slack-test-check: ## Check the Slack test bot, token and channel (services/juris-api/docs/testing/slack-test-workspace-setup.md)
 	@$(IN_SERVER) $(POETRY) run python scripts/python/slack_test_check.py
 
 test-smoke: test-db ## Run smoke tests [TARGET=<path>]

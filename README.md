@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL%20v3-blue.svg" alt="License: AGPL v3"></a>
-  <a href="https://github.com/bharatkse/juris-ai/actions/workflows/ci-server.yml"><img src="https://github.com/bharatkse/juris-ai/actions/workflows/ci-server.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/bharatkse/juris-ai/actions/workflows/ci.yml"><img src="https://github.com/bharatkse/juris-ai/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 > **Juris AI assists legal research and drafting. It does not provide legal advice.**
@@ -112,20 +112,20 @@ Juris AI is under active development. Coming next:
 
 - [Developer guide](docs/guides/development.md): setup, configuration, testing, deployment, the technical overview and repository layout
 - [Architecture overview](docs/architecture/overview.md)
-- [Runtime settings and feature flags](services/backend/docs/configuration.md)
-- [Server reference](services/backend/docs/api.md)
+- [Runtime settings and feature flags](services/juris-api/docs/configuration.md)
+- [Server reference](services/juris-api/docs/api.md)
 - [Web client guide](clients/web/README.md)
 - [Brand assets](clients/juris-ai-brand/README.md)
 
 ## Contributing
 
-- Backend: see [`services/backend/CONTRIBUTING.md`](services/backend/CONTRIBUTING.md).
+- Backend: see [`services/juris-api/CONTRIBUTING.md`](services/juris-api/CONTRIBUTING.md).
 - Clients: see [`clients/CONTRIBUTING.md`](clients/CONTRIBUTING.md).
 
 ## Community
 
 - Found a bug or want a feature? Open a [GitHub Issue](https://github.com/bharatkse/juris-ai/issues).
-- Want to contribute code? See [`services/backend/CONTRIBUTING.md`](services/backend/CONTRIBUTING.md) or [`clients/CONTRIBUTING.md`](clients/CONTRIBUTING.md), then open a pull request.
+- Want to contribute code? See [`services/juris-api/CONTRIBUTING.md`](services/juris-api/CONTRIBUTING.md) or [`clients/CONTRIBUTING.md`](clients/CONTRIBUTING.md), then open a pull request.
 
 Nothing beyond GitHub exists yet — no Discord, Slack, or mailing list.
 

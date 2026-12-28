@@ -4,7 +4,7 @@ The **Makefile is the primary entry point** for testing, code quality, database 
 
 **Installing, starting, stopping, reinstalling and removing the Docker stacks is done by [`setup.sh`](../../setup.sh) at the repo root, not by `make`.** Run it, like every `make` command in this guide, from the repo root — e.g. `./setup.sh --install --mode dev`; `./setup.sh --help` lists every option. The sections below say which commands are `make` and which are `setup.sh`.
 
-The `Makefile` lives at the repo root (next to `setup.sh`) and runs the Python tooling — Poetry, Alembic, pytest, Ruff, SAM, and the `services/backend/scripts/` helpers — inside `services/backend/` for you. `TARGET=` paths in the test targets are therefore relative to `services/backend/` (for example `tests/unit/application/services/test_user.py`).
+The `Makefile` lives at the repo root (next to `setup.sh`) and runs the Python tooling — Poetry, Alembic, pytest, Ruff, SAM, and the `services/juris-api/scripts/` helpers — inside `services/juris-api/` for you. `TARGET=` paths in the test targets are therefore relative to `services/juris-api/` (for example `tests/unit/application/services/test_user.py`).
 
 You generally should not need to run raw Docker, Poetry, Alembic, SAM, or AWS CLI commands for normal development.
 
@@ -27,10 +27,10 @@ This guide covers **workflow** (commands, environments, troubleshooting). For **
 | Document | Authoritative for |
 |---|---|
 | [`docs/architecture/overview.md`](../architecture/overview.md) | Intended/target design, with inline "Implementation note" callouts describing how the code realizes it |
-| [`services/backend/docs/api.md`](../../services/backend/docs/api.md) | REST API surface reference |
-| [`services/backend/docs/user-memory.md`](../../services/backend/docs/user-memory.md) | Cross-conversation user memory: consent/retention model, write/read path design, deliberate behaviours |
-| [`services/backend/src/agentic/README.md`](../../services/backend/src/agentic/README.md) | Current, real behavior of planning/orchestration/execution/agents/tools — read this to debug a live agent request |
-| [`services/backend/docs/configuration.md`](../../services/backend/docs/configuration.md) | Runtime settings and feature flags |
+| [`services/juris-api/docs/api.md`](../../services/juris-api/docs/api.md) | REST API surface reference |
+| [`services/juris-api/docs/user-memory.md`](../../services/juris-api/docs/user-memory.md) | Cross-conversation user memory: consent/retention model, write/read path design, deliberate behaviours |
+| [`services/juris-api/src/agentic/README.md`](../../services/juris-api/src/agentic/README.md) | Current, real behavior of planning/orchestration/execution/agents/tools — read this to debug a live agent request |
+| [`services/juris-api/docs/configuration.md`](../../services/juris-api/docs/configuration.md) | Runtime settings and feature flags |
 | [`packages/rag/README.md`](../../packages/rag/README.md) | Current, real behavior of ingestion/indexing/retrieval/evaluation, the package's public API and how the backend wires it — read this to debug a retrieval-quality issue |
 
 When `overview.md` and a module README disagree, the module README
@@ -55,7 +55,7 @@ written for users; this part is for people running and changing the code.
 - **Retrieval-backed legal research** — hybrid vector + keyword retrieval over the legal corpus, reranked for relevance, with an answer-quality gate that scores answers against the retrieved evidence
 - **Contract review** — a dedicated contract agent analyzes contract text for risks, ambiguities, and obligations
 - **Human-in-the-loop approval for outbound messages** — sending an email or Slack message pauses execution for a human approval decision (LangGraph interrupt/resume); reading mail or a channel doesn't pause. Only the user who made the request can approve, reject or edit the draft, and it is sent at most once. Messaging is off by default: set `ENABLE_MESSAGING_TOOLS=true` and point `MCP_GMAIL_SERVER_URL` / `MCP_SLACK_SERVER_URL` at your messaging MCP servers
-- **Input screening** — each chat message is checked for prompt attacks before any model acts on it (`INPUT_GUARD_ENABLED`, on by default): a heuristic layer rejects (422 `INPUT_REJECTED`), and a classifier on Groq flags; by default it only logs and counts (`INPUT_GUARD_CLASSIFIER_ACTION=monitor`, because it flags some pasted contract clauses). See [`services/backend/docs/configuration.md`](../../services/backend/docs/configuration.md)
+- **Input screening** — each chat message is checked for prompt attacks before any model acts on it (`INPUT_GUARD_ENABLED`, on by default): a heuristic layer rejects (422 `INPUT_REJECTED`), and a classifier on Groq flags; by default it only logs and counts (`INPUT_GUARD_CLASSIFIER_ACTION=monitor`, because it flags some pasted contract clauses). See [`services/juris-api/docs/configuration.md`](../../services/juris-api/docs/configuration.md)
 - **PII redaction stage** — a Presidio-based output review with custom Indian ID recognizers (PAN, Aadhaar)
 - **Tamper-proof audit trail** — every request and decision is logged in a way that can't be edited or deleted afterward, independent of your chat history
 - **Usage controls** — per-user request rate limiting and a daily token-quota check
@@ -74,20 +74,20 @@ written for users; this part is for people running and changing the code.
 | Tier                                   | What                                                                                                                                                      | Best for                                                       |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | **1 — `setup.sh`**                     | Auto-generates secrets, asks only for an optional `GROQ_API_KEY`, waits for a real health check                                                                    | Just want it running                                           |
-| **2 — Manual configuration**           | `cp services/backend/env.example services/backend/.env`, fill in every value yourself, then start the stacks with `./setup.sh --install` (compose files live under `docker/`) | Full control over configuration, or scripting your own install |
+| **2 — Manual configuration**           | `cp services/juris-api/env.example services/juris-api/.env`, fill in every value yourself, then start the stacks with `./setup.sh --install` (compose files live under `docker/`) | Full control over configuration, or scripting your own install |
 
 Running from source and tests are in the numbered sections below; a cloud deploy (Terraform/AWS SAM) is in section 10.
 
 ### Architecture
 
-Under the hood, a multi-agent system plans, researches, and reasons before answering, with a privacy and safety review stage (harmful-content check, PII redaction) on generated responses; a response the review can't clear, including when the safety check itself can't complete, is regenerated once and otherwise replaced with a fixed refusal. Full technical breakdown: [`docs/architecture/overview.md`](../architecture/overview.md); per-component workflows live in `services/backend/src/agentic/*/README.md` and [`packages/rag/README.md`](../../packages/rag/README.md).
+Under the hood, a multi-agent system plans, researches, and reasons before answering, with a privacy and safety review stage (harmful-content check, PII redaction) on generated responses; a response the review can't clear, including when the safety check itself can't complete, is regenerated once and otherwise replaced with a fixed refusal. Full technical breakdown: [`docs/architecture/overview.md`](../architecture/overview.md); per-component workflows live in `services/juris-api/src/agentic/*/README.md` and [`packages/rag/README.md`](../../packages/rag/README.md).
 
 ### Repository layout
 
 ```text
 juris-ai/
 ├── services/
-│   ├── backend/                # FastAPI backend -- source, tests, Poetry project
+│   ├── juris-api/              # FastAPI backend -- source, tests, Poetry project
 │   └── mcp-sandbox-messaging/  # Sandbox messaging MCP server for the live messaging tests
 ├── packages/
 │   └── rag/            # juris-rag: ingestion, embeddings, hybrid retrieval, rerank, evals
@@ -108,7 +108,7 @@ juris-ai/
 ├── tests/              # Repo-level tests (Claude Code hooks) -- `make test-root`
 ├── setup.sh           # Installer and stack lifecycle (install/reinstall/cleanup/uninstall)
 └── Makefile           # Build, test, lint, migrate, deploy -- run `make help` from here
-                       # Configuration template: services/backend/env.example
+                       # Configuration template: services/juris-api/env.example
 ```
 
 The web client (sidebar, Library, Matters, routes) is described in [`clients/web/README.md`](../../clients/web/README.md).
@@ -125,7 +125,7 @@ Describes what the code actually does — not a legal privacy policy. If you dep
 | PII redaction             | Presidio-based, on generated output only; custom `IN_PAN`/`IN_AADHAAR` recognizers |
 | Local data                | Legal corpus is local public-domain PDFs (`packages/rag/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra |
 | Retention                 | No automatic deletion — conversations/messages persist in Postgres until you remove them |
-| Cross-conversation memory | Off by default (opt-in). When a user turns it on, short preference/profile facts they state are saved and reused in later conversations, sent to the LLM provider on every request that injects them; turning it off deletes them immediately. Unlike conversation history, saved memories DO expire automatically (sliding retention window). See [`services/backend/docs/user-memory.md`](../../services/backend/docs/user-memory.md) |
+| Cross-conversation memory | Off by default (opt-in). When a user turns it on, short preference/profile facts they state are saved and reused in later conversations, sent to the LLM provider on every request that injects them; turning it off deletes them immediately. Unlike conversation history, saved memories DO expire automatically (sliding retention window). See [`services/juris-api/docs/user-memory.md`](../../services/juris-api/docs/user-memory.md) |
 
 ### Feature configuration
 
@@ -134,7 +134,7 @@ each are supported, and an admin switches them on a running server (Settings
 → System, or the admin settings API), no restart. With nothing configured
 the behaviour is the original one (RAG on, local planner with Groq
 failover). Details, precedence, the behaviour matrix and the runbook:
-[`services/backend/docs/configuration.md`](../../services/backend/docs/configuration.md).
+[`services/juris-api/docs/configuration.md`](../../services/juris-api/docs/configuration.md).
 
 | Setting | Env bootstrap | Default | Effect |
 | ------- | ------------- | ------- | ------ |
@@ -253,7 +253,7 @@ make bootstrap
 This executes:
 
 ```text
-services/backend/scripts/bash/bootstrap.sh
+services/juris-api/scripts/bash/bootstrap.sh
 ```
 
 and prepares the development environment.
@@ -274,7 +274,7 @@ make poetry-check
 
 # 5. Configure Environment Variables
 
-Juris-AI uses `services/backend/.env` for local configuration.
+Juris-AI uses `services/juris-api/.env` for local configuration.
 
 Typical external services include:
 
@@ -284,7 +284,7 @@ Typical external services include:
 - PostgreSQL
 - OpenTelemetry
 
-Do not commit `services/backend/.env`.
+Do not commit `services/juris-api/.env`.
 
 Use `.env.example` as the safe template.
 
@@ -718,7 +718,7 @@ make test-e2e
 Smoke and E2E tests need the Postgres and Redis containers running
 (`./setup.sh --install --dependency postgres --dependency redis`). They run
 on the host, so `make` points them at `localhost` (the containers' published
-ports) instead of the compose hostnames in `services/backend/.env` (`postgres`,
+ports) instead of the compose hostnames in `services/juris-api/.env` (`postgres`,
 `redis`, `ollama`, `otel-collector`), which only resolve inside the compose
 network: `DB_HOST`, `REDIS_HOST`, `LLM_LOCAL_BASE_URL` and
 `OTEL_EXPORTER_OTLP_ENDPOINT` are all overridden (`TEST_ENV` in the
@@ -794,7 +794,7 @@ make type-check
 ```
 
 Check the layer-boundary import contracts (import-linter, configured under
-`[tool.importlinter]` in `services/backend/pyproject.toml`: `core` imports no other
+`[tool.importlinter]` in `services/juris-api/pyproject.toml`: `core` imports no other
 layer, and `api.v1` routes don't import `agentic` directly):
 
 ```bash
@@ -815,8 +815,8 @@ make install-hooks
 # pre-commit install --hook-type pre-commit --hook-type pre-push
 ```
 
-The pre-push hook runs `make type-check` (mypy over `services/backend/src` and
-`services/backend/scripts`, the same command CI runs), so a push with type errors is
+The pre-push hook runs `make type-check` (mypy over `services/juris-api/src` and
+`services/juris-api/scripts`, the same command CI runs), so a push with type errors is
 refused. For an emergency push, `git push --no-verify` skips it; CI still
 runs the same check.
 
@@ -844,7 +844,7 @@ Image publishing, rc tags and GitHub releases are **temporarily disabled**
 (JA-100). These jobs run only when the repo variable
 `ENABLE_RELEASE_PIPELINE` is `true`:
 
-- `ci-server.yml`: `publish-image` (build, Trivy gate, push, sign),
+- `ci.yml`: `publish-image` (build, Trivy gate, push, sign),
   `rc-tag`, `promote`, `release`
 - `cut-release.yaml`: `cut-release`
 
@@ -863,7 +863,7 @@ A one-off manual run while it's disabled: dispatch the workflow with
 pushing (`dry_run` defaults to true):
 
 ```bash
-gh workflow run ci-server.yml --ref develop -f force=true
+gh workflow run ci.yml --ref develop -f force=true
 ```
 
 ---
@@ -959,7 +959,7 @@ in `.env`, default `qwen3:8b`) is already present. Only wired into
 explicit setup flows like this one and `make dev`/`make
 restart-hard`, never into a plain `docker compose up`, so a routine
 restart never blocks on a multi-GB download. `setup.sh` starts Ollama
-but does not pull the model. See `services/backend/scripts/bash/pull_ollama_models.sh`.
+but does not pull the model. See `services/juris-api/scripts/bash/pull_ollama_models.sh`.
 
 ## Step 5 — Apply database migrations
 

@@ -1,6 +1,6 @@
 ---
 description: packages/rag package boundary -- no backend imports, ports, public API, no os.getenv.
-globs: packages/rag/**/*.py,services/backend/src/wiring/**/*.py,services/backend/src/application/services/knowledge_chunk_indexing.py,services/backend/src/application/services/offline_ingestion.py,services/backend/src/application/services/rag_index_persistence.py
+globs: packages/rag/**/*.py,services/juris-api/src/wiring/**/*.py,services/juris-api/src/application/services/knowledge_chunk_indexing.py,services/juris-api/src/application/services/offline_ingestion.py,services/juris-api/src/application/services/rag_index_persistence.py
 alwaysApply: false
 ---
 
@@ -10,7 +10,7 @@ alwaysApply: false
 
 **Never import the backend from it**: no `core`, `config`, `adapters`, `application`, `agentic`, `api`, `wiring`, `main` (import-linter contract in `packages/rag/pyproject.toml`; `make rag-lint-imports`). Its tests run with only `packages/rag/src` importable (`make rag-test`).
 
-**Need something from the host? Add a port**, not an import: a `Protocol` in `juris_rag/ports.py` (or `protocols/`), with a no-op/neutral default where one makes sense, implemented and injected by the backend in `services/backend/src/wiring/` (the only composition root; `wiring/factories/rag.py`, `wiring/rag_persistence.py`, `wiring/rag_errors.py`). Existing ports: retrieval repository + row protocols, index persistence, content sanitizer, embedding cache, metrics, spans, request deadline, faithfulness backend.
+**Need something from the host? Add a port**, not an import: a `Protocol` in `juris_rag/ports.py` (or `protocols/`), with a no-op/neutral default where one makes sense, implemented and injected by the backend in `services/juris-api/src/wiring/` (the only composition root; `wiring/factories/rag.py`, `wiring/rag_persistence.py`, `wiring/rag_errors.py`). Existing ports: retrieval repository + row protocols, index persistence, content sanitizer, embedding cache, metrics, spans, request deadline, faithfulness backend.
 
 **No `os.getenv` / settings in the package**: configuration (models, rerank limits, TTLs) is passed in by the caller.
 

@@ -1,7 +1,7 @@
 # Pinned to ubuntu-24.04: python 3.11.9 has no prebuilt build for ubuntu-26.04 yet. Revisit when actions/python-versions adds it.
 name: Type Check
 
-# Runs mypy over services/backend/src and services/backend/scripts with the project's full dependency set
+# Runs mypy over services/juris-api/src and services/juris-api/scripts with the project's full dependency set
 # (packages/rag and services/mcp-gateway are type-checked on their own, in
 # juris-rag.yaml and mcp-gateway.yaml)
 # (mypy resolves real third-party types, so dev-only installs are not

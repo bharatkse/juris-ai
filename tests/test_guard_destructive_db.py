@@ -58,7 +58,7 @@ def test_destructive_commands_are_denied(command):
         "make test-e2e TARGET=test_compliance_log_immutability.py",
         "docker compose -f docker/server/docker-compose.yml up -d --force-recreate api",
         "docker volume ls",
-        "grep -rn 'DELETE FROM' services/backend/tests",
+        "grep -rn 'DELETE FROM' services/juris-api/tests",
         "git add -A",  # guard-git-index's job, not this hook's
     ],
 )

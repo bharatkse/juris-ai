@@ -61,7 +61,7 @@ def routes(changelog_response, web_version=VERSION):
     return {
         "PR list": {"stdout": ""},
         f"GET repos/{REPO}/git/ref/heads/develop": {"stdout": DEVELOP_SHA},
-        f"GET {contents}/services/backend/pyproject.toml?ref={DEVELOP_SHA}": {
+        f"GET {contents}/services/juris-api/pyproject.toml?ref={DEVELOP_SHA}": {
             "stdout": github_content(
                 f'[project]\nname = "juris-ai"\nversion = "{VERSION}"\n'
             )
@@ -182,7 +182,7 @@ def test_sync_commit_sets_every_version_file(tmp_path):
     assert result.returncode == 0, result.stderr
     files = commit_files(calls)
     assert set(files) == {
-        "services/backend/pyproject.toml",
+        "services/juris-api/pyproject.toml",
         "clients/web/package.json",
         "clients/web/package-lock.json",
         "CHANGELOG.md",

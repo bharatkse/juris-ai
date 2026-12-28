@@ -1,0 +1,57 @@
+name: Web Client
+
+# clients/web on its own: ESLint, TypeScript, the Vitest unit tests and a
+# production build. Called from ci.yml on every run. The Playwright suites
+# (tests/e2e, tests/layout) and the OpenAPI drift check are not here: they
+# run locally (`make web-e2e`, `make web-ci`).
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        required: false
+        type: string
+        default: "22"
+      working-directory:
+        required: false
+        type: string
+        default: clients/web
+
+permissions:
+  contents: read
+
+jobs:
+  client-web:
+    name: Web Unit Tests (lint, types, unit tests, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build

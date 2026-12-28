@@ -16,7 +16,7 @@ Measured 2026-12-06/07 on the dev stack.
   with ~6 GB of swap in use. Ollama `qwen3:8b` on CPU (10 GB loaded,
   `num_ctx` 32768). Groq `openai/gpt-oss-120b` (answers) and `gpt-oss-20b`
   (guardrail judge), on-demand tier (8,000 tokens/minute).
-- **Config**: `services/backend/.env` sets `PLANNER_TIMEOUT_S=45` (code
+- **Config**: `services/juris-api/.env` sets `PLANNER_TIMEOUT_S=45` (code
   default 8). No `system_settings` rows unless a scenario sets one.
 - **Harness**: an SSE client that records time to first byte, first
   `message` event, gaps, total, final text, error code, and the persisted

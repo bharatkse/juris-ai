@@ -1,7 +1,7 @@
 # Adding an LLM model or provider
 
 Every provider and model is described in one file:
-[`services/backend/src/config/llm_providers.yaml`](../../services/backend/src/config/llm_providers.yaml)
+[`services/juris-api/src/config/llm_providers.yaml`](../../services/juris-api/src/config/llm_providers.yaml)
 (the spec). The backend, the settings API and the web app read everything
 from it, so nothing else names a provider or a model.
 
@@ -68,7 +68,7 @@ Good to know:
 
 2. Set `ACME_API_KEY` in the environment, or store the key in
    Settings → Models → API keys. Add the variable to
-   `services/backend/env.example`, commented out. Never commit a key.
+   `services/juris-api/env.example`, commented out. Never commit a key.
 3. Restart. The provider appears in Settings → Models. Without a key it is
    listed as unavailable and everything else works as before.
 
@@ -122,7 +122,7 @@ the address the provider moved to in `base_url`.
 
 ## Case 3: a provider with its own API
 
-Write one adapter file in `services/backend/src/adapters/clients/llm/`. It is
+Write one adapter file in `services/juris-api/src/adapters/clients/llm/`. It is
 found by itself: no import or registration elsewhere.
 
 ```python
@@ -154,7 +154,7 @@ until you do.
 
 Claude's Messages API is not OpenAI-compatible, so it took two things.
 
-**1. The adapter,** [`anthropic.py`](../../services/backend/src/adapters/clients/llm/anthropic.py),
+**1. The adapter,** [`anthropic.py`](../../services/juris-api/src/adapters/clients/llm/anthropic.py),
 registered as `anthropic`. It holds only what is particular to that API:
 
 - system messages go in a separate `system` field;
@@ -213,7 +213,7 @@ No change to wiring, the resolver, the settings API or the web app.
 | `models_url` | required | the provider's page of model ids |
 | `catalog_only` | `false` | offer only the models in the spec |
 | `hint` | none | one line shown beside the provider in Settings |
-| `planner_timeout_s`, `agent_budget_s`, `check_timeout_s`, `turn_deadline_s` | 30, 50, 10, 90 | time limits; see [Provider timeouts](../../services/backend/docs/configuration.md#provider-timeouts) |
+| `planner_timeout_s`, `agent_budget_s`, `check_timeout_s`, `turn_deadline_s` | 30, 50, 10, 90 | time limits; see [Provider timeouts](../../services/juris-api/docs/configuration.md#provider-timeouts) |
 | `extra_headers` | none | headers sent on every request; text values, never a secret |
 | `validate_url` | the model list | the https URL a key check GETs, on `base_url`'s host |
 | `http` | the `LLM_HTTP_*` settings | its own `connect_s`, `read_s`, `stream_idle_s` |

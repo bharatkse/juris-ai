@@ -1,7 +1,7 @@
 # Pinned to ubuntu-24.04: python 3.11.9 has no prebuilt build for ubuntu-26.04 yet. Revisit when actions/python-versions adds it.
 name: Integration Tests
 
-# Smoke + e2e suites (services/backend/tests/smoke, services/backend/tests/e2e) against real
+# Smoke + e2e suites (services/juris-api/tests/smoke, services/juris-api/tests/e2e) against real
 # Postgres (pgvector) and Redis, same shape as the local docker stack:
 # admin role owns the schema and runs migrations, a restricted app role
 # (created by the same SQL as docker/dependencies/init/postgres) is what the
@@ -9,9 +9,9 @@ name: Integration Tests
 # themselves; the RAG smoke tests download the embedding/reranker models.
 #
 # Runs on every pull request into develop (e2e and timing only), and is called
-# from ci-server.yml on the merge itself, smoke included, where publishing
+# from ci.yml on the merge itself, smoke included, where publishing
 # waits for it. The PR trigger is here
-# and not in ci-server.yml, which also runs on title and label edits: each of
+# and not in ci.yml, which also runs on title and label edits: each of
 # those cancels the run before it. No repository secret is used.
 
 on:
@@ -44,7 +44,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && 'E2E Tests' || 'Smoke + E2E Tests' }} (RAG_ENABLED=${{ matrix.rag_enabled }})
     runs-on: ubuntu-24.04
     # Both RAG modes are supported configurations
-    # (services/backend/docs/configuration.md): every test runs in each. Tests that need RAG are marked
+    # (services/juris-api/docs/configuration.md): every test runs in each. Tests that need RAG are marked
     # requires_rag and skipped in the RAG_ENABLED=false leg.
     strategy:
       fail-fast: false
@@ -84,7 +84,7 @@ jobs:
           --health-retries=20
 
     env:
-      # Without it services/backend/conftest.py replaces every setting below
+      # Without it services/juris-api/conftest.py replaces every setting below
       # with the unit suite's dummies, SQLite included. There is no .env here:
       # what isn't set below has its default.
       TEST_READS_DOTENV: "1"
@@ -107,7 +107,7 @@ jobs:
       SEARXNG_BASE_URL: "http://localhost"
       RAGAS_DO_NOT_TRACK: "true"
       # Same as the Makefile's `export PYTHONPATH`: migrations/env.py imports
-      # the app's packages from services/backend/src.
+      # the app's packages from services/juris-api/src.
       PYTHONPATH: src
 
     steps:
@@ -118,7 +118,7 @@ jobs:
         uses: ./.github/actions/setup-python-poetry
         with:
           python-version: ${{ inputs.python-version || '3.11.9' }}
-          working-directory: services/backend
+          working-directory: services/juris-api
 
       # Same SQL as the local stack's first-boot hook (and `make
       # db-setup-role`). Must run before migrations: it sets the default
@@ -133,7 +133,7 @@ jobs:
             psql -v ON_ERROR_STOP=1 -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME"
 
       - name: Run database migrations
-        working-directory: services/backend
+        working-directory: services/juris-api
         run: poetry run alembic upgrade head
 
       - name: Cache Hugging Face models
@@ -152,7 +152,7 @@ jobs:
       # the merge: event_name is the caller's, so "push" there.
       - name: Run smoke tests
         if: ${{ github.event_name != 'pull_request' }}
-        working-directory: services/backend
+        working-directory: services/juris-api
         run: |
           poetry run pytest tests/smoke \
             -p no:cacheprovider \
@@ -162,7 +162,7 @@ jobs:
 
       - name: Run e2e tests
         if: ${{ !cancelled() }}
-        working-directory: services/backend
+        working-directory: services/juris-api
         run: |
           poetry run pytest tests/e2e \
             -m "not timing" \
@@ -175,7 +175,7 @@ jobs:
       # other test's load shares the runner with them.
       - name: Run timing tests
         if: ${{ !cancelled() }}
-        working-directory: services/backend
+        working-directory: services/juris-api
         run: |
           poetry run pytest tests/e2e \
             -m timing \
@@ -185,7 +185,7 @@ jobs:
 
       - name: Test summary
         if: always()
-        working-directory: services/backend
+        working-directory: services/juris-api
         run: |
           python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           import os
@@ -226,7 +226,7 @@ jobs:
         with:
           name: integration-test-results-rag-${{ matrix.rag_enabled }}
           path: |
-            services/backend/smoke-results.xml
-            services/backend/e2e-results.xml
-            services/backend/timing-results.xml
+            services/juris-api/smoke-results.xml
+            services/juris-api/e2e-results.xml
+            services/juris-api/timing-results.xml
           if-no-files-found: ignore

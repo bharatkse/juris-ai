@@ -6,7 +6,7 @@
 docker pull @IMAGE@:@VERSION@
 ```
 
-The image is the API server only. It needs PostgreSQL with pgvector, and Redis by default; see the repository README for the full stack (`./setup.sh --install --mode dev`) and `services/backend/env.example` for configuration. Run migrations (`make alembic-upgrade`) before starting a new version.
+The image is the API server only. It needs PostgreSQL with pgvector, and Redis by default; see the repository README for the full stack (`./setup.sh --install --mode dev`) and `services/juris-api/env.example` for configuration. Run migrations (`make alembic-upgrade`) before starting a new version.
 
 ### Artifacts
 
