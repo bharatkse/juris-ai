@@ -264,11 +264,11 @@ async def _card(client: AsyncClient, conversation_id: str, user: dict) -> tuple[
     response = await client.get(
         f"/api/v1/conversations/{conversation_id}/messages", headers=user["headers"]
     )
-    (approval,) = [
+    (approval,) = (
         message["metadata"]["approval"]
         for message in response.json()["data"]["items"]
         if message["metadata"].get("approval")
-    ]
+    )
     assert approval["status"] == "approved"
     return approval["resume_status"], approval["send_outcome"], approval["can_retry"]
 
@@ -450,7 +450,7 @@ async def test_a_send_that_was_not_sent_is_resumed_once_the_gateway_is_back(
             *(_resume(e2e_client, approval_id, registered_user) for _ in range(2))
         )
         assert sorted(response.status_code for response in resumed) == [200, 409]
-        (done,) = [response for response in resumed if response.status_code == 200]
+        (done,) = (response for response in resumed if response.status_code == 200)
         assert done.json()["data"]["resume_status"] == "completed"
 
         again = await _resume(e2e_client, approval_id, registered_user, force="true")

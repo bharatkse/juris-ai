@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
 
-from agentic.agents.runtime.continuation import AgentContinuationService
+from agentic.agents.runtime.continuation import AgentContinuationService, SentCalls
 from agentic.agents.runtime.execution import AgentExecution
 from agentic.agents.runtime.lifecycle.budget import AgentExecutionBudget
 from agentic.agents.runtime.retry import RetryClassifier
@@ -65,6 +65,7 @@ class ExecutionGraphFactory:
         evidence_coverage_judge: EvidenceCoverageJudge | None = None,
         library_available: bool | Callable[[], bool] = True,
         agent_budget: Callable[[], AgentExecutionBudget] | None = None,
+        sent_calls: SentCalls | None = None,
     ) -> None:
         self._builder = builder
         self._agent_registry = agent_registry
@@ -83,6 +84,7 @@ class ExecutionGraphFactory:
         self._no_evidence_tool_steps = no_evidence_tool_steps
         self._evidence_coverage_judge = evidence_coverage_judge
         self._library_available = library_available
+        self._sent_calls = sent_calls
         # Read per graph, so per turn: the agents' time budget follows the
         # provider the turn's answer role resolved to (wiring). None: the
         # AgentExecutionBudget defaults.
@@ -147,4 +149,5 @@ class ExecutionGraphFactory:
             no_evidence_tool_steps=self._no_evidence_tool_steps,
             evidence_coverage_judge=self._evidence_coverage_judge,
             library_available=self._library_available,
+            sent_calls=self._sent_calls,
         )

@@ -274,6 +274,18 @@ with "unknown MCP server".
 This is a first-cut seed, not derived from a specification — treat it
 as a starting point to adjust, not a settled design.
 
+### No second card for a sent message
+
+Before it pauses, `_execute_gated_tool()` checks whether this turn already
+made the same call: same tool, same canonical arguments (`core/utils/
+canonical_json.py`), compared with what the agent drafted and with what was
+sent after the user's edits. If so, the agent is told that it was sent and
+to finish its answer, and no approval is created. The check reads the stored
+actions (`application/services/sent_calls.py`), so it holds after a resume
+or a restart. A turn is one user message (one `thread_id`): asking again in
+a new message proposes it again, as does a rejected, refused or unsent
+one, or another recipient or text. A reworded duplicate is not caught.
+
 ### Gated-tool replay safety
 
 `AgentContinuationService._execute_gated_tool()` (`agents/runtime/

@@ -15,10 +15,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, HTTPError
 
 from adapters.persistence.sqlalchemy.session import dispose_engine
 from config.settings import get_settings
+from core.constants import TOOL_RESULT_KEY
 from core.enums import AgentActionStatusEnum
 from tests.e2e.conftest import register_and_login
 from tests.e2e.hitl_helpers import FINAL_ANSWER, legal_agent_may_send, start_pending_send
@@ -45,7 +46,12 @@ class ApiProcesses:
         return self.sent_file.read_text().splitlines()
 
     def launch(
-        self, *, decisions: str, answer_delay_s: float
+        self,
+        *,
+        decisions: str,
+        answer_delay_s: float = 0,
+        resume_delay_s: float = 0,
+        tool: str = "email_send",
     ) -> tuple[subprocess.Popen[bytes], int, Path]:
         self._count += 1
         port, log = free_port(), self._tmp_path / f"api-{self._count}.log"
@@ -60,6 +66,8 @@ class ApiProcesses:
                     "SENT_FILE": str(self.sent_file),
                     "DECISIONS": decisions,
                     "ANSWER_DELAY_S": str(answer_delay_s),
+                    "RESUME_DELAY_S": str(resume_delay_s),
+                    "SEND_TOOL": tool,
                 },
                 log=log,
             )
@@ -184,7 +192,7 @@ async def test_two_processes_resuming_one_approval_send_once(tmp_path: Path) -> 
                 for response in responses
                 if response.status_code == 409
             ]
-            (done,) = [response for response in responses if response.status_code == 200]
+            (done,) = (response for response in responses if response.status_code == 200)
             assert done.json()["data"]["send_outcome"] == "sent"
             assert len(codes) == 3
             assert set(codes) <= {"APPROVAL_RESUME_IN_PROGRESS", "APPROVAL_RESUME_NOT_ALLOWED"}
@@ -193,4 +201,47 @@ async def test_two_processes_resuming_one_approval_send_once(tmp_path: Path) -> 
             assert [message["content"] for message in messages[2:]] == [FINAL_ANSWER]
 
         assert (await fetch_action(approval_id)).status is AgentActionStatusEnum.COMPLETED
+    assert len(apis.sent) == 1
+
+
+@pytest.mark.parametrize("tool", ["email_send", "slack_post"])
+@pytest.mark.asyncio
+async def test_a_restart_between_send_and_resume_does_not_lead_to_a_second_card(
+    tmp_path: Path, tool: str
+) -> None:
+    """The new process knows the send only from its stored action."""
+
+    async with ApiProcesses(tmp_path) as apis:
+        process, client = await apis.start(decisions="send,send", resume_delay_s=600, tool=tool)
+        async with client, legal_agent_may_send(tool):
+            user, conversation_id, approval_id = await _pending(client)
+            approving = asyncio.create_task(
+                client.post(
+                    f"/api/v1/approvals/{approval_id}",
+                    json={"decision": "approve"},
+                    headers=user["headers"],
+                )
+            )
+            async with asyncio.timeout(30):
+                while TOOL_RESULT_KEY not in ((await fetch_action(approval_id)).result or {}):
+                    await asyncio.sleep(0.05)
+            process.kill()
+            process.wait(timeout=10)
+            with pytest.raises(HTTPError):
+                await approving
+
+        # The replayed proposal, the repeat, the answer.
+        _, client = await apis.start(decisions="send,send,final", tool=tool)
+        async with client, legal_agent_may_send(tool):
+            await set_action(approval_id, updated_at=datetime.now(UTC) - timedelta(hours=1))
+            resumed = await client.post(
+                f"/api/v1/approvals/{approval_id}/resume", headers=user["headers"]
+            )
+            assert resumed.status_code == 200, resumed.text
+            assert resumed.json()["data"]["resume_status"] == "completed"
+
+            messages = await _messages(client, user, conversation_id)
+            assert [message["content"] for message in messages[2:]] == [FINAL_ANSWER]
+            assert "approval" not in messages[-1]["metadata"]
+
     assert len(apis.sent) == 1

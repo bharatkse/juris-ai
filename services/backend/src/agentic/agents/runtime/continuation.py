@@ -18,7 +18,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
 from langgraph.config import var_child_runnable_config
@@ -58,7 +58,7 @@ from agentic.evaluation.answer import (
 from agentic.evaluation.cut_off import CutOffSignal, find_cut_off, find_short_list
 from agentic.evaluation.evidence_coverage import EvidenceCoverageJudge
 from agentic.policy.guard import AgentPolicyGuard
-from agentic.tools.result import OUTCOME_UNKNOWN_KEY, ToolResult
+from agentic.tools.result import ALREADY_SENT_KEY, OUTCOME_UNKNOWN_KEY, ToolResult
 from agentic.tools.retrieval import NON_EVIDENCE_CONTENT
 from agentic.tools.runtime.invocation import ToolExecutionService
 from agentic.tools.runtime.result_converter import ToolResultConverter
@@ -76,6 +76,7 @@ from core.enums import (
 from core.exceptions.registry import ToolNotFoundError
 from core.models.message import AgentMessageSchema
 from core.stream_events import publish_draft, publish_progress
+from core.utils.canonical_json import canonical_json
 
 if TYPE_CHECKING:
     # Deferred: application/services/compliance_log.py never needs to
@@ -119,6 +120,23 @@ async def _call_replay_safe(task_fn, /, **kwargs):
         return await task_fn.func(**kwargs)
 
     return await task_fn(**kwargs)
+
+
+# What the model gets instead of a second approval for the same message.
+ALREADY_SENT_NOTE = (
+    "Not repeated: this message was already approved and sent earlier in this turn, "
+    "as drafted or as the user edited it. Do not send it again. Finish your answer "
+    "now and tell the user that it was sent."
+)
+
+
+class SentCalls(Protocol):
+    """
+    The gated calls a turn has already made, as [tool name, canonical
+    arguments] pairs (application/services/sent_calls.py).
+    """
+
+    async def __call__(self, *, thread_id: str, user_id: str) -> list[list[str]]: ...
 
 
 # Broadened relative to RetrieverTool's own default (top_k=5) for a
@@ -309,10 +327,13 @@ class AgentContinuationService:
         no_evidence_tool_steps: int = 2,
         evidence_coverage_judge: EvidenceCoverageJudge | None = None,
         library_available: bool | Callable[[], bool] = True,
+        sent_calls: SentCalls | None = None,
     ) -> None:
         if no_evidence_tool_steps < 1:
             raise ValueError("no_evidence_tool_steps must be at least 1.")
         self._tool_execution_service = tool_execution_service
+        # None (tests): a repeated send is proposed like any other.
+        self._sent_calls = sent_calls
         self._collaboration_bus = collaboration_bus
         self._answer_evaluator = answer_evaluator
         self._answer_quality_policy = answer_quality_policy
@@ -401,6 +422,7 @@ class AgentContinuationService:
 
                 if action.action_type is ActionTypeEnum.SEND:
                     tool_result = await self._execute_gated_tool(
+                        handle=handle,
                         action=action,
                     )
                 else:
@@ -679,6 +701,7 @@ class AgentContinuationService:
     async def _execute_gated_tool(
         self,
         *,
+        handle: AgentExecutionHandle,
         action: AgentActionRequestDTO,
     ) -> ToolResult:
         """
@@ -736,6 +759,23 @@ class AgentContinuationService:
         if invalid is not None:
             return invalid
 
+        if await self._already_sent(handle=handle, action=action):
+            logger.info(
+                "Not proposing a send that this turn already made.",
+                extra={
+                    "operation": "gated_tool_already_sent",
+                    "execution_id": action.execution_id,
+                    "tool_name": action.tool_name,
+                },
+            )
+            # A success: after a failure the user would be told to try again.
+            return ToolResult(
+                tool_name=action.tool_name or "",
+                success=True,
+                content=ALREADY_SENT_NOTE,
+                execution_metadata={ALREADY_SENT_KEY: True},
+            )
+
         resume_payload = interrupt(
             {
                 "execution_id": action.execution_id,
@@ -761,6 +801,40 @@ class AgentContinuationService:
             )
 
         return ToolResult.from_dict(resume_payload["tool_result"])
+
+    async def _already_sent(
+        self,
+        *,
+        handle: AgentExecutionHandle,
+        action: AgentActionRequestDTO,
+    ) -> bool:
+        """
+        Whether this turn already made this exact call, as the agent first
+        proposed it or as the user edited it.
+
+        Read from the stored actions, so it holds after an approval resume or
+        a restart. In a @task because the node replays on resume: the call
+        being resumed is stored as sent by then, and must still get its own
+        result rather than count as a repeat of itself. The replay sees what
+        was stored when the call was first proposed.
+        """
+
+        if self._sent_calls is None:
+            return False
+
+        read = self._sent_calls
+
+        @langgraph_task
+        async def read_sent_calls_task(*, thread_id: str, user_id: str) -> list[list[str]]:
+            return await read(thread_id=thread_id, user_id=user_id)
+
+        sent = await _call_replay_safe(
+            read_sent_calls_task,
+            thread_id=action.thread_id,
+            user_id=handle.request.context.user_id,
+        )
+
+        return [action.tool_name, canonical_json(action.parameters)] in sent
 
     async def _execute_tool(
         self,

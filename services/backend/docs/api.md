@@ -889,6 +889,9 @@ would do anything.
   `unknown`. A result that arrives later is still saved, and shown.
 - After `unknown`, asking for the message again creates a new approval with its
   own ID.
+- Within one turn, the assistant doesn't propose a message again once it is
+  `sent`, as drafted or as edited. Asking for it in a new message creates a new
+  approval.
 
 #### Approval Status Codes
 

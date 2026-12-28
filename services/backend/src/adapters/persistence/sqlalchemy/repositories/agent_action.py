@@ -4,7 +4,9 @@ Agent action persistence repository.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import ColumnElement, and_, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +15,12 @@ from adapters.persistence.sqlalchemy.models.agent_action import AgentAction
 from adapters.persistence.sqlalchemy.models.approval import Approval
 from adapters.persistence.sqlalchemy.repositories.base import BaseRepository
 from core.constants import SEND_OUTCOME_KEY, TOOL_RESULT_KEY
-from core.enums import AgentActionStatusEnum, ApprovalDecisionEnum, SendOutcomeEnum
+from core.enums import (
+    ActionTypeEnum,
+    AgentActionStatusEnum,
+    ApprovalDecisionEnum,
+    SendOutcomeEnum,
+)
 from core.utils.datetime import utcnow
 
 
@@ -167,6 +174,42 @@ class AgentActionRepository(BaseRepository[AgentAction]):
         )
 
         return (await self._session.execute(statement)).scalar_one_or_none() is not None
+
+    async def list_decided_sends(
+        self,
+        *,
+        thread_id: str,
+        user_id: str,
+    ) -> list[tuple[str, Mapping[str, Any], Mapping[str, Any] | None, Mapping[str, Any] | None]]:
+        """
+        The approved or edited sends of one turn, oldest first: tool name,
+        proposed parameters, the user's edits, and the stored result.
+        """
+
+        rows = await self._session.execute(
+            select(
+                self._model.tool_name,
+                self._model.parameters,
+                Approval.edited_payload,
+                self._model.result,
+            )
+            .join(Approval, Approval.agent_action_id == self._model.id)
+            .where(
+                self._model.thread_id == thread_id,
+                self._model.user_id == user_id,
+                self._model.action_type == ActionTypeEnum.SEND,
+                self._model.tool_name.is_not(None),
+                Approval.decision_type.in_(
+                    (ApprovalDecisionEnum.APPROVE, ApprovalDecisionEnum.EDIT)
+                ),
+            )
+            .order_by(self._model.created_at.asc())
+        )
+
+        return [
+            (tool_name or "", parameters, edited_payload, result)
+            for tool_name, parameters, edited_payload, result in rows
+        ]
 
     async def get_by_execution(
         self,

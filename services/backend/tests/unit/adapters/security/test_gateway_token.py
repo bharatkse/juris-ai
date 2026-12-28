@@ -21,7 +21,7 @@ def _issuer(**changes) -> GatewayTokenIssuer:
 
 def _decode(token: str, jwks: dict) -> dict:
     kid = jwt.get_unverified_header(token)["kid"]
-    (jwk,) = [key for key in jwks["keys"] if key["kid"] == kid]
+    (jwk,) = (key for key in jwks["keys"] if key["kid"] == kid)
     return jwt.decode(
         token,
         jwt.PyJWK(jwk).key,

@@ -50,6 +50,12 @@ DRAFT = {
     "body": "Please sign the agreement at your earliest convenience.",
 }
 
+# The same request as a Slack post, for tests that run for both send tools.
+DRAFTS = {
+    "email_send": DRAFT,
+    "slack_post": {"channel": "#case-84021", "text": "Reminder: signature needed."},
+}
+
 FINAL_ANSWER = "I've sent the client a reminder to sign the agreement for case 84021."
 
 SENT_TEXT = "Message sent: id 42."
@@ -57,11 +63,15 @@ SENT_TEXT = "Message sent: id 42."
 PENDING_APPROVAL_TEXT = "needs your approval"
 
 
-def send_decision(parameters: dict[str, Any] | None = None) -> AgentDecision:
+def send_decision(
+    parameters: dict[str, Any] | None = None, *, tool_name: str = "email_send"
+) -> AgentDecision:
     return AgentDecision(
         decision_type=AgentDecisionType.TOOL_CALL,
         reason="The user asked to email the client.",
-        tool_call=AgentToolCall(tool_name="email_send", parameters=parameters or dict(DRAFT)),
+        tool_call=AgentToolCall(
+            tool_name=tool_name, parameters=parameters or dict(DRAFTS[tool_name])
+        ),
     )
 
 

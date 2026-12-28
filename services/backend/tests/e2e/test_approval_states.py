@@ -120,11 +120,11 @@ class Api:
             f"/api/v1/conversations/{self._conversation_id}/messages", headers=self._headers
         )
         assert response.status_code == 200, response.text
-        (approval,) = [
+        (approval,) = (
             message["metadata"]["approval"]
             for message in response.json()["data"]["items"]
             if message["metadata"].get("approval")
-        ]
+        )
         assert approval["approval_id"] == self._approval_id
         return approval["resume_status"], approval["send_outcome"], approval["can_retry"]
 

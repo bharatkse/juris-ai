@@ -15,6 +15,10 @@ NOT_SENT_KEY = "not_sent"
 # effect, and repeating it would be too.
 REFUSED_KEY = "refused"
 
+# ToolResult.execution_metadata: this turn already made the same call, so it
+# was neither proposed nor made again.
+ALREADY_SENT_KEY = "already_sent"
+
 
 @dataclass(frozen=True, slots=True)
 class ToolEvidence:

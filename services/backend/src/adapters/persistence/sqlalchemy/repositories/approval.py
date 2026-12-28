@@ -103,7 +103,7 @@ class ApprovalRepository(
 
         rows = await self._session.execute(statement)
 
-        return [(approval, action) for approval, action in rows]
+        return [tuple(row) for row in rows]
 
     async def save(
         self,

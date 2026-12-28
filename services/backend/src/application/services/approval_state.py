@@ -162,6 +162,17 @@ def _send_outcome(
     return SendOutcomeEnum.UNKNOWN
 
 
+def was_sent(result: Mapping[str, Any] | None) -> bool:
+    """Whether an action's stored result says its call went out."""
+
+    stored = (result or {}).get(TOOL_RESULT_KEY)
+    if stored is None:
+        return False
+    recorded = (result or {}).get(SEND_OUTCOME_KEY)
+    outcome = SendOutcomeEnum(recorded) if recorded is not None else _old_outcome(stored)
+    return outcome is SendOutcomeEnum.SENT
+
+
 def _old_outcome(tool_result: Mapping[str, Any]) -> SendOutcomeEnum:
     """From a result stored before its outcome was stored with it."""
 

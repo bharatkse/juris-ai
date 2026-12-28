@@ -30,6 +30,7 @@ from agentic.policy.guard import AgentPolicyGuard
 from agentic.policy.tool_permission import ToolPermissionGuard
 from agentic.tools.library.parser import ParserTool
 from agentic.tools.runtime.invocation import ToolExecutionService
+from application.services.sent_calls import SentCallsReader
 from config.llm_providers import ProviderSpec
 from core.exceptions.client import ClientInvalidResponseError
 from core.llm_models import LOCAL_PROVIDER
@@ -190,6 +191,8 @@ def create_executor(
         # rag.enabled, read per turn (core.runtime_config): off means no
         # library, no seed retrieval, no evidence scoring.
         library_available=_library_available,
+        # So an agent doesn't ask to send again what this turn already sent.
+        sent_calls=SentCallsReader(session_factory=session_factory),
     )
 
     # A delegated agent's turn runs on the same runtime as a plan step:
