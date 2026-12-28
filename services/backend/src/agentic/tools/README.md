@@ -43,7 +43,14 @@ Notes:
   (`application/authorization/approval_lifecycle/verifier.py`) accepts
   that token for the exact payload, once. The Gmail/Slack MCP servers
   are registered only when `MCP_GMAIL_SERVER_URL` / `MCP_SLACK_SERVER_URL`
-  are set.
+  are set, or when `MCP_GATEWAY_ROUTES` sends them through the MCP gateway
+  (`docs/configuration.md`, "MCP gateway"). A send whose result was
+  never confirmed (`MCPOutcomeUnknownError`), through the gateway or
+  directly, comes back marked
+  `outcome_unknown`; the runtime ends the step and never retries it. After
+  any other failure the agent carries on. Behind a gateway that is down, the
+  tools are not offered and calls are refused. Recipients, channels and
+  message text are never logged.
 - A `BraveClient` exists in `adapters/clients/search_engine/brave.py`
   but isn't wired in; `web_research` uses SearXNG.
 

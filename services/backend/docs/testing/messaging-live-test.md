@@ -26,10 +26,10 @@ The tests are marked `live_messaging`. They are skipped unless
 | 2 | Two approvals at once | One `200` and one `409`; exactly one message |
 | 3 | Approve and reject at once | One `200` and one `409`; one message if the approval won, none if the rejection won; the action's final state matches the winner |
 | 4 | Retry after the message was sent | `409 APPROVAL_RESUME_NOT_ALLOWED`; no new message |
-| 5 | Retry of a stale send with no recorded outcome | Without `force`: `409 APPROVAL_RESUME_NEEDS_CONFIRMATION` with `possibly_sent: true` and no new message. With `force=true`: one more message (two in total) and a WARNING logged |
+| 5 | Retry of an old send with no recorded outcome | `409 APPROVAL_OUTCOME_UNKNOWN`, also with the removed `?force=true`; no new message |
 
-Case 5 shows the one accepted duplicate: a user who confirms the retry of a send
-whose outcome is unknown can receive the message twice.
+Case 5 is a worker that stopped after delivering the message and before storing
+the result: nothing says whether it was sent, so it is never sent again.
 
 ## Quick start: local sandbox (email)
 
@@ -42,6 +42,10 @@ compose profile only:
   mail and Slack MCP servers (`send_message`, `chat_postMessage`) at
   `http://localhost:8765/mcp`. It relays mail to Mailpit and posts to Slack with a
   test bot token.
+
+The server also joins the `juris_ai_network` network (`setup.sh` creates it), where the
+MCP gateway reaches it. To send through the gateway, see
+[`services/mcp-gateway/README.md`](../../../mcp-gateway/README.md).
 
 With Postgres and Redis running (`./setup.sh --install --mode dev`), from the
 repository root:
@@ -77,8 +81,8 @@ docker compose --env-file services/backend/.env \
 make test-live-messaging
 ```
 
-Expected: all ten cases pass. Each Slack test leaves one or two messages in the
-channel, each with its marker.
+Expected: all ten cases pass. Each Slack test leaves at most one message in
+the channel, with its marker.
 
 ## Using real MCP servers
 

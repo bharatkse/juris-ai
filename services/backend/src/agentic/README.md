@@ -267,7 +267,8 @@ in `GATED_TOOLS`, so every call pauses for the user's approval. They
 also need a role that grants `send` (the default `member` role does;
 `reader` doesn't). The flag alone doesn't make the tools work:
 `MCP_GMAIL_SERVER_URL` / `MCP_SLACK_SERVER_URL` (`config/llm.py`) must
-point at the messaging MCP servers. Otherwise every call fails cleanly
+point at the messaging MCP servers, or `MCP_GATEWAY_ROUTES` must send them
+through the MCP gateway (`services/mcp-gateway`). Otherwise every call fails cleanly
 with "unknown MCP server".
 
 This is a first-cut seed, not derived from a specification — treat it
@@ -292,7 +293,9 @@ The approved call itself runs outside the graph, before it resumes:
 `HitlResumeService` runs it through `Executor.run_approved_tool()` with
 the approved (or edited) parameters and commits its result on the
 `AgentAction` first. A retried resume (`POST /approvals/{id}/resume`,
-below) reuses that stored result, so a send is never repeated; and a
+below) reuses that stored result, so a send is never repeated (a call that
+was not sent stores no result and leaves the graph paused, so the retry
+sends it); and a
 thread whose graph already finished returns its final state unchanged
 on resume.
 
@@ -342,8 +345,8 @@ sequenceDiagram
         API->>HR: resume_after_decision(approval_id, agent_action_id, decision_type, roles, edited_payload)
         HR->>X: approve/edit: run_approved_tool(approved draft, token=approval_id),<br/>result committed on the AgentAction; reject: nothing runs
         HR->>X: resume(thread_id, tool_result) -> the paused graph continues
-        HR-->>API: HitlResumeResult: status (completed / failed / in_progress),<br/>usage_warning (quota read before the run + the run's counted tokens; no quota check)
-        API-->>C: 200 + decision + resume_status + usage_warning
+        HR-->>API: HitlResumeResult: status (completed / failed / in_progress),<br/>send_outcome, can_retry,<br/>usage_warning (quota read before the run + the run's counted tokens; no quota check)
+        API-->>C: 200 + decision + resume_status + send_outcome + usage_warning
     end
 ```
 
@@ -356,15 +359,24 @@ call again.
 
 Every resume (the decision's or a retry) first claims the `AgentAction`
 with one conditional `UPDATE` to `EXECUTING`, committed at once
-(`AgentActionRepository.claim()`). Only the request that wins runs the
-call and resumes the graph; an overlapping one gets `resume_status`
-`in_progress` (decision) or 409 (retry), in any worker. An action left
-`EXECUTING` by a worker that stopped can be claimed again, by a retry
-only, after `HITL_RESUME_STALE_SECONDS` (default 600) without progress.
-If it was an approved send with no stored result, the message may already
-have gone out: the retry gets 409 `APPROVAL_RESUME_NEEDS_CONFIRMATION`
-(`details.possibly_sent`) unless the user passes `force=true`, which is
-logged at WARNING (action id, user) and sends once.
+(`AgentActionRepository.claim_resume()`). Only the request that wins runs
+the call and resumes the graph; an overlapping one gets `resume_status`
+`in_progress` (decision) or 409 (retry), in any worker. The `UPDATE`
+accepts only:
+
+- a send that provably never started, within `HITL_SEND_WINDOW_HOURS`
+  (default 24) of the decision (later: 409 `APPROVAL_SEND_EXPIRED`);
+- an action whose tool result is stored, so nothing is sent: the resume
+  `FAILED`, or it stopped `HITL_RESUME_STALE_SECONDS` (default 600) ago.
+  A rejection, which sends nothing either, likewise.
+
+So the committed claim marks the send as started. An action left
+`EXECUTING` without a result may have been sent: it shows as `sending`,
+then `unknown`, and is never claimed again (409
+`APPROVAL_OUTCOME_UNKNOWN`). A result that arrives late is still stored.
+`send_outcome` and `can_retry` are worked out from the two rows when they
+are read (`application/services/approval_state.py`), not stored on the
+message.
 
 Before a *fresh* approved call runs (on the first resume or a retry),
 `HitlResumeService` re-checks the user's current permission
@@ -379,10 +391,9 @@ sequenceDiagram
     participant C as Client
     participant HR as HitlResumeService
     C->>HR: retry (owner only)
-    HR->>HR: action FAILED / PENDING_APPROVAL / EXECUTING? (else 409)
-    HR->>HR: stale send, no stored result, no force? (409 possibly_sent)
+    HR->>HR: can_retry? (else 409: not allowed, in progress, outcome unknown or send expired)
     HR->>HR: resume_after_decision: claim (lost: 409), stored tool result reused
-    HR-->>C: 200 + resume_status + usage_warning
+    HR-->>C: 200 + resume_status + send_outcome + usage_warning
 ```
 
 The decision is committed before `HitlResumeService` runs, so nothing

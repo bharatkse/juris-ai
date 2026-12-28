@@ -1223,6 +1223,77 @@ workers), and every turn reads the database.
 
 Routes: `api.md`, "LLM settings".
 
+## MCP gateway
+
+With `MCP_GATEWAY_ENABLED=true`, MCP servers named in `MCP_GATEWAY_ROUTES` are
+called through [`services/mcp-gateway`](../../mcp-gateway/README.md) instead of
+at their own URL. Off (the default), every server is called directly.
+
+Environment variables only (`config/mcp_gateway.py`). They are deliberately not
+runtime settings, which any signed-in user can edit while
+`SETTINGS_OPEN_TO_ALL_USERS` is on.
+
+| Variable | Default | |
+|---|---|---|
+| `MCP_GATEWAY_ENABLED` | `false` | |
+| `MCP_GATEWAY_URL` | unset | e.g. `http://mcp-gateway:8010` |
+| `MCP_GATEWAY_ROUTES` | `{}` | `{"gmail": "sandbox-messaging"}`: our name (`gmail`, `slack`) to the gateway's. A name left out stays direct |
+| `MCP_GATEWAY_SIGNING_KEY` | unset | P-256 private key (PEM, on one line with `\n`); `make gateway-key` prints one |
+| `MCP_GATEWAY_SECONDARY_KEY` | unset | Published but not used to sign, for rotation |
+| `MCP_GATEWAY_TOKEN_ISSUER` | `juris-api` | Must equal the gateway's `MCP_GATEWAY_ISSUER` |
+| `MCP_GATEWAY_TOKEN_TTL_S` | `60` | At most 300 |
+| `MCP_GATEWAY_TIMEOUT_S` | `60` | One whole call; keep it above the gateway's own timeouts |
+
+**Startup.** A mistake in these settings stops it: no URL, no routes, no valid
+signing key, or an unknown server name. The active routes are logged. A gateway
+that is down does not stop it.
+
+**Availability.** The API asks the gateway what is behind each route, at startup
+and every 15 seconds (`wiring/mcp_gateway.py`). Until it gets an answer, the
+route's tools are not offered to agents and a call, such as a send approved
+earlier, is refused without being sent. `GET /health` shows each route under
+`mcp_gateway`, and stays 200 and `healthy`:
+
+| State | |
+|---|---|
+| `ready` | Confirmed; calls go through |
+| `unavailable` | The gateway is down or doesn't know the server. Picked up again without a restart |
+| `refused` | A sandbox server in production. Never used; found at startup, it stops the start |
+
+**Tokens.** Each call carries a new ES256 token for the signed-in user
+(`adapters/security/gateway_token.py`), checked against
+`GET /api/v1/.well-known/jwks.json`. A call without a signed-in user is refused.
+The users' own access tokens are never sent to the gateway.
+
+**Failed calls.** The gateway says what is known about one
+([outcomes](../../mcp-gateway/README.md#what-a-failed-call-says)): `not_sent`,
+`failed` or `unknown`. After `failed`, or a `not_sent` call that needed no
+approval, the agent carries on and can tell the user. After `unknown` (a write
+was sent, nothing confirms its success) the step ends with `outcome_unknown`,
+the user is told to check, and nothing retries it. If the connection to the
+gateway is lost during a call, a read has `failed` and a write is `unknown`; a
+tool the gateway hasn't listed as a read counts as a write.
+
+## Approved sends
+
+An email or Slack post the user approved is sent at most once
+(`application/services/hitl_resume.py`). What the user sees and may retry is in
+[api.md](api.md#what-happened-to-an-approved-send).
+
+| Variable | Default | |
+|---|---|---|
+| `HITL_SEND_WINDOW_HOURS` | `24` | How long after the decision a send that never started can still be sent. Checked in the same `UPDATE` that claims the send |
+| `HITL_RESUME_STALE_SECONDS` | `600` | How long without progress before a conversation whose send already has a stored result can be finished by a retry |
+
+Two limits are derived (`config/mcp_gateway.py`), not set: one approved send may
+take `MCP_GATEWAY_TIMEOUT_S` plus 10 seconds (70 by default), and is shown as
+`sending` for 10 seconds more, then as `unknown`.
+
+**With the gateway off** these rules and the 70 second limit apply too, to
+approved sends only: anything unclear once the call has started is `unknown` and
+is never sent again. This is the one approved exception to "with the flag off,
+nothing changes". Every other direct call behaves as before.
+
 ## Tests
 
 Both RAG modes run in CI (`pra-backend.yaml`, `integration-tests.yaml`

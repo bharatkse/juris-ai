@@ -64,6 +64,24 @@ authentication.
 | :----: | --------- | ------------------------------- |
 | `GET`  | `/health` | Check application health status |
 
+While `MCP_GATEWAY_ENABLED` is on, `data.mcp_gateway` gives the state of each
+MCP server called through the gateway, e.g. `{"gmail": "ready"}`: `ready`,
+`unavailable` or `refused` (`configuration.md`, "MCP gateway"). None of them
+changes `status` or the HTTP status.
+
+---
+
+### MCP gateway keys
+
+| Method | Endpoint                 | Description                                     |
+| :----: | ------------------------ | ----------------------------------------------- |
+| `GET`  | `/.well-known/jwks.json` | Public keys of the tokens sent to the MCP gateway |
+
+No authentication, and a bare JWK Set (RFC 7517) instead of the usual response
+envelope: the gateway's JWT check expects that shape. It lists the signing key
+and, during a rotation, the secondary one. `{"keys": []}` while
+`MCP_GATEWAY_ENABLED` is off.
+
 ---
 
 ### Authentication
@@ -333,9 +351,11 @@ history like a `complete` one.
 }
 ```
 
-Messages don't carry token usage or `resume_status`: usage is recorded
-per LLM call (see [Token usage](#token-usage)), and `resume_status`
-belongs to the approval.
+Messages don't carry token usage: it is recorded per LLM call (see
+[Token usage](#token-usage)). The `approval` in the metadata of the message
+that asked for it shows its state now, worked out when the messages are read:
+`status`, `resume_status`, `send_outcome` and `can_retry` (see
+[What happened to an approved send](#what-happened-to-an-approved-send)).
 
 ---
 
@@ -510,6 +530,9 @@ removed in a later release.
   without an answer sets the turn's `termination_reason` even when another
   step answered. A turn that ran out of time is `termination_reason`
   `partial_timeout`: its text says so, and clients mark it as incomplete.
+  A write (an approved send) whose result was never confirmed ends it with
+  `outcome_unknown`: the text says the action may already have gone through
+  and to check before trying again. It is not retried.
 - **Long conversations:** once a conversation has more than 20 messages
   not yet summarized, older ones are folded into a summary by an LLM call
   before the request is planned. Its tokens count toward both token
@@ -794,11 +817,11 @@ approve, edit or reject it."
   message; it is not part of this response. Fetch it with
   `GET /conversations/{conversation_id}/messages` (see
   [Conversation Messages](#conversation-messages)). `resume_status`
-  reports how resuming went:
-  `completed`, or `failed` if the conversation could not be resumed. A
-  failed resume still returns `200` with the decision's status. The
-  approval can't be decided again; retry the resume with
-  `POST /approvals/{approval_id}/resume`.
+  reports whether the conversation continued, `send_outcome` what happened
+  to the approved call. They are separate: a message can be sent and the
+  conversation still break. The response is `200` with the decision's
+  status either way, and the approval can't be decided again. When
+  `can_retry` is true, `POST /approvals/{approval_id}/resume` carries on.
 - An approval can be decided only while its status is `waiting` and
   before `expires_at` (15 minutes after creation). Otherwise the request
   fails with `410` (expired) or `409` (already decided).
@@ -821,7 +844,9 @@ approve, edit or reject it."
     "status": "approved",
     "created_at": "2026-09-23T14:21:09.672912Z",
     "expires_at": "2026-09-23T14:36:09.668924Z",
-    "resume_status": "completed"
+    "resume_status": "completed",
+    "send_outcome": "sent",
+    "can_retry": false
   },
   "metadata": {
     "timestamp": "2026-09-23T14:21:09.871769Z"
@@ -830,10 +855,10 @@ approve, edit or reject it."
 ```
 
 `status` is one of `waiting`, `approved`, `rejected`, `edited`, `expired`.
-`resume_status` is `completed`, `failed`, or `in_progress` when another
-request is already resuming the same approval (only one request ever
-runs the approved call). (The enum also has `not_resumed`, which these
-endpoints no longer return, since every decision now resumes.)
+`resume_status` is `completed`, `failed`, or `in_progress` while a request
+is resuming the approval (only one request ever runs the approved call).
+(The enum also has `not_resumed`, which these endpoints no longer return,
+since every decision now resumes.)
 
 A completed resume carries `usage_warning`, as `/chat` does, when the
 resumed turn left a token quota window at 80% or more: the user's usage
@@ -841,6 +866,29 @@ read before the resumed run plus that run's own counted tokens. A resumed
 turn is not checked against the quota (it started before the approval),
 so it can finish past a limit. Both `POST /approvals/{id}` and
 `POST /approvals/{id}/resume` return it.
+
+#### What happened to an approved send
+
+`send_outcome` is `null` until the approval is approved or edited, and for a
+rejected one. `can_retry` says whether `POST /approvals/{approval_id}/resume`
+would do anything.
+
+| `send_outcome` | Meaning | `can_retry` |
+| --- | --- | --- |
+| `sending` | A request is sending it now. Read the messages again until it settles | no |
+| `sent` | The server confirmed it | only if the conversation broke afterwards; nothing is sent again |
+| `not_sent` | It never started (the MCP gateway is unavailable, say) | within 24 hours of the decision (`HITL_SEND_WINDOW_HOURS`); it is then sent |
+| `refused` | The user's permission check or the server refused it; it did not run | only if the conversation broke afterwards; nothing is sent |
+| `unknown` | It may have been sent, and nothing confirms it. Tell the user to check | never |
+
+- Anything unclear once the call may have started is `unknown`, with the MCP
+  gateway on or off. Only a record that proves the send never started gives
+  `not_sent`; an older record without that proof shows `unknown`.
+- `sending` lasts at most as long as an approved send may take, plus a margin
+  (see [Approved sends](configuration.md#approved-sends)), then it becomes
+  `unknown`. A result that arrives later is still saved, and shown.
+- After `unknown`, asking for the message again creates a new approval with its
+  own ID.
 
 #### Approval Status Codes
 
@@ -859,31 +907,28 @@ Ownership is checked first: a caller who isn't the requester receives
 
 #### Retry a Resume
 
-`POST /approvals/{approval_id}/resume` (no body; optional query
-parameter `force`) retries the resume of an
-approval that was decided but whose conversation never continued: the
-resume failed (`resume_status` was `failed`), or the server stopped
-before it finished. It is never retried automatically.
+`POST /approvals/{approval_id}/resume` (no body) carries on with an approval
+that was decided but whose conversation never continued: the resume failed, the
+approved call could not be sent, or the server stopped before it finished. It is
+never retried automatically.
 
 - Only the approval's requester may call it.
 - The call is sent at most once. If an earlier attempt already ran the
   approved call, successfully or not, its stored result is reused and
-  nothing is sent again. The permission check described above applies
-  only when the call hasn't run yet.
-- It works after `expires_at`; the expiry applies only to deciding.
-- Only one request resumes an approval at a time. While another request
-  is resuming it, the retry is refused with `409`, with or without
-  `force`. A resume that stopped without finishing (for example, the
-  server restarted) can be retried once `HITL_RESUME_STALE_SECONDS`
-  (default 600) have passed without progress. If the approved call's
-  outcome was already stored, it is reused and nothing is sent again.
-- If it stopped while sending and no outcome was recorded, the message
-  may or may not have gone out. The retry is then refused with `409`
-  `APPROVAL_RESUME_NEEDS_CONFIRMATION` and `details`
-  `{"possibly_sent": true}`. Check whether the message arrived; to send
-  it anyway, retry with `?force=true`. It is then sent once more.
+  nothing is sent again; this has no time limit. After `not_sent` the call
+  hasn't run, so the retry sends it, or answers `not_sent` again if it still
+  can't. The permission check described above applies only then.
+- An unsent call can be sent for 24 hours after the decision
+  (`HITL_SEND_WINDOW_HOURS`), then the retry is refused with `409`
+  `APPROVAL_SEND_EXPIRED`. `expires_at` applies only to deciding.
+- After `unknown` it is always refused with `409` `APPROVAL_OUTCOME_UNKNOWN`,
+  however old it is. There is no way to force it.
+- Only one request resumes an approval at a time; while one does, a retry is
+  refused with `409` `APPROVAL_RESUME_IN_PROGRESS`. If the server stopped after
+  the call's result was stored, the conversation can be finished once
+  `HITL_RESUME_STALE_SECONDS` (default 600) have passed without progress.
 - The response has the same shape as the decision response, with the
-  approval's current `status` and the retry's `resume_status`.
+  approval's current `status`, `resume_status`, `send_outcome` and `can_retry`.
 
 | Status | Description |
 | :----: | ----------- |
@@ -891,8 +936,10 @@ before it finished. It is never retried automatically.
 | `401`  | Missing, invalid or expired bearer token (`UNAUTHORIZED`) |
 | `403`  | The caller is not the user who requested this approval (error code `FORBIDDEN`), or the caller's account is inactive |
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
-| `409`  | The approval hasn't been decided yet, its resume already finished, or another request is resuming it (error code `APPROVAL_RESUME_NOT_ALLOWED`) |
-| `409`  | The send may already have gone out and needs `force=true` to retry (error code `APPROVAL_RESUME_NEEDS_CONFIRMATION`, `details.possibly_sent: true`) |
+| `409`  | The approval hasn't been decided yet, or its resume already finished (error code `APPROVAL_RESUME_NOT_ALLOWED`) |
+| `409`  | Another request is resuming it (error code `APPROVAL_RESUME_IN_PROGRESS`) |
+| `409`  | The call may already have run (error code `APPROVAL_OUTCOME_UNKNOWN`) |
+| `409`  | It was never sent, and was decided more than 24 hours ago (error code `APPROVAL_SEND_EXPIRED`) |
 
 Error responses from the application use the standard envelope:
 
