@@ -85,6 +85,19 @@ async def test_action_is_allowed_when_role_agent_and_flag_allow_it(rbac: RBACSer
     assert await rbac.check_action(_call())
 
 
+async def test_action_follows_the_role_and_the_flag_of_the_moment(
+    rbac: RBACService, facts: Facts
+) -> None:
+    assert await rbac.check_action(_call())
+
+    facts.role = "reader"
+    assert not await rbac.check_action(_call())
+
+    facts.role = "member"
+    facts.flags["messaging_tools"] = False
+    assert not await rbac.check_action(_call())
+
+
 @pytest.mark.parametrize(
     "call",
     [

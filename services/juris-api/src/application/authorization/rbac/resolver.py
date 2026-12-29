@@ -86,7 +86,8 @@ class RBACService(RBACResolverProtocol):
     ) -> bool:
         """
         Check a concrete tool call just before it runs: the user's role, the
-        agent's tools.
+        agent's tools and the feature flags, all as they are now. An approval
+        given earlier doesn't replace any of them.
         """
 
         # An action without a tool is no tool call; "" is no known tool.
@@ -96,8 +97,8 @@ class RBACService(RBACResolverProtocol):
                 action=request.action_type.value,
                 agent=request.agent_id,
                 tool=request.tool_name or "",
-            ),
-            evaluates_api_only=False,
+                attributes=self._flags(),
+            )
         )
         if not decision.allowed:
             logger.warning(

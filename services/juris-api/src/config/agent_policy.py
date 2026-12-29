@@ -21,7 +21,8 @@ class AgentPolicySettings(BaseAppSettings):
     # send) for the legal and contract agents. Default OFF: sending is a
     # different class of capability from research, needs the Gmail/Slack MCP
     # servers configured (config/llm.py), and every send still pauses for the
-    # user's own approval (GATED_TOOLS).
+    # user's own approval (GATED_TOOLS). Switched off after an approval, the
+    # approved send is refused.
     ENABLE_MESSAGING_TOOLS: bool = False
 
     # Most steps one execution plan may have (review A7). Each step is a
