@@ -171,7 +171,7 @@ Before starting, make sure the following are installed:
 - Poetry
 - Python
 - AWS CLI
-- AWS SAM CLI
+- pipx (the Makefile runs a pinned AWS SAM CLI through it; `aws-sam-cli` is not in the project venv)
 - Make
 - Git
 
