@@ -42,6 +42,7 @@ module "api_gateway_aws" {
   stage                    = var.stage
   api_version              = var.api_version
   backend_url              = var.backend_url
+  chat_stream_timeout_ms   = var.chat_stream_timeout_ms
   rate_limit_per_second    = var.rate_limit_per_second
   rate_limit_burst         = var.rate_limit_burst
   rate_limit_quota_per_day = var.rate_limit_quota_per_day

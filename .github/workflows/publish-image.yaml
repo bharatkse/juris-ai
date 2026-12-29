@@ -1,3 +1,4 @@
+# Pinned to ubuntu-24.04: python 3.11.9 has no prebuilt build for ubuntu-26.04 yet. Revisit when actions/python-versions adds it.
 name: Publish Image
 
 # Build -> scan -> (push -> sign -> attest) the server image.
@@ -5,7 +6,7 @@ name: Publish Image
 # This is the ONLY place an image is built. Releases never rebuild: they
 # promote a develop build by adding tags to its digest (promote-image.sh).
 #
-# Called from ci-server.yml only after every CI gate has passed. Nothing is
+# Called from ci.yml only after every CI gate has passed. Nothing is
 # pushed unless the Trivy gate passes (.github/scripts/trivy-gate.sh). With
 # push=false (PRs, dry-run dispatch) it stops after the scan.
 #
@@ -14,7 +15,7 @@ name: Publish Image
 # carries a signed SPDX SBOM attestation plus Buildx SBOM/provenance, so a
 # promoted release already has all of them.
 #
-# Process doc: docs/release-process.md
+# Process doc: docs/runbooks/release-process.md
 
 on:
   workflow_call:
@@ -39,7 +40,7 @@ on:
 jobs:
   publish:
     name: Build, Scan${{ inputs.push && ', Push' || ' (dry run)' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
 
     permissions:
@@ -95,14 +96,26 @@ jobs:
       # Build once into the local daemon so the exact image can be scanned
       # before anything leaves the runner. The push build below reuses
       # every layer from the GHA cache.
+      #
+      # pull + no-cache-filters: always start from the newest base image and
+      # rebuild the shipped runtime stage (its `apt-get upgrade` included),
+      # so a cached layer can't pin stale Debian packages. The builder stage
+      # (dependency install, ~2 GB) still comes from cache. The push build
+      # deliberately gets neither: it must reuse the layers written here, so
+      # the pushed image is the one that was scanned.
       - name: Build image for scanning
         uses: docker/build-push-action@v6
         with:
-          context: server
+          # The repo root: services/juris-api and its juris-rag path dependency, packages/rag.
+          context: .
           file: docker/server/Dockerfile
           platforms: linux/amd64
           load: true
           push: false
+          pull: true
+          no-cache-filters: runtime
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.label_version }}
           tags: ${{ steps.meta.outputs.scan_ref }}
           cache-from: type=gha,scope=server-image
           cache-to: type=gha,scope=server-image,mode=max
@@ -160,10 +173,14 @@ jobs:
         if: inputs.push
         uses: docker/build-push-action@v6
         with:
-          context: server
+          # The repo root: services/juris-api and its juris-rag path dependency, packages/rag.
+          context: .
           file: docker/server/Dockerfile
           platforms: linux/amd64
           push: true
+          # Same as the scan build, or the layers wouldn't be reused.
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.label_version }}
           tags: ${{ steps.meta.outputs.tags }}
           sbom: true
           provenance: mode=max

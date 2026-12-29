@@ -1,0 +1,71 @@
+# Pinned to ubuntu-24.04: python 3.11.9 has no prebuilt build for ubuntu-26.04 yet. Revisit when actions/python-versions adds it.
+name: MCP Gateway
+
+# services/mcp-gateway on its own: installed from its own poetry.lock in its
+# own venv, without the backend. Ruff, the import contracts, mypy and the
+# tests -- what `make gateway-lint gateway-lint-imports gateway-type-check
+# gateway-test` runs locally. The flow from the API through the gateway to the
+# sandbox server is an e2e test (integration-tests.yaml).
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        required: true
+        type: string
+      working-directory:
+        required: false
+        type: string
+        default: services/mcp-gateway
+
+permissions:
+  contents: read
+
+jobs:
+  mcp-gateway:
+    name: mcp-gateway (lint, import contracts, types, tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+
+    env:
+      # Only the service itself is importable: no services/juris-api/src.
+      PYTHONPATH: src
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python and Poetry
+        uses: ./.github/actions/setup-python-poetry
+        with:
+          python-version: ${{ inputs.python-version }}
+          poetry-groups: "--with=dev"
+          working-directory: ${{ inputs.working-directory }}
+          cache-key-suffix: mcp_gateway
+
+      - name: Ruff linter
+        run: poetry run ruff check . --output-format=github
+
+      - name: Ruff formatter check
+        run: poetry run ruff format --check .
+
+      - name: Import contracts
+        run: poetry run lint-imports
+
+      - name: Type check
+        run: poetry run mypy src/ tests/
+
+      - name: Tests
+        run: poetry run pytest tests --junitxml=mcp-gateway-results.xml
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-gateway-test-results
+          path: ${{ inputs.working-directory }}/mcp-gateway-results.xml
+          if-no-files-found: ignore

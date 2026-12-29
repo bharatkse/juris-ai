@@ -1,0 +1,908 @@
+"""
+Resume a LangGraph execution after a human HITL decision.
+
+This is the second half of the human-approval loop that
+ActionWorkflowService/ApprovalLifecyclePolicy only start: something
+must actually execute the approved action and continue the paused
+agent turn, or the approval has no observable effect. See
+agentic.execution.session.ExecutionSession._extract_interrupted_action()
+and agentic.agents.runtime.continuation.AgentContinuationService.
+_execute_gated_tool() for the pausing half this resumes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
+
+from adapters.observability.logger import get_logger
+from adapters.persistence.sqlalchemy.repositories.agent_action import (
+    AgentActionRepository,
+)
+from agentic.tools.result import NOT_SENT_KEY, OUTCOME_UNKNOWN_KEY, REFUSED_KEY, ToolResult
+from application.authorization.approval_lifecycle.verifier import approved_parameters
+from application.services.approval_state import ApprovalTimeLimits, approval_state
+from application.services.base import BaseService
+from application.services.message import answer_status, citations_payload
+from config.settings import get_settings
+from core.constants import SEND_OUTCOME_KEY, TOOL_RESULT_KEY
+from core.dto.approval import ApprovalStateDTO
+from core.dto.planning import deserialize_plan
+from core.enums import (
+    AgentActionStatusEnum,
+    ApprovalDecisionEnum,
+    ApprovalStatusEnum,
+    HitlResumeStatusEnum,
+    MessageRoleEnum,
+    SendOutcomeEnum,
+)
+from core.exceptions.agent_action import AgentActionError
+from core.exceptions.approval import (
+    ApprovalError,
+    ApprovalOutcomeUnknownError,
+    ApprovalResumeInProgressError,
+    ApprovalResumeNotAllowedError,
+    ApprovalSendExpiredError,
+)
+from core.exceptions.registry import ToolNotFoundError
+from core.request_context import current_request_context
+from core.runtime_config import current_runtime_config
+from core.usage import usage_tally
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from adapters.persistence.sqlalchemy.models.agent_action import AgentAction
+    from agentic.orchestration.orchestrator import AIOrchestrator
+    from application.authorization.service import AuthorizationService
+    from application.services.action_workflow import ActionWorkflowService
+    from application.services.compliance_log import ComplianceLogService
+    from application.services.message import MessageService
+    from application.services.token_quota import TokenQuotaService
+    from application.services.user_memory_extraction import MemoryExtractionScheduler
+    from core.dto.approval import ApprovalResponseDTO
+    from core.quota import QuotaWindowStatus
+
+logger = get_logger(__name__)
+
+_RESUMABLE_DECISIONS = {
+    ApprovalDecisionEnum.APPROVE: ApprovalStatusEnum.APPROVED,
+    ApprovalDecisionEnum.REJECT: ApprovalStatusEnum.REJECTED,
+    ApprovalDecisionEnum.EDIT: ApprovalStatusEnum.EDITED,
+}
+
+
+def _outcome_of(tool_result: ToolResult) -> SendOutcomeEnum:
+    """What a fresh call's result proves. Without a clear cause: unknown."""
+
+    marks = tool_result.execution_metadata
+    if marks.get(OUTCOME_UNKNOWN_KEY):
+        return SendOutcomeEnum.UNKNOWN
+    if tool_result.success:
+        return SendOutcomeEnum.SENT
+    if marks.get(NOT_SENT_KEY):
+        return SendOutcomeEnum.NOT_SENT
+    if marks.get(REFUSED_KEY):
+        return SendOutcomeEnum.REFUSED
+    return SendOutcomeEnum.UNKNOWN
+
+
+def _bind_turn(*, turn_id: str, conversation_id: str) -> None:
+    """Attribute this request's LLM calls to the resumed turn and its conversation."""
+
+    context = current_request_context()
+    if context is not None:
+        context.turn_id = turn_id
+        context.conversation_id = conversation_id
+
+
+@dataclass(frozen=True, slots=True)
+class HitlResumeResult:
+    status: HitlResumeStatusEnum
+    # What happened to the approved message; None for a rejection.
+    send_outcome: SendOutcomeEnum | None = None
+    # Whether retry() would accept this approval.
+    can_retry: bool = False
+    # False: another request holds the action or finished it, so this one did
+    # nothing.
+    claimed: bool = True
+    # As on a chat turn: set when the resumed turn left a quota window at
+    # 80% or more (the read before it plus its own counted tokens).
+    usage_warning: QuotaWindowStatus | None = None
+
+
+def _result(state: ApprovalStateDTO) -> HitlResumeResult:
+    return HitlResumeResult(
+        status=state.resume_status or HitlResumeStatusEnum.NOT_RESUMED,
+        send_outcome=state.send_outcome,
+        can_retry=state.can_retry,
+    )
+
+
+class _ApprovedCallNotSentError(Exception):
+    """The approved call never reached its tool; the approval is still unused."""
+
+
+class _ApprovedCallNotRecordedError(Exception):
+    """The approved call was made, but its result could not be stored."""
+
+
+class HitlResumeService(BaseService):
+    """
+    Executes an approved gated tool call for real and resumes the
+    paused LangGraph execution with the result, or resumes it with a
+    rejection so the agent can respond gracefully instead of leaving
+    the conversation stuck.
+
+    Responsibilities:
+    - reconstruct the paused execution's plan,
+    - run an approved (or edited) gated call once, with the approved
+      parameters, and store its result on the AgentAction before the
+      graph resumes, so a retry reuses it instead of sending twice,
+    - resume the graph via AIOrchestrator.resume(),
+    - persist the resulting answer as a new ASSISTANT message,
+    - record the outcome on the AgentAction row, including a failed
+      resume (status FAILED), from which approval_state() works out what
+      the user is shown,
+    - retry a failed or interrupted resume on the owner's request
+      (retry()).
+
+    It does not:
+    - evaluate approval policy,
+    - process the human decision itself (ApprovalLifecycleService
+      owns that; this runs AFTER the decision is committed).
+    """
+
+    def __init__(
+        self,
+        *,
+        session: AsyncSession,
+        agent_action_repository: AgentActionRepository,
+        message_service: MessageService,
+        orchestrator: AIOrchestrator,
+        action_workflow_service: ActionWorkflowService,
+        authorization_service: AuthorizationService,
+        token_quota: TokenQuotaService,
+        memory_extraction_scheduler: MemoryExtractionScheduler | None = None,
+        compliance_log_service: ComplianceLogService | None = None,
+    ) -> None:
+        super().__init__(session)
+        # Writes RESPONSE_RETURNED for the resumed answer, in the resume's
+        # transaction (chat.turn_lifecycle, MSG-5). Optional so the service
+        # still builds without it (api.dependencies.hitl_resume provides it).
+        self._compliance_log_service = compliance_log_service
+        self._authorization_service = authorization_service
+        self._token_quota = token_quota
+        self._agent_action_repository = agent_action_repository
+        self._message_service = message_service
+        self._orchestrator = orchestrator
+        self._action_workflow_service = action_workflow_service
+        # Optional so the service works with user memory not wired
+        # (api.dependencies.hitl_resume provides it).
+        self._memory_extraction_scheduler = memory_extraction_scheduler
+
+    async def rollback(self) -> None:
+        """Never raises: the connection it would roll back may be gone."""
+
+        try:
+            await super().rollback()
+        except Exception:
+            logger.warning("Rolling back a lost database connection failed.", exc_info=True)
+            await self._session.invalidate()
+
+    async def resume_after_decision(
+        self,
+        *,
+        approval_id: str,
+        agent_action_id: str,
+        decision_type: ApprovalDecisionEnum | None,
+        decided_at: datetime | None,
+        roles: tuple[str, ...],
+        edited_payload: dict[str, Any] | None = None,
+        take_over_stale: bool = False,
+    ) -> HitlResumeResult:
+        """
+        Resume the execution paused by agent_action_id's gated tool
+        call, using the decision ApprovalLifecycleService has already
+        committed (this runs strictly after that -- see
+        api/v1/endpoints/approval.py).
+
+        APPROVE runs the call as proposed; EDIT runs it with
+        edited_payload applied over the proposal (the edit is the
+        reviewer's approval of the changed draft); REJECT runs nothing.
+
+        Never raises: the decision is already committed, so a failure
+        here must not make it appear to have failed. Any failure rolls
+        back only this method's own writes, is logged, is recorded on
+        the AgentAction (status FAILED, result {"error": <type>,
+        "approval_id": ...}) in a separate transaction, and is reported
+        to the caller as FAILED. Nothing retries it automatically.
+
+        The result says separately how the conversation went (status) and what
+        happened to the approved message (send_outcome). A call that proves
+        it was not sent stores no result and leaves the graph paused, so
+        retry() can still make it within HITL_SEND_WINDOW_HOURS. One without
+        a confirmed result is "unknown", also when what follows it fails, and
+        is never made again. A call is given approved_send_limit_s to finish.
+
+        Replay safety: the approved call's result is committed on the
+        AgentAction before the graph resumes. A later failure (graph,
+        event write) leaves it there, so retry() reuses the stored result
+        instead of running the call again; and a thread whose graph
+        already finished returns its final state unchanged on resume.
+
+        decision_type None (a still-pending approval) is not resumed:
+        returns NOT_RESUMED without touching the session.
+
+        Token quota: not checked (the turn started before the approval and
+        is allowed to finish), but a completed resume carries
+        usage_warning like a chat turn: the user's windows read before the
+        resumed run (roles: the user's roles, for their limits) plus the
+        run's own counted tokens.
+
+        Concurrency: the resume first claims the action (an atomic
+        conditional UPDATE to EXECUTING, committed at once), so of two
+        overlapping resumes of the same action -- the decision and a
+        retry, or two retries, in any workers -- only one runs the call
+        and the graph. The other returns the action's current state without
+        touching anything. The claim also refuses a call that may have been
+        made before, or that was approved too long ago. One left EXECUTING
+        by a worker that stopped is taken over only with take_over_stale,
+        and only when nothing is left to send
+        (AgentActionRepository.claim_resume()).
+        """
+
+        if decision_type not in _RESUMABLE_DECISIONS:
+            return HitlResumeResult(status=HitlResumeStatusEnum.NOT_RESUMED)
+
+        approved = decision_type in (
+            ApprovalDecisionEnum.APPROVE,
+            ApprovalDecisionEnum.EDIT,
+        )
+        status = _RESUMABLE_DECISIONS[decision_type]
+        limits = ApprovalTimeLimits.at(datetime.now(UTC))
+
+        def shown(action: AgentAction) -> ApprovalStateDTO:
+            return approval_state(
+                status=status,
+                decision_type=decision_type,
+                decided_at=decided_at,
+                action=action,
+                limits=ApprovalTimeLimits.at(datetime.now(UTC)),
+            )
+
+        def unrecorded(send_outcome: SendOutcomeEnum) -> HitlResumeResult:
+            """The database doesn't say how it ended, so a retry would be refused."""
+
+            return HitlResumeResult(
+                status=HitlResumeStatusEnum.FAILED,
+                send_outcome=send_outcome if approved else None,
+            )
+
+        # Set once the approved call has a stored result.
+        send_outcome = SendOutcomeEnum.UNKNOWN
+
+        try:
+            claimed = await self._agent_action_repository.claim_resume(
+                agent_action_id,
+                approval_id=approval_id,
+                decided_after=limits.send_decided_after,
+                stale_before=limits.stale_before if take_over_stale else None,
+            )
+            await self.commit()
+        except Exception:
+            await self.rollback()
+            logger.exception(
+                "Could not claim the action for resuming.",
+                extra={
+                    "operation": "resume_after_decision",
+                    "approval_id": approval_id,
+                    "agent_action_id": agent_action_id,
+                },
+            )
+            return await self._read_state(agent_action_id, shown) or unrecorded(send_outcome)
+
+        if not claimed:
+            logger.info(
+                "Not resuming: the action is already being resumed or has finished.",
+                extra={
+                    "operation": "resume_after_decision",
+                    "approval_id": approval_id,
+                    "agent_action_id": agent_action_id,
+                },
+            )
+            return replace(
+                await self._read_state(agent_action_id, shown)
+                or HitlResumeResult(status=HitlResumeStatusEnum.IN_PROGRESS),
+                claimed=False,
+            )
+
+        try:
+            # Fresh: retry() loaded it before the claim, and another request
+            # may have sent and stored its result in between.
+            agent_action = await self._agent_action_repository.get(
+                agent_action_id,
+                fresh=True,
+            )
+
+            if agent_action is None:
+                raise AgentActionError("Cannot resume: the approval's action was not found.")
+
+            if agent_action.plan_snapshot is None:
+                raise AgentActionError(
+                    "Cannot resume: the action has no plan_snapshot -- it wasn't "
+                    "created from a paused (interrupted) execution.",
+                )
+
+            plan = deserialize_plan(agent_action.plan_snapshot)
+
+            originating_message = await self._message_service.get_by_id(
+                message_id=agent_action.message_id,
+            )
+
+            if originating_message is None:
+                raise AgentActionError(
+                    "Cannot resume: originating message not found.",
+                )
+
+            tool_result = (
+                await self._approved_tool_result(
+                    agent_action=agent_action,
+                    approval_id=approval_id,
+                    edited_payload=edited_payload,
+                )
+                if approved
+                else None
+            )
+            send_outcome = shown(agent_action).send_outcome or send_outcome
+
+            agent_action.status = AgentActionStatusEnum.EXECUTING
+            await self.flush()
+
+            # The resumed turn's answer message is keyed by a fresh id (see
+            # the message below); its LLM calls stay on the original turn
+            # (bound below), so the query's token usage sums both runs.
+            resume_request_id = uuid4()
+            user_id = agent_action.user_id
+
+            # chat.turn_lifecycle: the resumed run carries the paused
+            # run's execution id and originating message id (R24), and its
+            # answer is stored with citations plus RESPONSE_RETURNED (MSG-5).
+            turn_lifecycle = current_runtime_config().chat_turn_lifecycle
+            run_ids: dict[str, str] = (
+                {
+                    "execution_id": agent_action.execution_id,
+                    "message_id": agent_action.message_id,
+                }
+                if turn_lifecycle
+                else {}
+            )
+
+            # Its LLM calls are recorded (llm_call_token_usage) and count
+            # toward the user's quota as they are made, under the original
+            # turn and conversation. The quota is not checked again: the
+            # turn started before the approval and is allowed to finish.
+            # The read is the base of the resumed turn's usage_warning.
+            quota = await self._token_quota.read(user_id=str(user_id), roles=roles)
+            _bind_turn(
+                turn_id=str(originating_message.request_id),
+                conversation_id=str(originating_message.conversation_id),
+            )
+            with usage_tally() as tally:
+                response = await self._orchestrator.resume(
+                    thread_id=agent_action.thread_id,
+                    user_id=user_id,
+                    conversation_id=originating_message.conversation_id,
+                    plan=plan,
+                    approved=approved,
+                    tool_result=tool_result,
+                    action_workflow_service=self._action_workflow_service,
+                    **run_ids,
+                )
+
+            metadata: dict[str, Any] = {
+                "resumed_agent_action_id": agent_action.id,
+                **response.metadata.model_dump(
+                    mode="json", include={"completeness", "generations"}
+                ),
+            }
+
+            if response.approval is not None:
+                # The resumed turn proposed another gated action; its
+                # approval is recorded the same way ChatService records
+                # a turn's first one.
+                metadata["approval"] = response.approval.model_dump(mode="json")
+
+            parity: dict[str, Any] = (
+                {
+                    "citations": citations_payload(
+                        citations=response.citations,
+                        sources=response.sources,
+                    ),
+                }
+                if turn_lifecycle
+                else {}
+            )
+
+            resumed_message = await self._message_service.create(
+                conversation_id=originating_message.conversation_id,
+                # A fresh UUID, NOT the original request's -- the
+                # original request_id already produced an ASSISTANT
+                # message (the "pending approval" placeholder created by
+                # ChatService.chat() before this resume ever runs), and
+                # the messages table enforces at most one message per
+                # (conversation_id, request_id, role)
+                # (uq_messages_request_role -- see
+                # Message's docstring). Reusing the original
+                # request_id here violated that constraint on every
+                # real approve/reject resume -- found building the HITL
+                # approve-flow E2E test (tests/e2e/
+                # test_hitl_approval_flow.py), the first thing to
+                # exercise this path against the real constraint. A
+                # resumed turn is logically its own message, triggered by
+                # the approval decision rather than a new inbound HTTP
+                # request, so it earns its own request_id rather than
+                # borrowing one that's already spoken for.
+                request_id=resume_request_id,
+                parent_message_id=originating_message.id,
+                role=MessageRoleEnum.ASSISTANT,
+                content=response.content,
+                metadata=metadata,
+                status=answer_status(response),
+                **parity,
+            )
+
+            if turn_lifecycle and self._compliance_log_service is not None:
+                await self._compliance_log_service.record_response_returned(
+                    request_id=resume_request_id,
+                    user_id=str(user_id),
+                    tenant_id=str(user_id),
+                    conversation_id=str(originating_message.conversation_id),
+                    message_id=str(resumed_message.id),
+                    content=response.content,
+                    citation_count=len(response.citations),
+                    action_required=response.action is not None,
+                )
+
+            agent_action.status = (
+                AgentActionStatusEnum.COMPLETED if approved else AgentActionStatusEnum.REJECTED
+            )
+            agent_action.result = {
+                **(agent_action.result or {}),
+                "content": response.content,
+            }
+            agent_action.executed_at = datetime.now(UTC)
+
+            conversation_id = originating_message.conversation_id
+
+            await self.commit()
+
+        except _ApprovedCallNotSentError:
+            await self.rollback()
+
+            logger.warning(
+                "The approved call was not sent; the approval can be resumed again.",
+                extra={
+                    "operation": "resume_after_decision",
+                    "approval_id": approval_id,
+                    "agent_action_id": agent_action_id,
+                },
+            )
+
+            return await self._record_failure(
+                approval_id=approval_id,
+                agent_action_id=agent_action_id,
+                approved=approved,
+                error="not_sent",
+                shown=shown,
+            ) or unrecorded(SendOutcomeEnum.UNKNOWN)
+
+        except _ApprovedCallNotRecordedError:
+            await self.rollback()
+
+            # The action stays EXECUTING with no result, which nothing claims
+            # and which reads as unknown.
+            logger.exception(
+                "An approved call was made, but its result could not be stored.",
+                extra={
+                    "operation": "resume_after_decision",
+                    "approval_id": approval_id,
+                    "agent_action_id": agent_action_id,
+                },
+            )
+
+            return unrecorded(SendOutcomeEnum.UNKNOWN)
+
+        except Exception as exc:
+            # The rollback expires every ORM instance loaded on this
+            # session, including agent_action; reading its attributes
+            # afterwards would lazy-load outside the async context
+            # (MissingGreenlet). Only the method's own arguments are
+            # used from here on, and the action is re-fetched.
+            await self.rollback()
+
+            logger.exception(
+                "Failed to resume execution after HITL decision -- the "
+                "decision is committed, but the conversation was not "
+                "updated.",
+                extra={
+                    "operation": "resume_after_decision",
+                    "approval_id": approval_id,
+                    "agent_action_id": agent_action_id,
+                },
+            )
+
+            return await self._record_failure(
+                approval_id=approval_id,
+                agent_action_id=agent_action_id,
+                approved=approved,
+                error=type(exc).__name__,
+                shown=shown,
+            ) or unrecorded(send_outcome)
+
+        else:
+            # After the commit, like ChatService: the extractor only ever
+            # sees a finished turn. A resume adds no new USER message, so
+            # this usually finds nothing new and does nothing; it matters
+            # when the run scheduled by the paused chat turn was skipped
+            # because another was already in flight for the conversation.
+            # Fire-and-forget; it re-checks consent and the conversation
+            # switch itself and never raises.
+            if self._memory_extraction_scheduler is not None:
+                self._memory_extraction_scheduler.schedule(
+                    user_id=user_id,
+                    conversation_id=conversation_id,
+                )
+
+            logger.info(
+                "Resumed execution after HITL decision.",
+                extra={
+                    "operation": "resume_after_decision",
+                    "approval_id": approval_id,
+                    "agent_action_id": agent_action_id,
+                    "approved": approved,
+                },
+            )
+
+            return HitlResumeResult(
+                status=HitlResumeStatusEnum.COMPLETED,
+                send_outcome=send_outcome if approved else None,
+                usage_warning=self._token_quota.turn_warning(
+                    start=quota, turn_tokens=tally.quota_tokens, user_id=str(user_id)
+                ),
+            )
+
+    async def retry(
+        self,
+        *,
+        approval: ApprovalResponseDTO,
+        roles: tuple[str, ...],
+    ) -> HitlResumeResult:
+        """
+        Re-run the resume for a decided approval whose conversation is
+        stuck: the resume failed, the approved call could not be sent, or the
+        process stopped on the way (see approval_state()).
+
+        Refused with 409, and nothing is sent:
+        - ApprovalOutcomeUnknownError: the message may already have been sent,
+        - ApprovalResumeInProgressError: another request is resuming it, or
+          may still be sending,
+        - ApprovalSendExpiredError: it was never sent, and was approved
+          longer ago than HITL_SEND_WINDOW_HOURS,
+        - ApprovalResumeNotAllowedError: undecided, or already finished.
+
+        Finishing a conversation after a stored result, or after a rejection,
+        sends nothing and has no time limit. The caller has already checked
+        that the approval belongs to the user
+        (ApprovalLifecycleService.get(user_id=...)).
+        """
+
+        if approval.decision_type not in _RESUMABLE_DECISIONS:
+            raise ApprovalResumeNotAllowedError(
+                "Approval has not been decided, so there is nothing to resume.",
+            )
+
+        agent_action = await self._agent_action_repository.get(
+            approval.agent_action_id,
+        )
+
+        if agent_action is None:
+            raise ApprovalResumeNotAllowedError("This approval has no action to resume.")
+
+        state = approval_state(
+            status=approval.status,
+            decision_type=approval.decision_type,
+            decided_at=approval.decided_at,
+            action=agent_action,
+            limits=ApprovalTimeLimits.at(datetime.now(UTC)),
+        )
+        if not state.can_retry:
+            raise self._refusal(state.resume_status, state.send_outcome)
+
+        logger.info(
+            "Retrying resume after HITL decision.",
+            extra={
+                "operation": "retry_resume",
+                "approval_id": approval.approval_id,
+                "agent_action_id": approval.agent_action_id,
+                "action_status": agent_action.status.value,
+            },
+        )
+
+        result = await self.resume_after_decision(
+            approval_id=approval.approval_id,
+            agent_action_id=approval.agent_action_id,
+            decision_type=approval.decision_type,
+            decided_at=approval.decided_at,
+            roles=roles,
+            edited_payload=approval.edited_payload,
+            take_over_stale=True,
+        )
+
+        if not result.claimed:
+            # Still retryable: the other request ended between the two reads.
+            raise self._refusal(
+                HitlResumeStatusEnum.IN_PROGRESS if result.can_retry else result.status,
+                result.send_outcome,
+            )
+
+        return result
+
+    @staticmethod
+    def _refusal(
+        resume_status: HitlResumeStatusEnum | None, send_outcome: SendOutcomeEnum | None
+    ) -> ApprovalError:
+        """Why a retry is not possible in this state."""
+
+        if send_outcome is SendOutcomeEnum.UNKNOWN:
+            return ApprovalOutcomeUnknownError(
+                "The approved message may already have been sent, so it is not sent again. "
+                "Check whether it arrived.",
+            )
+        if resume_status is HitlResumeStatusEnum.IN_PROGRESS:
+            return ApprovalResumeInProgressError(
+                "This approval is already being carried out. Try again later.",
+            )
+        if send_outcome is SendOutcomeEnum.NOT_SENT:
+            return ApprovalSendExpiredError(
+                "The message was not sent, and its approval is too old to send it now. "
+                "Ask for it again.",
+            )
+        return ApprovalResumeNotAllowedError("This approval's action has already been resumed.")
+
+    async def _read_state(
+        self, agent_action_id: str, shown: Callable[[AgentAction], ApprovalStateDTO]
+    ) -> HitlResumeResult | None:
+        """The action as the database has it now, or None if that can't be read."""
+
+        try:
+            agent_action = await self._agent_action_repository.get(agent_action_id, fresh=True)
+        except Exception:
+            await self.rollback()
+            logger.exception(
+                "Could not read the action's state.", extra={"agent_action_id": agent_action_id}
+            )
+            return None
+        return _result(shown(agent_action)) if agent_action is not None else None
+
+    async def _approved_tool_result(
+        self,
+        *,
+        agent_action: AgentAction,
+        approval_id: str,
+        edited_payload: dict[str, Any] | None,
+    ) -> ToolResult:
+        """
+        The result of the approved gated call: the stored one when an
+        earlier attempt already ran it, otherwise run it now and commit
+        the result before anything else can fail. Raises
+        _ApprovedCallNotSentError, storing nothing, when it wasn't sent, and
+        _ApprovedCallNotRecordedError when storing the result failed.
+        """
+
+        stored = (agent_action.result or {}).get(TOOL_RESULT_KEY)
+
+        if stored is not None:
+            logger.info(
+                "Reusing the stored result of an approved call; not running it again.",
+                extra={
+                    "operation": "resume_after_decision",
+                    "approval_id": approval_id,
+                    "agent_action_id": agent_action.id,
+                },
+            )
+            return ToolResult.from_dict(stored)
+
+        # Re-check the user's CURRENT permission before a fresh call: the
+        # action was authorized when it was prepared, but the user's role
+        # may have changed since (roles are data). A stored result above
+        # is not re-checked -- it is the output of a call that already ran.
+        authorization = await self._authorization_service.authorize_action(
+            user_id=agent_action.user_id,
+            action=agent_action.to_dto(),
+        )
+
+        if authorization.is_allowed:
+            tool_result = await self._call_once(
+                agent_action=agent_action,
+                approval_id=approval_id,
+                edited_payload=edited_payload,
+            )
+        else:
+            logger.warning(
+                "Approved action no longer authorized for the user; not running it.",
+                extra={
+                    "operation": "resume_after_decision",
+                    "approval_id": approval_id,
+                    "agent_action_id": agent_action.id,
+                    "reason": authorization.reason,
+                },
+            )
+            tool_result = ToolResult(
+                tool_name=agent_action.tool_name or "",
+                success=False,
+                content="",
+                evidence=(),
+                execution_metadata={"error_type": "PermissionDenied", REFUSED_KEY: True},
+                error="You are no longer permitted to perform this action, so it was not carried out.",
+            )
+
+        outcome = _outcome_of(tool_result)
+
+        if outcome is SendOutcomeEnum.NOT_SENT:
+            raise _ApprovedCallNotSentError
+
+        if outcome is SendOutcomeEnum.UNKNOWN:
+            # Marked for the runtime too: the agent stops instead of trying
+            # something else.
+            tool_result = replace(
+                tool_result,
+                execution_metadata={**tool_result.execution_metadata, OUTCOME_UNKNOWN_KEY: True},
+            )
+
+        # Committed now, in its own transaction: from here on the call
+        # has happened (or was refused), whatever fails next, so it is never
+        # made again.
+        await self._store_result(
+            agent_action,
+            {
+                TOOL_RESULT_KEY: tool_result.to_dict(),
+                SEND_OUTCOME_KEY: outcome.value,
+                "approval_id": approval_id,
+            },
+        )
+
+        return tool_result
+
+    async def _call_once(
+        self,
+        *,
+        agent_action: AgentAction,
+        approval_id: str,
+        edited_payload: dict[str, Any] | None,
+    ) -> ToolResult:
+        """
+        Make the approved call within its time limit. An error out of it that
+        says nothing about the send is a result with an unknown outcome.
+        """
+
+        tool_name = agent_action.tool_name or ""
+        try:
+            async with asyncio.timeout(get_settings().mcp_gateway.approved_send_limit_s):
+                return await self._orchestrator.run_approved_tool(
+                    tool_name=tool_name,
+                    parameters=approved_parameters(
+                        proposed=agent_action.parameters,
+                        edited_payload=edited_payload,
+                    ),
+                    approval_token=approval_id,
+                )
+        except ToolNotFoundError as exc:
+            # Switched off since the message was approved.
+            raise _ApprovedCallNotSentError from exc
+        except Exception as exc:
+            logger.exception(
+                "An approved call ended without a result.",
+                extra={"approval_id": approval_id, "agent_action_id": agent_action.id},
+            )
+            return ToolResult(
+                tool_name=tool_name,
+                success=False,
+                content="",
+                execution_metadata={"error_type": type(exc).__name__},
+                error=f"The outcome of tool '{tool_name}' is unknown.",
+            )
+
+    async def _store_result(self, agent_action: AgentAction, result: dict[str, Any]) -> None:
+        """
+        Commit the call's result, with a second try on a new connection: this
+        is the only record that the message was sent.
+        """
+
+        # Read before a rollback expires them.
+        action_id, message_id = agent_action.id, agent_action.message_id
+
+        async def store(action: AgentAction) -> None:
+            action.status = AgentActionStatusEnum.EXECUTING
+            action.result = result
+            action.executed_at = datetime.now(UTC)
+            await self.commit()
+
+        try:
+            await store(agent_action)
+        except Exception:
+            await self.rollback()
+            logger.warning(
+                "Storing an approved call's result failed; trying once more.",
+                extra={"agent_action_id": action_id},
+                exc_info=True,
+            )
+            try:
+                reloaded = await self._agent_action_repository.get(action_id, fresh=True)
+                if reloaded is None:
+                    raise AgentActionError("The approval's action was not found.")
+                await store(reloaded)
+                # Also expired by the rollback, and used by the caller.
+                await self._message_service.get_by_id(message_id=message_id)
+            except Exception as exc:
+                raise _ApprovedCallNotRecordedError from exc
+
+    async def _record_failure(
+        self,
+        *,
+        approval_id: str,
+        agent_action_id: str,
+        approved: bool,
+        error: str,
+        shown: Callable[[AgentAction], ApprovalStateDTO],
+    ) -> HitlResumeResult | None:
+        """
+        Mark the AgentAction FAILED in its own transaction, so a failed
+        resume is visible in the database and not only in the logs. Returns
+        the resulting state, or None when this write failed too (logged and
+        dropped; the decision itself is unaffected either way).
+        """
+
+        try:
+            agent_action = await self._agent_action_repository.get(
+                agent_action_id,
+                fresh=True,
+            )
+
+            if agent_action is None:
+                return None
+
+            agent_action.status = AgentActionStatusEnum.FAILED
+            # Keep a stored tool result: it records that the approved
+            # call already ran, which is what makes retry() safe.
+            result = {
+                **(agent_action.result or {}),
+                "error": error,
+                "approval_id": approval_id,
+            }
+            if approved and TOOL_RESULT_KEY not in result:
+                # Proof for claim_resume(): once a call is made, this method
+                # is only reached with its result stored.
+                result[SEND_OUTCOME_KEY] = SendOutcomeEnum.NOT_SENT.value
+            agent_action.result = result
+
+            await self.commit()
+
+            return _result(shown(agent_action))
+
+        except Exception:
+            await self.rollback()
+
+            logger.exception(
+                "Failed to record resume failure on the AgentAction.",
+                extra={
+                    "operation": "resume_after_decision",
+                    "approval_id": approval_id,
+                    "agent_action_id": agent_action_id,
+                },
+            )
+            return None

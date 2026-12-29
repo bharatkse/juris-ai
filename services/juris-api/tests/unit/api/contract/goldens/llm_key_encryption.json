@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "content_type": "application/json",
+  "body": "{\"success\":true,\"data\":{\"kid\":\"0123456789abcdef\",\"alg\":\"ECDH-ES+A256GCM\",\"public_key_jwk\":{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"golden-x\",\"y\":\"golden-y\",\"kid\":\"0123456789abcdef\",\"alg\":\"ECDH-ES+A256GCM\",\"use\":\"enc\"}},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
+}

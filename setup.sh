@@ -24,7 +24,7 @@
 #   ./setup.sh --uninstall --bundle server
 #
 # Size/split policy for this file and Makefile: see
-# server/CONTRIBUTING.md ("Splitting large scripts").
+# services/juris-api/CONTRIBUTING.md ("Splitting large scripts").
 #
 # IMPORTANT:
 #   Never run this script with sudo or as root.
@@ -56,8 +56,8 @@ OBSERVABILITY_COMPOSE="$OBSERVABILITY_DIR/docker-compose.yml"
 LLM_COMPOSE="$DEVELOPMENT_DIR/docker-compose-llm.yml"
 SEARXNG_COMPOSE="$DEVELOPMENT_DIR/docker-compose-searxng.yml"
 
-ENV_FILE="$SCRIPT_DIR/server/.env"
-ENV_EXAMPLE="$SCRIPT_DIR/server/env.example"
+ENV_FILE="$SCRIPT_DIR/services/juris-api/.env"
+ENV_EXAMPLE="$SCRIPT_DIR/services/juris-api/env.example"
 STATE_FILE="$DOCKER_DIR/.setup-state"
 
 log() {
@@ -85,11 +85,11 @@ Lifecycle:
 
   --reinstall
       Recreate selected bundles and pull current images.
-      Persistent data and server/.env are preserved.
+      Persistent data and services/juris-api/.env are preserved.
 
   --cleanup
       Stop/remove selected bundles.
-      Persistent data and server/.env are preserved.
+      Persistent data and services/juris-api/.env are preserved.
 
   --uninstall
       Remove selected bundles and their persistent data.
@@ -119,7 +119,7 @@ Dependency:
 
 Other:
   --non-interactive
-      Do not prompt for GROQ_API_KEY or confirmations.
+      Do not prompt for GROQ_API_KEY (optional) or confirmations.
       Uninstall is not permitted in non-interactive mode.
 
   -h, --help
@@ -133,6 +133,7 @@ Examples:
   ./setup.sh --reinstall --bundle server
   ./setup.sh --cleanup --bundle observability
   ./setup.sh --uninstall --bundle observability
+  ./setup.sh --install --bundle server --non-interactive
   GROQ_API_KEY=... ./setup.sh --install --bundle server --non-interactive
 EOF
 }
@@ -428,24 +429,32 @@ prepare_env() {
         fi
     done
 
+    prepare_llm_key
+}
+
+# Optional: with no hosted key every LLM call runs on the local Ollama model.
+prepare_llm_key() {
     local groq
     groq="$(env_value GROQ_API_KEY)"
 
-    if [[ -z "$groq" || "$groq" == "CHANGE_ME" ]]; then
+    if [[ -z "$groq" || "$groq" == CHANGE_ME* ]]; then
+        # CHANGE_ME: not asked yet. Empty: skipped before, so don't ask again.
+        local asked=true
+        [[ -n "$groq" ]] && asked=false
         groq="${GROQ_API_KEY:-}"
 
-        if [[ -z "$groq" ]]; then
-            if [[ "$NON_INTERACTIVE" == true ]]; then
-                fail "GROQ_API_KEY is required. Set it in server/.env or the environment."
-            fi
-
-            printf '\nGROQ_API_KEY is required for Juris AI.\n'
-            printf 'Enter GROQ_API_KEY: '
-            IFS= read -r groq
-            [[ -n "$groq" ]] || fail "GROQ_API_KEY cannot be empty."
+        if [[ -z "$groq" && "$asked" == false && "$NON_INTERACTIVE" == false ]]; then
+            printf '\nGROQ_API_KEY (optional; press Enter to use only the local model): '
+            IFS= read -r groq || true
         fi
 
+        # Never leave the placeholder: the app would send it as a key.
         set_env_value GROQ_API_KEY "$groq"
+    fi
+
+    if [[ -z "$groq" ]]; then
+        warn "no GROQ_API_KEY: LLM calls use the local model unless another provider has a key."
+        warn "The local model needs the development bundle (Ollama) and 'make llm-pull'. A key can be added later in Settings, Models."
     fi
 }
 
@@ -730,7 +739,7 @@ uninstall_dependencies() {
 }
 
 server_running() {
-    docker inspect -f '{{.State.Running}}' juris_ai_api 2>/dev/null |
+    docker inspect -f '{{.State.Running}}' juris_api 2>/dev/null |
         grep -q '^true$'
 }
 
@@ -825,7 +834,7 @@ wait_for_api() {
         sleep 2
     done
 
-    fail "API did not become healthy. Check: docker logs juris_ai_api"
+    fail "API did not become healthy. Check: docker logs juris_api"
 }
 
 pull_server() {
@@ -900,7 +909,8 @@ cleanup_selected() {
     fi
 
     if contains server "${SELECTED_BUNDLES[@]}"; then
-        down_file "server" "$SERVER_COMPOSE"
+        # The model cache lives in a named volume.
+        down_file "server" "$SERVER_COMPOSE" --volumes
         mark_uninstalled server
     fi
 
@@ -1165,7 +1175,7 @@ main() {
     select_bundles
 
     # Compose interpolation is evaluated before service-level env_file is
-    # loaded, so server/.env must be available to Compose itself.
+    # loaded, so services/juris-api/.env must be available to Compose itself.
     if [[ "$ACTION" == "install" || "$ACTION" == "reinstall" ]]; then
         prepare_env
     elif [[ ! -f "$ENV_FILE" ]]; then

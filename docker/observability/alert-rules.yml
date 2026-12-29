@@ -1,0 +1,31 @@
+# Prometheus alerting rules. No Alertmanager is deployed: firing alerts
+# show at http://localhost:9090/alerts (and in Grafana's alerting view).
+
+groups:
+  - name: juris-ai-input-guard
+    rules:
+      # The prompt-attack classifier (Meta Prompt Guard 2 on Groq, a Groq
+      # *preview* model) is failing or timing out for more than 10% of
+      # screened messages. In fail-open mode those messages are passing on
+      # the heuristic layer alone; in fail-closed mode they are refused
+      # with 503 INPUT_SCREENING_UNAVAILABLE. The volume floor keeps a
+      # single failure at night from firing it.
+      - alert: InputGuardClassifierErrorRateHigh
+        expr: |
+          (
+            sum(rate(juris_ai_input_classifier_calls_total{result=~"error|timeout"}[10m]))
+            /
+            sum(rate(juris_ai_input_classifier_calls_total[10m]))
+          ) > 0.10
+          and
+          sum(increase(juris_ai_input_classifier_calls_total[10m])) >= 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Input guard classifier failing for {{ $value | humanizePercentage }} of messages"
+          description: >-
+            juris_ai_input_classifier_calls_total{result=~"error|timeout"} is above
+            10% of all classifier calls over 10 minutes. Check Groq status and
+            whether INPUT_GUARD_MODEL is still served (it is a preview model),
+            then INPUT_GUARD_TIMEOUT_S. See docs/runbooks/monitoring.md.

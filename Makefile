@@ -2,8 +2,8 @@
 # Juris AI - Local Development Makefile
 #
 # Lives at the repo root, next to ./setup.sh, because it drives paths outside
-# server/ (docker/, iac/). Run `make` from the repo root. Python-side tooling
-# (poetry, alembic, pytest, ruff, sam, server/scripts) runs inside server/ via
+# services/juris-api/ (docker/, iac/). Run `make` from the repo root. Python-side tooling
+# (poetry, alembic, pytest, ruff, sam, services/juris-api/scripts) runs inside services/juris-api/ via
 # the IN_SERVER prefix below.
 #
 # Purpose:
@@ -44,17 +44,35 @@ RESET  := $(shell tput -Txterm sgr0)
 # -------------------------------------------------
 
 PROJECT_ROOT := $(CURDIR)
-SERVER_DIR   := $(PROJECT_ROOT)/server
+SERVER_DIR   := $(PROJECT_ROOT)/services/juris-api
+RAG_DIR      := $(PROJECT_ROOT)/packages/rag
+GATEWAY_DIR  := $(PROJECT_ROOT)/services/mcp-gateway
 
-# Prefix for every recipe line that must run with server/ as its working
-# directory (poetry, alembic, pytest, ruff, mypy, sam, server/scripts).
+# Prefix for every recipe line that must run with services/juris-api/ as its working
+# directory (poetry, alembic, pytest, ruff, mypy, sam, services/juris-api/scripts).
 IN_SERVER := cd $(SERVER_DIR) &&
 
 PYTHONPATH := $(SERVER_DIR)/src
 
 export PYTHONPATH
 
-# ragas (imported transitively wherever rag.evaluation.faithfulness_backend
+# packages/rag: an installable package the backend depends on as a
+# path dependency (services/juris-api/pyproject.toml), so it is already
+# installed (editable) in the shared repo-root .venv. Its targets run that
+# venv's tools directly, from packages/rag/, with ONLY the package's
+# own src/ on PYTHONPATH: a test or type check that needed backend code
+# fails here. Never `poetry install --sync` from packages/rag/
+# against the shared venv: it would remove the backend's dependencies.
+RAG_VENV_BIN := $(PROJECT_ROOT)/.venv/bin
+IN_RAG       := cd $(RAG_DIR) && PYTHONPATH=$(RAG_DIR)/src
+
+# services/mcp-gateway: its own project and lock, a subset of the backend's
+# dependencies, so it also uses the shared venv's tools. Same rule: only its
+# own src/ is importable, and never `poetry install --sync` from there.
+IN_GATEWAY      := cd $(GATEWAY_DIR) && PYTHONPATH=$(GATEWAY_DIR)/src
+GATEWAY_COMPOSE := docker compose -f docker/mcp-gateway/docker-compose.yml
+
+# ragas (imported transitively wherever agentic.evaluation.judging.faithfulness_backend
 # is, regardless of which backend is selected) starts a background
 # analytics thread + atexit network flush unless told not to -- this is
 # ragas' own sanctioned opt-out (see ragas/_analytics.py). conftest.py
@@ -119,11 +137,14 @@ ENDPOINT   := http://localhost:4566
 
 MAIN_TEMPLATE  := iac/cloud/template.yaml
 ECS_TEMPLATE   := iac/cloud/ecs-template.yaml
-# Relative to server/, where `sam build` / `sam deploy` run (see IN_SERVER).
+# Relative to services/juris-api/, where `sam build` / `sam deploy` run (see IN_SERVER).
 BUILD_TEMPLATE := .aws-sam/build/template.yaml
 
 POETRY  := poetry
 ALEMBIC := alembic
+# In its own pipx environment, not the project venv: aws-sam-cli pins
+# click==8.1.8, which blocks security updates of runtime dependencies.
+SAM     := pipx run --spec aws-sam-cli==1.166.2 sam
 
 STACK_NAME :=
 TEMPLATE  :=
@@ -135,11 +156,15 @@ STACK_DEPLOY := main
 # ============================================================================
 # Project names come from `name:` in each compose file (single source of truth,
 # shared with ./setup.sh); do not pass --project-name here.
-DOCKER_COMPOSE := docker compose --env-file server/.env
+DOCKER_COMPOSE := docker compose --env-file services/juris-api/.env
 
 SERVER_COMPOSE        := $(DOCKER_COMPOSE) -f docker/server/docker-compose.yml
 OBSERVABILITY_COMPOSE := $(DOCKER_COMPOSE) -f docker/observability/docker-compose.yml
 OLLAMA_COMPOSE        := $(DOCKER_COMPOSE) -f docker/development/docker-compose-llm.yml
+# Do not pass services/juris-api/.env here (DB secrets). Web env is compose defaults / WEB_PORT.
+CLIENTS_COMPOSE       := docker compose -f docker/clients/docker-compose.yml
+WEB_DIR               := $(PROJECT_ROOT)/clients/web
+WEB_IMAGE             := juris-ai-web:local
 
 # Compose service name (not container name) of the API.
 API_SERVICE := api
@@ -317,6 +342,47 @@ docker-ps: ## Show application containers
 docker-exec-app: ## Open shell in application container
 	@$(SERVER_COMPOSE) exec $(API_SERVICE) bash
 
+# Feature profiles (services/juris-api/docs/configuration.md): bootstrap values for
+# RAG_ENABLED, ROUTING_LLM_PROVIDER and the other runtime settings, from
+# services/juris-api/profiles/<name>.profile added after services/juris-api/.env. Both targets
+# recreate only the API container. Runtime changes go through the admin
+# settings API and need no restart.
+# Both build the image first (--build, from the layer cache, so a no-op when
+# nothing changed): the dev container bind-mounts the source but runs from the
+# image's WORKDIR, PYTHONPATH and venv, so an image built before a Dockerfile,
+# dependency or layout change would otherwise keep running stale code.
+PROFILE_DIR := services/juris-api/profiles
+
+.PHONY: server-run server-run-profile
+
+# The MCP gateway container (services/mcp-gateway/README.md).
+.PHONY: gateway-run gateway-stop gateway-logs gateway-key
+
+gateway-run: ## Build and start the MCP gateway (127.0.0.1:8010)
+	@$(GATEWAY_COMPOSE) up -d --build
+
+gateway-stop: ## Stop the MCP gateway
+	@$(GATEWAY_COMPOSE) down
+
+gateway-logs: ## Follow the MCP gateway's log
+	@$(GATEWAY_COMPOSE) logs -f --tail=100
+
+gateway-key: ## Print a new MCP_GATEWAY_SIGNING_KEY line for services/juris-api/.env (a secret)
+	@openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
+		| awk 'BEGIN { printf "MCP_GATEWAY_SIGNING_KEY=" } { printf "%s\\n", $$0 } END { print "" }'
+
+server-run: ## (Re)build if needed and (re)start the API with services/juris-api/.env only
+	@$(SERVER_COMPOSE) up -d --build --force-recreate --no-deps $(API_SERVICE)
+
+server-run-profile: ## (Re)start the API with a feature profile [PROFILE=<name> in services/juris-api/profiles/]
+ifndef PROFILE
+	$(error Usage: make server-run-profile PROFILE=<name> (one of: $(notdir $(basename $(wildcard $(PROFILE_DIR)/*.profile)))))
+endif
+	@test -f $(PROFILE_DIR)/$(PROFILE).profile || { echo "No profile $(PROFILE_DIR)/$(PROFILE).profile"; exit 1; }
+	@SERVER_PROFILE_FILE=$(PROJECT_ROOT)/$(PROFILE_DIR)/$(PROFILE).profile \
+		$(SERVER_COMPOSE) -f docker/server/docker-compose.profile.yml up -d --build --force-recreate --no-deps $(API_SERVICE)
+	@echo "API started with profile $(PROFILE): $$(grep -v '^#' $(PROFILE_DIR)/$(PROFILE).profile | xargs)"
+
 # ============================================================================
 # Docker - Observability Infrastructure
 #
@@ -355,10 +421,14 @@ infra-ps: ## Show observability infrastructure containers
 # Start/stop/reinstall: ./setup.sh --install|--reinstall --bundle development
 # (starts Ollama and SearXNG). setup.sh does NOT pull the model -- run
 # `make llm-pull` after it (also part of `make dev` / `make restart-hard`).
-.PHONY: llm-pull llm-logs llm-ps
+.PHONY: llm-pull llm-logs llm-ps llm-models-sync
 
 llm-pull: ## Pull the configured local LLM model into Ollama (idempotent, skips if already present)
 	@$(IN_SERVER) scripts/bash/pull_ollama_models.sh
+
+
+llm-models-sync: ## Fetch each provider's model list and check its new models now (the API also does at startup)
+	@$(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) REDIS_HOST=$(TEST_SERVICES_HOST) LLM_LOCAL_BASE_URL=http://$(TEST_SERVICES_HOST):11434 PYTHONPATH=src $(POETRY) run python -m wiring.cli.sync_llm_models
 
 
 llm-logs: ## Follow Ollama LLM infrastructure logs
@@ -377,16 +447,16 @@ llm-ps: ## Show Ollama LLM infrastructure container
 .PHONY: venv poetry-install poetry-update poetry-lock \
         poetry-check poetry-show poetry-activate poetry-export
 
-# The venv lives at the repo root; server/.venv is a symlink so Poetry
-# (in-project = true) installs into it. Created from server/ so pyenv's
-# server/.python-version picks the interpreter.
-venv: ## Create repo-root .venv and link server/.venv to it
+# The venv lives at the repo root; services/juris-api/.venv is a symlink so Poetry
+# (in-project = true) installs into it. Created from services/juris-api/ so pyenv's
+# services/juris-api/.python-version picks the interpreter.
+venv: ## Create repo-root .venv and link services/juris-api/.venv to it
 	@if [ -d $(SERVER_DIR)/.venv ] && [ ! -L $(SERVER_DIR)/.venv ]; then \
-		echo "server/.venv is a real directory; move it aside to use the root .venv"; \
+		echo "services/juris-api/.venv is a real directory; move it aside to use the root .venv"; \
 		exit 1; \
 	fi
-	@test -d $(PROJECT_ROOT)/.venv || $(IN_SERVER) python3 -m venv ../.venv
-	@ln -sfn ../.venv $(SERVER_DIR)/.venv
+	@test -d $(PROJECT_ROOT)/.venv || $(IN_SERVER) python3 -m venv ../../.venv
+	@ln -sfn ../../.venv $(SERVER_DIR)/.venv
 
 poetry-install: venv ## Install Python dependencies via Poetry
 	@$(IN_SERVER) $(POETRY) install
@@ -418,28 +488,70 @@ poetry-export: ## Export main dependencies to requirements.txt
 # Code Quality
 # ============================================================================
 
-.PHONY: lint format type-check ci pre-commit install-hooks
+.PHONY: lint lint-imports format type-check ci pre-commit install-hooks \
+        rag-lint rag-lint-imports rag-type-check \
+        gateway-lint gateway-lint-imports gateway-type-check
 
-lint: ## Run Ruff linter
+lint: rag-lint gateway-lint ## Run Ruff linter (backend, juris_rag and mcp-gateway)
 	@echo '$(CYAN)Running linter...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run ruff check .
 	@echo '$(GREEN)Linting passed$(RESET)'
+
+rag-lint: ## Run Ruff linter on packages/rag
+	@echo '$(CYAN)Running linter (juris_rag)...$(RESET)'
+	@$(IN_RAG) $(RAG_VENV_BIN)/ruff check .
+	@echo '$(GREEN)Linting passed (juris_rag)$(RESET)'
+
+gateway-lint: ## Run Ruff linter on services/mcp-gateway
+	@echo '$(CYAN)Running linter (mcp-gateway)...$(RESET)'
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/ruff check .
+	@echo '$(GREEN)Linting passed (mcp-gateway)$(RESET)'
 
 format: ## Format code and run pre-commit hooks
 	@echo '$(CYAN)Running auto-formatters...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run ruff check . --fix
 	@$(IN_SERVER) $(POETRY) run ruff format .
+	@$(IN_RAG) $(RAG_VENV_BIN)/ruff check . --fix
+	@$(IN_RAG) $(RAG_VENV_BIN)/ruff format .
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/ruff check . --fix
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/ruff format .
 	@$(IN_SERVER) $(POETRY) run pre-commit run -c $(PROJECT_ROOT)/.pre-commit-config.yaml --all-files
 	@echo '$(GREEN)Auto-formatting complete$(RESET)'
 
-type-check: ## Run mypy type checker
+lint-imports: rag-lint-imports gateway-lint-imports ## Check layer-boundary import contracts (import-linter, all packages)
+	@echo '$(CYAN)Checking import contracts...$(RESET)'
+	@$(IN_SERVER) $(POETRY) run lint-imports
+	@echo '$(GREEN)Import contracts kept$(RESET)'
+
+rag-lint-imports: ## Check that packages/rag imports nothing from the backend
+	@echo '$(CYAN)Checking import contracts (juris_rag)...$(RESET)'
+	@$(IN_RAG) $(RAG_VENV_BIN)/lint-imports
+	@echo '$(GREEN)Import contracts kept (juris_rag)$(RESET)'
+
+gateway-lint-imports: ## Check mcp-gateway's layers and that it imports nothing from the backend
+	@echo '$(CYAN)Checking import contracts (mcp-gateway)...$(RESET)'
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/lint-imports
+	@echo '$(GREEN)Import contracts kept (mcp-gateway)$(RESET)'
+
+type-check: rag-type-check gateway-type-check ## Run mypy type checker (backend, juris_rag and mcp-gateway)
 	@echo '$(CYAN)Running type checks...$(RESET)'
-	@$(IN_SERVER) $(POETRY) run mypy src/
+	@$(IN_SERVER) $(POETRY) run mypy src/ scripts/
 	@echo '$(GREEN)Type checking passed$(RESET)'
 
-ci: ## Run lint, type-check, and tests
+rag-type-check: ## Run mypy on packages/rag
+	@echo '$(CYAN)Running type checks (juris_rag)...$(RESET)'
+	@$(IN_RAG) $(RAG_VENV_BIN)/mypy src/
+	@echo '$(GREEN)Type checking passed (juris_rag)$(RESET)'
+
+gateway-type-check: ## Run mypy on services/mcp-gateway
+	@echo '$(CYAN)Running type checks (mcp-gateway)...$(RESET)'
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/mypy src/ tests/
+	@echo '$(GREEN)Type checking passed (mcp-gateway)$(RESET)'
+
+ci: ## Run lint, import contracts, type-check, and tests
 	@echo '$(CYAN)Running CI pipeline...$(RESET)'
 	@$(MAKE) lint
+	@$(MAKE) lint-imports
 	@$(MAKE) type-check
 	@$(MAKE) test
 	@echo '$(GREEN)CI pipeline passed$(RESET)'
@@ -449,14 +561,15 @@ pre-commit: ## Run pre-commit hooks
 	@$(IN_SERVER) $(POETRY) run pre-commit run -c $(PROJECT_ROOT)/.pre-commit-config.yaml --all-files
 	@echo '$(GREEN)Pre-commit hooks passed$(RESET)'
 
-install-hooks: ## Install pre-commit git hooks
-	@$(IN_SERVER) $(POETRY) run pre-commit install -c $(PROJECT_ROOT)/.pre-commit-config.yaml
+install-hooks: ## Install pre-commit and pre-push git hooks (pre-push runs mypy)
+	@$(IN_SERVER) $(POETRY) run pre-commit install -c $(PROJECT_ROOT)/.pre-commit-config.yaml \
+	  --hook-type pre-commit --hook-type pre-push
 
 # ============================================================================
 # Alembic / Database Migrations
 #
 # Run INSIDE the already-running api container via `docker compose exec`,
-# not on the host: server/.env's DB_HOST=postgres is a compose-internal
+# not on the host: services/juris-api/.env's DB_HOST=postgres is a compose-internal
 # hostname that only resolves on the compose network, so a host-run
 # `poetry run alembic` fails with "failed to resolve host 'postgres'".
 # This mirrors setup.sh's own run_server_migrations() exactly (`compose
@@ -477,7 +590,7 @@ install-hooks: ## Install pre-commit git hooks
 # itself, never through DB_HOST.
 # ============================================================================
 
-.PHONY: alembic-upgrade alembic-downgrade alembic-current \
+.PHONY: alembic-upgrade alembic-downgrade alembic-current alembic-check \
         alembic-history alembic-heads alembic-stamp alembic-revision
 
 alembic-upgrade: ## Apply all pending Alembic migrations
@@ -497,6 +610,9 @@ alembic-history: ## Show Alembic migration history
 alembic-heads: ## Show current Alembic heads
 	@$(SERVER_COMPOSE) exec -T $(API_SERVICE) $(ALEMBIC) heads
 
+alembic-check: ## Show Alembic check
+	@$(SERVER_COMPOSE) exec -T $(API_SERVICE) $(ALEMBIC) check
+
 alembic-stamp: ## Stamp database to a revision [rev=<rev|head>]
 ifndef rev
 	$(error Usage: make alembic-stamp rev=head)
@@ -515,17 +631,39 @@ endif
 # Local dev DB role separation
 # ============================================================================
 
-.PHONY: db-setup-role
+.PHONY: db-setup-role db-query token-usage-prune
 
 db-setup-role: ## Create/sync the restricted local-dev runtime role (APP_DB_USER) -- safe to re-run, needed once per Postgres volume
 	@chmod +x $(SERVER_DIR)/scripts/bash/setup_app_role.sh
 	@$(IN_SERVER) ./scripts/bash/setup_app_role.sh
 
+# Read-only query as APP_DB_USER, safe to auto-allow for Claude Code: the
+# script refuses meta-commands and transaction/setting control, then runs
+# one read-only transaction (see its header). SQL goes through the
+# environment, not the command line, so quotes in it survive make.
+db-query: export DB_QUERY_SQL = $(value SQL)
+db-query: ## Run one read-only SQL query as the app role [SQL="select ..."]
+	@$(IN_SERVER) ./scripts/bash/db_query.sh "$$DB_QUERY_SQL"
+
+# Token usage retention: llm_call_token_usage older than
+# TOKEN_USAGE_RETENTION_DAYS, quota counters older than 8 weeks, rate
+# counters older than a day, in the database .env names (DB_HOST from
+# TEST_SERVICES_HOST, as for rag-eval). Nothing schedules it; run it from
+# cron. Dry run by default.
+token-usage-prune: ## Prune old token usage rows (dry run; CONFIRM=1 deletes)
+	@$(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) PYTHONPATH=src $(POETRY) run python scripts/python/prune_token_usage.py $(if $(filter 1,$(CONFIRM)),--yes,)
+
 # ============================================================================
 # Floci Resource Inspection
 # ============================================================================
 
-.PHONY: ls-s3 ls-api-id ls-api-key ls-api ls-resources ls-s3-objects
+.PHONY: ls-s3 ls-api-id ls-api-key ls-api ls-resources ls-s3-objects floci-env
+
+# For ad-hoc aws/terraform/sam commands against Floci, instead of retyping
+# the dummy credentials: eval "$$(make -s floci-env)"
+floci-env: ## Print export lines for the Floci AWS env (eval "$$(make -s floci-env)")
+	@echo 'export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=$(AWS_REGION) AWS_ENDPOINT_URL=$(ENDPOINT)'
+
 
 ls-s3: _require-dev ## List Floci S3 buckets
 	@$(AWS_ENV) aws s3 ls
@@ -576,11 +714,11 @@ ls-s3-objects: _require-dev ## List objects in S3_BUCKET [S3_BUCKET=<name>]
 .PHONY: cf-build cf-deploy cf-status cf-logs cf-delete
 
 cf-build: poetry-export ## Build SAM application
-	@$(IN_SERVER) $(POETRY) run sam build \
+	@$(IN_SERVER) $(SAM) build \
 	  --template-file $(PROJECT_ROOT)/$(TEMPLATE)
 
 cf-deploy: _require-floci cf-build ## Build and deploy SAM stack
-	@$(IN_SERVER) $(AWS_ENV) $(POETRY) run sam deploy \
+	@$(IN_SERVER) $(AWS_ENV) $(SAM) deploy \
 	  --template-file $(BUILD_TEMPLATE) \
 	  --stack-name $(STACK_NAME) \
 	  --resolve-s3 \
@@ -635,10 +773,10 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 # Testing
 # ============================================================================
 
-.PHONY: test test-root test-unit test-integration test-smoke test-e2e \
-        test-cov test-failed test-path test-watch
+.PHONY: test test-root test-unit test-smoke test-e2e test-timing \
+        test-cov test-failed test-path test-watch test-rag-off rag-test rag-eval gateway-test
 
-# Tests run on the host, but server/.env names Postgres and Redis by their
+# Tests run on the host, but services/juris-api/.env names Postgres and Redis by their
 # compose hostnames (DB_HOST=postgres, REDIS_HOST=redis), which only resolve
 # inside the compose network -- so smoke/e2e tests failed on the host with
 # "Temporary failure in name resolution". Both services publish their
@@ -646,17 +784,61 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 # so tests reach them via TEST_SERVICES_HOST instead. Env vars override
 # .env; unit tests use SQLite and are unaffected. Override if your
 # services are elsewhere: make test-e2e TEST_SERVICES_HOST=<host>
+# Ollama (LLM_LOCAL_BASE_URL=http://ollama:11434) and the OTel collector
+# (otel-collector:4317) have the same problem and also publish their ports,
+# so they get the same treatment.
 TEST_SERVICES_HOST ?= localhost
-PYTEST := DB_HOST=$(TEST_SERVICES_HOST) REDIS_HOST=$(TEST_SERVICES_HOST) $(POETRY) run pytest
+TEST_ENV := DB_HOST=$(TEST_SERVICES_HOST) \
+            REDIS_HOST=$(TEST_SERVICES_HOST) \
+            LLM_LOCAL_BASE_URL=http://$(TEST_SERVICES_HOST):11434 \
+            OTEL_EXPORTER_OTLP_ENDPOINT=http://$(TEST_SERVICES_HOST):4317
+# Tests that touch a real database use their own, never the dev one: they
+# write and clean up rows, and a cleanup once deleted the dev audit log
+# (docs/debug/2026-12-07-compliance-log-data-loss.md). `make test-db`
+# creates and migrates it; tests/db_guard.py refuses any database whose
+# name doesn't end in _test.
+TEST_DB_NAME ?= $(shell grep -E '^DB_NAME=' $(SERVER_DIR)/.env 2>/dev/null | tail -n1 | cut -d= -f2)_test
+PYTEST := $(TEST_ENV) DB_NAME=$(TEST_DB_NAME) $(POETRY) run pytest
+# Suites with a real database (smoke, e2e) still read
+# services/juris-api/.env for the DB credentials (TEST_READS_DOTENV=1); the unit
+# suite never does (services/juris-api/conftest.py gives it dummy values). In CI every
+# DB setting is an explicit env var (services/juris-api/docs/testing.md).
+PYTEST_DB := TEST_READS_DOTENV=1 $(PYTEST)
 
 # Optional path/module selector
 TARGET ?=
 
-test: ## Run all tests [TARGET=<path>]
-	@$(IN_SERVER) $(PYTEST) $(TARGET) -v -s
+.PHONY: test-db
+test-db: ## Create/migrate the disposable test database (<DB_NAME>_test) -- idempotent
+	@TEST_DB_NAME=$(TEST_DB_NAME) $(SERVER_DIR)/scripts/bash/setup_test_db.sh >/dev/null
+	@$(IN_SERVER) $(TEST_ENV) DB_NAME=$(TEST_DB_NAME) $(POETRY) run alembic upgrade head
+
+test: test-db ## Run all tests, backend, juris_rag and mcp-gateway [TARGET=<backend path>]
+	@$(IN_SERVER) $(PYTEST_DB) $(TARGET) -v -s
+	@if [ -z "$(TARGET)" ]; then $(MAKE) --no-print-directory rag-test gateway-test; fi
+
+# packages/rag's tests (unit tests: no DB, no models downloaded),
+# with only packages/rag/src importable. TARGET is relative to
+# packages/rag/ (e.g. tests/unit/ingestion).
+rag-test: ## Run packages/rag tests [TARGET=<path under packages/rag>]
+	@$(IN_RAG) $(RAG_VENV_BIN)/pytest $(if $(TARGET),"$(TARGET)",tests) -v
+
+# services/mcp-gateway's tests: real sockets on localhost, no DB. The flow
+# from the API through the gateway is tests/e2e/test_mcp_gateway.py (test-e2e).
+gateway-test: ## Run services/mcp-gateway tests [TARGET=<path under services/mcp-gateway>]
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/pytest $(if $(TARGET),"$(TARGET)",tests) -v
+
+# The golden-dataset retrieval gate (what rag-eval.yaml runs nightly),
+# against the database the tests use. The corpus must be ingested first
+# (rag-eval.yaml: python -m wiring.cli.ingest_offline <raw_datasets dir>).
+# evaluate_rag_retrieval.py is a backend composition root (it builds the
+# stores with the backend's persistence), so it runs from services/juris-api.
+RAG_EVAL_MODE ?= full
+rag-eval: ## Golden-dataset retrieval eval [RAG_EVAL_MODE=full|keyword_only|no_rerank]
+	@$(IN_SERVER) $(TEST_ENV) $(POETRY) run python scripts/python/evaluate_rag_retrieval.py --mode $(RAG_EVAL_MODE)
 
 # Repo-level tests (e.g. Claude hooks) live in the root tests/ dir, outside
-# server/, so they run from the repo root with the root venv's pytest.
+# services/juris-api/, so they run from the repo root with the root venv's pytest.
 test-root: ## Run repo-root tests/ [TARGET=<path>]
 	@target="$(TARGET)"; \
 	if [ -z "$$target" ]; then \
@@ -667,40 +849,42 @@ test-root: ## Run repo-root tests/ [TARGET=<path>]
 		$(PROJECT_ROOT)/.venv/bin/pytest "$(PROJECT_ROOT)/tests/$(TARGET)" -v; \
 	fi
 
-test-unit: ## Run unit tests [TARGET=<path>]
+test-unit: ## Run unit tests, backend, juris_rag and mcp-gateway [TARGET=<backend path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/unit -v -s; \
+		$(PYTEST) tests/unit -v -s && $(MAKE) -C $(PROJECT_ROOT) --no-print-directory rag-test gateway-test; \
 	elif [ -e "$(TARGET)" ]; then \
 		$(PYTEST) "$(TARGET)" -v -s; \
 	else \
 		$(PYTEST) "tests/unit/$(TARGET)" -v -s; \
 	fi
 
-test-integration: ## Run integration tests [TARGET=<path>]
+# Without TARGET, the timing tests (wall-clock bounds, marker `timing`) are
+# left out: they flake under load. Run them alone with `make test-timing`.
+test-e2e: test-db ## Run e2e tests, less the timing tests [TARGET=<path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/integration -v; \
+		$(PYTEST_DB) tests/e2e -m "not timing" -v; \
 	elif [ -e "$(TARGET)" ]; then \
-		$(PYTEST) "$(TARGET)" -v; \
+		$(PYTEST_DB) "$(TARGET)" -v; \
 	else \
-		$(PYTEST) "tests/integration/$(TARGET)" -v; \
+		$(PYTEST_DB) "tests/e2e/$(TARGET)" -v; \
 	fi
 
-test-e2e: ## Run e2e tests [TARGET=<path>]
-	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/e2e -v; \
-	elif [ -e "$(TARGET)" ]; then \
-		$(PYTEST) "$(TARGET)" -v; \
-	else \
-		$(PYTEST) "tests/e2e/$(TARGET)" -v; \
-	fi
+test-timing: test-db ## Run the timing e2e tests alone (wall-clock bounds; keep the machine idle)
+	@$(IN_SERVER) $(PYTEST_DB) tests/e2e -m timing -v
 
-test-smoke: ## Run smoke tests [TARGET=<path>]
+test-live-messaging: test-db ## Live email/Slack send tests (sandbox up first; services/juris-api/docs/testing/messaging-live-test.md) [TARGET=<path>]
+	@$(IN_SERVER) RUN_LIVE_MESSAGING=1 $(PYTEST_DB) $(if $(TARGET),"$(TARGET)",tests/e2e/live_messaging) -m live_messaging -v
+
+slack-test-check: ## Check the Slack test bot, token and channel (services/juris-api/docs/testing/slack-test-workspace-setup.md)
+	@$(IN_SERVER) $(POETRY) run python scripts/python/slack_test_check.py
+
+test-smoke: test-db ## Run smoke tests [TARGET=<path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/smoke -v -s; \
+		$(PYTEST_DB) tests/smoke -v -s; \
 	elif [ -e "$(TARGET)" ]; then \
-		$(PYTEST) "$(TARGET)" -v -s; \
+		$(PYTEST_DB) "$(TARGET)" -v -s; \
 	else \
-		$(PYTEST) "tests/smoke/$(TARGET)" -v -s; \
+		$(PYTEST_DB) "tests/smoke/$(TARGET)" -v -s; \
 	fi
 
 test-cov: ## Run unit tests with coverage [TARGET=<path>]
@@ -711,14 +895,21 @@ test-cov: ## Run unit tests with coverage [TARGET=<path>]
 	  --cov-report=html \
 	  --cov-report=xml
 
-test-failed: ## Re-run previously failed tests
+test-failed: test-db ## Re-run previously failed tests
 	@$(IN_SERVER) $(PYTEST) --lf -v
 
-test-path: ## Run any test path [TARGET=<path>]
+# Unit + e2e + smoke with RAG off: the second leg of the CI matrix. Tests
+# marked requires_rag are skipped with "requires RAG_ENABLED=true"; any other
+# test that reaches retrieval, embeddings or the reranker fails.
+test-rag-off: test-db ## Unit, e2e and smoke tests with RAG_ENABLED=false, plus juris_rag's [TARGET=<backend path>]
+	@$(IN_SERVER) RAG_ENABLED=false $(PYTEST_DB) $(if $(TARGET),$(TARGET),tests/unit tests/e2e tests/smoke) -v
+	@if [ -z "$(TARGET)" ]; then RAG_ENABLED=false $(MAKE) --no-print-directory rag-test; fi
+
+test-path: test-db ## Run any test path [TARGET=<path>]
 ifndef TARGET
 	$(error Usage: make test-path TARGET=<path>)
 endif
-	@$(IN_SERVER) $(PYTEST) "$(TARGET)" -v
+	@$(IN_SERVER) $(PYTEST_DB) "$(TARGET)" -v
 
 test-watch: ## Watch unit tests [TARGET=<path>]
 	@$(IN_SERVER) $(POETRY) run ptw \
@@ -770,6 +961,151 @@ dev: ## Post-install dev steps (DB role, model pull, migrations, deploy) after s
 	@$(MAKE) llm-pull
 	@$(MAKE) alembic-upgrade
 	@$(MAKE) dev-deploy
+
+# ============================================================================
+## Web client (clients/web)
+# ============================================================================
+# Next.js 15 App Router. Production image joins juris_ai_network and calls
+# FastAPI as http://api:8000/api/v1 — start the server stack first.
+# ============================================================================
+
+.PHONY: web-install web-dev web-lint web-typecheck web-test web-test-theme \
+	web-e2e web-design-capture web-build web-docker-build web-up web-up-dev \
+	web-down web-logs web-restart web-shell web-clean web-ci web-api-types openapi-dump \
+	web-layout-build web-layout-test web-layout-update readme-screenshots web-check
+
+web-install: ## Install clients/web npm dependencies from the lockfile
+	@echo '$(CYAN)Installing web dependencies...$(RESET)'
+	@cd $(WEB_DIR) && npm ci
+	@echo '$(GREEN)Web dependencies installed$(RESET)'
+
+web-dev: ## Run the Next.js dev server on :3100
+	@cd $(WEB_DIR) && npm run dev
+
+web-lint: ## ESLint clients/web (max-warnings=0)
+	@cd $(WEB_DIR) && npm run lint
+
+web-typecheck: ## TypeScript check clients/web
+	@cd $(WEB_DIR) && npm run typecheck
+
+openapi-dump: ## Write the API's OpenAPI spec to clients/web/openapi/openapi.json (in process)
+	@$(IN_SERVER) PYTHONPATH=src $(POETRY) run python scripts/python/dump_openapi.py
+
+web-api-types: ## Regenerate OpenAPI TypeScript types for clients/web
+	@echo '$(CYAN)Generating web OpenAPI types...$(RESET)'
+	@cd $(WEB_DIR) && npm run api:types
+	@echo '$(GREEN)Wrote clients/web/src/types/openapi.d.ts$(RESET)'
+
+web-test: ## Vitest unit tests for clients/web
+	@cd $(WEB_DIR) && npm test
+
+web-test-theme: ## Theme palettes, contrast, storage, and provider tests
+	@cd $(WEB_DIR) && npm test -- src/config/theme.test.ts src/features/theme
+
+web-e2e: ## Playwright e2e (mocked BFF; config in tests/e2e/)
+	@cd $(WEB_DIR) && npm run e2e
+
+web-design-capture: ## Playwright design reference PNGs (tests/design/)
+	@cd $(WEB_DIR) && npm run design:capture
+
+web-build: ## Production Next.js build (standalone)
+	@cd $(WEB_DIR) && npm run build
+
+web-docker-build: ## Build the web image via docker/clients/docker-compose.yml
+	@echo '$(CYAN)Building web image...$(RESET)'
+	@$(CLIENTS_COMPOSE) build web
+	@echo '$(GREEN)Web image built$(RESET)'
+
+web-up: ## Build and run the production web container in the background
+	@echo '$(CYAN)Starting web (production)...$(RESET)'
+	@$(CLIENTS_COMPOSE) up -d --build web
+	@echo '$(GREEN)Web is up at http://127.0.0.1:$(or $(WEB_PORT),3100)$(RESET)'
+
+web-up-dev: ## Run web with the Compose dev profile (bind-mount, hot reload)
+	@echo '$(CYAN)Starting web (dev profile)...$(RESET)'
+	@$(CLIENTS_COMPOSE) --profile dev up -d --build web-dev
+	@echo '$(GREEN)Web dev is up at http://127.0.0.1:$(or $(WEB_PORT),3100)$(RESET)'
+
+web-down: ## Stop web Compose services
+	@$(CLIENTS_COMPOSE) --profile dev down --remove-orphans
+
+web-logs: ## Tail web container logs
+	@$(CLIENTS_COMPOSE) logs -f web
+
+web-restart: ## Restart the production web container
+	@$(CLIENTS_COMPOSE) restart web
+
+web-shell: ## Shell into the production web container
+	@$(CLIENTS_COMPOSE) exec web sh
+
+web-clean: ## Remove web build output, node_modules, and the local image
+	@echo '$(CYAN)Cleaning web artifacts...$(RESET)'
+	@rm -rf $(WEB_DIR)/node_modules $(WEB_DIR)/.next $(WEB_DIR)/coverage \
+	  $(WEB_DIR)/playwright-report $(WEB_DIR)/test-results
+	@docker image rm $(WEB_IMAGE) >/dev/null 2>&1 || true
+	@echo '$(GREEN)Web artifacts removed$(RESET)'
+
+web-ci: ## Lint, typecheck, test, and build clients/web (pre-PR)
+	@echo '$(CYAN)Running web CI...$(RESET)'
+	@$(MAKE) openapi-dump
+	@$(MAKE) web-api-types
+	@git diff --exit-code -- clients/web/src/types/openapi.d.ts clients/web/openapi/openapi.json
+	@$(MAKE) web-lint
+	@$(MAKE) web-typecheck
+	@$(MAKE) web-test
+	@$(MAKE) web-test-theme
+	@$(MAKE) web-build
+	@echo '$(GREEN)Web CI passed$(RESET)'
+
+# Layout suite (clients/web/tests/layout): every route at 1440/1024/390, light
+# and dark, against a production build, inside the official Playwright image at
+# the version package-lock.json pins, so screenshot baselines are byte-stable.
+# It builds into its own dist dir (.next-layout), so a dev server or another
+# build rewriting .next mid-run can't serve it stale chunks.
+WEB_PLAYWRIGHT_VERSION ?= $(shell node -p "require('$(WEB_DIR)/package-lock.json').packages['node_modules/@playwright/test'].version" 2>/dev/null)
+WEB_PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v$(WEB_PLAYWRIGHT_VERSION)-noble
+WEB_PLAYWRIGHT_DOCKER = docker run --rm --init --ipc=host \
+	--user "$$(id -u):$$(id -g)" -e HOME=/tmp -e CI=1 \
+	-e NEXT_DIST_DIR=.next-layout \
+	-v "$(WEB_DIR):/work" -w /work
+WEB_LAYOUT_RUN = $(WEB_PLAYWRIGHT_DOCKER) -e LAYOUT_VISUAL=1 $(WEB_PLAYWRIGHT_IMAGE) \
+	npx playwright test --config tests/layout/playwright.config.ts
+
+# next build rewrites next-env.d.ts to point at its dist dir; restore it.
+web-layout-build:
+	@cd $(WEB_DIR) && cp next-env.d.ts .next-env.d.ts.keep \
+		&& NEXT_DIST_DIR=.next-layout npm run build; status=$$?; \
+		mv .next-env.d.ts.keep next-env.d.ts; exit $$status
+
+web-layout-test: web-layout-build ## Layout suite + screenshot baselines in the Playwright image (report: clients/web/playwright-report/layout)
+	@echo '$(CYAN)Running the web layout suite in $(WEB_PLAYWRIGHT_IMAGE)...$(RESET)'
+	@$(WEB_LAYOUT_RUN)
+	@echo '$(GREEN)Web layout suite passed$(RESET)'
+
+web-layout-update: web-layout-build ## Regenerate the layout screenshot baselines (review the PNG diff before committing)
+	@echo '$(CYAN)Updating web layout baselines in $(WEB_PLAYWRIGHT_IMAGE)...$(RESET)'
+	@$(WEB_LAYOUT_RUN) --update-snapshots
+	@echo '$(GREEN)Baselines written to clients/web/tests/layout/__screenshots__$(RESET)'
+
+# README screenshots (clients/web/tests/readme): same build and image as the
+# layout suite, fictional data, then palette PNGs under 300 KB. Playwright
+# clears test-results/readme (raw captures in shots/) at the start of a run.
+README_SCREENSHOTS_DIR ?= docs/images/readme
+
+readme-screenshots: web-layout-build ## Regenerate the README screenshots in docs/images/readme (mocked, fictional data)
+	@echo '$(CYAN)Capturing README screenshots in $(WEB_PLAYWRIGHT_IMAGE)...$(RESET)'
+	@$(WEB_PLAYWRIGHT_DOCKER) $(WEB_PLAYWRIGHT_IMAGE) \
+		npx playwright test --config tests/readme/playwright.config.ts
+	@cd $(WEB_DIR) && node tests/readme/optimise.mjs test-results/readme/shots $(CURDIR)/$(README_SCREENSHOTS_DIR)
+	@echo '$(GREEN)Screenshots written to $(README_SCREENSHOTS_DIR)$(RESET)'
+
+web-check: ## Lint, typecheck, unit tests, build, and the layout suite for clients/web
+	@$(MAKE) web-lint
+	@$(MAKE) web-typecheck
+	@$(MAKE) web-test
+	@$(MAKE) web-build
+	@$(MAKE) web-layout-test
+	@echo '$(GREEN)Web check passed$(RESET)'
 
 # ===
 # Utilities

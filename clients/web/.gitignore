@@ -1,0 +1,11 @@
+# Generated — never commit
+node_modules/
+.next/
+.next-layout/
+out/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.env
+.env*.local

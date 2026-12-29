@@ -1,0 +1,70 @@
+"""
+Gateway settings, from environment variables only (prefix ``MCP_GATEWAY_``).
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated
+
+from pydantic import AnyHttpUrl, Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+DEFAULT_REGISTRY_PATH = Path(__file__).parent / "registry" / "servers.yaml"
+
+
+class Environment(StrEnum):
+    """Same values as the backend's ENVIRONMENT."""
+
+    DEVELOPMENT = "development"
+    TESTING = "testing"
+    STAGING = "staging"
+    PRODUCTION = "production"
+
+
+class GatewaySettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="MCP_GATEWAY_", extra="ignore", frozen=True)
+
+    # Required: a gateway that guessed its environment could treat
+    # production as development and let sandbox servers run there.
+    ENVIRONMENT: Environment
+
+    # Where callers reach this gateway; used in the 401 metadata links.
+    PUBLIC_URL: AnyHttpUrl = AnyHttpUrl("http://localhost:8010")
+
+    # --- Caller tokens (issued by juris-api) ---
+    JWKS_URL: AnyHttpUrl
+    ISSUER: str = Field(default="juris-api", min_length=1)
+    AUDIENCE: str = Field(default="mcp-gateway", min_length=1)
+    JWKS_TTL_S: float = Field(default=300, gt=0)
+    # How long fetched keys stay usable when the JWKS endpoint is down.
+    JWKS_MAX_STALE_S: float = Field(default=900, gt=0)
+    # At most one refetch per interval, however many unknown kids arrive.
+    JWKS_MIN_REFETCH_S: float = Field(default=30, gt=0)
+    JWKS_TIMEOUT_S: float = Field(default=3, gt=0)
+
+    # --- Registry and outbound calls ---
+    REGISTRY_PATH: Path = DEFAULT_REGISTRY_PATH
+    # Origins the gateway may call, comma separated. Empty allows nothing.
+    EGRESS_ALLOWLIST: Annotated[frozenset[str], NoDecode] = frozenset()
+    # Per-environment address of a registered server: {"name": "url"}.
+    UPSTREAM_URLS: dict[str, str] = Field(default_factory=dict)
+    # Connect, handshake and tools/list.
+    UPSTREAM_CONNECT_TIMEOUT_S: float = Field(default=5, gt=0)
+    UPSTREAM_CALL_TIMEOUT_S: float = Field(default=20, gt=0)
+    # Extra attempts for a read. Writes are never retried.
+    UPSTREAM_READ_RETRIES: int = Field(default=1, ge=0, le=3)
+    # How long a server's live tool list is trusted before the next check.
+    TOOL_CACHE_TTL_S: float = Field(default=30, gt=0)
+    # How long a failed tool list is remembered.
+    TOOL_CACHE_FAILURE_TTL_S: float = Field(default=5, gt=0)
+
+    LOG_LEVEL: str = "INFO"
+
+    @field_validator("EGRESS_ALLOWLIST", mode="before")
+    @classmethod
+    def _split(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(item.strip() for item in value.split(",") if item.strip())
+        return value

@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "content_type": "application/json",
+  "body": "{\"access_token\":\"access.jwt.golden\",\"token_type\":\"bearer\",\"expires_in\":3600,\"refresh_token\":\"refresh.jwt.golden\",\"refresh_expires_in\":604800}"
+}

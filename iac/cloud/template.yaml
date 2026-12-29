@@ -85,6 +85,17 @@ Parameters:
     Default: "*"
     Description: S3 CORS allowed origin. Override with your domain for prod.
 
+  ChatStreamTimeoutMillis:
+    Type: Number
+    Default: 300000
+    MinValue: 50
+    MaxValue: 900000
+    Description: >-
+      Integration timeout of POST /api/{ApiVersion}/chat/stream, which streams
+      (ResponseTransferMode STREAM), so it may exceed the 29 s buffered limit
+      without a quota increase (up to 15 min). 5 min covers the longest turn
+      deadline (local model, 300 s); longer turns are out of scope (JA-125).
+
 # =============================================================
 # Conditions
 # =============================================================
@@ -297,6 +308,12 @@ Resources:
       Scheme: internet-facing
       Type: application
       IpAddressType: ipv4
+      # The default 60 s would cut a chat turn that goes quiet between
+      # events; the stream sends a keep-alive every 10 s, and 180 s covers
+      # a hosted turn's deadline even without one (JA-125).
+      LoadBalancerAttributes:
+        - Key: idle_timeout.timeout_seconds
+          Value: "180"
 
   JurisAITargetGroup:
     Type: AWS::ElasticLoadBalancingV2::TargetGroup
@@ -391,6 +408,64 @@ Resources:
         PassthroughBehavior: WHEN_NO_MATCH
         TimeoutInMillis: 29000
 
+  # /api/{ApiVersion}/chat/stream: the chat stream, streamed (JA-125).
+  # A buffered integration ends at 29 s with a 504, and chat turns take
+  # 40-60 s hosted. Explicit resources win over {proxy+} for this one path;
+  # every other route stays buffered with the 29 s timeout. With STREAM,
+  # API Gateway forwards each SSE chunk as it arrives (no caching, content
+  # encoding or VTL mapping on this method, none of which we use) and the
+  # Regional idle timeout is 5 min; the backend sends an event or a
+  # keep-alive at least every 15 s. Floci ignores ResponseTransferMode
+  # (no streaming emulation as of 2.1.0): verify on AWS.
+  # https://docs.aws.amazon.com/apigateway/latest/developerguide/response-transfer-mode.html
+  JurisAIApiResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      ParentId: !GetAtt JurisAIRestApi.RootResourceId
+      PathPart: api
+      RestApiId: !Ref JurisAIRestApi
+
+  JurisAIApiVersionResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      ParentId: !Ref JurisAIApiResource
+      PathPart: !Ref ApiVersion
+      RestApiId: !Ref JurisAIRestApi
+
+  JurisAIChatResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      ParentId: !Ref JurisAIApiVersionResource
+      PathPart: chat
+      RestApiId: !Ref JurisAIRestApi
+
+  JurisAIChatStreamResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      ParentId: !Ref JurisAIChatResource
+      PathPart: stream
+      RestApiId: !Ref JurisAIRestApi
+
+  # ANY, like {proxy+}: the backend answers OPTIONS and wrong methods.
+  JurisAIChatStreamMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref JurisAIRestApi
+      ResourceId: !Ref JurisAIChatStreamResource
+      HttpMethod: ANY
+      AuthorizationType: NONE
+      ApiKeyRequired: true
+      Integration:
+        Type: HTTP_PROXY
+        IntegrationHttpMethod: ANY
+        Uri: !If
+          - IsLocal
+          - !Sub "${LocalFastApiUrl}/api/${ApiVersion}/chat/stream"
+          - !Sub "http://${JurisAIALB.DNSName}/api/${ApiVersion}/chat/stream"
+        PassthroughBehavior: WHEN_NO_MATCH
+        ResponseTransferMode: STREAM
+        TimeoutInMillis: !Ref ChatStreamTimeoutMillis
+
   # DependsOn includes proxy resource to prevent race condition
   ApiDeployment:
     Type: AWS::ApiGateway::Deployment
@@ -398,6 +473,7 @@ Resources:
       - JurisAIRootMethod
       - JurisAIProxyMethod
       - JurisAIProxyResource
+      - JurisAIChatStreamMethod
     Properties:
       RestApiId: !Ref JurisAIRestApi
 

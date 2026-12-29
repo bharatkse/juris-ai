@@ -1,6 +1,9 @@
+# Pinned to ubuntu-24.04: python 3.11.9 has no prebuilt build for ubuntu-26.04 yet. Revisit when actions/python-versions adds it.
 name: Type Check
 
-# Runs mypy over server/src with the project's full dependency set
+# Runs mypy over services/juris-api/src and services/juris-api/scripts with the project's full dependency set
+# (packages/rag and services/mcp-gateway are type-checked on their own, in
+# juris-rag.yaml and mcp-gateway.yaml)
 # (mypy resolves real third-party types, so dev-only installs are not
 # enough). Same command as `make type-check`.
 
@@ -18,7 +21,7 @@ on:
 jobs:
   type-check:
     name: Type Check (mypy)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     permissions:
@@ -37,4 +40,4 @@ jobs:
 
       - name: Run mypy
         working-directory: ${{ inputs.working-directory }}
-        run: poetry run mypy src/
+        run: poetry run mypy src/ scripts/

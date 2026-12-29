@@ -9,29 +9,48 @@ services:
   # Accessible from host as: localhost:8001
   # Accessible inside the network as: api:8000
   #
-  # Their actual endpoints are configured through server/.env.
+  # Their actual endpoints are configured through services/juris-api/.env.
   # -----------------------------------------------------
   api:
+    # Context: the repo root. The image needs services/juris-api and the
+    # packages/rag package it depends on. dockerfile is relative
+    # to the context.
     build:
-      context: ../../server
-      dockerfile: ../docker/server/Dockerfile
+      context: ../..
+      dockerfile: docker/server/Dockerfile
 
-    container_name: juris_ai_api
+    container_name: juris_api
     restart: unless-stopped
 
     ports:
       - "${API_PORT:-8001}:8000"
 
     env_file:
-      - ../../server/.env
+      - ../../services/juris-api/.env
 
     environment:
       WATCHFILES_FORCE_POLLING: "true"
+      # Poll every 1 s, not watchfiles' default 300 ms: at 300 ms the
+      # reloader alone used ~0.7 of a CPU core at idle (measured
+      # 2026-12-06), CPU the CPU-only Ollama planner and the reranker
+      # compete for on a dev host. A saved file reloads within ~1 s.
+      WATCHFILES_POLL_DELAY_MS: "1000"
+      # Hugging Face model cache (the RAG embedding and reranker models,
+      # ~1.2 GB) on the model_cache volume, so a container recreate
+      # doesn't download them again: on 2026-12-06 that download ran
+      # inside the first chat turn (~2 MB/s) and ended it at the deadline.
+      HF_HOME: /juris_api/data/cache/huggingface
 
     volumes:
-      - ../../server/src:/juris_ai_server/src
-      - ../../server/.env:/juris_ai_server/.env:ro
-      - ../../server/alembic.ini:/juris_ai_server/alembic.ini:ro
+      - ../../services/juris-api/src:/juris_api/src
+      # juris_rag is installed editable from /packages/rag/src.
+      - ../../packages/rag/src:/packages/rag/src
+      - ../../services/juris-api/.env:/juris_api/.env:ro
+      - ../../services/juris-api/alembic.ini:/juris_api/alembic.ini:ro
+      # data/cache exists in the image, owned by appuser, so the new
+      # volume starts with that ownership. Removed by
+      # ./setup.sh --uninstall --bundle server.
+      - model_cache:/juris_api/data/cache
 
     command: >
       poetry run uvicorn
@@ -39,7 +58,8 @@ services:
       --host 0.0.0.0
       --port 8000
       --reload
-      --reload-dir /juris_ai_server/src
+      --reload-dir /juris_api/src
+      --reload-dir /packages/rag/src
 
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
@@ -50,6 +70,10 @@ services:
 
     networks:
       - juris_ai_network
+
+
+volumes:
+  model_cache:
 
 
 # ============================================================================

@@ -24,7 +24,7 @@ repos:
       # Lint only (CI / pre-push friendly)
       - id: ruff
         name: Ruff Lint
-        exclude: ^server/\.aws-sam/
+        exclude: ^services/juris-api/\.aws-sam/
 
       # Strict lint on push / CI
       - id: ruff
@@ -37,32 +37,39 @@ repos:
         name: Ruff Lint (Fix)
         args: [--fix]
         stages: [pre-commit]
-        exclude: ^server/\.aws-sam/
+        exclude: ^services/juris-api/\.aws-sam/
 
       # Format check
       - id: ruff-format
         name: Ruff Format
         args: [--check]
-        exclude: ^server/\.aws-sam/
+        exclude: ^services/juris-api/\.aws-sam/
 
       # Format autofix (commit only)
       - id: ruff-format
         name: Ruff Format (Fix)
         stages: [pre-commit]
-        exclude: ^server/\.aws-sam/
+        exclude: ^services/juris-api/\.aws-sam/
 
   # ----------------------------------------
   # mypy: static typing
   # ----------------------------------------
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.10.0
+  # Runs `make type-check`, the same command and config as CI
+  # (type-check.yaml), in the Poetry env so mypy sees real third-party types.
+  # It checks services/juris-api, packages/rag (rag-type-check) and
+  # services/mcp-gateway (gateway-type-check), each with its own pyproject. Ruff, above,
+  # picks up each package's own pyproject.toml per file.
+  # mirrors-mypy ran an isolated env from the repo root, never read
+  # services/juris-api/pyproject.toml, and so disagreed with CI.
+  - repo: local
     hooks:
       - id: mypy
+        name: mypy (make type-check, backend + juris_rag)
+        entry: make -s type-check
+        language: system
+        pass_filenames: false
+        types: [python]
         stages: [pre-push]
-        exclude: ^server/\.aws-sam/
-        additional_dependencies:
-          - types-requests
-          - types-redis
 
   # ----------------------------------------
   # codespell: spelling mistakes
@@ -75,7 +82,10 @@ repos:
           - --write-changes
           - --check-filenames
           - --check-hidden
-          - --skip=*.lock,*.svg,*.png,*.jpg,*.jpeg,node_modules,.venv,dist,build,.aws-sam
+          - --skip=*.lock,*-lock.json,*.svg,*.png,*.jpg,*.jpeg,node_modules,.venv,dist,build,.aws-sam
+          # Real identifiers, not typos: SQLAlchemy's lazy="selectin" loader,
+          # and FastAPI's Dependant class / route.dependant attribute.
+          - --ignore-words-list=selectin,dependant
 
   # ----------------------------------------
   # CloudFormation / SAM linting

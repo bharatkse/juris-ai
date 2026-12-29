@@ -260,14 +260,42 @@ pytests.db
 # Claude .md files
 CLAUDE.md
 .claude/settings.local.json
+# screen-recorder output; may hold test-user credentials
+.claude/captures/
+git-commit.sh
 
 # Local-only review notes (not for the repo)
-/docs/architecture-review.md
-/docs/agentic-fix-plan.md
+/docs/architecture/architecture-review.md
+/docs/plans/agentic-fix-plan.md
+/docs/reports/phase-3-report.md
+/docs/reports/phase-4-report.md
+/docs/design/messages-design.md
+/docs/plans/rename-messages-plan.md
+/docs/plans/roadmap.md
 
 .logs/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.env*.local
+
+# Keep the frontend's source library (the Python template ignores lib/).
+!clients/web/src/lib/
+!clients/web/src/lib/**
 
 # docker volume and .setup
 docker/.volumes/
 docker/.setup-state
 docker/dependencies/.volumes/
+
+# Local status summaries of the gitignored reports
+/docs/status/
+
+# Local SSL certs for transport encryption
+transport.pem

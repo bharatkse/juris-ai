@@ -1,0 +1,86 @@
+"""
+Tokens for the MCP gateway.
+
+Short-lived ES256 JWTs that say which user a tool call is for. The gateway
+checks them against the public keys served by /api/v1/.well-known/jwks.json.
+Separate from the users' own access tokens (jwt.py), which stay HS256 and are
+never sent to the gateway.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import time
+from typing import Any
+from uuid import uuid4
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import ec
+from jwt.algorithms import ECAlgorithm
+
+ALGORITHM = "ES256"
+AUDIENCE = "mcp-gateway"
+MAX_TTL_S = 300
+
+
+def _public_jwk(key: ec.EllipticCurvePrivateKey) -> dict[str, Any]:
+    """The public half as a JWK; its kid is the RFC 7638 thumbprint."""
+
+    public: dict[str, Any] = ECAlgorithm.to_jwk(key.public_key(), as_dict=True)
+    required = {name: public[name] for name in ("crv", "kty", "x", "y")}
+    digest = hashlib.sha256(
+        json.dumps(required, sort_keys=True, separators=(",", ":")).encode()
+    ).digest()
+    kid = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    return {**required, "kid": kid, "use": "sig", "alg": ALGORITHM}
+
+
+class GatewayTokenIssuer:
+    """
+    Signs with ``signing_key``; publishes it and ``secondary_key``.
+
+    To rotate: publish the new key as secondary, swap the two once the
+    gateway has it, then remove the old one after the last token expired.
+    """
+
+    def __init__(
+        self,
+        *,
+        signing_key: ec.EllipticCurvePrivateKey,
+        secondary_key: ec.EllipticCurvePrivateKey | None = None,
+        issuer: str,
+        ttl_s: int,
+    ) -> None:
+        if not 0 < ttl_s <= MAX_TTL_S:
+            raise ValueError(f"Gateway tokens live at most {MAX_TTL_S} seconds.")
+        self._signing_key = signing_key
+        self._issuer = issuer
+        self._ttl_s = ttl_s
+        self._keys = [_public_jwk(key) for key in (signing_key, secondary_key) if key is not None]
+
+    def issue(self, *, user_id: str) -> str:
+        """A new token, with its own id, for one call by ``user_id``."""
+
+        if not user_id:
+            raise ValueError("A gateway token needs a user.")
+        now = int(time.time())
+        return jwt.encode(
+            {
+                "iss": self._issuer,
+                "aud": AUDIENCE,
+                "sub": user_id,
+                "iat": now,
+                "exp": now + self._ttl_s,
+                "jti": str(uuid4()),
+            },
+            self._signing_key,
+            algorithm=ALGORITHM,
+            headers={"kid": self._keys[0]["kid"]},
+        )
+
+    def jwks(self) -> dict[str, Any]:
+        """The public keys, as a JWK Set (RFC 7517)."""
+
+        return {"keys": [dict(key) for key in self._keys]}

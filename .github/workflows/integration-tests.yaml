@@ -1,32 +1,38 @@
+# Pinned to ubuntu-24.04: python 3.11.9 has no prebuilt build for ubuntu-26.04 yet. Revisit when actions/python-versions adds it.
 name: Integration Tests
 
-# Smoke + e2e suites (server/tests/smoke, server/tests/e2e) against real
+# Smoke + e2e suites (services/juris-api/tests/smoke, services/juris-api/tests/e2e) against real
 # Postgres (pgvector) and Redis, same shape as the local docker stack:
 # admin role owns the schema and runs migrations, a restricted app role
 # (created by the same SQL as docker/dependencies/init/postgres) is what the
 # app connects as. LLM and outbound MCP calls are mocked by the tests
 # themselves; the RAG smoke tests download the embedding/reranker models.
 #
-# Called from ci-server.yml on merges to develop only (too slow for every
-# PR push).
+# Runs on every pull request into develop (e2e and timing only), and is called
+# from ci.yml on the merge itself, smoke included, where publishing
+# waits for it. The PR trigger is here
+# and not in ci.yml, which also runs on title and label edits: each of
+# those cancels the run before it. No repository secret is used.
 
 on:
+  pull_request:
+    branches:
+      - develop
+    types:
+      - opened
+      - reopened
+      - synchronize
   workflow_call:
     inputs:
       python-version:
         required: true
         type: string
-      working-directory:
-        required: false
-        type: string
-        default: server
-    secrets:
-      SECRET_KEY:
-        required: true
-      JWT_SECRET_KEY:
-        required: true
-      GROQ_API_KEY:
-        required: true
+
+# Not github.workflow: in a called workflow that is the caller's name, and
+# sharing its group would make the two wait for each other.
+concurrency:
+  group: integration-tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -34,8 +40,16 @@ defaults:
 
 jobs:
   integration-tests:
-    name: Smoke + E2E Tests
-    runs-on: ubuntu-latest
+    # Pull requests run no smoke tests, so the name there doesn't say so.
+    name: ${{ github.event_name == 'pull_request' && 'E2E Tests' || 'Smoke + E2E Tests' }} (RAG_ENABLED=${{ matrix.rag_enabled }})
+    runs-on: ubuntu-24.04
+    # Both RAG modes are supported configurations
+    # (services/juris-api/docs/configuration.md): every test runs in each. Tests that need RAG are marked
+    # requires_rag and skipped in the RAG_ENABLED=false leg.
+    strategy:
+      fail-fast: false
+      matrix:
+        rag_enabled: ["true", "false"]
     timeout-minutes: 45
 
     permissions:
@@ -43,16 +57,18 @@ jobs:
 
     services:
       # Throwaway, job-scoped database; credentials never leave this runner.
+      # Named *_test: tests/db_guard.py refuses to run the suites against
+      # any other database name.
       postgres:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: juris_ai_user
           POSTGRES_PASSWORD: juris_ai_password
-          POSTGRES_DB: juris_ai_db
+          POSTGRES_DB: juris_ai_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd="pg_isready -U juris_ai_user -d juris_ai_db"
+          --health-cmd="pg_isready -U juris_ai_user -d juris_ai_test"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
@@ -68,23 +84,30 @@ jobs:
           --health-retries=20
 
     env:
+      # Without it services/juris-api/conftest.py replaces every setting below
+      # with the unit suite's dummies, SQLite included. There is no .env here:
+      # what isn't set below has its default.
+      TEST_READS_DOTENV: "1"
       ENVIRONMENT: development
+      RAG_ENABLED: ${{ matrix.rag_enabled }}
       DB_HOST: localhost
       DB_PORT: 5432
       DB_USER: juris_ai_user
       DB_PASSWORD: juris_ai_password
-      DB_NAME: juris_ai_db
+      DB_NAME: juris_ai_test
       APP_DB_USER: juris_ai_app
       APP_DB_PASSWORD: juris_ai_app_password
       REDIS_HOST: localhost
       REDIS_PORT: 6379
-      SECRET_KEY: ${{ secrets.SECRET_KEY }}
-      JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      # Dummies, never a real key: the tests mock every LLM call.
+      SECRET_KEY: ci-secret-key-not-a-real-secret
+      JWT_SECRET_KEY: ci-jwt-secret-key-not-a-real-secret
+      GROQ_API_KEY: ci-groq-key-not-a-real-key
+      LANGSMITH_TRACING: "false"
       SEARXNG_BASE_URL: "http://localhost"
       RAGAS_DO_NOT_TRACK: "true"
       # Same as the Makefile's `export PYTHONPATH`: migrations/env.py imports
-      # the app's packages from server/src.
+      # the app's packages from services/juris-api/src.
       PYTHONPATH: src
 
     steps:
@@ -94,8 +117,8 @@ jobs:
       - name: Setup Python and Poetry
         uses: ./.github/actions/setup-python-poetry
         with:
-          python-version: ${{ inputs.python-version }}
-          working-directory: ${{ inputs.working-directory }}
+          python-version: ${{ inputs.python-version || '3.11.9' }}
+          working-directory: services/juris-api
 
       # Same SQL as the local stack's first-boot hook (and `make
       # db-setup-role`). Must run before migrations: it sets the default
@@ -110,57 +133,100 @@ jobs:
             psql -v ON_ERROR_STOP=1 -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME"
 
       - name: Run database migrations
-        working-directory: ${{ inputs.working-directory }}
+        working-directory: services/juris-api
         run: poetry run alembic upgrade head
 
       - name: Cache Hugging Face models
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-models-${{ hashFiles('server/src/rag/embeddings.py', 'server/src/rag/reranker.py') }}
+          # The models are juris_rag's defaults (embeddings.py, reranker.py).
+          key: hf-models-${{ hashFiles('packages/rag/src/juris_rag/embeddings.py', 'packages/rag/src/juris_rag/reranker.py') }}
           restore-keys: |
             hf-models-
 
-      - name: Run smoke and e2e tests
-        working-directory: ${{ inputs.working-directory }}
+      # Two pytest sessions, not one: a session-scoped fixture's state
+      # (e.g. the RAG smoke tests' ingested corpus, removed only when its
+      # session ends) must not leak into the e2e tests. The e2e step runs
+      # even when smoke fails, so one run reports both. Smoke runs only after
+      # the merge: event_name is the caller's, so "push" there.
+      - name: Run smoke tests
+        if: ${{ github.event_name != 'pull_request' }}
+        working-directory: services/juris-api
         run: |
-          poetry run pytest tests/smoke tests/e2e \
+          poetry run pytest tests/smoke \
             -p no:cacheprovider \
-            --junitxml=integration-results.xml \
+            --junitxml=smoke-results.xml \
             --durations=15 \
+            -q
+
+      - name: Run e2e tests
+        if: ${{ !cancelled() }}
+        working-directory: services/juris-api
+        run: |
+          poetry run pytest tests/e2e \
+            -m "not timing" \
+            -p no:cacheprovider \
+            --junitxml=e2e-results.xml \
+            --durations=15 \
+            -q
+
+      # Wall-clock bounds (marker `timing`), in their own session so no
+      # other test's load shares the runner with them.
+      - name: Run timing tests
+        if: ${{ !cancelled() }}
+        working-directory: services/juris-api
+        run: |
+          poetry run pytest tests/e2e \
+            -m timing \
+            -p no:cacheprovider \
+            --junitxml=timing-results.xml \
             -q
 
       - name: Test summary
         if: always()
-        working-directory: ${{ inputs.working-directory }}
+        working-directory: services/juris-api
         run: |
           python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import os
           import xml.etree.ElementTree as ET
           from pathlib import Path
 
-          path = Path("integration-results.xml")
-          if not path.exists():
-              print("## Smoke + E2E\nNo results (the run failed before pytest finished).")
-              raise SystemExit
-          suite = ET.parse(path).getroot()
-          suite = suite if suite.tag == "testsuite" else suite.find("testsuite")
-          failed = [
-              f"{case.get('classname')}::{case.get('name')}"
-              for case in suite.iter("testcase")
-              if case.find("failure") is not None or case.find("error") is not None
-          ]
-          print("## Smoke + E2E")
-          print(f"{suite.get('tests')} tests, {suite.get('failures')} failed, "
-                f"{suite.get('errors')} errors, {suite.get('skipped')} skipped "
-                f"in {float(suite.get('time')):.0f}s")
-          for name in failed[:30]:
-              print(f"- `{name}`")
+          for title, name in (
+              ("Smoke", "smoke-results.xml"),
+              ("E2E", "e2e-results.xml"),
+              ("Timing", "timing-results.xml"),
+          ):
+              path = Path(name)
+              print(f"## {title}")
+              if name.startswith("smoke") and os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+                  print("Not run on pull requests: runs after the merge.\n")
+                  continue
+              if not path.exists():
+                  print("No results (the run failed before pytest finished).\n")
+                  continue
+              suite = ET.parse(path).getroot()
+              suite = suite if suite.tag == "testsuite" else suite.find("testsuite")
+              failed = [
+                  f"{case.get('classname')}::{case.get('name')}"
+                  for case in suite.iter("testcase")
+                  if case.find("failure") is not None or case.find("error") is not None
+              ]
+              print(f"{suite.get('tests')} tests, {suite.get('failures')} failed, "
+                    f"{suite.get('errors')} errors, {suite.get('skipped')} skipped "
+                    f"in {float(suite.get('time')):.0f}s")
+              for failure in failed[:30]:
+                  print(f"- `{failure}`")
+              print()
           EOF
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: integration-test-results
-          path: ${{ inputs.working-directory }}/integration-results.xml
+          name: integration-test-results-rag-${{ matrix.rag_enabled }}
+          path: |
+            services/juris-api/smoke-results.xml
+            services/juris-api/e2e-results.xml
+            services/juris-api/timing-results.xml
           if-no-files-found: ignore

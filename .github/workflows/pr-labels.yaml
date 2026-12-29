@@ -1,0 +1,81 @@
+name: PR Labels
+
+# Labels each PR into develop from its Conventional Commit title, so the
+# release's generated notes group it (.github/release.yml):
+#   feat -> feature; fix, perf -> fix; docs -> documentation;
+#   build, chore, ci, refactor, style, test -> chore;
+#   `type!:` (or "BREAKING CHANGE" in the title) also -> breaking-change.
+# A title edit moves the PR to its new category. Labels it doesn't manage
+# (run-image-scan, ignore-for-release, ...) are left alone. The PR Title
+# check (pr-title.yaml) is what rejects an unparsable title; this only
+# labels.
+#
+# pull_request, not pull_request_target: nothing from the PR is checked out
+# or run. A PR from a fork gets a read-only token, so its labels are left
+# for a maintainer to set.
+
+on:
+  pull_request:
+    branches:
+      - develop
+    types:
+      - opened
+      - edited
+      - reopened
+
+permissions:
+  pull-requests: write
+
+jobs:
+  label:
+    name: Label from Title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    if: github.event.pull_request.head.repo.full_name == github.repository
+
+    steps:
+      - name: Set category labels
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+          CURRENT: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          managed=(feature fix documentation chore breaking-change)
+
+          type=$(sed -nE 's/^([a-z]+)(\([^)]*\))?!?: .*/\1/p' <<< "$TITLE")
+          case "$type" in
+            feat) want=(feature) ;;
+            fix | perf) want=(fix) ;;
+            docs) want=(documentation) ;;
+            build | chore | ci | refactor | style | test) want=(chore) ;;
+            *)
+              echo "Title isn't a Conventional Commit; no category label set."
+              want=()
+              ;;
+          esac
+          if grep -Eq '^[a-z]+(\([^)]*\))?!: |BREAKING CHANGE' <<< "$TITLE"; then
+            want+=(breaking-change)
+          fi
+
+          # REST issue-label endpoints (pull-requests: write is enough for a
+          # PR); `gh pr edit` also queries project cards and can fail with a
+          # scoped token.
+          changed=false
+          for label in "${managed[@]}"; do
+            has=false
+            [[ ",${CURRENT}," == *",${label},"* ]] && has=true
+            wanted=false
+            [[ " ${want[*]} " == *" ${label} "* ]] && wanted=true
+            if [[ "$wanted" == true && "$has" == false ]]; then
+              gh api "repos/${GH_REPO}/issues/${NUMBER}/labels" -f "labels[]=${label}" > /dev/null
+              echo "+ ${label}"
+              changed=true
+            elif [[ "$wanted" == false && "$has" == true ]]; then
+              gh api -X DELETE "repos/${GH_REPO}/issues/${NUMBER}/labels/${label}" > /dev/null
+              echo "- ${label}"
+              changed=true
+            fi
+          done
+          echo "Category labels: ${want[*]:-none}$([[ "$changed" == true ]] || echo ' (unchanged)')"

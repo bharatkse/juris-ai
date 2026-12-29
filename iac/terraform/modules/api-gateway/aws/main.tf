@@ -98,6 +98,64 @@ resource "aws_api_gateway_integration" "proxy_any" {
   # See root_any's identical comment above -- same confirmed Floci gap.
 }
 
+# /api/{api_version}/chat/stream -- the chat stream, streamed (JA-125).
+# A buffered integration ends at 29 s with a 504, and chat turns take
+# 40-60 s hosted. Explicit resources win over {proxy+} for this one path;
+# every other route stays buffered with the 29 s timeout. With STREAM, API
+# Gateway forwards each SSE chunk as it arrives (no caching, content
+# encoding or VTL mapping here, none of which we use) and the Regional idle
+# timeout is 5 min; the backend sends an event or keep-alive at least every
+# 15 s. Mirrors template.yaml's JurisAIChatStream* resources.
+# https://docs.aws.amazon.com/apigateway/latest/developerguide/response-transfer-mode.html
+#
+# Floci (2.1.0) has no streaming emulation and drops responseTransferMode;
+# its timeout_milliseconds defect (root_any above) applies here too. The
+# streaming behaviour can only be verified on AWS.
+resource "aws_api_gateway_resource" "api" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  parent_id   = aws_api_gateway_rest_api.this.root_resource_id
+  path_part   = "api"
+}
+
+resource "aws_api_gateway_resource" "api_version" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  parent_id   = aws_api_gateway_resource.api.id
+  path_part   = var.api_version
+}
+
+resource "aws_api_gateway_resource" "chat" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  parent_id   = aws_api_gateway_resource.api_version.id
+  path_part   = "chat"
+}
+
+resource "aws_api_gateway_resource" "chat_stream" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  parent_id   = aws_api_gateway_resource.chat.id
+  path_part   = "stream"
+}
+
+# ANY, like {proxy+}: the backend answers OPTIONS and wrong methods.
+resource "aws_api_gateway_method" "chat_stream_any" {
+  rest_api_id      = aws_api_gateway_rest_api.this.id
+  resource_id      = aws_api_gateway_resource.chat_stream.id
+  http_method      = "ANY"
+  authorization    = "NONE"
+  api_key_required = var.create_api_key
+}
+
+resource "aws_api_gateway_integration" "chat_stream_any" {
+  rest_api_id             = aws_api_gateway_rest_api.this.id
+  resource_id             = aws_api_gateway_resource.chat_stream.id
+  http_method             = aws_api_gateway_method.chat_stream_any.http_method
+  type                    = "HTTP_PROXY"
+  integration_http_method = "ANY"
+  uri                     = "${var.backend_url}/api/${var.api_version}/chat/stream"
+  passthrough_behavior    = "WHEN_NO_MATCH"
+  response_transfer_mode  = "STREAM"
+  timeout_milliseconds    = var.chat_stream_timeout_ms
+}
+
 resource "aws_api_gateway_deployment" "this" {
   rest_api_id = aws_api_gateway_rest_api.this.id
 
@@ -110,6 +168,11 @@ resource "aws_api_gateway_deployment" "this" {
       aws_api_gateway_integration.root_any.id,
       aws_api_gateway_method.proxy_any.id,
       aws_api_gateway_integration.proxy_any.id,
+      aws_api_gateway_resource.chat_stream.id,
+      aws_api_gateway_method.chat_stream_any.id,
+      aws_api_gateway_integration.chat_stream_any.id,
+      aws_api_gateway_integration.chat_stream_any.response_transfer_mode,
+      aws_api_gateway_integration.chat_stream_any.timeout_milliseconds,
     ]))
   }
 

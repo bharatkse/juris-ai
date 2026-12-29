@@ -14,7 +14,7 @@ services:
     restart: unless-stopped
 
     env_file:
-      - ../../server/.env
+      - ../../services/juris-api/.env
 
     command:
       - "--config=/etc/otelcol-contrib/config.yaml"
@@ -58,11 +58,12 @@ services:
       - "9090:9090"
 
     env_file:
-      - ../../server/.env
+      - ../../services/juris-api/.env
 
     volumes:
       # Source-controlled configuration
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
 
       # Persistent Prometheus TSDB data
       - prometheus_data:/prometheus

@@ -1,0 +1,320 @@
+"""
+The gateway's ASGI application.
+
+``POST /servers/{server}/mcp``, in this order: token, HTTP method, protocol
+version, server name, then the SDK's transport (which checks Mcp-Method and
+Mcp-Name against the body and answers -32020), then the pipeline.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+import httpx2
+from mcp.server.auth.middleware.bearer_auth import (
+    AuthenticatedUser,
+    BearerAuthBackend,
+    RequireAuthMiddleware,
+)
+from mcp.server.context import ServerRequestContext
+from mcp.server.lowlevel import Server
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.server.transport_security import TransportSecuritySettings
+from mcp.shared.inbound import MCP_PROTOCOL_VERSION_HEADER
+from mcp.types import (
+    HEADER_MISMATCH,
+    INVALID_REQUEST,
+    UNSUPPORTED_PROTOCOL_VERSION,
+    CallToolRequestParams,
+    CallToolResult,
+    ListToolsResult,
+    PaginatedRequestParams,
+)
+from pydantic import AnyHttpUrl
+from starlette.applications import Starlette
+from starlette.requests import HTTPConnection
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+from starlette.types import Message, Receive, Scope, Send
+
+from mcp_gateway.api.health import health_route
+from mcp_gateway.api.metadata import metadata_route, metadata_url
+from mcp_gateway.config import GatewaySettings
+from mcp_gateway.errors import (
+    GatewayError,
+    Outcome,
+    UnknownServerError,
+    UpstreamUnavailableError,
+)
+from mcp_gateway.pipeline.authenticate import (
+    JwksCache,
+    JwksUnavailableError,
+    JwtAuthenticator,
+    principal_from,
+)
+from mcp_gateway.pipeline.authorize import Authorizer
+from mcp_gateway.pipeline.context import CallContext
+from mcp_gateway.pipeline.proxy import Proxy
+from mcp_gateway.pipeline.runner import PipelineRunner
+from mcp_gateway.registry.loader import ServerRegistry, load_registry
+from mcp_gateway.upstream.client import LiveToolCatalog, UpstreamClient
+from mcp_gateway.upstream.egress import assert_egress_allowed
+
+logger = logging.getLogger(__name__)
+
+# The only version accepted from callers. Under an older one the SDK does not
+# compare Mcp-Name with the body, so a forged name would get through.
+PROTOCOL_VERSION = "2026-07-28"
+
+# On every answer given before a call reached the pipeline, whatever its body:
+# always "not_sent". After that the outcome is in error.data (errors.py).
+OUTCOME_HEADER = "mcp-gateway-outcome"
+# With it where the refusal is ours, not the SDK's: why.
+REFUSED_HEADER = "mcp-gateway-refused"
+
+_CONTEXT_KEY = "mcp_gateway.call_context"
+_IN_PIPELINE_KEY = "mcp_gateway.in_pipeline"
+
+
+class McpEndpoint:
+    """Everything that must pass before the SDK sees a request."""
+
+    def __init__(
+        self,
+        *,
+        authenticator: JwtAuthenticator,
+        registry: ServerRegistry,
+        sessions: StreamableHTTPSessionManager,
+        public_url: AnyHttpUrl,
+    ) -> None:
+        self._auth_backend = BearerAuthBackend(authenticator)
+        self._registry = registry
+        self._sessions = sessions
+        self._public_url = public_url
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        send = _marking_not_sent(scope, send)
+        try:
+            authenticated = await self._auth_backend.authenticate(HTTPConnection(scope))
+        except JwksUnavailableError:
+            response = JSONResponse(
+                {"error": "temporarily_unavailable"},
+                status_code=503,
+                headers={"Retry-After": "5", REFUSED_HEADER: "keys_unavailable"},
+            )
+            await response(scope, receive, send)
+            return
+
+        if authenticated is None:
+            send = _with_header(send, REFUSED_HEADER, "unauthenticated")
+        else:
+            scope["auth"], scope["user"] = authenticated
+
+        server = scope["path_params"]["server"]
+        require_auth = RequireAuthMiddleware(
+            self._after_authentication,
+            required_scopes=[],
+            resource_metadata_url=metadata_url(self._public_url, server),
+        )
+        await require_auth(scope, receive, send)
+
+    async def _after_authentication(self, scope: Scope, receive: Receive, send: Send) -> None:
+        refusal = self._refusal(HTTPConnection(scope), scope)
+        if refusal is not None:
+            await refusal(scope, receive, send)
+            return
+
+        user = scope["user"]
+        assert isinstance(user, AuthenticatedUser)
+        scope[_CONTEXT_KEY] = CallContext(
+            principal=principal_from(user.access_token), server=scope["path_params"]["server"]
+        )
+        await self._sessions.asgi_app(scope, receive, send)
+
+    def _refusal(self, connection: HTTPConnection, scope: Scope) -> JSONResponse | None:
+        if scope["method"] != "POST":
+            return _refuse(405, INVALID_REQUEST, "Only POST is supported.", "method_not_allowed")
+
+        versions = connection.headers.getlist(MCP_PROTOCOL_VERSION_HEADER)
+        if len(versions) != 1:
+            return _refuse(
+                400,
+                HEADER_MISMATCH,
+                "Send exactly one MCP-Protocol-Version header.",
+                "protocol_version_missing",
+            )
+        if versions[0] != PROTOCOL_VERSION:
+            return _refuse(
+                400,
+                UNSUPPORTED_PROTOCOL_VERSION,
+                "Unsupported protocol version.",
+                "protocol_version_unsupported",
+                supported=[PROTOCOL_VERSION],
+            )
+
+        try:
+            self._registry.server(scope["path_params"]["server"])
+        except UnknownServerError as exc:
+            return _refuse(404, exc.code, exc.message, exc.reason)
+        return None
+
+
+def _refuse(status: int, code: int, message: str, reason: str, **data: Any) -> JSONResponse:
+    return JSONResponse(
+        {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {
+                "code": code,
+                "message": message,
+                "data": {
+                    "outcome": Outcome.NOT_SENT.value,
+                    "reason": reason,
+                    **data,
+                },
+            },
+        },
+        status_code=status,
+        headers={REFUSED_HEADER: reason, **({"Allow": "POST"} if status == 405 else {})},
+    )
+
+
+def _with_header(send: Send, name: str, value: str) -> Send:
+    async def sending(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            message["headers"] = [*message.get("headers", []), (name.encode(), value.encode())]
+        await send(message)
+
+    return sending
+
+
+def _marking_not_sent(scope: Scope, send: Send) -> Send:
+    """
+    Adds OUTCOME_HEADER to an error answer given without entering the
+    pipeline: ours (401, 503, ...) and the SDK's own (-32020) alike.
+    """
+
+    marked = _with_header(send, OUTCOME_HEADER, Outcome.NOT_SENT.value)
+
+    async def sending(message: Message) -> None:
+        refused = message["type"] == "http.response.start" and message["status"] >= 400
+        await (marked if refused and not scope.get(_IN_PIPELINE_KEY) else send)(message)
+
+    return sending
+
+
+def _mcp_server(runner: PipelineRunner) -> Server[Any]:
+    def call_context(ctx: ServerRequestContext[Any, Any]) -> CallContext:
+        assert ctx.request is not None  # always set by the HTTP transport
+        ctx.request.scope[_IN_PIPELINE_KEY] = True
+        context = ctx.request.scope[_CONTEXT_KEY]
+        assert isinstance(context, CallContext)
+        return context
+
+    async def list_tools(
+        ctx: ServerRequestContext[Any, Any], _: PaginatedRequestParams | None
+    ) -> ListToolsResult:
+        context = call_context(ctx)
+        try:
+            return await runner.list_tools(principal=context.principal, server=context.server)
+        except GatewayError as exc:
+            raise exc.to_mcp_error() from None
+
+    async def call_tool(
+        ctx: ServerRequestContext[Any, Any], params: CallToolRequestParams
+    ) -> CallToolResult:
+        context = call_context(ctx)
+        try:
+            return await runner.call_tool(
+                principal=context.principal,
+                server=context.server,
+                tool=params.name,
+                arguments=params.arguments or {},
+            )
+        except GatewayError as exc:
+            raise exc.to_mcp_error() from None
+
+    return Server("juris-mcp-gateway", on_list_tools=list_tools, on_call_tool=call_tool)
+
+
+def create_app(settings: GatewaySettings) -> Starlette:
+    """Composition root: builds every part from the settings."""
+
+    registry = load_registry(settings.REGISTRY_PATH).with_urls(settings.UPSTREAM_URLS)
+    for server in registry.servers():
+        # A server that could never be called is a configuration mistake.
+        assert_egress_allowed(server.url, allowed=settings.EGRESS_ALLOWLIST)
+
+    upstream = UpstreamClient(
+        allowed_origins=settings.EGRESS_ALLOWLIST,
+        connect_timeout_s=settings.UPSTREAM_CONNECT_TIMEOUT_S,
+    )
+    catalog = LiveToolCatalog(
+        client=upstream,
+        ttl_s=settings.TOOL_CACHE_TTL_S,
+        failure_ttl_s=settings.TOOL_CACHE_FAILURE_TTL_S,
+    )
+    runner = PipelineRunner(
+        registry=registry,
+        authorizer=Authorizer(environment=settings.ENVIRONMENT),
+        proxy=Proxy(
+            client=upstream,
+            catalog=catalog,
+            call_timeout_s=settings.UPSTREAM_CALL_TIMEOUT_S,
+            read_retries=settings.UPSTREAM_READ_RETRIES,
+        ),
+    )
+    sessions = StreamableHTTPSessionManager(
+        _mcp_server(runner),
+        json_response=True,
+        stateless=True,
+        # Guards cookie-less local servers against browsers; every request
+        # here needs a bearer token.
+        security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
+    jwks_client = httpx2.AsyncClient(
+        timeout=settings.JWKS_TIMEOUT_S, follow_redirects=False, trust_env=False
+    )
+    endpoint = McpEndpoint(
+        authenticator=JwtAuthenticator(
+            keys=JwksCache(
+                url=str(settings.JWKS_URL),
+                http_client=jwks_client,
+                ttl_s=settings.JWKS_TTL_S,
+                max_stale_s=settings.JWKS_MAX_STALE_S,
+                min_refetch_s=settings.JWKS_MIN_REFETCH_S,
+            ),
+            issuer=settings.ISSUER,
+            audience=settings.AUDIENCE,
+        ),
+        registry=registry,
+        sessions=sessions,
+        public_url=settings.PUBLIC_URL,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_: Starlette) -> AsyncIterator[None]:
+        for server in registry.servers():
+            try:
+                verified = await catalog.verified_tools(server)
+                fields: dict[str, Any] = {"available": True, "verified_tools": sorted(verified)}
+            except UpstreamUnavailableError:
+                fields = {"available": False}
+            logger.info(
+                "mcp_server_registered",
+                extra={"fields": {"server": server.name, "sandbox": server.sandbox, **fields}},
+            )
+        async with jwks_client, sessions.run():
+            yield
+
+    return Starlette(
+        routes=[
+            health_route(registry=registry, catalog=catalog),
+            metadata_route(registry=registry, public_url=settings.PUBLIC_URL),
+            Route("/servers/{server}/mcp", endpoint),
+        ],
+        lifespan=lifespan,
+    )

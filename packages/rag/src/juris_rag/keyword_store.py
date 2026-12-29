@@ -1,0 +1,205 @@
+"""
+PostgreSQL keyword-search adapter for the RAG pipeline.
+
+Infrastructure adapter between the RAG keyword-search capability and
+the PostgreSQL full-text-search persistence implementation.
+
+RAG domain models live in:
+    juris_rag.models
+
+Capability contract lives in:
+    juris_rag.protocols.keyword
+
+Persistence and database-specific search logic remain inside the
+persistence repository layer.
+
+This adapter is responsible only for:
+
+    - opening the persistence session
+    - invoking keyword-search persistence operations
+    - translating persistence entities into RAG domain models
+
+It does NOT:
+
+    - create or update document chunks
+    - create or update embeddings
+    - manage document lifecycle
+    - orchestrate write repositories
+    - manage transactions
+    - generate embeddings
+    - chunk documents
+    - sanitize content
+    - perform reranking
+    - call an LLM
+    - access StorageClient
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from juris_rag.errors import RAGError
+from juris_rag.models import (
+    Chunk,
+    EmbeddingRepresentation,
+    RetrievalResult,
+)
+from juris_rag.ports import RetrievalRepositoryFactory
+from juris_rag.protocols.keyword import KeywordStoreProtocol
+
+logger = logging.getLogger(__name__)
+
+
+class PostgresKeywordStore(KeywordStoreProtocol):
+    """
+    PostgreSQL implementation of keyword-search retrieval.
+
+    PostgreSQL full-text indexing is derived from KnowledgeChunk.text
+    through the persisted text_tsv representation.
+
+    No separate keyword-index persistence operation is required.
+    """
+
+    def __init__(self, *, repository_factory: RetrievalRepositoryFactory) -> None:
+        """
+        Initialize the PostgreSQL keyword-search adapter.
+
+        Args:
+            repository_factory:
+                Opens one database session per query and yields the
+                retrieval repository bound to it (juris_rag.ports).
+        """
+
+        self._repository_factory = repository_factory
+
+    async def query(
+        self,
+        *,
+        query: str,
+        top_k: int,
+        metadata_filters: dict[str, Any] | None = None,
+    ) -> list[RetrievalResult]:
+        """
+        Retrieve keyword-search candidates.
+
+        PostgreSQL performs:
+
+            - query parsing
+            - full-text matching
+            - relevance scoring
+            - source filtering
+            - ordering
+            - top-K limiting
+
+        The persistence repository is responsible for eager-loading
+        any embedding representations required to construct complete
+        RAG retrieval results.
+
+        Args:
+            query:
+                User search query.
+
+            top_k:
+                Maximum number of results to return.
+        Returns:
+            RAG retrieval results.
+
+        Raises:
+            RAGError:
+                If retrieval or result mapping fails.
+        """
+
+        if not query.strip():
+            return []
+
+        if top_k <= 0:
+            return []
+
+        effective_metadata_filters = dict(
+            metadata_filters or {},
+        )
+
+        try:
+            async with self._repository_factory() as repository:
+                rows = await repository.keyword_search(
+                    query=query,
+                    top_k=top_k,
+                    metadata_filters=effective_metadata_filters,
+                )
+
+        except RAGError:
+            logger.exception(
+                "PostgreSQL keyword retrieval failed.",
+                extra={
+                    "top_k": top_k,
+                    "query_length": len(query),
+                },
+            )
+            raise
+
+        except Exception as exc:
+            logger.exception(
+                "Unexpected PostgreSQL keyword retrieval failure.",
+                extra={
+                    "top_k": top_k,
+                    "query_length": len(query),
+                },
+            )
+
+            raise RAGError(
+                message="Failed to retrieve keyword-search results.",
+            ) from exc
+
+        try:
+            results: list[RetrievalResult] = []
+
+            for chunk, score in rows:
+                rag_chunk = Chunk(
+                    id=chunk.id,
+                    source=chunk.chunk_metadata.get("source"),
+                    text=chunk.text,
+                    metadata={
+                        **(chunk.chunk_metadata or {}),
+                        "knowledge_source_id": chunk.knowledge_source_id,
+                    },
+                )
+
+                embeddings = [
+                    EmbeddingRepresentation(
+                        model_name=embedding.embedding_model,
+                        dimension=embedding.embedding_dimension,
+                        vector=list(embedding.embedding),
+                    )
+                    for embedding in chunk.embeddings
+                ]
+
+                results.append(
+                    RetrievalResult(
+                        chunk=rag_chunk,
+                        score=float(score),
+                        embeddings=embeddings,
+                    ),
+                )
+
+        except Exception as exc:
+            logger.exception(
+                "Failed to map PostgreSQL keyword results to RAG models.",
+                extra={
+                    "result_count": len(rows),
+                },
+            )
+
+            raise RAGError(
+                message="Failed to map keyword-search results.",
+            ) from exc
+
+        logger.debug(
+            "PostgreSQL keyword retrieval completed.",
+            extra={
+                "top_k": top_k,
+                "result_count": len(results),
+            },
+        )
+
+        return results

@@ -1,0 +1,191 @@
+"""
+Approval API routes.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, status
+
+from adapters.observability.logger import get_logger
+from api.dependencies.approval import get_approval_lifecycle_service
+from api.dependencies.auth import get_current_user
+from api.dependencies.hitl_resume import get_hitl_resume_service
+from api.schemas.approval import ApprovalDecisionRequest, ApprovalResponse
+from api.schemas.chat import UsageWarning
+from api.utilities.api_response import ApiResponse
+from application.services.approval_lifecycle import ApprovalLifecycleService
+from application.services.hitl_resume import HitlResumeResult, HitlResumeService
+from core.dto.approval import ApprovalDecisionRequestDTO, ApprovalResponseDTO
+from core.exceptions.authorization import AuthorizationError
+from core.models.response import ApiResponseModel
+
+logger = get_logger(__name__)
+
+
+def _approval_response(approval: ApprovalResponseDTO, resume: HitlResumeResult) -> ApprovalResponse:
+    return ApprovalResponse.model_validate(approval, from_attributes=True).model_copy(
+        update={
+            "resume_status": resume.status,
+            "send_outcome": resume.send_outcome,
+            "can_retry": resume.can_retry,
+            "usage_warning": (
+                UsageWarning.model_validate(resume.usage_warning.to_payload())
+                if resume.usage_warning is not None
+                else None
+            ),
+        },
+    )
+
+
+router = APIRouter(
+    prefix="/approvals",
+    tags=["Approvals"],
+)
+
+
+@router.post(
+    "/{approval_id}",
+    response_model=ApiResponseModel[ApprovalResponse],
+    summary="Process approval request",
+    status_code=status.HTTP_200_OK,
+)
+async def process_approval(
+    approval_id: str,
+    request: ApprovalDecisionRequest,
+    current_user=Depends(get_current_user),
+    service: ApprovalLifecycleService = Depends(
+        get_approval_lifecycle_service,
+    ),
+    hitl_resume_service: HitlResumeService = Depends(
+        get_hitl_resume_service,
+    ),
+) -> ApiResponse:
+    """
+    Process a human decision for an approval request.
+
+    The decision is committed first (ApprovalLifecycleService). An
+    APPROVE/REJECT decision then resumes the paused execution
+    (HitlResumeService); a resume failure never rolls back or hides the
+    committed decision. The response reports how the conversation went on
+    in ``resume_status``, and what happened to an approved message in
+    ``send_outcome``.
+    """
+
+    logger.info(
+        "Processing approval request.",
+        extra={
+            "operation": "process_approval",
+            "approval_id": approval_id,
+            "decision": request.decision.value,
+            "user_id": str(current_user.id),
+        },
+    )
+
+    try:
+        result = await service.process(
+            approval_id=approval_id,
+            request=ApprovalDecisionRequestDTO(
+                decision=request.decision,
+                edited_payload=request.edited_payload,
+                decision_reason=request.decision_reason,
+            ),
+            user_id=current_user.id,
+        )
+
+        resume = await hitl_resume_service.resume_after_decision(
+            approval_id=result.approval_id,
+            agent_action_id=result.agent_action_id,
+            decision_type=result.decision_type,
+            decided_at=result.decided_at,
+            roles=(current_user.role,),
+            edited_payload=result.edited_payload,
+        )
+
+        return ApiResponse(
+            success=True,
+            status_code=status.HTTP_200_OK,
+            data=_approval_response(result, resume),
+        )
+
+    except AuthorizationError:
+        logger.warning(
+            "Approval request could not be processed.",
+            extra={
+                "operation": "process_approval",
+                "approval_id": approval_id,
+                "decision": request.decision.value,
+                "user_id": str(current_user.id),
+            },
+            exc_info=True,
+        )
+        raise
+
+    except Exception:
+        logger.exception(
+            "Approval request processing failed.",
+            extra={
+                "operation": "process_approval",
+                "approval_id": approval_id,
+                "decision": request.decision.value,
+                "user_id": str(current_user.id),
+            },
+        )
+        raise
+
+
+@router.post(
+    "/{approval_id}/resume",
+    response_model=ApiResponseModel[ApprovalResponse],
+    summary="Retry resuming a decided approval",
+    status_code=status.HTTP_200_OK,
+)
+async def retry_approval_resume(
+    approval_id: str,
+    current_user=Depends(get_current_user),
+    service: ApprovalLifecycleService = Depends(
+        get_approval_lifecycle_service,
+    ),
+    hitl_resume_service: HitlResumeService = Depends(
+        get_hitl_resume_service,
+    ),
+) -> ApiResponse:
+    """
+    Retry the resume of an approval that was decided but whose
+    conversation never continued (the resume failed, or the server
+    stopped before it finished).
+
+    Only the approval's requester may retry (403 otherwise, 404 for an
+    unknown id). An approved message that was never sent is sent now; one
+    that was sent is not sent again, only the conversation continues.
+
+    409, sending nothing:
+    APPROVAL_OUTCOME_UNKNOWN: the message may already have been sent.
+    APPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.
+    APPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.
+    APPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.
+    """
+
+    logger.info(
+        "Retrying approval resume.",
+        extra={
+            "operation": "retry_approval_resume",
+            "approval_id": approval_id,
+            "user_id": str(current_user.id),
+        },
+    )
+
+    approval = await service.get(
+        approval_id,
+        user_id=current_user.id,
+    )
+
+    resume = await hitl_resume_service.retry(
+        approval=approval,
+        roles=(current_user.role,),
+    )
+
+    return ApiResponse(
+        success=True,
+        status_code=status.HTTP_200_OK,
+        data=_approval_response(approval, resume),
+    )

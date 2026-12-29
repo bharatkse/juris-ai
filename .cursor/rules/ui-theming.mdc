@@ -1,0 +1,19 @@
+---
+description: Semantic color tokens and dual-theme checks for the Next.js client.
+globs: clients/web/src/**/*.{ts,tsx,css}
+alwaysApply: false
+---
+
+# UI theming (clients/web)
+
+Only **light** and **dark**. There is no `system` theme and no extra palettes.
+
+Light `--background` is **#FFFFFF** (`0 0% 100%`) for the page, main content, and chat canvas. Use `--sidebar` / `--hover` (`#F9FAFB`-ish) only for the rail, hover, and user bubbles. Dark surfaces stay soft neutrals, never pure `#000`.
+
+Never hardcode colors (`#hex`, `rgb()`, `bg-white`, `text-gray-900`, `border-slate-200`, SVG `fill="#…"`). Use semantic Tailwind tokens from `src/styles/theme.css` / `src/config/theme.ts`: `background`, `foreground`, `surface`, `hover`, `border`, `muted`, `primary`, `accent`, `ring`, `danger`, `success`, `info`, `chat-*`, `citation`, `sidebar`, `code`.
+
+Brand (primary/accent) changes are token-only. Do not add named themes without updating `THEME_MODES` and dropping the extra mode from this rule.
+
+Default is `NEXT_PUBLIC_DEFAULT_THEME=light|dark` (reject anything else). Persist `juris-theme`. `next-themes` runs with `enableSystem={false}`.
+
+Every new component must be checked in **light and dark**. Run `make web-test-theme` when changing tokens.

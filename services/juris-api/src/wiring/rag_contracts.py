@@ -1,0 +1,39 @@
+"""
+Static proof that juris_rag's types fit the backend's contracts.
+
+The backend's code depends on its own contracts (core/embeddings.py,
+core/retrieval.py), not on juris_rag's, so RAG_ENABLED=false never
+imports the package. These assignments are only type-checked (mypy, `make
+type-check`); nothing here runs or imports juris_rag at runtime. A
+change on either side that breaks the fit fails the type check.
+tests/unit/wiring/test_rag_contracts.py checks the same at runtime.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from juris_rag import (
+        CachingEmbeddingProvider,
+        EmbeddingMetadata,
+        HybridRetriever,
+        RetrievalResult,
+        SentenceTransformerEmbeddingProvider,
+    )
+
+    from core.embeddings import EmbeddingInfo, EmbeddingProviderProtocol
+    from core.retrieval import RetrievedResult, RetrieverProtocol
+
+    def _embedding_providers_fit(
+        provider: SentenceTransformerEmbeddingProvider,
+        cached: CachingEmbeddingProvider,
+        metadata: EmbeddingMetadata,
+    ) -> None:
+        _provider: EmbeddingProviderProtocol = provider
+        _cached: EmbeddingProviderProtocol = cached
+        _info: EmbeddingInfo = metadata
+
+    def _retrieval_fits(retriever: HybridRetriever, result: RetrievalResult) -> None:
+        _retriever: RetrieverProtocol = retriever
+        _result: RetrievedResult = result

@@ -1,0 +1,68 @@
+{
+  "extends": [
+    "next/core-web-vitals",
+    "next/typescript",
+    "prettier"
+  ],
+  "ignorePatterns": [
+    ".next/",
+    ".next-layout/",
+    "coverage/",
+    "next-env.d.ts",
+    "playwright-report/",
+    "tests/design/reference/"
+  ],
+  "overrides": [
+    {
+      "files": [
+        "src/**/*.ts",
+        "src/**/*.tsx"
+      ],
+      "rules": {
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "Literal[value=/(^|\\s|:)text-(xs|sm|base|lg|[2-9]?xl|\\[[0-9.]+(px|rem)\\])(\\s|$)/]",
+            "message": "Use a type token (text-hero, text-hero-sm, text-display-lg, text-lead, text-display, text-h1, text-h2, text-body, text-body-serif, text-caption, text-label) from docs/design/tokens.json, not a raw Tailwind or pixel size."
+          },
+          {
+            "selector": "TemplateElement[value.raw=/(^|\\s|:)text-(xs|sm|base|lg|[2-9]?xl|\\[[0-9.]+(px|rem)\\])(\\s|$)/]",
+            "message": "Use a type token (text-hero, text-hero-sm, text-display-lg, text-lead, text-display, text-h1, text-h2, text-body, text-body-serif, text-caption, text-label) from docs/design/tokens.json, not a raw Tailwind or pixel size."
+          },
+          {
+            "selector": "JSXAttribute[name.name='strokeWidth']:not([value.expression.name='ICON_STROKE'])",
+            "message": "Icons use strokeWidth={ICON_STROKE} from @/config/navigation."
+          },
+          {
+            "selector": "Program:has(ImportDeclaration[source.value='lucide-react']) JSXOpeningElement[name.name=/^[A-Z]/]:has(JSXAttribute[name.name='aria-hidden']):not(:has(JSXAttribute[name.name='strokeWidth']))",
+            "message": "lucide icons take strokeWidth={ICON_STROKE} from @/config/navigation."
+          },
+          {
+            "selector": "JSXOpeningElement[name.name='Icon']:not(:has(JSXAttribute[name.name='strokeWidth']))",
+            "message": "lucide icons take strokeWidth={ICON_STROKE} from @/config/navigation."
+          },
+          {
+            "selector": "JSXOpeningElement:has(JSXAttribute[name.name='strokeWidth']) > JSXAttribute[name.name='className'] Literal[value=/(^|\\s)size-(3|3\\.5|4|5|6|nav-icon|\\[[^\\]]*\\])(\\s|$)/]",
+            "message": "Size icons with ICON_SIZES.<role> from @/config/navigation (nav, inline, menu, chip, empty), not a raw size-* class."
+          },
+          {
+            "selector": "Literal[value=/(^|\\s|:)((?:bg|text|border|ring|fill|stroke|from|to|via|outline|divide|placeholder|decoration|caret|accent|shadow)-(?:white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d{2,3})(?:\\/\\d+)?|[a-z-]+-\\[(?:#|rgba?\\(|hsla?\\((?!var)))/u]",
+            "message": "Colours come from theme tokens (bg-background, bg-surface, border-border, text-muted-foreground, bg-primary, brand-*, …) in tailwind.config.ts, not raw palette classes (bg-white, text-gray-500) or arbitrary values (bg-[#fff])."
+          },
+          {
+            "selector": "TemplateElement[value.raw=/(^|\\s|:)((?:bg|text|border|ring|fill|stroke|from|to|via|outline|divide|placeholder|decoration|caret|accent|shadow)-(?:white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d{2,3})(?:\\/\\d+)?|[a-z-]+-\\[(?:#|rgba?\\(|hsla?\\((?!var)))/u]",
+            "message": "Colours come from theme tokens (bg-background, bg-surface, border-border, text-muted-foreground, bg-primary, brand-*, …) in tailwind.config.ts, not raw palette classes (bg-white, text-gray-500) or arbitrary values (bg-[#fff])."
+          },
+          {
+            "selector": "JSXAttribute[name.name='style'] Literal[value=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(|hsla?\\((?!var)/u]",
+            "message": "Colours come from theme tokens: no hex, rgb() or hsl() literals in style; use hsl(var(--token)) or a token class."
+          },
+          {
+            "selector": "JSXAttribute[name.name='style'] TemplateElement[value.raw=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(|hsla?\\((?!var)/u]",
+            "message": "Colours come from theme tokens: no hex, rgb() or hsl() literals in style; use hsl(var(--token)) or a token class."
+          }
+        ]
+      }
+    }
+  ]
+}
