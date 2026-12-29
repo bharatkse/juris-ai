@@ -654,7 +654,7 @@ endif
 # Local dev DB role separation
 # ============================================================================
 
-.PHONY: db-setup-role db-query token-usage-prune authz-compare
+.PHONY: db-setup-role db-query token-usage-prune admin-create-first user-set-role authz-compare
 
 db-setup-role: ## Create/sync the restricted local-dev runtime role (APP_DB_USER) -- safe to re-run, needed once per Postgres volume
 	@chmod +x $(SERVER_DIR)/scripts/bash/setup_app_role.sh
@@ -676,7 +676,21 @@ db-query: ## Run one read-only SQL query as the app role [SQL="select ..."]
 token-usage-prune: ## Prune old token usage rows (dry run; CONFIRM=1 deletes)
 	@$(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) PYTHONPATH=src $(POETRY) run python scripts/python/prune_token_usage.py $(if $(filter 1,$(CONFIRM)),--yes,)
 
+# Who may do what: packages/authz. A user's role is changed only here, never
+# through the API; every change is recorded in user_role_changes. Values go
+# through the environment, not the command line, so quotes in them survive.
 IN_SERVER_CLI = $(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) PYTHONPATH=src $(POETRY) run python -m
+
+admin-create-first user-set-role: export ROLE_EMAIL = $(value EMAIL)
+admin-create-first user-set-role: export ROLE_NAME = $(value ROLE)
+admin-create-first user-set-role: export ROLE_REASON = $(value REASON)
+admin-create-first user-set-role: export ROLE_BY = $(value BY)
+
+admin-create-first: ## Make a registered user the first admin [EMAIL=... REASON=... BY=... ADDITIONAL=1]
+	@$(IN_SERVER_CLI) wiring.cli.user_roles create-first-admin --email "$$ROLE_EMAIL" --reason "$$ROLE_REASON" --by "$$ROLE_BY" $(if $(filter 1,$(ADDITIONAL)),--additional,)
+
+user-set-role: ## Change a user's role [EMAIL=... ROLE=reader|member|admin REASON=... BY=...]
+	@$(IN_SERVER_CLI) wiring.cli.user_roles set-role --email "$$ROLE_EMAIL" --role "$$ROLE_NAME" --reason "$$ROLE_REASON" --by "$$ROLE_BY"
 
 authz-compare: ## Compare the old policy tables with the access policy, for this database (read-only)
 	@$(IN_SERVER_CLI) wiring.cli.compare_authz

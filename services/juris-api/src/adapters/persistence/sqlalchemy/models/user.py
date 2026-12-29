@@ -41,7 +41,8 @@ class User(PrimaryKeyMixin, TimestampMixin, Base):
 
     # The user's role: a name the access policy knows (packages/authz), which
     # says what it allows; an unknown one allows nothing. Existing and new
-    # users are "member". Not settable through the API.
+    # users are "member". Changed only by the operator commands
+    # (application/services/user_roles.py), never through the API.
     role: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
