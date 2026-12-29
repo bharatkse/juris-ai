@@ -14,7 +14,8 @@ description = "Retrieval-augmented generation pipeline for Juris-AI (ingestion, 
 authors = [{ name = "Bharat Kumar" }]
 readme = "README.md"
 license = "AGPL-3.0-only"
-requires-python = ">=3.11,<4.0"
+# 3.11.5: soupsieve 4 (CVE-2026-126190 fix) needs it.
+requires-python = ">=3.11.5,<4.0"
 dynamic = ["dependencies"]
 
 
@@ -31,22 +32,23 @@ priority = "explicit"
 
 
 [tool.poetry.dependencies]
-python = ">=3.11,<4.0"
+python = ">=3.11.5,<4.0"
 
 # Document parsing (ingestion/parsers/file.py)
-pypdf = "^6.15.0"
+pypdf = "^7.2.0"
 python-docx = "^1.2.0"
 beautifulsoup4 = "^4.12.3"
 
 # Embedding model (BAAI/bge-small-en-v1.5) and cross-encoder reranker
 # (BAAI/bge-reranker-base). The reranker runs on the default torch backend,
 # deliberately not ONNX (see the root CLAUDE.md, "Retrieval").
-sentence-transformers = "6.1.0"
+sentence-transformers = "6.3.0"
 torch = { version = "*", source = "pytorch-cpu" }
 # Transitive (via sentence-transformers), declared only as a security
-# floor: <5.3 has an RCE via config injection (CVE-2026-4372) and <5.10
-# a path traversal in save_pretrained (CVE-2026-9856).
-transformers = "^5.10.0"
+# floor: <5.3 has an RCE via config injection (CVE-2026-4372), <5.10 a
+# path traversal in save_pretrained (CVE-2026-9856) and <5.25 a model-pin
+# bypass in `transformers serve` (CVE-2026-145808).
+transformers = "^5.25.0"
 
 
 [tool.poetry.group.dev.dependencies]

@@ -209,6 +209,7 @@ async def test_server_down_at_startup_is_marked_and_picked_up_later(tmp_path: Pa
             assert await _reason(gateway, "send") == "upstream_unavailable"
 
             upstream.up = True
+            await asyncio.sleep(0.05)  # past the failure TTL
             async with gateway.client() as mcp_client:
                 await mcp_client.call_tool("send", {"text": "hello"})
             assert (await client.get("/health")).json()["servers"] == {"test-server": "available"}

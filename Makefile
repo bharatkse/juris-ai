@@ -142,6 +142,9 @@ BUILD_TEMPLATE := .aws-sam/build/template.yaml
 
 POETRY  := poetry
 ALEMBIC := alembic
+# In its own pipx environment, not the project venv: aws-sam-cli pins
+# click==8.1.8, which blocks security updates of runtime dependencies.
+SAM     := pipx run --spec aws-sam-cli==1.166.2 sam
 
 STACK_NAME :=
 TEMPLATE  :=
@@ -711,11 +714,11 @@ ls-s3-objects: _require-dev ## List objects in S3_BUCKET [S3_BUCKET=<name>]
 .PHONY: cf-build cf-deploy cf-status cf-logs cf-delete
 
 cf-build: poetry-export ## Build SAM application
-	@$(IN_SERVER) $(POETRY) run sam build \
+	@$(IN_SERVER) $(SAM) build \
 	  --template-file $(PROJECT_ROOT)/$(TEMPLATE)
 
 cf-deploy: _require-floci cf-build ## Build and deploy SAM stack
-	@$(IN_SERVER) $(AWS_ENV) $(POETRY) run sam deploy \
+	@$(IN_SERVER) $(AWS_ENV) $(SAM) deploy \
 	  --template-file $(BUILD_TEMPLATE) \
 	  --stack-name $(STACK_NAME) \
 	  --resolve-s3 \
