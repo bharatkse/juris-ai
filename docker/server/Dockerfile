@@ -44,14 +44,17 @@ COPY packages/rag/pyproject.toml packages/rag/poetry.lock* /packages/rag/
 # --no-directory: every third-party dependency (juris_rag's included),
 # but not the juris_rag package itself, so a change to its source (or
 # README) does not invalidate this (~2 GB) layer.
-RUN poetry install --no-interaction --no-ansi --no-root --no-directory
+# --without dev: test, lint and AWS tooling never runs in the container, and
+# its CVEs would fail the image scan. The eval group stays: ragas is a
+# runtime option (faithfulness_backend, config/llm.py).
+RUN poetry install --no-interaction --no-ansi --no-root --no-directory --without dev
 
 # Then juris_rag itself, as the lock says: an editable install pointing
 # at /packages/rag/src (the runtime stage keeps the same path; the dev
 # compose file bind-mounts it for --reload).
 COPY packages/rag/README.md /packages/rag/
 COPY packages/rag/src /packages/rag/src
-RUN poetry install --no-interaction --no-ansi --no-root
+RUN poetry install --no-interaction --no-ansi --no-root --without dev
 
 
 # ==============================================================================

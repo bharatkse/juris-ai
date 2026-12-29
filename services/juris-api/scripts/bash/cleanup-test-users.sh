@@ -6,23 +6,31 @@
 #   bash services/juris-api/scripts/bash/cleanup-test-users.sh                 # dry run
 #   bash services/juris-api/scripts/bash/cleanup-test-users.sh --apply         # delete
 #   bash services/juris-api/scripts/bash/cleanup-test-users.sh --pattern 'x-%@example.com' [--apply]
+#   ... --expect 'users=3,conversations=5'    # roll back unless the counts are exactly these
 #
 # Default patterns: debugmode-%@example.com and rtsettings-%@example.com
 # (the real-stack checks' users). Deletes, in foreign-key order: approvals,
-# agent actions, messages, conversations (library rows cascade),
-# their settings-audit rows, then the users (token usage, quota and rate counters, and memories
-# cascade). compliance_log rows are append-only by design and are kept.
+# agent actions, messages, conversations (library rows cascade), then the
+# users (refresh tokens, token usage, quota and rate counters, and memories
+# cascade). Settings-audit rows are kept, with their user cleared, and so are
+# compliance_log rows, which are append-only by design.
+#
+# --expect takes the names and counts a dry run printed, without the notes in
+# brackets. A name left out must be 0. A different count rolls the whole
+# transaction back.
 # Runs as the schema owner inside the juris_ai_postgres container.
 
 set -euo pipefail
 
 apply=false
+expect=""
 patterns=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --apply) apply=true ;;
     --pattern) patterns+=("$2"); shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    --expect) expect="$2"; shift ;;
+    -h|--help) sed -n '2,/^$/p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -38,6 +46,11 @@ for pattern in "${patterns[@]}"; do
   fi
 done
 
+if [[ -n "$expect" && ! "$expect" =~ ^[a-z_]+=[0-9]+(,[a-z_]+=[0-9]+)*$ ]]; then
+  echo "Refusing --expect '$expect': use name=count,name=count." >&2
+  exit 2
+fi
+
 where=""
 for pattern in "${patterns[@]}"; do
   where+="${where:+ or }email like '${pattern}'"
@@ -45,9 +58,30 @@ done
 
 end=$([[ "$apply" == true ]] && echo "commit" || echo "rollback")
 
+check=""
+if [[ -n "$expect" ]]; then
+  check="do \$\$
+declare differences text;
+begin
+  with expected as (
+    select split_part(item, '=', 1) as name, split_part(item, '=', 2)::bigint as n
+    from unnest(string_to_array('${expect}', ',')) as item
+  )
+  select string_agg(
+    format('%s: expected %s, found %s', name, coalesce(e.n, 0), coalesce(f.n::text, 'no such name')), '; '
+  )
+  into differences
+  from expected e full join found f using (name)
+  where f.n is distinct from coalesce(e.n, 0);
+  if differences is not null then
+    raise exception 'counts differ, rolled back: %', differences;
+  end if;
+end \$\$;"
+fi
+
 sql=$(cat <<SQL
 \\set ON_ERROR_STOP on
-begin;
+begin isolation level repeatable read;
 create temp table doomed_users on commit drop as select id, email from users where ${where};
 create temp table doomed_conversations on commit drop as
   select id from conversations where user_id in (select id from doomed_users);
@@ -58,32 +92,43 @@ create temp table doomed_actions on commit drop as
   where user_id in (select id from doomed_users)
      or message_id in (select id from doomed_messages);
 
-\\echo '== Before'
-select 'users' as table_name, count(*) from doomed_users
-union all select 'conversations', count(*) from doomed_conversations
-union all select 'messages', count(*) from doomed_messages
-union all select 'agent_actions', count(*) from doomed_actions
-union all select 'approvals', count(*) from approvals
+create temp table audit_total on commit drop as select count(*) as n from system_settings_audit;
+create temp table found on commit drop as
+select 1 as line, 'users' as name, '' as note, count(*) as n from doomed_users
+union all select 2, 'conversations', '', count(*) from doomed_conversations
+union all select 3, 'messages', '', count(*) from doomed_messages
+union all select 4, 'agent_actions', '', count(*) from doomed_actions
+union all select 5, 'approvals', '', count(*) from approvals
   where agent_action_id in (select id from doomed_actions)
      or requested_by in (select id from doomed_users) or approved_by in (select id from doomed_users)
-union all select 'system_settings_audit', count(*) from system_settings_audit
+union all select 6, 'system_settings_audit', 'kept, user cleared', count(*) from system_settings_audit
   where changed_by in (select id from doomed_users)
-union all select 'llm_call_token_usage (cascade)', count(*) from llm_call_token_usage where user_id in (select id from doomed_users)
-union all select 'user_token_quota_usage (cascade)', count(*) from user_token_quota_usage where user_id in (select id from doomed_users)
-union all select 'user_request_rate_counters (cascade)', count(*) from user_request_rate_counters where user_id in (select id from doomed_users)
-union all select 'user_memories (cascade)', count(*) from user_memories where user_id in (select id from doomed_users);
+union all select 7, 'refresh_tokens', 'cascade', count(*) from refresh_tokens where user_id in (select id from doomed_users)
+union all select 8, 'llm_call_token_usage', 'cascade', count(*) from llm_call_token_usage where user_id in (select id from doomed_users)
+union all select 9, 'user_token_quota_usage', 'cascade', count(*) from user_token_quota_usage where user_id in (select id from doomed_users)
+union all select 10, 'user_request_rate_counters', 'cascade', count(*) from user_request_rate_counters where user_id in (select id from doomed_users)
+union all select 11, 'user_memories', 'cascade', count(*) from user_memories where user_id in (select id from doomed_users);
 
+\\echo '== Before'
+select name || case when note = '' then '' else ' (' || note || ')' end as table_name, n as count
+from found order by line;
+${check}
 delete from approvals
   where agent_action_id in (select id from doomed_actions)
      or requested_by in (select id from doomed_users) or approved_by in (select id from doomed_users);
 delete from agent_actions where id in (select id from doomed_actions);
 delete from messages where id in (select id from doomed_messages);
 delete from conversations where id in (select id from doomed_conversations);
-delete from system_settings_audit where changed_by in (select id from doomed_users);
 delete from users where id in (select id from doomed_users);
 
 \\echo '== After (inside the transaction)'
 select 'users matching' as table_name, count(*) from users where ${where};
+do \$\$
+begin
+  if (select count(*) from system_settings_audit) <> (select n from audit_total) then
+    raise exception 'settings-audit rows were lost; rolled back';
+  end if;
+end \$\$;
 
 ${end};
 SQL
