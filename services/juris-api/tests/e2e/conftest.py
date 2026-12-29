@@ -322,7 +322,7 @@ async def e2e_client() -> AsyncIterator[AsyncClient]:
     httpx's ASGITransport does not drive the app's lifespan on its
     own, so it's driven explicitly here via
     app.router.lifespan_context() -- this is what actually runs
-    main.py's lifespan(): seeds default agent policies, opens the
+    main.py's lifespan(): opens the
     real AsyncPostgresSaver checkpointer, and builds the real
     AIOrchestrator stored on app.state, all against the real
     Postgres/Redis this test run points at.

@@ -13,7 +13,7 @@ services:
   # -----------------------------------------------------
   api:
     # Context: the repo root. The image needs services/juris-api and the
-    # packages/rag package it depends on. dockerfile is relative
+    # packages it depends on (packages/rag, packages/authz). dockerfile is relative
     # to the context.
     build:
       context: ../..
@@ -45,6 +45,8 @@ services:
       - ../../services/juris-api/src:/juris_api/src
       # juris_rag is installed editable from /packages/rag/src.
       - ../../packages/rag/src:/packages/rag/src
+      # juris_authz likewise, with the access policy.
+      - ../../packages/authz/src:/packages/authz/src
       - ../../services/juris-api/.env:/juris_api/.env:ro
       - ../../services/juris-api/alembic.ini:/juris_api/alembic.ini:ro
       # data/cache exists in the image, owned by appuser, so the new
@@ -60,6 +62,7 @@ services:
       --reload
       --reload-dir /juris_api/src
       --reload-dir /packages/rag/src
+      --reload-dir /packages/authz/src
 
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]

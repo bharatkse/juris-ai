@@ -25,7 +25,6 @@ from agentic.execution.executor import Executor
 from agentic.execution.graph.builder import ExecutionGraphBuilder
 from agentic.execution.graph.factory import ExecutionGraphFactory
 from agentic.execution.state import ExecutionStateAssembler
-from agentic.policy.agent_policy import DatabaseAgentPolicyProvider
 from agentic.policy.guard import AgentPolicyGuard
 from agentic.policy.tool_permission import ToolPermissionGuard
 from agentic.tools.library.parser import ParserTool
@@ -36,6 +35,7 @@ from core.exceptions.client import ClientInvalidResponseError
 from core.llm_models import LOCAL_PROVIDER
 from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer, RegistryContainer
+from wiring.factories.access_policy import create_agent_policy_provider
 from wiring.factories.evaluation import build_faithfulness_backend, build_llm_judge
 
 if TYPE_CHECKING:
@@ -119,9 +119,7 @@ def create_executor(
     """
     Create the configured execution runtime.
     """
-    policy_provider = DatabaseAgentPolicyProvider(
-        session_factory=session_factory,
-    )
+    policy_provider = create_agent_policy_provider()
 
     policy_guard = AgentPolicyGuard(
         tool_permission_guard=ToolPermissionGuard(),

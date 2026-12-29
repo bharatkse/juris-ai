@@ -1,15 +1,12 @@
 """
-Unit tests for RBACService.
-
-A user's permissions come from their role (RolePermissionProvider, the
-database in production); an agent's from RBACPolicy.
+RBACService: the real access policy, with the user's role and the feature flags
+given by the test. Both are read again for every question.
 """
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, Mock
-
 import pytest
+from juris_authz import PolicyEngine, load_policy
 
 from application.authorization.rbac.resolver import RBACService
 from core.dto.authorization import (
@@ -19,96 +16,109 @@ from core.dto.authorization import (
 from core.enums import ActionTypeEnum
 
 USER = "user_" + "a" * 32
-RESEARCH = frozenset({ActionTypeEnum.READ, ActionTypeEnum.ANALYZE, ActionTypeEnum.GENERATE})
+READ, SEND = ActionTypeEnum.READ, ActionTypeEnum.SEND
+
+
+class Facts:
+    """What the API knows about the user and the deployment."""
+
+    def __init__(self) -> None:
+        self.role: str | None = "member"
+        self.flags = {"messaging_tools": True, "legal_web_research": True}
+        self.asked_for: list[str] = []
+
+    async def role_of(self, user_id: str) -> str | None:
+        self.asked_for.append(user_id)
+        return self.role
+
+
+@pytest.fixture
+def facts() -> Facts:
+    return Facts()
+
+
+@pytest.fixture
+def rbac(facts: Facts) -> RBACService:
+    return RBACService(
+        engine=PolicyEngine(load_policy()), role_of=facts.role_of, flags=lambda: facts.flags
+    )
 
 
 def _intent(*capabilities: ActionTypeEnum) -> ApplicationAuthorizationRequestDTO:
     return ApplicationAuthorizationRequestDTO(user_id=USER, capabilities=list(capabilities))
 
 
-class TestCheckIntent:
-    async def test_allowed_when_the_role_grants_every_capability(
-        self, rbac_service: RBACService, mock_role_permissions: MagicMock
-    ) -> None:
-        mock_role_permissions.permissions_for.return_value = RESEARCH
-
-        assert await rbac_service.check_intent(_intent(ActionTypeEnum.READ, ActionTypeEnum.ANALYZE))
-
-        mock_role_permissions.permissions_for.assert_awaited_once_with(user_id=USER)
-
-    async def test_denied_when_any_capability_is_missing(
-        self, rbac_service: RBACService, mock_role_permissions: MagicMock
-    ) -> None:
-        mock_role_permissions.permissions_for.return_value = RESEARCH
-
-        assert not await rbac_service.check_intent(
-            _intent(ActionTypeEnum.READ, ActionTypeEnum.SEND)
-        )
-
-    async def test_denied_when_the_role_grants_nothing(
-        self, rbac_service: RBACService, mock_role_permissions: MagicMock
-    ) -> None:
-        mock_role_permissions.permissions_for.return_value = frozenset()
-
-        assert not await rbac_service.check_intent(_intent(ActionTypeEnum.READ))
-
-    async def test_empty_capabilities_are_allowed_without_a_lookup(
-        self, rbac_service: RBACService, mock_role_permissions: MagicMock
-    ) -> None:
-        assert await rbac_service.check_intent(_intent())
-
-        mock_role_permissions.permissions_for.assert_not_awaited()
+def _call(
+    tool: str | None = "email_send", action: ActionTypeEnum = SEND, agent: str = "legal"
+) -> AuthorizationRequestDTO:
+    return AuthorizationRequestDTO(user_id=USER, agent_id=agent, tool_name=tool, action_type=action)
 
 
-class TestCheckAction:
-    @pytest.fixture
-    def send_request(self) -> AuthorizationRequestDTO:
-        return AuthorizationRequestDTO(
-            user_id=USER,
-            agent_id="legal",
-            tool_name="email_send",
-            action_type=ActionTypeEnum.SEND,
-        )
+async def test_intent_needs_every_capability(rbac: RBACService, facts: Facts) -> None:
+    assert await rbac.check_intent(_intent(READ, SEND))
+    assert facts.asked_for == [USER]
 
-    async def test_allowed_when_role_and_agent_both_permit(
-        self,
-        rbac_service: RBACService,
-        mock_policy: Mock,
-        mock_role_permissions: MagicMock,
-        send_request: AuthorizationRequestDTO,
-    ) -> None:
-        mock_role_permissions.permissions_for.return_value = RESEARCH | {ActionTypeEnum.SEND}
-        mock_policy.agent_action_allowed.return_value = True
+    facts.role = "reader"
+    assert await rbac.check_intent(_intent(READ))
+    assert not await rbac.check_intent(_intent(READ, SEND))
 
-        assert await rbac_service.check_action(send_request)
 
-        mock_policy.agent_action_allowed.assert_called_once_with(
-            agent_id="legal",
-            tool_name="email_send",
-            action=ActionTypeEnum.SEND,
-        )
+@pytest.mark.parametrize("role", [None, "", "made_up", "Admin"])
+async def test_unknown_role_may_do_nothing(
+    rbac: RBACService, facts: Facts, role: str | None
+) -> None:
+    facts.role = role
 
-    async def test_denied_when_the_role_lacks_the_action(
-        self,
-        rbac_service: RBACService,
-        mock_policy: Mock,
-        mock_role_permissions: MagicMock,
-        send_request: AuthorizationRequestDTO,
-    ) -> None:
-        mock_role_permissions.permissions_for.return_value = RESEARCH
+    assert not await rbac.check_intent(_intent(READ))
+    assert not await rbac.check_action(_call())
+    assert await rbac.allowed_tools(user_id=USER, agent_id="legal") == frozenset()
 
-        assert not await rbac_service.check_action(send_request)
 
-        mock_policy.agent_action_allowed.assert_not_called()
+async def test_intent_without_capabilities_is_allowed_without_a_lookup(
+    rbac: RBACService, facts: Facts
+) -> None:
+    assert await rbac.check_intent(_intent())
+    assert facts.asked_for == []
 
-    async def test_denied_when_the_agent_lacks_the_action(
-        self,
-        rbac_service: RBACService,
-        mock_policy: Mock,
-        mock_role_permissions: MagicMock,
-        send_request: AuthorizationRequestDTO,
-    ) -> None:
-        mock_role_permissions.permissions_for.return_value = RESEARCH | {ActionTypeEnum.SEND}
-        mock_policy.agent_action_allowed.return_value = False
 
-        assert not await rbac_service.check_action(send_request)
+async def test_action_is_allowed_when_role_agent_and_flag_allow_it(rbac: RBACService) -> None:
+    assert await rbac.check_action(_call())
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        _call(tool=None),
+        _call(tool="made_up"),
+        _call(agent="made_up"),
+        _call(tool="library_lookup", action=READ),
+        _call(action=READ),
+    ],
+    ids=["no_tool", "unknown_tool", "unknown_agent", "another_agents_tool", "wrong_action"],
+)
+async def test_action_is_refused(rbac: RBACService, call: AuthorizationRequestDTO) -> None:
+    assert not await rbac.check_action(call)
+
+
+async def test_tools_of_an_agent(rbac: RBACService, facts: Facts) -> None:
+    messaging = {"email", "slack", "email_send", "slack_post"}
+    tools = await rbac.allowed_tools(user_id=USER, agent_id="legal")
+    assert tools == {"retriever", "case_law_search", "web_research"} | messaging
+
+    facts.flags = {"messaging_tools": False, "legal_web_research": False}
+    tools = await rbac.allowed_tools(user_id=USER, agent_id="legal")
+    assert tools == {"retriever", "case_law_search"}
+
+    assert await rbac.allowed_tools(user_id=None, agent_id="legal") == frozenset()
+    assert await rbac.allowed_tools(user_id=USER, agent_id="made_up") is None
+
+
+@pytest.mark.parametrize(
+    ("role", "allowed"), [("admin", True), ("member", False), ("reader", False), (None, False)]
+)
+async def test_only_an_admin_manages_settings(
+    rbac: RBACService, facts: Facts, role: str | None, allowed: bool
+) -> None:
+    facts.role = role
+    permission = ActionTypeEnum.MANAGE_SETTINGS
+    assert await rbac.has_permission(user_id=USER, permission=permission) is allowed

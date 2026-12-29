@@ -9,7 +9,7 @@ Find features that exist in code but are never composed, plus sibling-module asy
 3. Compare siblings:
    - `agentic/agents/runtime/` vs `agentic/tools/runtime/` (interrupt/policy/lifecycle live only on the agent side by design — flag accidental duplication or a tool that bypasses `ToolExecutionService`).
    - `check_intent` vs `check_action` vs `AgentPolicyGuard.check_tool`.
-   - `StaticAgentPolicyProvider` vs `DatabaseAgentPolicyProvider` (which one does `create_executor` inject?).
+   - `StaticAgentPolicyProvider` vs `AccessPolicyProvider` (which one does `create_executor` inject?).
    - `BraveClient` vs `SearXNG` (`wiring/factories/search.py`).
    - `CollaborationBus` / `DELEGATE` / `check_delegation` vs production `allow_delegation`.
 4. Stale comments: `core.request_context` (module is `application.context.request`); `RetrieverTool` `allowed_document_ids`; `LegalAgent.inference_task = FACTUAL_ANSWER` vs `_reason()` using `STRUCTURED_DECISION`; `LegalAgent.metadata.tools`.

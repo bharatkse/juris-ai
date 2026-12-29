@@ -107,7 +107,7 @@ class Turn:
 @pytest.fixture
 async def turn(e2e_client: AsyncClient, registered_user: dict, conversation_id: str, tool: str):
     turn = Turn(e2e_client, registered_user, conversation_id, tool)
-    async with legal_agent_may_send(tool):
+    async with legal_agent_may_send():
         with scripted_boundaries(turn.decisions, turn.sent):
             scripted_reason = BaseAgent._reason
 

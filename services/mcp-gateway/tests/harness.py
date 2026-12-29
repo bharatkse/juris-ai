@@ -20,6 +20,7 @@ import jwt
 import uvicorn
 import yaml
 from cryptography.hazmat.primitives.asymmetric import ec
+from juris_authz import Policy
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.lowlevel import Server
@@ -39,6 +40,35 @@ from mcp_gateway.registry.schema_hash import tool_schema_hash
 PROTOCOL = "2026-07-28"
 ISSUER = "juris-api"
 AUDIENCE = "mcp-gateway"
+
+# The access policy for the servers write_registry() writes. A reader may only
+# look things up; "contract" has no tool; sending depends on a flag that only
+# the API can check.
+POLICY = Policy.model_validate(
+    {
+        "schema_version": 1,
+        "roles": ["reader", "member"],
+        "agents": ["legal", "contract"],
+        "actions": ["read", "send"],
+        "attributes": {"messaging_tools": {"api_only": True}},
+        "tools": {
+            "lookup": {"action": "read", "mcp": [{"server": "test-server", "tool": "lookup"}]},
+            "send": {"action": "send", "mcp": [{"server": "test-server", "tool": "send"}]},
+        },
+        "rules": [
+            {"id": "read", "effect": "allow", "roles": ["reader", "member"], "actions": ["read"]},
+            {"id": "send", "effect": "allow", "roles": ["member"], "actions": ["send"]},
+            {"id": "legal-lookup", "effect": "allow", "agents": ["legal"], "tools": ["lookup"]},
+            {
+                "id": "legal-send",
+                "effect": "allow",
+                "agents": ["legal"],
+                "tools": ["send"],
+                "when": {"messaging_tools": True},
+            },
+        ],
+    }
+)
 
 
 @asynccontextmanager
@@ -83,6 +113,9 @@ class Signer:
             "iss": ISSUER,
             "aud": AUDIENCE,
             "sub": "user-1",
+            "role": "member",
+            "agent": "legal",
+            "policy_version": POLICY.version,
             "jti": uuid.uuid4().hex,
             "iat": now,
             "exp": now + 60,
@@ -243,8 +276,8 @@ class Gateway:
         return f"{self.origin}/servers/{server}/mcp"
 
     @asynccontextmanager
-    async def client(self, server: str = "test-server") -> AsyncIterator[Client]:
-        headers = {"Authorization": f"Bearer {self.signer.token()}"}
+    async def client(self, server: str = "test-server", **claims: Any) -> AsyncIterator[Client]:
+        headers = {"Authorization": f"Bearer {self.signer.token(**claims)}"}
         async with (
             httpx2.AsyncClient(headers=headers, timeout=10) as http_client,
             Client(
@@ -345,7 +378,8 @@ async def running_gateway(
                     "UPSTREAM_CALL_TIMEOUT_S": 2,
                     **settings,
                 }
-            )
+            ),
+            policy=POLICY,
         )
         async with serve(app) as origin:
             yield Gateway(origin=origin, signer=signer, jwks=jwks, upstream=upstream)

@@ -10,7 +10,7 @@ You review authorization and approval only. Do not edit files. No LLM belongs on
 Verify:
 
 1. Capability analysis is TF-IDF (`DefaultCapabilityAnalyzer`), not an LLM.
-2. Double check: `check_intent` before planning and `check_action` at execute, both via `RBACService` and `rbac/policy.py`.
+2. Double check: `check_intent` before planning and `check_action` at execute, both via `RBACService` and `packages/authz` `policy.yaml`.
 3. `AgentPolicyGuard.check_tool()` still runs for every TOOL_CALL including forced retrieval.
 4. `GATED_TOOLS` members pause via `interrupt()`; `ApprovalRecordVerifier` matches **exact** payload; `approval_token` is not on `params_model`.
 5. `allowed_library_ids`: unset raises; `None` is unrestricted only after `bind_library_acl`; fail closed on missing role.

@@ -485,6 +485,7 @@ class AIOrchestrator:
     async def run_approved_tool(
         self,
         *,
+        agent_id: str,
         tool_name: str,
         parameters: dict[str, object],
         approval_token: str,
@@ -496,6 +497,7 @@ class AIOrchestrator:
         """
 
         return await self._executor.run_approved_tool(
+            agent_id=agent_id,
             tool_name=tool_name,
             parameters=parameters,
             approval_token=approval_token,

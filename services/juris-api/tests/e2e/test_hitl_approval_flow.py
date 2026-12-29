@@ -8,7 +8,7 @@ approved (or edited) draft is sent exactly once, or nothing is sent ->
 the conversation shows the outcome.
 
 What's real: routing, JWT auth, RBAC (the default "member" role),
-Postgres (users, conversations, agent_policies, agent_actions,
+Postgres (users, conversations, agent_actions,
 approvals), the Postgres LangGraph checkpointer, the execution graph,
 ToolExecutionService, the real EmailSendTool and its
 ApprovalRecordVerifier, ApprovalLifecycleService and HitlResumeService.

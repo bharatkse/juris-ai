@@ -654,7 +654,7 @@ endif
 # Local dev DB role separation
 # ============================================================================
 
-.PHONY: db-setup-role db-query token-usage-prune
+.PHONY: db-setup-role db-query token-usage-prune authz-compare
 
 db-setup-role: ## Create/sync the restricted local-dev runtime role (APP_DB_USER) -- safe to re-run, needed once per Postgres volume
 	@chmod +x $(SERVER_DIR)/scripts/bash/setup_app_role.sh
@@ -675,6 +675,11 @@ db-query: ## Run one read-only SQL query as the app role [SQL="select ..."]
 # cron. Dry run by default.
 token-usage-prune: ## Prune old token usage rows (dry run; CONFIRM=1 deletes)
 	@$(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) PYTHONPATH=src $(POETRY) run python scripts/python/prune_token_usage.py $(if $(filter 1,$(CONFIRM)),--yes,)
+
+IN_SERVER_CLI = $(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) PYTHONPATH=src $(POETRY) run python -m
+
+authz-compare: ## Compare the old policy tables with the access policy, for this database (read-only)
+	@$(IN_SERVER_CLI) wiring.cli.compare_authz
 
 # ============================================================================
 # Floci Resource Inspection

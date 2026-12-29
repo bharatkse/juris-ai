@@ -13,6 +13,11 @@
 !packages/rag/README.md
 !packages/rag/src
 
+!packages/authz/pyproject.toml
+!packages/authz/poetry.lock
+!packages/authz/README.md
+!packages/authz/src
+
 **/__pycache__
 **/*.py[cod]
 **/.mypy_cache

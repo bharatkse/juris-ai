@@ -5,7 +5,9 @@ issuer, the clients of routed servers, and whether each may be used yet.
 A route is used only once the gateway has said what is behind it: its registry
 alone knows which servers are sandboxes, and one must never be used in
 production. Until then, and whenever the gateway can't be asked, the route is
-unavailable and its calls are refused; nothing else depends on it. A mistake
+unavailable and its calls are refused; nothing else depends on it. The same
+holds while the gateway has another version of the access policy
+(packages/authz), whose calls it would refuse. A mistake
 in our own settings still stops the start (config/mcp_gateway.py).
 """
 
@@ -25,6 +27,7 @@ from adapters.clients.mcp.base import MCPClient
 from adapters.clients.mcp.gateway_client import GatewayMCPClient, ReadToolNames
 from adapters.observability.logger import get_logger
 from adapters.security.gateway_token import GatewayTokenIssuer
+from application.authorization.rbac.resolver import RBACService
 from config.mcp_gateway import MCPGatewaySettings, load_signing_key
 from core.enums import EnvironmentEnum
 
@@ -42,6 +45,8 @@ class RouteState(StrEnum):
     READY = "ready"
     # The gateway is down, or doesn't know the server. Checked again.
     UNAVAILABLE = "unavailable"
+    # The gateway has another access policy. Checked again.
+    POLICY_MISMATCH = "policy_mismatch"
     # A sandbox server in production.
     REFUSED = "refused"
 
@@ -52,11 +57,33 @@ _LOG_LEVEL_AND_TEXT = {
         logging.WARNING,
         "MCP gateway can't confirm the server for '%s'; its tools are unavailable.",
     ),
+    RouteState.POLICY_MISMATCH: (
+        logging.ERROR,
+        "MCP gateway has another version of the access policy; the tools of '%s' are "
+        "unavailable until both services are deployed from the same version.",
+    ),
     RouteState.REFUSED: (
         logging.ERROR,
         "MCP gateway route '%s' leads to a sandbox server, never used in production.",
     ),
 }
+
+
+class CallTokens:
+    """The gateway client's GatewayTokens: who the call is for, as of now."""
+
+    def __init__(self, *, issuer: GatewayTokenIssuer, access: RBACService) -> None:
+        self._issuer = issuer
+        self._access = access
+
+    async def issue(self, *, user_id: str, agent: str) -> str:
+        return self._issuer.issue(
+            user_id=user_id,
+            # Empty for a user who no longer exists, which issue() refuses.
+            role=await self._access.role_of(user_id=user_id) or "",
+            agent=agent,
+            policy_version=self._access.policy_version,
+        )
 
 
 class McpGateway:
@@ -67,11 +94,13 @@ class McpGateway:
         *,
         settings: MCPGatewaySettings,
         tokens: GatewayTokenIssuer,
+        access: RBACService,
         production: bool,
         check_interval_s: float,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self.tokens = tokens
+        self._access = access
         self._base_url = (settings.MCP_GATEWAY_URL or "").rstrip("/")
         self._timeout_s = settings.MCP_GATEWAY_TIMEOUT_S
         # Our name for a server -> the gateway's.
@@ -122,7 +151,7 @@ class McpGateway:
                 GatewayMCPClient,
                 server_name=name,
                 url=f"{self._base_url}/servers/{target}/mcp",
-                tokens=self.tokens,
+                tokens=CallTokens(issuer=self.tokens, access=self._access),
                 timeout_s=self._timeout_s,
                 read_tools=ReadToolNames(),
             )
@@ -159,13 +188,19 @@ class McpGateway:
                     f"{self._base_url}/.well-known/oauth-protected-resource/servers/{target}/mcp"
                 )
             response.raise_for_status()
-            sandbox = response.json().get("juris_sandbox")
+            metadata = response.json()
+            sandbox = metadata.get("juris_sandbox")
+            policy_version = metadata.get("juris_policy_version")
         except Exception:
             return RouteState.UNAVAILABLE
 
         if not isinstance(sandbox, bool):
             return RouteState.UNAVAILABLE
-        return RouteState.REFUSED if sandbox and self._production else RouteState.READY
+        if sandbox and self._production:
+            return RouteState.REFUSED
+        if policy_version != self._access.policy_version:
+            return RouteState.POLICY_MISMATCH
+        return RouteState.READY
 
     async def _keep_checking(self) -> None:
         while True:
@@ -173,7 +208,7 @@ class McpGateway:
             await self.check()
 
 
-def build_mcp_gateway(*, settings: Settings) -> McpGateway | None:
+def build_mcp_gateway(*, settings: Settings, access: RBACService) -> McpGateway | None:
     """None while the gateway is off."""
 
     gateway = settings.mcp_gateway
@@ -189,6 +224,7 @@ def build_mcp_gateway(*, settings: Settings) -> McpGateway | None:
             issuer=gateway.MCP_GATEWAY_TOKEN_ISSUER,
             ttl_s=gateway.MCP_GATEWAY_TOKEN_TTL_S,
         ),
+        access=access,
         production=settings.app.ENVIRONMENT is EnvironmentEnum.PRODUCTION,
         check_interval_s=_CHECK_INTERVAL_S,
     )

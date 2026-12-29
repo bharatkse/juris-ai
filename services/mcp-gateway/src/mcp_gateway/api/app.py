@@ -2,7 +2,7 @@
 The gateway's ASGI application.
 
 ``POST /servers/{server}/mcp``, in this order: token, HTTP method, protocol
-version, server name, then the SDK's transport (which checks Mcp-Method and
+version, server name, access policy version, then the SDK's transport (which checks Mcp-Method and
 Mcp-Name against the body and answers -32020), then the pipeline.
 """
 
@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx2
+from juris_authz import Policy, PolicyEngine, load_policy
 from mcp.server.auth.middleware.bearer_auth import (
     AuthenticatedUser,
     BearerAuthBackend,
@@ -46,6 +47,7 @@ from mcp_gateway.config import GatewaySettings
 from mcp_gateway.errors import (
     GatewayError,
     Outcome,
+    PolicyVersionError,
     UnknownServerError,
     UpstreamUnavailableError,
 )
@@ -53,9 +55,10 @@ from mcp_gateway.pipeline.authenticate import (
     JwksCache,
     JwksUnavailableError,
     JwtAuthenticator,
+    policy_version_of,
     principal_from,
 )
-from mcp_gateway.pipeline.authorize import Authorizer
+from mcp_gateway.pipeline.authorize import Authorizer, assert_registry_matches_policy
 from mcp_gateway.pipeline.context import CallContext
 from mcp_gateway.pipeline.proxy import Proxy
 from mcp_gateway.pipeline.runner import PipelineRunner
@@ -89,11 +92,13 @@ class McpEndpoint:
         registry: ServerRegistry,
         sessions: StreamableHTTPSessionManager,
         public_url: AnyHttpUrl,
+        policy_version: str,
     ) -> None:
         self._auth_backend = BearerAuthBackend(authenticator)
         self._registry = registry
         self._sessions = sessions
         self._public_url = public_url
+        self._policy_version = policy_version
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         send = _marking_not_sent(scope, send)
@@ -122,19 +127,21 @@ class McpEndpoint:
         await require_auth(scope, receive, send)
 
     async def _after_authentication(self, scope: Scope, receive: Receive, send: Send) -> None:
-        refusal = self._refusal(HTTPConnection(scope), scope)
+        user = scope["user"]
+        assert isinstance(user, AuthenticatedUser)
+        refusal = self._refusal(HTTPConnection(scope), scope, user)
         if refusal is not None:
             await refusal(scope, receive, send)
             return
 
-        user = scope["user"]
-        assert isinstance(user, AuthenticatedUser)
         scope[_CONTEXT_KEY] = CallContext(
             principal=principal_from(user.access_token), server=scope["path_params"]["server"]
         )
         await self._sessions.asgi_app(scope, receive, send)
 
-    def _refusal(self, connection: HTTPConnection, scope: Scope) -> JSONResponse | None:
+    def _refusal(
+        self, connection: HTTPConnection, scope: Scope, user: AuthenticatedUser
+    ) -> JSONResponse | None:
         if scope["method"] != "POST":
             return _refuse(405, INVALID_REQUEST, "Only POST is supported.", "method_not_allowed")
 
@@ -159,6 +166,14 @@ class McpEndpoint:
             self._registry.server(scope["path_params"]["server"])
         except UnknownServerError as exc:
             return _refuse(404, exc.code, exc.message, exc.reason)
+
+        if policy_version_of(user.access_token) != self._policy_version:
+            logger.warning(
+                "Refused a call decided with another access policy.",
+                extra={"fields": {"expected": self._policy_version}},
+            )
+            mismatch = PolicyVersionError
+            return _refuse(409, mismatch.code, mismatch.message, mismatch.reason)
         return None
 
 
@@ -240,10 +255,15 @@ def _mcp_server(runner: PipelineRunner) -> Server[Any]:
     return Server("juris-mcp-gateway", on_list_tools=list_tools, on_call_tool=call_tool)
 
 
-def create_app(settings: GatewaySettings) -> Starlette:
-    """Composition root: builds every part from the settings."""
+def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> Starlette:
+    """
+    Composition root: builds every part from the settings. ``policy`` is for
+    tests; it is otherwise the one in packages/authz.
+    """
 
+    engine = PolicyEngine(policy or load_policy())
     registry = load_registry(settings.REGISTRY_PATH).with_urls(settings.UPSTREAM_URLS)
+    assert_registry_matches_policy(registry=registry, engine=engine)
     for server in registry.servers():
         # A server that could never be called is a configuration mistake.
         assert_egress_allowed(server.url, allowed=settings.EGRESS_ALLOWLIST)
@@ -259,7 +279,7 @@ def create_app(settings: GatewaySettings) -> Starlette:
     )
     runner = PipelineRunner(
         registry=registry,
-        authorizer=Authorizer(environment=settings.ENVIRONMENT),
+        authorizer=Authorizer(environment=settings.ENVIRONMENT, engine=engine),
         proxy=Proxy(
             client=upstream,
             catalog=catalog,
@@ -293,6 +313,7 @@ def create_app(settings: GatewaySettings) -> Starlette:
         registry=registry,
         sessions=sessions,
         public_url=settings.PUBLIC_URL,
+        policy_version=engine.policy.version,
     )
 
     @asynccontextmanager
@@ -313,7 +334,11 @@ def create_app(settings: GatewaySettings) -> Starlette:
     return Starlette(
         routes=[
             health_route(registry=registry, catalog=catalog),
-            metadata_route(registry=registry, public_url=settings.PUBLIC_URL),
+            metadata_route(
+                registry=registry,
+                public_url=settings.PUBLIC_URL,
+                policy_version=engine.policy.version,
+            ),
             Route("/servers/{server}/mcp", endpoint),
         ],
         lifespan=lifespan,

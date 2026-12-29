@@ -11,7 +11,9 @@ name: juris-ai-mcp-gateway
 services:
   mcp-gateway:
     build:
-      context: ../../services/mcp-gateway
+      # The repo root: the image needs packages/authz too.
+      context: ../..
+      dockerfile: services/mcp-gateway/Dockerfile
     container_name: juris_ai_mcp_gateway
     restart: unless-stopped
     environment:

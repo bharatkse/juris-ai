@@ -39,9 +39,9 @@ class User(PrimaryKeyMixin, TimestampMixin, Base):
     phone_number: Mapped[str] = mapped_column(String(20), nullable=True)
     is_active: Mapped[Boolean] = mapped_column(Boolean, default=True)
 
-    # The user's RBAC role: a name in the roles table, which holds what
-    # the role grants (application/authorization/rbac/roles.py). Existing
-    # and new users are "member". Not settable through the API.
+    # The user's role: a name the access policy knows (packages/authz), which
+    # says what it allows; an unknown one allows nothing. Existing and new
+    # users are "member". Not settable through the API.
     role: Mapped[str] = mapped_column(
         String(32),
         nullable=False,

@@ -58,7 +58,7 @@ flowchart TD
     EXECUTOR --> SESSION["ExecutionSession<br/>-> ExecutionGraphFactory.create()"]
     SESSION --> GRAPH["Compiled LangGraph<br/>(execution/graph/builder.py)<br/>topology derived from step.depends_on"]
     GRAPH --> NODE["AgentExecutionNode<br/>(execution/graph/nodes.py)"]
-    NODE --> AEXEC["AgentExecution.start()<br/>(agents/runtime/execution.py)<br/>resolves AgentPolicy via DatabaseAgentPolicyProvider"]
+    NODE --> AEXEC["AgentExecution.start()<br/>(agents/runtime/execution.py)<br/>resolves AgentPolicy via AccessPolicyProvider"]
     AEXEC --> AGENT["BaseAgent._reason()<br/>(LegalAgent / ContractAgent)<br/>structured AgentDecision, STRUCTURED_DECISION"]
     AGENT --> DECISION{AgentDecision}
     DECISION -->|TOOL_CALL| GUARD["AgentPolicyGuard.check_tool()"]
@@ -221,41 +221,26 @@ the orchestrator re-raises it at the end of the turn, before any answer
 is sent; the calls already made are recorded like any others, and
 `ChatService` re-raises (413). A resumed turn has no quota (nothing sets one).
 
-## `agent_policies` and tool authorization
+## Tool authorization
 
-Real DB table (`agent_policies`: `agent_id` unique, `allowed_tools`
-JSON list, `enabled` bool), resolved through
-`DatabaseAgentPolicyProvider` (`policy/agent_policy.py`) — a
-process-lifetime singleton that opens a fresh DB session per
-`get_policy()` call rather than holding one bound session across
-concurrent requests. Replaces a static `AGENT_POLICIES = {}` dict —
-worth stating plainly since it was once described as merely "inert":
-that empty dict actually made every real chat request crash in
-production (`AgentExecution.start()` -> `get_policy()` -> uncaught
-`AgentPolicyNotFoundError`), not just silently no-op. That's fixed by
-the real table described here.
+Which tools an agent may use is in the access policy, `packages/authz`
+([`policy.yaml`](../../../../packages/authz/src/juris_authz/policy.yaml)), the one
+source for the API and the MCP gateway. `AccessPolicyProvider`
+(`policy/agent_policy.py`) asks it for the agent and the user of the current
+request, so a changed role or flag applies to the next request:
 
-Seeded at startup (`main.py`'s `lifespan()` ->
-`wiring/factories/agent_policies.py::seed_default_agent_policies()`,
-idempotent upsert):
+- `legal`: `retriever`, `case_law_search` (+ `web_research` if enabled, see below)
+- `contract`: `retriever`, `library_lookup`
 
-```python
-{
-    "legal": ["retriever", "case_law_search"],       # + "web_research" if enabled, see below
-    "contract": ["retriever", "library_lookup"],
-}
-```
+`case_law_search` also searches the public web, whether or not `web_research` is
+enabled.
 
 **`web_research` feature flag**: `settings.agent_policy
 .ENABLE_WEB_RESEARCH_FOR_LEGAL` (default `False`, env var
 `ENABLE_WEB_RESEARCH_FOR_LEGAL`, `config/agent_policy.py`) gates
-whether the `legal` agent's default policy includes `web_research`.
-Off by default deliberately: it's a broad, open-internet capability
-with no production track record — the enforcement path that makes
-this grant meaningful (real `AgentPolicyGuard` checks) was only fixed
-this session. Flip it once `web_research` has been observed under real
-traffic, or grant it directly in `_build_default_agent_policies()`
-(`wiring/factories/agent_policies.py`) for a specific deployment.
+whether the `legal` agent may use `web_research`. Off by default deliberately:
+it's a broad, open-internet capability with no production track record. Flip it
+once `web_research` has been observed under real traffic.
 
 **Messaging feature flag**: `settings.agent_policy
 .ENABLE_MESSAGING_TOOLS` (default `False`, env var

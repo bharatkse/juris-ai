@@ -37,7 +37,7 @@ from core.runtime_config import RuntimeConfig
 from core.token_usage import install_token_usage_sink
 from core.utils.file_system import ensure_dir
 from wiring.composition import create_ai_orchestrator
-from wiring.factories.agent_policies import seed_default_agent_policies
+from wiring.factories.access_policy import create_rbac
 from wiring.factories.clients import (
     LocalModelWarmer,
     close_clients,
@@ -52,7 +52,6 @@ from wiring.factories.llm_resolver import (
     build_transport_key,
     hosted_providers_in_use,
 )
-from wiring.factories.roles import seed_default_roles
 from wiring.factories.user_memory import (
     create_memory_content_guard,
     create_memory_extraction_scheduler,
@@ -282,9 +281,6 @@ async def lifespan(
     await startup()
 
     try:
-        await seed_default_agent_policies()
-        await seed_default_roles()
-
         async with AsyncPostgresSaver.from_conn_string(
             settings.langgraph_database_url,
         ) as checkpointer:
@@ -319,7 +315,7 @@ async def lifespan(
             # A gateway that is down doesn't stop the start: its servers stay
             # unavailable until it confirms them. Before create_clients(),
             # and read by the JWKS and health routes.
-            mcp_gateway = build_mcp_gateway(settings=settings)
+            mcp_gateway = build_mcp_gateway(settings=settings, access=create_rbac())
             app.state.mcp_gateway = mcp_gateway
             if mcp_gateway is not None:
                 await mcp_gateway.start()

@@ -16,6 +16,7 @@ from agentic.execution.state import ExecutionStateAssembler
 from core.dto.agent import AgentContextDTO
 from core.dto.conversation import ConversationDTO
 from core.dto.planning import ExecutionPlanDTO
+from core.request_context import acting_agent
 
 if TYPE_CHECKING:
     from agentic.tools.library.parser import ParserTool
@@ -103,6 +104,7 @@ class Executor:
     async def run_approved_tool(
         self,
         *,
+        agent_id: str,
         tool_name: str,
         parameters: dict[str, object],
         approval_token: str,
@@ -118,11 +120,13 @@ class Executor:
         exactly these parameters (tools/messaging/base.py).
         """
 
-        return await self._tool_execution_service.execute(
-            tool_name=tool_name,
-            parameters=dict(parameters),
-            approval_token=approval_token,
-        )
+        # The agent that proposed the call, as stored with the action.
+        with acting_agent(agent_id):
+            return await self._tool_execution_service.execute(
+                tool_name=tool_name,
+                parameters=dict(parameters),
+                approval_token=approval_token,
+            )
 
     async def resume(
         self,

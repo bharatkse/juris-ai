@@ -1,7 +1,7 @@
 """
 Runs the steps in order and logs one line per call, refused ones included.
 
-Phase 1 order: authenticate (HTTP layer) -> authorize -> proxy.
+Order: authenticate (HTTP layer) -> authorize -> proxy.
 """
 
 from __future__ import annotations
@@ -58,6 +58,8 @@ class PipelineRunner:
         # are whatever the caller typed.
         fields: dict[str, Any] = {
             "user_id": principal.user_id,
+            "role": principal.role,
+            "agent": principal.agent,
             "token_id": principal.token_id,
             "server": None,
             "tool": None,
@@ -65,6 +67,10 @@ class PipelineRunner:
             "reason": "internal_error",
             # Absent on success and when we crashed (nobody can say).
             "outcome": None,
+            # The policy rule that decided, and the conditions it has that
+            # only the API can check.
+            "rule": None,
+            "not_evaluated": [],
         }
 
         try:
@@ -76,6 +82,7 @@ class PipelineRunner:
             decision = self._authorizer.authorize(
                 principal=principal, server=server_entry, tool=tool_entry
             )
+            fields.update(rule=decision.rule_id, not_evaluated=list(decision.unevaluated))
             if not decision.allowed:
                 fields.update(verdict="denied", reason=decision.reason)
                 raise NotAuthorizedError

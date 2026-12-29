@@ -5,8 +5,8 @@ Verified against the code on 2026-09-23.
 ## What's here
 
 Seven tools. Each subclasses `Tool` (`tools/base.py`) and exposes
-`async execute(**kwargs) -> str`. An agent can only call a tool that its
-`agent_policies` row allows.
+`async execute(**kwargs) -> str`. An agent can only call a tool that the
+access policy (`packages/authz`) allows it for this user.
 
 Each agent-callable tool declares a `params_model` (a `ToolParams`
 pydantic model, unknown parameters rejected). That one schema is:
@@ -25,8 +25,8 @@ no prompt and `ToolExecutionService` refuses to run it for an agent.
 | Tool (`name`) | Module | Backing | Access scoping | Default policy |
 |---|---|---|---|---|
 | `retriever` | `tools/retrieval.py` | `HybridRetriever` (pgvector + keyword, RRF, cross-encoder rerank) | None needed: the index holds only the shared legal corpus loaded by offline ingestion; user files are never indexed | legal, contract |
-| `case_law_search` | `tools/search_engine/case_law_search.py` | `KnowledgeSourceRepository` search (shared corpus) + `WebResearchTool` | Shared corpus / public web | legal |
-| `web_research` | `tools/search_engine/web_research.py` | Self-hosted **SearXNG** (`SearxngClient`) + `ContentFetcher` (httpx + trafilatura) | Public web | legal, only when enabled by settings (`wiring/factories/agent_policies.py`) |
+| `case_law_search` | `tools/search_engine/case_law_search.py` | `KnowledgeSourceRepository` search (shared corpus) + `WebResearchTool` | Shared corpus / **public web, also while `web_research` is off** | legal |
+| `web_research` | `tools/search_engine/web_research.py` | Self-hosted **SearXNG** (`SearxngClient`) + `ContentFetcher` (httpx + trafilatura) | Public web | legal, only with `ENABLE_WEB_RESEARCH_FOR_LEGAL` |
 | `library_lookup` | `tools/library/file_lookup.py` (`LibraryLookupTool`) | `LibraryRepository` via a session factory | Per-user: reads `allowed_library_ids` from the request context at execute-time; fails closed if it was never resolved | contract |
 | `parser` | `tools/library/parser.py` | PDF/DOCX/text/Markdown parsing in a worker thread | Server-side only: the Executor parses files attached to a chat message into the agent's starting context (`execution/attachments.py`) | none (not agent-callable) |
 | `email` | `tools/messaging/email.py` (`EmailTool`) | Gmail via MCP (`search_messages`), read only | — | none by default (`ENABLE_MESSAGING_TOOLS`) |

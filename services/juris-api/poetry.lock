@@ -2808,6 +2808,24 @@ files = [
 referencing = ">=0.31.0"
 
 [[package]]
+name = "juris-authz"
+version = "0.1.0"
+description = "Access policy and decision engine shared by the Juris-AI services."
+optional = false
+python-versions = ">=3.11,<4.0"
+groups = ["main"]
+files = []
+develop = true
+
+[package.dependencies]
+pydantic = "^2.11.0"
+pyyaml = "^6.0.2"
+
+[package.source]
+type = "directory"
+url = "../../packages/authz"
+
+[[package]]
 name = "juris-rag"
 version = "0.1.0"
 description = "Retrieval-augmented generation pipeline for Juris-AI (ingestion, hybrid retrieval, evaluation)."
@@ -9110,4 +9128,4 @@ cffi = ["cffi (>=1.17,<2.0) ; platform_python_implementation != \"PyPy\" and pyt
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11.5,<4.0"
-content-hash = "aec90964d1d91f27ff2604b57036f259924aabd6bab92f757bb2a06bd37164de"
+content-hash = "7bb0d8a6a0b8a2735551f7fd42b8a2ff8e05869b30a19a7092bcd3b025b798f8"

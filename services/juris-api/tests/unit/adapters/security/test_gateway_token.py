@@ -13,6 +13,9 @@ def _key() -> ec.EllipticCurvePrivateKey:
     return ec.generate_private_key(ec.SECP256R1())
 
 
+CLAIMS = {"user_id": "user-1", "role": "member", "agent": "legal", "policy_version": "v1"}
+
+
 def _issuer(**changes) -> GatewayTokenIssuer:
     return GatewayTokenIssuer(
         **{"signing_key": _key(), "issuer": "juris-api", "ttl_s": 60, **changes}
@@ -33,19 +36,24 @@ def _decode(token: str, jwks: dict) -> dict:
 
 def test_token_verifies_against_the_published_key() -> None:
     issuer = _issuer()
-    token = issuer.issue(user_id="user-1")
+    token = issuer.issue(**CLAIMS)
 
     header = jwt.get_unverified_header(token)
     claims = _decode(token, issuer.jwks())
 
     assert header["alg"] == "ES256"
-    assert claims["sub"] == "user-1"
+    assert (claims["sub"], claims["role"], claims["agent"], claims["policy_version"]) == (
+        "user-1",
+        "member",
+        "legal",
+        "v1",
+    )
     assert claims["exp"] - claims["iat"] == 60
 
 
 def test_every_token_has_its_own_id() -> None:
     issuer = _issuer()
-    ids = {_decode(issuer.issue(user_id="u"), issuer.jwks())["jti"] for _ in range(5)}
+    ids = {_decode(issuer.issue(**CLAIMS), issuer.jwks())["jti"] for _ in range(5)}
     assert len(ids) == 5
 
 
@@ -55,9 +63,10 @@ def test_lifetime_is_at_most_five_minutes(ttl_s: int) -> None:
         _issuer(ttl_s=ttl_s)
 
 
-def test_no_token_without_a_user() -> None:
+@pytest.mark.parametrize("missing", CLAIMS)
+def test_no_token_with_an_empty_claim(missing: str) -> None:
     with pytest.raises(ValueError):
-        _issuer().issue(user_id="")
+        _issuer().issue(**{**CLAIMS, missing: ""})
 
 
 def test_rotation_publishes_both_keys_and_signs_with_the_first() -> None:
@@ -67,8 +76,8 @@ def test_rotation_publishes_both_keys_and_signs_with_the_first() -> None:
 
     assert len(before.jwks()["keys"]) == 2
     # Tokens of either stage verify against the keys of the other.
-    assert _decode(before.issue(user_id="u"), after.jwks())["sub"] == "u"
-    assert _decode(after.issue(user_id="u"), before.jwks())["sub"] == "u"
+    assert _decode(before.issue(**CLAIMS), after.jwks())["sub"] == "user-1"
+    assert _decode(after.issue(**CLAIMS), before.jwks())["sub"] == "user-1"
 
 
 def test_only_public_parts_are_published() -> None:

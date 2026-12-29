@@ -4,8 +4,10 @@ Unit tests for RequestContext.
 
 from __future__ import annotations
 
+import asyncio
+
 from core.models.response import AIUsageModel
-from core.request_context import RequestContext
+from core.request_context import RequestContext, acting_agent, current_acting_agent
 
 
 def test_request_context_generates_request_id() -> None:
@@ -82,3 +84,18 @@ def test_to_metadata_uses_defaults() -> None:
     assert metadata.trace_id is None
     assert metadata.ai is None
     assert metadata.timestamp is not None
+
+
+async def test_parallel_agents_each_keep_their_own_name() -> None:
+    """Two steps of one plan run at once, and each may call a tool."""
+
+    both_running = asyncio.Barrier(2)
+
+    async def call(agent: str) -> str | None:
+        with acting_agent(agent):
+            await both_running.wait()
+            await asyncio.sleep(0)
+            return current_acting_agent()
+
+    assert await asyncio.gather(call("legal"), call("contract")) == ["legal", "contract"]
+    assert current_acting_agent() is None

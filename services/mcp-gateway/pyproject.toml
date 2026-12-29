@@ -3,7 +3,8 @@
 # through this service (juris-api -> mcp-gateway -> MCP server). See README.md.
 #
 # Its own project and lock: it imports nothing from the backend
-# (services/juris-api), and the backend talks to it only over HTTP.
+# (services/juris-api), and the backend talks to it only over HTTP. Both use
+# packages/authz.
 # -------------------------------------------------
 [project]
 name = "juris-mcp-gateway"
@@ -32,6 +33,8 @@ httpx2 = "^2.13.0"
 pyjwt = { version = "^2.14.0", extras = ["crypto"] }
 pydantic-settings = "^2.15.0"
 pyyaml = "^6.0.2"
+# The access policy and its engine, shared with services/juris-api.
+juris-authz = { path = "../../packages/authz", develop = true }
 starlette = "^1.7.0"
 uvicorn = "*"
 

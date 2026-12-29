@@ -93,6 +93,10 @@ python-docx = "^1.2.0"
 # -------------------------------------------------
 juris-rag = { path = "../../packages/rag", develop = true }
 
+# The access policy and its engine, shared with services/mcp-gateway
+# (packages/authz).
+juris-authz = { path = "../../packages/authz", develop = true }
+
 # pgvector's SQLAlchemy type for the knowledge_embedding and user_memory
 # models (adapters/persistence/sqlalchemy/models/).
 pgvector = ">=0.3,<1.0"
@@ -448,5 +452,17 @@ ignore_imports = [
   "application.services.knowledge_chunk_indexing -> juris_rag",
   "application.services.offline_ingestion -> juris_rag",
   "application.services.rag_index_persistence -> juris_rag",
+]
+allow_indirect_imports = true
+
+# One policy, asked in one place: RBACService. Everything else goes through
+# it, so no second way to decide an access question can appear.
+[[tool.importlinter.contracts]]
+name = "Only the RBAC service and wiring import juris_authz"
+type = "forbidden"
+source_modules = ["core", "config", "adapters", "agentic", "api", "application"]
+forbidden_modules = ["juris_authz"]
+ignore_imports = [
+  "application.authorization.rbac.resolver -> juris_authz",
 ]
 allow_indirect_imports = true
