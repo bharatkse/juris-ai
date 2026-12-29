@@ -1,8 +1,7 @@
 """
 /settings/llm: the LLM providers, their shared keys and models, and the
 global role defaults. Every route needs manage_settings
-(require_settings_admin; temporarily every signed-in user,
-SETTINGS_OPEN_TO_ALL_USERS).
+(require_settings_admin).
 
 A key is sent encrypted to the key from GET /settings/llm/key-encryption
 (ECIES, P-256) and is never returned: responses carry its state and last 4

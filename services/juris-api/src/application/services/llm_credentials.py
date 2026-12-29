@@ -1,8 +1,8 @@
 """
 Provider API keys, one shared key per provider (/settings/llm): list the
 providers with their key state, set, remove and test a key, and serve the
-key the browser encrypts to. Authorization (manage_settings, open to every
-signed-in user while SETTINGS_OPEN_TO_ALL_USERS) is the API dependency's.
+key the browser encrypts to. Authorization (manage_settings) is the API
+dependency's.
 
 - A key arrives encrypted in the browser (ECIES, TransportKey) as
   {"provider", "api_key", "iat"}. It is decrypted here only to be sealed for

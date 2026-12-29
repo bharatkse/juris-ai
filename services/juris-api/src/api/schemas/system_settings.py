@@ -74,8 +74,7 @@ class CapabilitiesResponse(BaseModel):
     can_manage_settings: bool = Field(
         description=(
             "The user may manage settings, keys and usage: the one field the web client "
-            "gates every admin section on. Temporarily true for every signed-in user "
-            "(SETTINGS_OPEN_TO_ALL_USERS)."
+            "gates every admin section on."
         )
     )
     llm_user_overrides: bool = Field(

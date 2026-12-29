@@ -3,7 +3,7 @@ What this deployment can do for the current user, for the web client to
 gate its UI (GET /capabilities). Read-only, no secrets: the effective
 runtime settings (incl. whether users may choose their own models and
 keys), whether API keys can be stored at all, and whether the user may
-manage settings (SettingsAccessPolicy).
+manage settings (the access policy).
 """
 
 from __future__ import annotations
@@ -11,8 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from core.enums import ActionTypeEnum
+
 if TYPE_CHECKING:
-    from application.authorization.settings_access import SettingsAccessPolicy
+    from application.authorization.service import AuthorizationService
     from application.services.system_settings import RuntimeSettingsPort
     from core.runtime_config import RuntimeConfig
 
@@ -32,7 +34,7 @@ class Capabilities:
     # Saved memory needs embeddings, so it follows rag.enabled.
     memory: bool
     # The web client shows every admin section on this one field, never on
-    # a role name (SettingsAccessPolicy; temporarily true for every user).
+    # a role name.
     can_manage_settings: bool
     # Whether users may choose their own models (llm.user_overrides_enabled):
     # the web client shows Settings, Models only then.
@@ -45,11 +47,11 @@ class CapabilitiesService:
         *,
         runtime: RuntimeSettingsPort,
         rag: RagStatusPort,
-        settings_access: SettingsAccessPolicy,
+        authorization: AuthorizationService,
     ) -> None:
         self._runtime = runtime
         self._rag = rag
-        self._settings_access = settings_access
+        self._authorization = authorization
 
     async def for_user(self, *, user_id: str) -> Capabilities:
         config = self._runtime.current()
@@ -58,6 +60,8 @@ class CapabilitiesService:
             routing_provider=config.routing_provider,
             answer_provider=config.llm_query.provider,
             memory=config.rag_enabled,
-            can_manage_settings=await self._settings_access.can_manage(user_id=user_id),
+            can_manage_settings=await self._authorization.has_permission(
+                user_id=user_id, permission=ActionTypeEnum.MANAGE_SETTINGS
+            ),
             llm_user_overrides=config.llm_user_overrides_enabled,
         )

@@ -66,7 +66,7 @@ authentication.
 
 While `MCP_GATEWAY_ENABLED` is on, `data.mcp_gateway` gives the state of each
 MCP server called through the gateway, e.g. `{"gmail": "ready"}`: `ready`,
-`unavailable` or `refused` (`configuration.md`, "MCP gateway"). None of them
+`unavailable`, `policy_mismatch` or `refused` (`configuration.md`, "MCP gateway"). None of them
 changes `status` or the HTTP status.
 
 ---
@@ -1001,10 +1001,8 @@ name.
 ### Admin settings
 
 Runtime settings (`system_settings`), changed without a restart. Admin
-only: the caller must pass the `manage_settings` check (`403` otherwise,
-`401` without a token): their role grants it, or, temporarily,
-`SETTINGS_OPEN_TO_ALL_USERS` is on (the default until role-based settings
-access exists), which lets every signed-in user pass. Every route marked
+only: the caller's role must allow `manage_settings` (`403` otherwise, `401`
+without a token). Every route marked
 `manage_settings` in this document uses the same check. Keys, types, precedence and behaviour:
 [`services/juris-api/docs/configuration.md`](configuration.md).
 

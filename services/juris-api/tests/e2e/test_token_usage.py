@@ -20,12 +20,14 @@ import json
 from dataclasses import replace
 
 import pytest
+import pytest_asyncio
 from httpx import AsyncClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from adapters.clients.llm.base import LLMClient
 from adapters.clients.llm.local import LocalLLMClient
 from adapters.clients.llm.openai_compatible import OpenAICompatibleClient
+from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.models.user_token_quota_reset import UserTokenQuotaReset
 from adapters.persistence.sqlalchemy.session import session_factory
 from application.services.token_quota import TokenQuotaService
@@ -286,9 +288,20 @@ async def _reset_audit(user_id: str) -> list[UserTokenQuotaReset]:
         return list(result.all())
 
 
+@pytest_asyncio.fixture
+async def admin(second_registered_user: dict) -> dict:
+    async with session_factory() as session:
+        await session.execute(
+            update(User).where(User.id == second_registered_user["user_id"]).values(role="admin")
+        )
+        await session.commit()
+    return second_registered_user
+
+
 async def test_a_manual_reset_unlocks_the_user_and_keeps_the_history(
     e2e_client: AsyncClient,
     registered_user: dict,
+    admin: dict,
     conversation_id: str,
     provider: _Provider,
     monkeypatch: pytest.MonkeyPatch,
@@ -300,8 +313,6 @@ async def test_a_manual_reset_unlocks_the_user_and_keeps_the_history(
     its actor.
     """
 
-    # SETTINGS_OPEN_TO_ALL_USERS: the user may reset (their own) usage.
-    monkeypatch.setattr(get_settings().security, "SETTINGS_OPEN_TO_ALL_USERS", True)
     user_id = registered_user["user_id"]
     chat = {"conversation_id": conversation_id, "message": "What is an FIR?"}
     first = await e2e_client.post("/api/v1/chat", data=chat, headers=registered_user["headers"])
@@ -317,7 +328,7 @@ async def test_a_manual_reset_unlocks_the_user_and_keeps_the_history(
         reset = await e2e_client.post(
             f"/api/v1/admin/usage/users/{user_id}/reset",
             params={"quota_window": "daily"},
-            headers=registered_user["headers"],
+            headers=admin["headers"],
         )
 
         assert reset.status_code == 200, reset.text
@@ -329,7 +340,7 @@ async def test_a_manual_reset_unlocks_the_user_and_keeps_the_history(
         assert (audit.quota_window, audit.tokens_cleared, audit.reset_by) == (
             "daily",
             used,
-            user_id,
+            admin["user_id"],
         )
 
         unlocked = await e2e_client.post(
@@ -346,15 +357,11 @@ async def test_a_manual_reset_unlocks_the_user_and_keeps_the_history(
             await session.commit()
 
 
-async def test_resetting_an_unknown_user_is_404(
-    e2e_client: AsyncClient, registered_user: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(get_settings().security, "SETTINGS_OPEN_TO_ALL_USERS", True)
-
+async def test_resetting_an_unknown_user_is_404(e2e_client: AsyncClient, admin: dict) -> None:
     response = await e2e_client.post(
         "/api/v1/admin/usage/users/user_does-not-exist/reset",
         params={"quota_window": "both"},
-        headers=registered_user["headers"],
+        headers=admin["headers"],
     )
 
     assert response.status_code == 404, response.text

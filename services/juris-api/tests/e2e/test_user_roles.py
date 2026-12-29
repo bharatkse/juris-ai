@@ -14,6 +14,7 @@ still needs the user's approval (test_hitl_approval_flow.py).
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
@@ -21,6 +22,7 @@ import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy import select, update
 
+import main
 from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.models.user_role_change import UserRoleChange
 from adapters.persistence.sqlalchemy.session import session_factory
@@ -33,6 +35,7 @@ from wiring.factories.authorization import create_authorization
 # Classified SEND by the capability classifier -- an ordinary legal
 # question the former "user-1" stub refused for every real user.
 SEND_MESSAGE = "Is it legal to forward this email to the client?"
+SETTINGS = "/api/v1/admin/settings"
 
 
 @pytest_asyncio.fixture
@@ -144,17 +147,18 @@ async def _set_role_by_command(user: dict, role: str) -> int:
     )
 
 
-async def test_first_admin_is_confirmed_recorded(
+async def test_first_admin_is_confirmed_recorded_and_can_manage_settings(
     e2e_client: AsyncClient,
     registered_user: dict,
     second_registered_user: dict,
     no_admins: None,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    user_id = registered_user["user_id"]
+    user_id, headers = registered_user["user_id"], registered_user["headers"]
 
     assert await _create_first(registered_user, confirm="yes") == 1
     assert await _role(user_id) == "member"
+    assert (await e2e_client.get(SETTINGS, headers=headers)).status_code == 403
 
     assert await _create_first(registered_user) == 0
     shown = capsys.readouterr().out
@@ -162,6 +166,8 @@ async def test_first_admin_is_confirmed_recorded(
     assert user_id in shown
     assert await _role(user_id) == "admin"
     assert await _changes(user_id) == [("member", "admin", "operator", "first admin")]
+    # The same login: no new token is needed.
+    assert (await e2e_client.get(SETTINGS, headers=headers)).status_code == 200
 
     # A second one only when asked for.
     assert await _create_first(second_registered_user) == 1
@@ -220,3 +226,19 @@ async def test_no_change_and_an_unknown_role_are_refused(registered_user: dict, 
 async def test_unknown_address_is_refused(e2e_client: AsyncClient) -> None:
     nobody = {"email": "nobody@example.invalid", "user_id": "x"}
     assert await _set_role_by_command(nobody, "admin") == 1
+
+
+async def test_without_an_admin_the_api_starts_warns_and_keeps_settings_locked(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    no_admins: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # e2e_client ran the whole startup; this is its check, now without admins.
+    with caplog.at_level(logging.WARNING):
+        await main.warn_without_active_admin()
+
+    assert "There is no active admin" in caplog.text
+    assert (await e2e_client.get("/api/v1/health")).status_code == 200
+    settings = await e2e_client.get(SETTINGS, headers=registered_user["headers"])
+    assert settings.status_code == 403

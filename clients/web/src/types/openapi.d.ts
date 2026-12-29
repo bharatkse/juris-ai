@@ -1284,7 +1284,7 @@ export interface components {
             memory: boolean;
             /**
              * Can Manage Settings
-             * @description The user may manage settings, keys and usage: the one field the web client gates every admin section on. Temporarily true for every signed-in user (SETTINGS_OPEN_TO_ALL_USERS).
+             * @description The user may manage settings, keys and usage: the one field the web client gates every admin section on.
              */
             can_manage_settings: boolean;
             /**
