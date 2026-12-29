@@ -19,13 +19,12 @@ from adapters.persistence.sqlalchemy.session import get_db_session
 from api.dependencies.auth import get_current_user
 from api.dependencies.authorization import get_authorization_service
 from application.authorization.service import AuthorizationService
-from application.authorization.settings_access import SettingsAccessPolicy
 from application.services.capabilities import CapabilitiesService
 from application.services.llm_credentials import LLMCredentialService
 from application.services.llm_models import LLMModelsService
 from application.services.system_settings import RuntimeSettingsPort, SystemSettingsService
 from application.services.user_llm_settings import UserLLMSettingsService
-from config.settings import get_settings
+from core.enums import ActionTypeEnum
 from core.exceptions.httpx import ForbiddenError
 
 
@@ -34,26 +33,15 @@ def get_runtime_settings(request: Request) -> RuntimeSettingsPort:
     return runtime
 
 
-def get_settings_access_policy(
-    authorization: AuthorizationService = Depends(get_authorization_service),
-) -> SettingsAccessPolicy:
-    return SettingsAccessPolicy(
-        authorization=authorization,
-        open_to_all_users=get_settings().security.SETTINGS_OPEN_TO_ALL_USERS,
-    )
-
-
 async def require_settings_admin(
     current_user: User = Depends(get_current_user),
-    access: SettingsAccessPolicy = Depends(get_settings_access_policy),
+    authorization: AuthorizationService = Depends(get_authorization_service),
 ) -> User:
-    """
-    The caller, if they may manage settings (SettingsAccessPolicy: their DB
-    role grants manage_settings, or SETTINGS_OPEN_TO_ALL_USERS is on); 403
-    otherwise.
-    """
+    """The caller, if their role may manage settings (admin); 403 otherwise."""
 
-    if not await access.can_manage(user_id=current_user.id):
+    if not await authorization.has_permission(
+        user_id=current_user.id, permission=ActionTypeEnum.MANAGE_SETTINGS
+    ):
         raise ForbiddenError(message="Only administrators can manage system settings.")
     return current_user
 
@@ -119,10 +107,10 @@ def get_user_llm_settings_service(
 def get_capabilities_service(
     request: Request,
     runtime: RuntimeSettingsPort = Depends(get_runtime_settings),
-    access: SettingsAccessPolicy = Depends(get_settings_access_policy),
+    authorization: AuthorizationService = Depends(get_authorization_service),
 ) -> CapabilitiesService:
     return CapabilitiesService(
         runtime=runtime,
         rag=request.app.state.rag_runtime,
-        settings_access=access,
+        authorization=authorization,
     )

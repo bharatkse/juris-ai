@@ -75,6 +75,7 @@ from core.enums import (
 )
 from core.exceptions.registry import ToolNotFoundError
 from core.models.message import AgentMessageSchema
+from core.request_context import acting_agent
 from core.stream_events import publish_draft, publish_progress
 from core.utils.canonical_json import canonical_json
 
@@ -881,10 +882,11 @@ class AgentContinuationService:
 
         @langgraph_task
         async def run_tool_task(*, tool_name: str, parameters: dict) -> dict:
-            result = await self._tool_execution_service.execute(
-                tool_name=tool_name,
-                parameters=parameters,
-            )
+            with acting_agent(handle.agent_id):
+                result = await self._tool_execution_service.execute(
+                    tool_name=tool_name,
+                    parameters=parameters,
+                )
 
             # Written INSIDE the @task body, deliberately -- not after
             # _call_replay_safe() returns below. A later interrupt()/
@@ -995,7 +997,7 @@ class AgentContinuationService:
 
         DELEGATE is unreachable in production today
         (AgentPolicyGuard.check_delegation() always denies:
-        allow_delegation defaults False and agent_policies has no column
+        allow_delegation defaults False and the access policy has no word
         for it). Not wrapped in a replay-safe @task as a whole: the
         target's tool calls are, individually, via _execute_tool(), but
         its reasoning calls re-run if the node replays after an
@@ -1979,13 +1981,14 @@ class AgentContinuationService:
             return None
 
         try:
-            tool_result = await self._tool_execution_service.execute(
-                tool_name="retriever",
-                parameters={
-                    "query": self._request_question(handle.request),
-                    "top_k": top_k,
-                },
-            )
+            with acting_agent(handle.agent_id):
+                tool_result = await self._tool_execution_service.execute(
+                    tool_name="retriever",
+                    parameters={
+                        "query": self._request_question(handle.request),
+                        "top_k": top_k,
+                    },
+                )
 
         except ToolNotFoundError:
             # No "retriever" tool registered for this deployment/agent.

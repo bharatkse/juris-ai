@@ -419,8 +419,7 @@ the previous values stay in effect.
 (Database / Environment / Default), Locked and Restart-required notes, and
 a Reset to default action; turning RAG off or changing routing asks first.
 
-**API** (the caller must pass the `manage_settings` check: their role
-grants it, or `SETTINGS_OPEN_TO_ALL_USERS` is on):
+**API** (admins only: the caller's role must allow `manage_settings`):
 
 ```bash
 GET    /api/v1/admin/settings                         # every key, effective value, source, version
@@ -439,35 +438,30 @@ admin per minute (429 `SETTINGS_RATE_LIMITED`, per worker). Every write
 appends a row to `system_settings_audit` (key, old and new value, who,
 when, request id) and logs one `system_setting_write` line.
 
-**Admins**: the `admin` role (research, send, `manage_settings`) is seeded;
-nobody has it by default. Grant it with:
+**Admins.** Nobody is an admin by default, and no route changes a role. An
+operator does it, for someone who has registered:
 
-```sql
-update users set role = 'admin' where email = 'you@example.com';
+```bash
+make admin-create-first EMAIL=you@example.com               # refused once there is an active admin
+make admin-create-first EMAIL=... ADDITIONAL=1              # another one
+make user-set-role EMAIL=... ROLE=reader|member|admin REASON="..."
 ```
 
-**Roles and grants.** A role's permissions are its rows in
-`role_permission_grants` (one `ActionTypeEnum` value each: `read`,
-`analyze`, `generate`, `send`, `manage_settings`). At every startup the
-seeder (`wiring/factories/roles.py`) creates any missing default role
-(`member`, `reader`, `admin`) and adds any missing default grant, so a
-permission added to a default role in code reaches existing databases with
-no data migration. It never removes a grant or re-enables a role. The
-defaults are a minimum: a default grant revoked in the database comes back
-at the next start. A stored permission the code no longer knows grants
-nothing (logged).
+Both show the account and what changes, and ask you to type its user ID. **An
+admin has no token limits.** Each change is recorded in `user_role_changes`
+(who, when, old role, new role, reason; `BY=` replaces your login name). The
+last active admin can't lose the role. A change applies to the user's next
+request, with no new login.
 
-**`SETTINGS_OPEN_TO_ALL_USERS` (temporary, default `true`).** Until the web
-app has role-based settings access, every signed-in user passes the
-`manage_settings` check, so everyone can use every settings feature: system
-settings, default models, shared and users' API keys, what users may
-choose, usage limits, every user's usage and its reset. One check decides it
-(`application/authorization/settings_access.py`, behind
-`require_settings_admin` and `/capabilities` `can_manage_settings`); no other
-permission changes. The API logs a warning at startup while it is on, and
-**refuses to start** with it on and `ENVIRONMENT=production`. Set it to
-`false` once role-based settings UI exists: then only roles granting
-`manage_settings` pass.
+Without an active admin the API starts, logs a warning, and settings, provider
+keys and quotas stay as they are.
+
+**Roles.** What `reader`, `member` and `admin` may do, and which tools each agent
+may use, is in one file, [`policy.yaml`](../../../packages/authz/src/juris_authz/policy.yaml)
+([README](../../../packages/authz/README.md)), which the MCP gateway uses too.
+Anything it doesn't allow is denied, an unknown role included. The tables
+`roles`, `role_permission_grants` and `agent_policies` are no longer read;
+`make authz-compare` compares what they allowed with the policy.
 
 **SQL** (when the API is unavailable): delete the row to fall back to
 env/default, then let the workers' TTL or a restart pick it up:
@@ -1230,8 +1224,7 @@ called through [`services/mcp-gateway`](../../mcp-gateway/README.md) instead of
 at their own URL. Off (the default), every server is called directly.
 
 Environment variables only (`config/mcp_gateway.py`). They are deliberately not
-runtime settings, which any signed-in user can edit while
-`SETTINGS_OPEN_TO_ALL_USERS` is on.
+runtime settings.
 
 | Variable | Default | |
 |---|---|---|
@@ -1258,11 +1251,15 @@ earlier, is refused without being sent. `GET /health` shows each route under
 |---|---|
 | `ready` | Confirmed; calls go through |
 | `unavailable` | The gateway is down or doesn't know the server. Picked up again without a restart |
+| `policy_mismatch` | The gateway has another version of the access policy (`packages/authz`). Deploy both from the same version; picked up without a restart |
 | `refused` | A sandbox server in production. Never used; found at startup, it stops the start |
 
-**Tokens.** Each call carries a new ES256 token for the signed-in user
+**Tokens.** Each call carries a new ES256 token for the signed-in user, their
+role, the agent whose call it is and the version of the access policy
 (`adapters/security/gateway_token.py`), checked against
-`GET /api/v1/.well-known/jwks.json`. A call without a signed-in user is refused.
+`GET /api/v1/.well-known/jwks.json`. All of it comes from the server, never from
+the model or a tool's arguments; for an approved send, the agent stored with the
+action. A call without a user, role or agent is refused.
 The users' own access tokens are never sent to the gateway.
 
 **Failed calls.** The gateway says what is known about one

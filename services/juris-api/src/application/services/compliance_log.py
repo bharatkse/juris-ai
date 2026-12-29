@@ -42,11 +42,8 @@ Two ways to write a row, one code path underneath:
                                     across every request, never
                                     constructed per-request. Opens its
                                     own short-lived session per write and
-                                    commits it immediately -- the same
-                                    session_factory pattern
-                                    DatabaseAgentPolicyProvider already
-                                    uses (agentic/policy/agent_policy.py)
-                                    for exactly this reason.
+                                    commits it immediately, because it
+                                    outlives any one request.
 """
 
 from __future__ import annotations

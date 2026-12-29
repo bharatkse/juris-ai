@@ -76,10 +76,8 @@ def create_ai_orchestrator(
     # get_ai_orchestrator: request.app.state.ai_orchestrator) -- none
     # of them has a request-scoped AsyncSession to write compliance
     # log entries through, so every compliance write from this whole
-    # tree goes through one shared, self-contained-session writer
-    # (same session_factory pattern DatabaseAgentPolicyProvider already
-    # uses in agentic/policy/agent_policy.py), not the request session
-    # ChatService writes through.
+    # tree goes through one shared, self-contained-session writer, not
+    # the request session ChatService writes through.
     compliance_log = StandaloneComplianceLogWriter(
         session_factory=session_factory,
     )

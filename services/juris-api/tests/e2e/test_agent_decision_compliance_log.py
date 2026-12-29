@@ -8,7 +8,7 @@ metadata to AIOrchestrator's compliance-log write (see
 application/services/compliance_log.py, agentic/evaluation/answer.py).
 
 What's real: FastAPI routing/middleware/DI, JWT auth, Postgres (users,
-conversations, agent_policies, compliance_log), the real Postgres-
+conversations, compliance_log), the real Postgres-
 backed LangGraph checkpointer, the real execution graph,
 AgentContinuationService._gate_final() itself (UNPATCHED, unlike
 test_hitl_approval_flow.py -- that test's whole point is the HITL

@@ -19,9 +19,9 @@ def _service(config: RuntimeConfig, *, can_manage: bool = False) -> Capabilities
     runtime.current.return_value = config
     rag = MagicMock()
     rag.status.return_value = "enabled"
-    access = MagicMock()
-    access.can_manage = AsyncMock(return_value=can_manage)
-    return CapabilitiesService(runtime=runtime, rag=rag, settings_access=access)
+    authorization = MagicMock()
+    authorization.has_permission = AsyncMock(return_value=can_manage)
+    return CapabilitiesService(runtime=runtime, rag=rag, authorization=authorization)
 
 
 @pytest.mark.asyncio
@@ -43,7 +43,7 @@ async def test_user_models_are_on_by_default() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("can_manage", [True, False])
-async def test_can_manage_settings_comes_from_the_settings_access_policy(
+async def test_can_manage_settings_comes_from_the_access_policy(
     can_manage: bool,
 ) -> None:
     capabilities = await _service(RuntimeConfig(), can_manage=can_manage).for_user(user_id="user-1")

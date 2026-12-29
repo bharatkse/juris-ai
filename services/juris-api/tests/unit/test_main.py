@@ -146,8 +146,7 @@ async def test_root_endpoint() -> None:
 
 @pytest.mark.asyncio
 @patch("main.check_redis")
-@patch("main.seed_default_agent_policies")
-@patch("main.seed_default_roles")
+@patch("main.warn_without_active_admin")
 @patch("main.create_memory_extraction_scheduler")
 @patch("main.create_clients")
 @patch("main.create_ai_orchestrator")
@@ -163,8 +162,7 @@ async def test_lifespan(
     mock_create_ai_orchestrator: MagicMock,
     mock_create_clients: MagicMock,
     mock_create_memory_extraction_scheduler: MagicMock,
-    mock_seed_default_roles: MagicMock,
-    mock_seed_default_agent_policies: MagicMock,
+    mock_warn_without_active_admin: MagicMock,
     mock_check_redis: AsyncMock,
 ) -> None:
     """
@@ -267,8 +265,7 @@ async def test_lifespan(
 
     mock_check_redis.assert_awaited_once_with()
 
-    mock_seed_default_agent_policies.assert_awaited_once_with()
-    mock_seed_default_roles.assert_awaited_once_with()
+    mock_warn_without_active_admin.assert_awaited_once_with()
 
     checkpointer.setup.assert_awaited_once_with()
 
@@ -358,6 +355,20 @@ async def test_lifespan(
     mock_from_conn_string.assert_called_once_with(
         main.settings.langgraph_database_url,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("admins", [0, 1])
+async def test_startup_warns_when_there_is_no_active_admin(admins: int) -> None:
+    with (
+        patch.object(main, "session_factory"),
+        patch.object(main, "UserRoleService") as service,
+        patch.object(main, "logger") as log,
+    ):
+        service.return_value.active_admins = AsyncMock(return_value=admins)
+        await main.warn_without_active_admin()
+
+    assert log.warning.call_count == (admins == 0)
 
 
 @pytest.mark.asyncio

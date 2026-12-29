@@ -64,6 +64,13 @@ class NotAuthorizedError(GatewayError):
     message = "This call is not allowed."
 
 
+class PolicyVersionError(GatewayError):
+    """The caller decided with another version of the access policy."""
+
+    reason = "policy_version_mismatch"
+    message = "The caller and the gateway use different access policies."
+
+
 class ToolQuarantinedError(GatewayError):
     """The live definition no longer matches the pinned hash, or is gone."""
 

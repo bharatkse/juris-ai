@@ -4112,7 +4112,7 @@
           "can_manage_settings": {
             "type": "boolean",
             "title": "Can Manage Settings",
-            "description": "The user may manage settings, keys and usage: the one field the web client gates every admin section on. Temporarily true for every signed-in user (SETTINGS_OPEN_TO_ALL_USERS)."
+            "description": "The user may manage settings, keys and usage: the one field the web client gates every admin section on."
           },
           "llm_user_overrides": {
             "type": "boolean",

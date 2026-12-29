@@ -106,7 +106,7 @@ jobs:
       - name: Build image for scanning
         uses: docker/build-push-action@v6
         with:
-          # The repo root: services/juris-api and its juris-rag path dependency, packages/rag.
+          # The repo root: services/juris-api and its path dependencies in packages/.
           context: .
           file: docker/server/Dockerfile
           platforms: linux/amd64
@@ -173,7 +173,7 @@ jobs:
         if: inputs.push
         uses: docker/build-push-action@v6
         with:
-          # The repo root: services/juris-api and its juris-rag path dependency, packages/rag.
+          # The repo root: services/juris-api and its path dependencies in packages/.
           context: .
           file: docker/server/Dockerfile
           platforms: linux/amd64

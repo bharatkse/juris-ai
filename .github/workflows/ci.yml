@@ -167,6 +167,14 @@ jobs:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
       working-directory: services/mcp-gateway
 
+  juris-authz:
+    needs: ci-setup
+    name: Access Policy
+    uses: ./.github/workflows/juris-authz.yaml
+    with:
+      python-version: ${{ needs.ci-setup.outputs.python-version }}
+      working-directory: packages/authz
+
   # ============================================================================
   # Backend Tests
   # ===========================================================================
@@ -384,6 +392,7 @@ jobs:
       - type-check
       - juris-rag
       - mcp-gateway
+      - juris-authz
       - backend-tests
       - codecov-validation
       - integration-tests
@@ -402,6 +411,7 @@ jobs:
       needs.type-check.result == 'success' &&
       needs.juris-rag.result == 'success' &&
       needs.mcp-gateway.result == 'success' &&
+      needs.juris-authz.result == 'success' &&
       needs.backend-tests.result == 'success' &&
       needs.codecov-validation.result == 'success' &&
       (needs.publish-plan.outputs.push != 'true' ||
@@ -504,6 +514,7 @@ jobs:
       - type-check
       - juris-rag
       - mcp-gateway
+      - juris-authz
       - backend-tests
       - codecov-validation
     if: >-
@@ -516,6 +527,7 @@ jobs:
       needs.type-check.result == 'success' &&
       needs.juris-rag.result == 'success' &&
       needs.mcp-gateway.result == 'success' &&
+      needs.juris-authz.result == 'success' &&
       needs.backend-tests.result == 'success' &&
       needs.codecov-validation.result == 'success'
     runs-on: ubuntu-24.04

@@ -2,21 +2,19 @@
 
 Rule: $ARGUMENTS
 
-Two layers exist. Do not mix them.
+Roles and agents share one policy, `packages/authz` `policy.yaml`. See `packages/authz/README.md`.
 
-## A. User + agent-action RBAC (`application/authorization/`)
+## A. The rule
 
 1. If a new `ActionTypeEnum` is required, add it in `core/enums.py`.
-2. `rbac/policy.py` `RBACPolicy.default()` — `agent_id → tool_name → frozenset[ActionTypeEnum]`.
-3. **Both** paths must honor it:
-   - `RBACService.check_intent()` — user role permissions from `DatabaseRolePermissionProvider`. If request-time should see this capability, add `CAPABILITY_EXAMPLES` (today only `SEND` is classified; otherwise `check_intent` never sees it).
-   - `RBACService.check_action()` — user permission **and** `agent_action_allowed`.
-4. Role seeds: `wiring/factories/roles.py` (`member` / `reader`). Create-if-missing — existing DB rows are not rewritten.
-5. Tests: `tests/unit/application/authorization/rbac/test_resolver.py` and `test_execute_gate.py`; e2e `test_user_roles.py` if a role changes.
+2. `packages/authz` `policy.yaml`: a rule for roles (`roles` + `actions`) or for agents (`agents` + `tools`). A tool call needs both.
+3. If request-time should see the capability, add `CAPABILITY_EXAMPLES` (today only `SEND` is classified; otherwise `check_intent` never sees it).
+4. Tests: `packages/authz/tests/test_policy_matrix.py`; `tests/unit/application/authorization/rbac/test_resolver.py`; `tests/unit/wiring/test_access_policy.py`.
+5. Deploy the API and the MCP gateway together.
 
-## B. Agent tool allow-list (`agentic/policy/`)
+## B. Enforcement
 
-`AgentPolicyGuard.check_tool()` + `wiring/factories/agent_policies.py`. This is not RBAC. Gated sends still need `GATED_TOOLS` + `ApprovalLifecyclePolicy` (`SEND`).
+`RBACService` (`check_intent`, `check_action`) and `AgentPolicyGuard.check_tool()` ask the policy. Gated sends still need `GATED_TOOLS` + `ApprovalLifecyclePolicy` (`SEND`).
 
 ## C. Approval
 

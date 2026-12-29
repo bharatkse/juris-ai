@@ -20,7 +20,7 @@ from adapters.clients.mcp.gateway_client import GatewayMCPClient, ReadToolNames
 from adapters.clients.mcp.registry import MCPServerRegistry
 from core.dto.clients.mcp import MCPCallOutcome, MCPServerConfig, MCPTransport
 from core.exceptions.mcp import MCPConnectionError, MCPOutcomeUnknownError, MCPToolCallError
-from core.request_context import RequestContext, bind_request_context
+from core.request_context import RequestContext, acting_agent, bind_request_context
 from wiring import mcp_gateway
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
@@ -30,14 +30,16 @@ class Tokens:
     def __init__(self) -> None:
         self.issued: list[str] = []
 
-    def issue(self, *, user_id: str) -> str:
-        self.issued.append(f"secret-token-{len(self.issued) + 1}-for-{user_id}")
+    async def issue(self, *, user_id: str, agent: str) -> str:
+        if user_id == "deleted-user":
+            raise ValueError("no role")
+        self.issued.append(f"secret-token-{len(self.issued) + 1}-for-{user_id}-{agent}")
         return self.issued[-1]
 
 
 @pytest.fixture(autouse=True)
 def signed_in() -> Iterator[RequestContext]:
-    with bind_request_context() as context:
+    with bind_request_context() as context, acting_agent("legal"):
         context.user_id = "user-1"
         yield context
 
@@ -149,7 +151,7 @@ async def test_an_older_gateway_gets_no_fallback() -> None:
     assert [json.loads(request.content)["method"] for request in gateway.requests] == ["tools/call"]
 
 
-async def test_each_call_has_its_own_token_for_the_current_user(
+async def test_each_call_has_its_own_token_for_the_current_user_and_agent(
     signed_in: RequestContext,
 ) -> None:
     gateway = Gateway(_ok)
@@ -157,11 +159,12 @@ async def test_each_call_has_its_own_token_for_the_current_user(
 
     await client.call_tool(name="send_message", arguments={})
     signed_in.user_id = "user-2"
-    await client.call_tool(name="send_message", arguments={})
+    with acting_agent("contract"):
+        await client.call_tool(name="send_message", arguments={})
 
     assert [request.headers["authorization"] for request in gateway.requests] == [
-        "Bearer secret-token-1-for-user-1",
-        "Bearer secret-token-2-for-user-2",
+        "Bearer secret-token-1-for-user-1-legal",
+        "Bearer secret-token-2-for-user-2-contract",
     ]
 
 
@@ -176,6 +179,19 @@ async def test_without_a_user_nothing_is_sent(signed_in: RequestContext) -> None
 
     assert gateway.requests == []
     assert gateway.tokens.issued == []
+
+
+async def test_without_an_agent_or_a_role_nothing_is_sent(signed_in: RequestContext) -> None:
+    gateway = Gateway(_ok)
+
+    with acting_agent(""), pytest.raises(MCPToolCallError) as no_agent:
+        await gateway.client().call_tool(name="send_message", arguments={})
+    signed_in.user_id = "deleted-user"
+    with pytest.raises(MCPToolCallError) as no_role:
+        await gateway.client().call_tool(name="send_message", arguments={})
+
+    assert no_agent.value.outcome is no_role.value.outcome is MCPCallOutcome.NOT_SENT
+    assert gateway.requests == []
 
 
 @pytest.mark.parametrize(

@@ -32,3 +32,9 @@ class ApprovalRequiredError(AuthorizationError):
         super().__init__(
             f"Human approval required: {approval_id}",
         )
+
+
+class RoleChangeRefusedError(AuthorizationError):
+    """
+    A user's role can't be changed as asked (UserRoleService). Nothing changed.
+    """

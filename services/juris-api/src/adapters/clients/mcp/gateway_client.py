@@ -2,7 +2,8 @@
 MCP client for servers reached through the MCP gateway (services/mcp-gateway).
 
 Every call is one stateless 2026-07-28 request with its own token, for the
-user in the current RequestContext. There is no fallback to an older protocol
+user in the current RequestContext and the agent whose tool call is running
+(core.request_context.acting_agent). There is no fallback to an older protocol
 version, and no retry.
 
 A failed call has one of three outcomes (MCPCallOutcome). The gateway knows
@@ -30,7 +31,7 @@ from adapters.observability.logger import get_logger
 from config.mcp_gateway import TOOL_LIST_TIMEOUT_S
 from core.dto.clients.mcp import MCPCallOutcome, MCPToolCallResult, MCPToolDescriptor
 from core.exceptions.mcp import MCPConnectionError, MCPOutcomeUnknownError, MCPToolCallError
-from core.request_context import current_request_context
+from core.request_context import current_acting_agent, current_request_context
 
 log = get_logger(__name__)
 
@@ -51,7 +52,9 @@ _CLASSES_TTL_S = 300.0
 
 
 class GatewayTokens(Protocol):
-    def issue(self, *, user_id: str) -> str: ...
+    async def issue(self, *, user_id: str, agent: str) -> str:
+        """A token for one call. Raises if the user has no role."""
+        ...
 
 
 class ReadToolNames:
@@ -227,20 +230,12 @@ class GatewayMCPClient(MCPClient):
 
     @asynccontextmanager
     async def _session(self, exchange: _Exchange) -> AsyncIterator[Client]:
-        context = current_request_context()
-        if context is None or not context.user_id:
-            log.error(
-                "Refused an MCP gateway call without a signed-in user.",
-                extra={"operation": "mcp_gateway_call", "mcp_server": self._server_name},
-            )
-            raise MCPToolCallError(
-                "This MCP call has no signed-in user.", outcome=MCPCallOutcome.NOT_SENT
-            )
+        token = await self._token()
 
         async with (
             httpx2.AsyncClient(
                 transport=exchange,
-                headers={"Authorization": f"Bearer {self._tokens.issue(user_id=context.user_id)}"},
+                headers={"Authorization": f"Bearer {token}"},
                 timeout=self._timeout_s,
                 # The SDK follows same-origin redirects itself unless
                 # max_redirects is 0, whatever follow_redirects says.
@@ -256,6 +251,33 @@ class GatewayMCPClient(MCPClient):
             ) as client,
         ):
             yield client
+
+    async def _token(self) -> str:
+        context = current_request_context()
+        agent = current_acting_agent()
+        if context is None or not context.user_id or not agent:
+            log.error(
+                "Refused an MCP gateway call without a signed-in user and an agent.",
+                extra={"operation": "mcp_gateway_call", "mcp_server": self._server_name},
+            )
+            raise MCPToolCallError(
+                "This MCP call has no signed-in user or no agent.",
+                outcome=MCPCallOutcome.NOT_SENT,
+            )
+        try:
+            return await self._tokens.issue(user_id=context.user_id, agent=agent)
+        except Exception as exc:
+            log.warning(
+                "No token for an MCP gateway call.",
+                extra={
+                    "operation": "mcp_gateway_call",
+                    "mcp_server": self._server_name,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            raise MCPToolCallError(
+                "This MCP call could not be authorized.", outcome=MCPCallOutcome.NOT_SENT
+            ) from None
 
     def _call_error(
         self, tool: str, exc: Exception, refused: str | None

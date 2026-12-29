@@ -1,6 +1,5 @@
 """
-The global LLM models and providers (/settings/llm, manage_settings;
-temporarily every signed-in user, SETTINGS_OPEN_TO_ALL_USERS):
+The global LLM models and providers (/settings/llm, manage_settings):
 
 - each provider with its shared key state (LLMCredentialService), its last
   model-list sync, and every model it offers, with status and which is the

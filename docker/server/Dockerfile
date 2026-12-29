@@ -1,8 +1,9 @@
 # Build context: the repo root (docker/server/docker-compose.yml,
 # publish-image.yaml), so both the backend (services/juris-api) and the
-# juris-rag package it depends on (a path dependency, ../../packages/rag) are
-# reachable. The backend stays at /juris_api; juris-rag goes to
-# /packages/rag, so the path dependency resolves the same way as in the repo.
+# packages it depends on (path dependencies, ../../packages/rag and
+# ../../packages/authz) are reachable. The backend stays at /juris_api; the
+# packages go to /packages, so the path dependencies resolve the same way as
+# in the repo.
 # Dockerfile.dockerignore (next to this file) limits the context to what
 # the image copies.
 
@@ -37,23 +38,26 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
 
 COPY services/juris-api/pyproject.toml services/juris-api/poetry.lock* ./
 COPY packages/rag/pyproject.toml packages/rag/poetry.lock* /packages/rag/
+COPY packages/authz/pyproject.toml packages/authz/poetry.lock* /packages/authz/
 
 # Install dependencies.
 # PyTorch is configured in pyproject.toml to use the CPU-only repository,
 # avoiding CUDA/NVIDIA packages in the CPU-based application image.
 # --no-directory: every third-party dependency (juris_rag's included),
-# but not the juris_rag package itself, so a change to its source (or
+# but not the packages themselves, so a change to their source (or
 # README) does not invalidate this (~2 GB) layer.
 # --without dev: test, lint and AWS tooling never runs in the container, and
 # its CVEs would fail the image scan. The eval group stays: ragas is a
 # runtime option (faithfulness_backend, config/llm.py).
 RUN poetry install --no-interaction --no-ansi --no-root --no-directory --without dev
 
-# Then juris_rag itself, as the lock says: an editable install pointing
-# at /packages/rag/src (the runtime stage keeps the same path; the dev
-# compose file bind-mounts it for --reload).
+# Then the packages, as the lock says: editable installs pointing at
+# /packages/*/src (the runtime stage keeps the same paths; the dev compose
+# file bind-mounts them for --reload).
 COPY packages/rag/README.md /packages/rag/
 COPY packages/rag/src /packages/rag/src
+COPY packages/authz/README.md /packages/authz/
+COPY packages/authz/src /packages/authz/src
 RUN poetry install --no-interaction --no-ansi --no-root --without dev
 
 
@@ -126,10 +130,11 @@ COPY --chown=appuser:appuser services/juris-api/alembic.ini ./alembic.ini
 # Copy source code.
 COPY --chown=appuser:appuser services/juris-api/src ./src
 
-# The juris_rag package (installed editable from this path in the
-# builder stage).
+# The packages (installed editable from these paths in the builder stage).
 COPY --chown=appuser:appuser packages/rag/pyproject.toml packages/rag/README.md /packages/rag/
 COPY --chown=appuser:appuser packages/rag/src /packages/rag/src
+COPY --chown=appuser:appuser packages/authz/pyproject.toml packages/authz/README.md /packages/authz/
+COPY --chown=appuser:appuser packages/authz/src /packages/authz/src
 
 # The exact build: publish-image.yaml passes X.Y.Z-rc.N (or
 # develop-<sha7>), which /health, OpenAPI and OTel report. A promoted

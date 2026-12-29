@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import subprocess
 from collections.abc import AsyncIterator
 from contextlib import ExitStack
@@ -21,6 +22,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx2
+import jwt
 import pytest
 import pytest_asyncio
 import uvicorn
@@ -37,7 +39,7 @@ from agentic.orchestration.orchestrator import AIOrchestrator
 from application.services.message import MessageService
 from config.mcp_gateway import MCPGatewaySettings
 from config.settings import get_settings
-from core.request_context import bind_request_context
+from core.request_context import acting_agent, bind_request_context
 from main import app as fastapi_app
 from tests.e2e.hitl_helpers import (
     DRAFT,
@@ -50,6 +52,7 @@ from tests.e2e.hitl_helpers import (
 )
 from tests.e2e.processes import free_port, python_process, wait_for_port
 from wiring import mcp_gateway
+from wiring.factories.access_policy import get_policy_engine
 from wiring.factories.mcp import build_mcp_registry
 
 SERVICES = Path(__file__).resolve().parents[3]
@@ -232,8 +235,8 @@ def issued(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     tokens: list[str] = []
     original = GatewayTokenIssuer.issue
 
-    def issue(self: GatewayTokenIssuer, *, user_id: str) -> str:
-        tokens.append(original(self, user_id=user_id))
+    def issue(self: GatewayTokenIssuer, **claims: str) -> str:
+        tokens.append(original(self, **claims))
         return tokens[-1]
 
     monkeypatch.setattr(GatewayTokenIssuer, "issue", issue)
@@ -275,14 +278,14 @@ async def _card(client: AsyncClient, conversation_id: str, user: dict) -> tuple[
 
 @pytest.mark.asyncio
 async def test_lists_and_calls_a_sandbox_tool(
-    stack: Stack, e2e_client: AsyncClient, issued: list[str]
+    stack: Stack, e2e_client: AsyncClient, registered_user: dict, issued: list[str]
 ) -> None:
     registry = build_mcp_registry(
         settings=get_settings(), mcp_gateway=fastapi_app.state.mcp_gateway
     )
 
-    with bind_request_context() as context:
-        context.user_id = "user-1"
+    with bind_request_context() as context, acting_agent("legal"):
+        context.user_id = registered_user["user_id"]
         tools = await registry.client_for(server_name="gmail").list_tools()
         result = await registry.call_tool(
             server_name="gmail", tool_name="send_message", arguments=dict(DRAFT)
@@ -325,6 +328,13 @@ async def test_approved_draft_is_sent_through_the_gateway(
     assert '"verdict": "allowed"' in log
     assert len(issued) == 2  # the tool list, then the send
     for token in issued:
+        claims = jwt.decode(token, options={"verify_signature": False})
+        assert (claims["sub"], claims["role"], claims["agent"], claims["policy_version"]) == (
+            registered_user["user_id"],
+            "member",
+            "legal",
+            get_policy_engine().policy.version,
+        )
         for secret in (token, token.split(".")[2], DRAFT["to"], DRAFT["body"]):
             assert secret not in log
 
@@ -569,6 +579,65 @@ async def test_api_starts_and_chats_without_the_gateway_and_picks_it_up(
             e2e_client, user=registered_user, conversation_id=conversation_id
         )
         assert await _approve(e2e_client, sent["approval_id"], registered_user) == "sent"
+    assert len(stack.mail.messages) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_gateway_with_another_policy_refuses_until_it_is_deployed_again(
+    stack_without_gateway: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    The gateway runs from a copy of the policy package with one more word in
+    it. Nothing is sent, whether or not the API has noticed; with the right
+    package the approved message goes out once.
+    """
+
+    stack = stack_without_gateway
+    gateway = fastapi_app.state.mcp_gateway
+
+    async def gateway_is(state: str) -> None:
+        async with asyncio.timeout(10):
+            while gateway.status() != {"gmail": state}:
+                await asyncio.sleep(0.05)
+
+    package = tmp_path / "other" / "juris_authz"
+    shutil.copytree(SERVICES.parent / "packages/authz/src/juris_authz", package)
+    policy = package / "policy.yaml"
+    policy.write_text(policy.read_text().replace("roles: [reader,", "roles: [guest, reader,", 1))
+    right = stack.gateway_env["PYTHONPATH"]
+    stack.gateway_env["PYTHONPATH"] = f"{package.parent}{os.pathsep}{right}"
+    await stack.start_gateway()
+    await gateway_is("policy_mismatch")
+
+    with scripted_boundaries(approve_then_final_script(), None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        approval_id = approval["approval_id"]
+        assert await _approve(e2e_client, approval_id, registered_user) == "not_sent"
+
+        # As if the API had not noticed: the gateway itself refuses.
+        with monkeypatch.context() as patched:
+            patched.setattr(gateway, "check", AsyncMock())
+            patched.setitem(gateway._states, "gmail", mcp_gateway.RouteState.READY)
+            resumed = await _resume(e2e_client, approval_id, registered_user)
+        assert resumed.json()["data"]["send_outcome"] == "not_sent", resumed.text
+        assert "Refused a call decided with another access policy." in stack.gateway_log.read_text()
+        assert stack.mail.messages == []
+
+        stack.stop_gateway()
+        await gateway_is("unavailable")
+        stack.gateway_env["PYTHONPATH"] = right
+        await stack.start_gateway()
+        await gateway_is("ready")
+        done = await _resume(e2e_client, approval_id, registered_user)
+        assert done.json()["data"]["send_outcome"] == "sent", done.text
     assert len(stack.mail.messages) == 1
 
 

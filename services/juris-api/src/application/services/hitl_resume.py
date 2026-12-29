@@ -794,6 +794,7 @@ class HitlResumeService(BaseService):
         try:
             async with asyncio.timeout(get_settings().mcp_gateway.approved_send_limit_s):
                 return await self._orchestrator.run_approved_tool(
+                    agent_id=agent_action.agent_id,
                     tool_name=tool_name,
                     parameters=approved_parameters(
                         proposed=agent_action.parameters,

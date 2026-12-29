@@ -51,15 +51,18 @@ from agentic.planning.capabilities import AgentCapabilityCatalog
 from agentic.planning.llm_planner import LLMPlanGenerator
 from agentic.planning.prompts.planning import PlanningPromptBuilder
 from agentic.planning.validator import ExecutionPlanValidator
-from agentic.policy.agent_policy import DatabaseAgentPolicyProvider
+from agentic.policy.agent_policy import StaticAgentPolicyProvider
+from agentic.policy.schemas import AgentPolicy
 from application.authorization.approval_lifecycle.verifier import ApprovalRecordVerifier
 from config.llm_providers import llm_spec
 from config.settings import get_settings
+from core.constants import DEFAULT_USER_ROLE
 from core.dto.planning import PlanningRequestDTO
 from core.enums import MessageRoleEnum
 from core.llm_models import LOCAL_PROVIDER
 from core.models.conversation import ConversationMessageSchema
 from core.usage import usage_scope
+from wiring.factories.access_policy import feature_flags, get_policy_engine
 from wiring.factories.agents import register_agents
 from wiring.factories.clients import create_clients
 from wiring.factories.llm_resolver import build_llm_resolver
@@ -143,6 +146,23 @@ def _registries() -> Any:
     return registries
 
 
+def _member_policies() -> StaticAgentPolicyProvider:
+    """What each agent may use for an ordinary user."""
+
+    engine = get_policy_engine()
+    return StaticAgentPolicyProvider(
+        policies={
+            agent: AgentPolicy(
+                agent_id=agent,
+                allowed_tools=engine.allowed_tools(
+                    role=DEFAULT_USER_ROLE, agent=agent, attributes=feature_flags()
+                ),
+            )
+            for agent in engine.policy.agents
+        }
+    )
+
+
 def _planner(llm_client: Any, registries: Any, *, timeout: float) -> LLMPlanGenerator:
     settings = get_settings()
 
@@ -152,7 +172,7 @@ def _planner(llm_client: Any, registries: Any, *, timeout: float) -> LLMPlanGene
         capability_catalog=AgentCapabilityCatalog(
             agent_registry=registries.agent_registry,
             tool_registry=registries.tool_registry,
-            agent_policy_provider=DatabaseAgentPolicyProvider(session_factory=session_factory),
+            agent_policy_provider=_member_policies(),
         ),
         timeout_seconds=timeout,
     )

@@ -655,6 +655,24 @@ files = [
 referencing = ">=0.31.0"
 
 [[package]]
+name = "juris-authz"
+version = "0.1.0"
+description = "Access policy and decision engine shared by the Juris-AI services."
+optional = false
+python-versions = ">=3.11,<4.0"
+groups = ["main"]
+files = []
+develop = true
+
+[package.dependencies]
+pydantic = "^2.11.0"
+pyyaml = "^6.0.2"
+
+[package.source]
+type = "directory"
+url = "../../packages/authz"
+
+[[package]]
 name = "librt"
 version = "0.17.0"
 description = "Mypyc runtime library"
@@ -1907,4 +1925,4 @@ standard = ["httptools (>=0.8.0)", "python-dotenv (>=0.13)", "pyyaml (>=5.1)", "
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<4.0"
-content-hash = "2da9662ba12773520b989d5de33b327e920c321f1b22b2b22de45fe9bc9f6daf"
+content-hash = "572d9816499dafac20bb5b51fb1e0e963ddadf7cf78de3f0ccc4864994f282ba"

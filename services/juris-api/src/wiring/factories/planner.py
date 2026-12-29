@@ -20,20 +20,19 @@ from collections.abc import Callable, Mapping
 
 from adapters.clients.llm.base import LLMClient
 from adapters.observability.logger import get_logger
-from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.planning.capabilities import AgentCapabilityCatalog
 from agentic.planning.llm_planner import LLMPlanGenerator, PlannerRouting
 from agentic.planning.planner import ExecutionPlanner
 from agentic.planning.prompts.planning import PlanningPromptBuilder
 from agentic.planning.templates import PlanTemplateRegistry
 from agentic.planning.validator import ExecutionPlanValidator
-from agentic.policy.agent_policy import DatabaseAgentPolicyProvider
 from config.llm_providers import ProviderSpec
 from config.settings import Settings, get_settings
 from core.llm_models import LOCAL_PROVIDER
 from core.llm_roles import LLMRoleEnum
 from core.runtime_config import RuntimeConfig, current_runtime_config
 from wiring.containers import ClientContainer, RegistryContainer
+from wiring.factories.access_policy import create_agent_policy_provider
 from wiring.factories.llm_resolver import RoleBoundLLMClient, RoleLLMResolver
 
 log = get_logger(__name__)
@@ -138,7 +137,7 @@ def create_planner(
     clients: ClientContainer,
     registries: RegistryContainer,
 ) -> ExecutionPlanner:
-    # The planner reads the same registries and agent_policies table as
+    # The planner reads the same registries and access policy as
     # the executor's AgentExecution (wiring/factories/executor.py), so the
     # agents and tools it plans with are the ones the runtime allows.
     settings = get_settings()
@@ -148,9 +147,7 @@ def create_planner(
     capability_catalog = AgentCapabilityCatalog(
         agent_registry=registries.agent_registry,
         tool_registry=registries.tool_registry,
-        agent_policy_provider=DatabaseAgentPolicyProvider(
-            session_factory=session_factory,
-        ),
+        agent_policy_provider=create_agent_policy_provider(),
     )
 
     return ExecutionPlanner(

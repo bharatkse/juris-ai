@@ -8,7 +8,7 @@ approved (or edited) draft is sent exactly once, or nothing is sent ->
 the conversation shows the outcome.
 
 What's real: routing, JWT auth, RBAC (the default "member" role),
-Postgres (users, conversations, agent_policies, agent_actions,
+Postgres (users, conversations, agent_actions,
 approvals), the Postgres LangGraph checkpointer, the execution graph,
 ToolExecutionService, the real EmailSendTool and its
 ApprovalRecordVerifier, ApprovalLifecycleService and HitlResumeService.
@@ -32,12 +32,15 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
+from sqlalchemy import update
 
+from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.repositories.message import (
     MessageRepository,
 )
 from adapters.persistence.sqlalchemy.session import session_factory
 from application.services.message import MessageService
+from config.settings import get_settings
 from core.enums import ApprovalStatusEnum
 from tests.e2e.hitl_helpers import (
     DRAFT,
@@ -47,6 +50,7 @@ from tests.e2e.hitl_helpers import (
     scripted_boundaries,
     start_pending_send,
 )
+from wiring.factories.access_policy import get_policy_engine
 
 # tests/conftest.py's pytest_collection_modifyitems auto-tags every
 # test under tests/e2e/ with the "e2e" marker — no pytestmark needed
@@ -194,3 +198,66 @@ async def test_rejected_draft_is_never_sent(
     resumed = await _resumed_events(conversation_id)
     assert len(resumed) == 1
     assert "not approved" in resumed[0].content
+
+
+@pytest.mark.parametrize("revoked", ["role", "agent_permission", "messaging_flag"])
+@pytest.mark.asyncio
+async def test_a_permission_removed_before_the_decision_stops_the_approved_send(
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    legal_agent_send_policy: None,
+    monkeypatch: pytest.MonkeyPatch,
+    revoked: str,
+) -> None:
+    """The approval is for the message; it doesn't replace the permission."""
+
+    mcp_calls: list[dict[str, Any]] = []
+    decisions = approve_then_final_script()
+
+    with scripted_boundaries(decisions, mcp_calls):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        approval_url = f"/api/v1/approvals/{approval['approval_id']}"
+
+        if revoked == "role":
+            async with session_factory() as session:
+                await session.execute(
+                    update(User).where(User.id == registered_user["user_id"]).values(role="reader")
+                )
+                await session.commit()
+        elif revoked == "messaging_flag":
+            monkeypatch.setattr(get_settings().agent_policy, "ENABLE_MESSAGING_TOOLS", False)
+        else:
+            _legal_agent_loses("email_send", monkeypatch)
+
+        approved = await e2e_client.post(
+            approval_url, json={"decision": "approve"}, headers=registered_user["headers"]
+        )
+        body = approved.json()["data"]
+        assert (body["resume_status"], body["send_outcome"]) == ("completed", "refused"), body
+        assert body["can_retry"] is False
+
+        # Nor later, once the permission is back.
+        monkeypatch.undo()
+        again = await e2e_client.post(f"{approval_url}/resume", headers=registered_user["headers"])
+        assert again.status_code == 409, again.text
+
+    assert mcp_calls == []
+    (answer,) = await _resumed_events(conversation_id)
+    assert answer.content == FINAL_ANSWER
+    assert decisions == []
+
+
+def _legal_agent_loses(tool: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """As after a deploy with a policy.yaml that no longer grants it."""
+
+    policy = get_policy_engine().policy
+    rules = tuple(
+        rule.model_copy(update={"tools": tuple(t for t in rule.tools if t != tool)})
+        if "legal" in rule.agents
+        else rule
+        for rule in policy.rules
+    )
+    monkeypatch.setattr(get_policy_engine(), "policy", policy.model_copy(update={"rules": rules}))

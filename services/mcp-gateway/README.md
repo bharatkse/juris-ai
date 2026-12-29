@@ -5,9 +5,13 @@ service: `juris-api (MCP client) → mcp-gateway → MCP server`. It decides who
 is calling, whether the tool is one we registered and still the one we
 reviewed, and then makes the call.
 
-It imports nothing from the backend and talks to it only over HTTP.
+It imports nothing from the backend and talks to it only over HTTP. Both use the
+access policy in [`packages/authz`](../../packages/authz/README.md). **Deploy the
+two together when the policy changes**: until their versions agree, this service
+refuses the API's calls and the API stops offering the tools (`policy_mismatch`
+in its health).
 
-**Status: Phase 1.** Only `sandbox-messaging` (`services/mcp-sandbox-messaging`)
+**Status: Phase 2.** Only `sandbox-messaging` (`services/mcp-sandbox-messaging`)
 is registered. Real Gmail and Slack servers are still called directly by the
 API.
 
@@ -17,14 +21,23 @@ API.
 
 | Step | Refused with |
 |---|---|
-| Bearer token: ES256, `iss`, `aud=mcp-gateway`, `exp`, at most 5 minutes long | 401, pointing to the metadata document |
+| Bearer token: ES256, `iss`, `aud=mcp-gateway`, `exp`, at most 5 minutes long, with `role`, `agent` and `policy_version` | 401, pointing to the metadata document |
 | Signing keys can't be fetched and none is cached | 503 |
 | `MCP-Protocol-Version` is exactly `2026-07-28` | 400, `-32020` (missing) or `-32022` (other) |
 | Server is in `registry/servers.yaml` | 404 |
+| The token's `policy_version` is ours | 409, `policy_version_mismatch` |
 | `Mcp-Method` and `Mcp-Name` match the body (checked by the SDK) | 400, `-32020` |
 | Tool is registered | `unknown_tool` |
-| Caller may run it: writes only on a sandbox server, sandbox servers never in production | `not_authorized` |
+| Caller may run it: the access policy allows it for the token's role and agent; writes only on a sandbox server, sandbox servers never in production | `not_authorized` |
 | The tool's live name, description and schemas match the pinned hash | `tool_quarantined` |
+
+Role and agent come only from the signed token, never from headers, arguments or
+`_meta`. `tools/list` shows only the tools the caller may run, and each call is
+checked again.
+
+Conditions only the API can check (`api_only` in `policy.yaml`: the messaging and
+web research flags) don't decide here. They are logged with each decision
+(`not_evaluated`, next to `rule`); the API has checked them before it calls.
 
 Older protocol versions are refused because the SDK does not compare
 `Mcp-Name` with the body for them, so a forged name would get through. Servers
@@ -121,6 +134,8 @@ the real recipient. The API's side is described in
 3. Add the entry to `registry/servers.yaml` with `sandbox`, `internal` and,
    per tool, `access`. We decide read or write; leave it out and it is a write.
 4. Add its origin to `MCP_GATEWAY_EGRESS_ALLOWLIST`.
+5. Map each tool under `mcp` in `packages/authz` `policy.yaml`. The gateway
+   doesn't start if the two files disagree.
 
 A changed tool is quarantined within `TOOL_CACHE_TTL_S` and logged with its new
 hash. Review it again before updating the pin. Changing a sandbox tool in

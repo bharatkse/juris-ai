@@ -1,8 +1,8 @@
 """
-E2E: the signed-in user is in RequestContext wherever an MCP tool runs.
+E2E: the signed-in user and the acting agent are known wherever an MCP tool runs.
 
-The MCP gateway client signs each call for the user it finds there
-(adapters/clients/mcp/gateway_client.py) and refuses a call without one, so
+The MCP gateway client signs each call for the two it finds in
+core/request_context.py and refuses a call without them, so
 every path that can reach MCPServerRegistry.call_tool() is covered: a tool
 called inside the graph (on /chat, and on /chat/stream, whose pump is a
 background task), an approved send after the interrupt, and a retried resume.
@@ -24,7 +24,7 @@ from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision, AgentToolCall
 from application.services.hitl_resume import HitlResumeService
 from core.dto.clients.mcp import MCPToolCallResult
-from core.request_context import current_request_context
+from core.request_context import current_acting_agent, current_request_context
 from tests.e2e.hitl_helpers import (
     CHAT_MESSAGE,
     approve_then_final_script,
@@ -33,8 +33,8 @@ from tests.e2e.hitl_helpers import (
     scripted_boundaries,
 )
 
-# (tool name, user_id in the RequestContext when it was called)
-SeenCalls = list[tuple[str, str | None]]
+# (tool name, user and agent when it was called)
+SeenCalls = list[tuple[str, str | None, str | None]]
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def seen(monkeypatch: pytest.MonkeyPatch) -> SeenCalls:
 
     async def call_tool(self, *, server_name, tool_name, arguments):
         context = current_request_context()
-        calls.append((tool_name, context.user_id if context else None))
+        calls.append((tool_name, context.user_id if context else None, current_acting_agent()))
         return MCPToolCallResult(
             tool_name=tool_name,
             server_name=server_name,
@@ -63,7 +63,7 @@ async def may_send() -> AsyncIterator[None]:
 
 @pytest_asyncio.fixture
 async def may_read_mail() -> AsyncIterator[None]:
-    async with legal_agent_may_send("email"):
+    async with legal_agent_may_send():
         yield
 
 
@@ -108,7 +108,7 @@ async def test_tool_called_inside_the_graph(
     with scripted_boundaries([read_mail, final_decision()], None):
         await _chat(e2e_client, path, registered_user, conversation_id)
 
-    assert seen == [("search_messages", registered_user["user_id"])]
+    assert seen == [("search_messages", registered_user["user_id"], "legal")]
 
 
 @pytest.mark.parametrize("path", ["chat", "chat/stream"])
@@ -131,7 +131,7 @@ async def test_approved_send_after_the_interrupt(
         )
 
     assert approved.json()["data"]["resume_status"] == "completed", approved.text
-    assert seen == [("send_message", registered_user["user_id"])]
+    assert seen == [("send_message", registered_user["user_id"], "legal")]
 
 
 @pytest.mark.asyncio
@@ -161,4 +161,4 @@ async def test_send_made_by_a_retried_resume(
         )
 
     assert retried.json()["data"]["resume_status"] == "completed", retried.text
-    assert seen == [("send_message", registered_user["user_id"])]
+    assert seen == [("send_message", registered_user["user_id"], "legal")]

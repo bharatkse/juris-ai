@@ -81,6 +81,7 @@ class _Action:
                 "message_id": "evt-1",
                 "thread_id": "thread-1",
                 "user_id": "user-1",
+                "agent_id": "contract",
                 "tool_name": "email_send",
                 "parameters": dict(DRAFT),
                 "status": AgentActionStatusEnum.PENDING_APPROVAL,
@@ -564,6 +565,8 @@ async def test_approve_runs_the_proposed_draft_with_the_approval_as_token(
     assert await _resume(service) is HitlResumeStatusEnum.COMPLETED
 
     orchestrator.run_approved_tool.assert_awaited_once_with(
+        # The agent stored with the action.
+        agent_id="contract",
         tool_name="email_send",
         parameters=DRAFT,
         approval_token=APPROVAL_ID,

@@ -1,5 +1,7 @@
-# MCP gateway image. Build context: this directory
-# (docker/mcp-gateway/docker-compose.yml). It holds no secret: upstream
+# MCP gateway image. Build context: the repo root
+# (docker/mcp-gateway/docker-compose.yml), for the access policy package it
+# depends on (packages/authz). Paths match the repo's, so that the path
+# dependency resolves. It holds no secret: upstream
 # addresses and the JWKS URL come from the environment, and the token signing
 # key stays with juris-api.
 FROM python:3.11-slim AS builder
@@ -8,12 +10,14 @@ ARG POETRY_VERSION=2.5.1
 ENV POETRY_VIRTUALENVS_IN_PROJECT=true \
     POETRY_VIRTUALENVS_OPTIONS_NO_PIP=true
 
-WORKDIR /gateway
+WORKDIR /services/mcp-gateway
 
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
     && pip install --no-cache-dir "poetry==${POETRY_VERSION}"
 
-COPY pyproject.toml poetry.lock ./
+COPY services/mcp-gateway/pyproject.toml services/mcp-gateway/poetry.lock ./
+COPY packages/authz/pyproject.toml packages/authz/README.md /packages/authz/
+COPY packages/authz/src /packages/authz/src
 RUN poetry install --only main --no-root --no-interaction --no-ansi
 
 
@@ -26,15 +30,17 @@ RUN apt-get update \
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/gateway/src \
-    PATH="/gateway/.venv/bin:$PATH"
+    PYTHONPATH=/services/mcp-gateway/src \
+    PATH="/services/mcp-gateway/.venv/bin:$PATH"
 
-WORKDIR /gateway
+WORKDIR /services/mcp-gateway
 
 RUN useradd --no-create-home --uid 1000 gateway
 
-COPY --from=builder /gateway/.venv ./.venv
-COPY src ./src
+COPY --from=builder /services/mcp-gateway/.venv ./.venv
+# Installed editable from this path in the builder stage.
+COPY packages/authz/src /packages/authz/src
+COPY services/mcp-gateway/src ./src
 
 USER gateway
 

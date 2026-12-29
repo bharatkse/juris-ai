@@ -28,7 +28,9 @@ def metadata_url(public_url: AnyHttpUrl, server: str) -> AnyHttpUrl:
     return build_resource_metadata_url(resource_url(public_url, server))
 
 
-def metadata_route(*, registry: ServerRegistry, public_url: AnyHttpUrl) -> Route:
+def metadata_route(
+    *, registry: ServerRegistry, public_url: AnyHttpUrl, policy_version: str
+) -> Route:
     async def protected_resource_metadata(request: Request) -> JSONResponse:
         name = request.path_params["server"]
         try:
@@ -44,6 +46,10 @@ def metadata_route(*, registry: ServerRegistry, public_url: AnyHttpUrl) -> Route
                 # Ours, not the RFC's: juris-api checks it before it uses
                 # a server, and never uses a sandbox in production.
                 "juris_sandbox": entry.sandbox,
+                # Also ours: calls decided with another version are refused,
+                # so juris-api doesn't offer the server's tools until it has
+                # the same one.
+                "juris_policy_version": policy_version,
             }
         )
 

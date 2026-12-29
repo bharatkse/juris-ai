@@ -2,8 +2,8 @@
 name: Type Check
 
 # Runs mypy over services/juris-api/src and services/juris-api/scripts with the project's full dependency set
-# (packages/rag and services/mcp-gateway are type-checked on their own, in
-# juris-rag.yaml and mcp-gateway.yaml)
+# (packages/rag, services/mcp-gateway and packages/authz are type-checked on
+# their own, in juris-rag.yaml, mcp-gateway.yaml and juris-authz.yaml)
 # (mypy resolves real third-party types, so dev-only installs are not
 # enough). Same command as `make type-check`.
 

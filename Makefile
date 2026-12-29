@@ -72,6 +72,11 @@ IN_RAG       := cd $(RAG_DIR) && PYTHONPATH=$(RAG_DIR)/src
 IN_GATEWAY      := cd $(GATEWAY_DIR) && PYTHONPATH=$(GATEWAY_DIR)/src
 GATEWAY_COMPOSE := docker compose -f docker/mcp-gateway/docker-compose.yml
 
+# packages/authz: the access policy both services depend on (path dependency,
+# installed editable in the shared venv). Same rule as packages/rag.
+AUTHZ_DIR := $(PROJECT_ROOT)/packages/authz
+IN_AUTHZ  := cd $(AUTHZ_DIR) && PYTHONPATH=$(AUTHZ_DIR)/src
+
 # ragas (imported transitively wherever agentic.evaluation.judging.faithfulness_backend
 # is, regardless of which backend is selected) starts a background
 # analytics thread + atexit network flush unless told not to -- this is
@@ -490,9 +495,10 @@ poetry-export: ## Export main dependencies to requirements.txt
 
 .PHONY: lint lint-imports format type-check ci pre-commit install-hooks \
         rag-lint rag-lint-imports rag-type-check \
-        gateway-lint gateway-lint-imports gateway-type-check
+        gateway-lint gateway-lint-imports gateway-type-check \
+        authz-lint authz-lint-imports authz-type-check
 
-lint: rag-lint gateway-lint ## Run Ruff linter (backend, juris_rag and mcp-gateway)
+lint: rag-lint gateway-lint authz-lint ## Run Ruff linter (backend, juris_rag, mcp-gateway and juris_authz)
 	@echo '$(CYAN)Running linter...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run ruff check .
 	@echo '$(GREEN)Linting passed$(RESET)'
@@ -507,6 +513,11 @@ gateway-lint: ## Run Ruff linter on services/mcp-gateway
 	@$(IN_GATEWAY) $(RAG_VENV_BIN)/ruff check .
 	@echo '$(GREEN)Linting passed (mcp-gateway)$(RESET)'
 
+authz-lint: ## Run Ruff linter on packages/authz
+	@echo '$(CYAN)Running linter (juris_authz)...$(RESET)'
+	@$(IN_AUTHZ) $(RAG_VENV_BIN)/ruff check .
+	@echo '$(GREEN)Linting passed (juris_authz)$(RESET)'
+
 format: ## Format code and run pre-commit hooks
 	@echo '$(CYAN)Running auto-formatters...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run ruff check . --fix
@@ -515,10 +526,12 @@ format: ## Format code and run pre-commit hooks
 	@$(IN_RAG) $(RAG_VENV_BIN)/ruff format .
 	@$(IN_GATEWAY) $(RAG_VENV_BIN)/ruff check . --fix
 	@$(IN_GATEWAY) $(RAG_VENV_BIN)/ruff format .
+	@$(IN_AUTHZ) $(RAG_VENV_BIN)/ruff check . --fix
+	@$(IN_AUTHZ) $(RAG_VENV_BIN)/ruff format .
 	@$(IN_SERVER) $(POETRY) run pre-commit run -c $(PROJECT_ROOT)/.pre-commit-config.yaml --all-files
 	@echo '$(GREEN)Auto-formatting complete$(RESET)'
 
-lint-imports: rag-lint-imports gateway-lint-imports ## Check layer-boundary import contracts (import-linter, all packages)
+lint-imports: rag-lint-imports gateway-lint-imports authz-lint-imports ## Check layer-boundary import contracts (import-linter, all packages)
 	@echo '$(CYAN)Checking import contracts...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run lint-imports
 	@echo '$(GREEN)Import contracts kept$(RESET)'
@@ -533,7 +546,12 @@ gateway-lint-imports: ## Check mcp-gateway's layers and that it imports nothing 
 	@$(IN_GATEWAY) $(RAG_VENV_BIN)/lint-imports
 	@echo '$(GREEN)Import contracts kept (mcp-gateway)$(RESET)'
 
-type-check: rag-type-check gateway-type-check ## Run mypy type checker (backend, juris_rag and mcp-gateway)
+authz-lint-imports: ## Check that packages/authz imports neither service
+	@echo '$(CYAN)Checking import contracts (juris_authz)...$(RESET)'
+	@$(IN_AUTHZ) $(RAG_VENV_BIN)/lint-imports
+	@echo '$(GREEN)Import contracts kept (juris_authz)$(RESET)'
+
+type-check: rag-type-check gateway-type-check authz-type-check ## Run mypy type checker (backend, juris_rag, mcp-gateway and juris_authz)
 	@echo '$(CYAN)Running type checks...$(RESET)'
 	@$(IN_SERVER) $(POETRY) run mypy src/ scripts/
 	@echo '$(GREEN)Type checking passed$(RESET)'
@@ -547,6 +565,11 @@ gateway-type-check: ## Run mypy on services/mcp-gateway
 	@echo '$(CYAN)Running type checks (mcp-gateway)...$(RESET)'
 	@$(IN_GATEWAY) $(RAG_VENV_BIN)/mypy src/ tests/
 	@echo '$(GREEN)Type checking passed (mcp-gateway)$(RESET)'
+
+authz-type-check: ## Run mypy on packages/authz
+	@echo '$(CYAN)Running type checks (juris_authz)...$(RESET)'
+	@$(IN_AUTHZ) $(RAG_VENV_BIN)/mypy src/ tests/
+	@echo '$(GREEN)Type checking passed (juris_authz)$(RESET)'
 
 ci: ## Run lint, import contracts, type-check, and tests
 	@echo '$(CYAN)Running CI pipeline...$(RESET)'
@@ -631,7 +654,7 @@ endif
 # Local dev DB role separation
 # ============================================================================
 
-.PHONY: db-setup-role db-query token-usage-prune
+.PHONY: db-setup-role db-query token-usage-prune admin-create-first user-set-role authz-compare
 
 db-setup-role: ## Create/sync the restricted local-dev runtime role (APP_DB_USER) -- safe to re-run, needed once per Postgres volume
 	@chmod +x $(SERVER_DIR)/scripts/bash/setup_app_role.sh
@@ -652,6 +675,25 @@ db-query: ## Run one read-only SQL query as the app role [SQL="select ..."]
 # cron. Dry run by default.
 token-usage-prune: ## Prune old token usage rows (dry run; CONFIRM=1 deletes)
 	@$(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) PYTHONPATH=src $(POETRY) run python scripts/python/prune_token_usage.py $(if $(filter 1,$(CONFIRM)),--yes,)
+
+# Who may do what: packages/authz. A user's role is changed only here, never
+# through the API; every change is recorded in user_role_changes. Values go
+# through the environment, not the command line, so quotes in them survive.
+IN_SERVER_CLI = $(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) PYTHONPATH=src $(POETRY) run python -m
+
+admin-create-first user-set-role: export ROLE_EMAIL = $(value EMAIL)
+admin-create-first user-set-role: export ROLE_NAME = $(value ROLE)
+admin-create-first user-set-role: export ROLE_REASON = $(value REASON)
+admin-create-first user-set-role: export ROLE_BY = $(value BY)
+
+admin-create-first: ## Make a registered user the first admin [EMAIL=... REASON=... BY=... ADDITIONAL=1]
+	@$(IN_SERVER_CLI) wiring.cli.user_roles create-first-admin --email "$$ROLE_EMAIL" --reason "$$ROLE_REASON" --by "$$ROLE_BY" $(if $(filter 1,$(ADDITIONAL)),--additional,)
+
+user-set-role: ## Change a user's role [EMAIL=... ROLE=reader|member|admin REASON=... BY=...]
+	@$(IN_SERVER_CLI) wiring.cli.user_roles set-role --email "$$ROLE_EMAIL" --role "$$ROLE_NAME" --reason "$$ROLE_REASON" --by "$$ROLE_BY"
+
+authz-compare: ## Compare the old policy tables with the access policy, for this database (read-only)
+	@$(IN_SERVER_CLI) wiring.cli.compare_authz
 
 # ============================================================================
 # Floci Resource Inspection
@@ -774,7 +816,7 @@ iac-destroy: ## Destroy Terraform-managed infrastructure [PROVIDER=aws]
 # ============================================================================
 
 .PHONY: test test-root test-unit test-smoke test-e2e test-timing \
-        test-cov test-failed test-path test-watch test-rag-off rag-test rag-eval gateway-test
+        test-cov test-failed test-path test-watch test-rag-off rag-test rag-eval gateway-test authz-test
 
 # Tests run on the host, but services/juris-api/.env names Postgres and Redis by their
 # compose hostnames (DB_HOST=postgres, REDIS_HOST=redis), which only resolve
@@ -813,9 +855,9 @@ test-db: ## Create/migrate the disposable test database (<DB_NAME>_test) -- idem
 	@TEST_DB_NAME=$(TEST_DB_NAME) $(SERVER_DIR)/scripts/bash/setup_test_db.sh >/dev/null
 	@$(IN_SERVER) $(TEST_ENV) DB_NAME=$(TEST_DB_NAME) $(POETRY) run alembic upgrade head
 
-test: test-db ## Run all tests, backend, juris_rag and mcp-gateway [TARGET=<backend path>]
+test: test-db ## Run all tests, backend, juris_rag, mcp-gateway and juris_authz [TARGET=<backend path>]
 	@$(IN_SERVER) $(PYTEST_DB) $(TARGET) -v -s
-	@if [ -z "$(TARGET)" ]; then $(MAKE) --no-print-directory rag-test gateway-test; fi
+	@if [ -z "$(TARGET)" ]; then $(MAKE) --no-print-directory rag-test gateway-test authz-test; fi
 
 # packages/rag's tests (unit tests: no DB, no models downloaded),
 # with only packages/rag/src importable. TARGET is relative to
@@ -827,6 +869,10 @@ rag-test: ## Run packages/rag tests [TARGET=<path under packages/rag>]
 # from the API through the gateway is tests/e2e/test_mcp_gateway.py (test-e2e).
 gateway-test: ## Run services/mcp-gateway tests [TARGET=<path under services/mcp-gateway>]
 	@$(IN_GATEWAY) $(RAG_VENV_BIN)/pytest $(if $(TARGET),"$(TARGET)",tests) -v
+
+# packages/authz's tests: the policy, the engine and the loader. No I/O.
+authz-test: ## Run packages/authz tests [TARGET=<path under packages/authz>]
+	@$(IN_AUTHZ) $(RAG_VENV_BIN)/pytest $(if $(TARGET),"$(TARGET)",tests) -v
 
 # The golden-dataset retrieval gate (what rag-eval.yaml runs nightly),
 # against the database the tests use. The corpus must be ingested first
@@ -849,9 +895,9 @@ test-root: ## Run repo-root tests/ [TARGET=<path>]
 		$(PROJECT_ROOT)/.venv/bin/pytest "$(PROJECT_ROOT)/tests/$(TARGET)" -v; \
 	fi
 
-test-unit: ## Run unit tests, backend, juris_rag and mcp-gateway [TARGET=<backend path>]
+test-unit: ## Run unit tests, backend, juris_rag, mcp-gateway and juris_authz [TARGET=<backend path>]
 	@$(IN_SERVER) if [ -z "$(TARGET)" ]; then \
-		$(PYTEST) tests/unit -v -s && $(MAKE) -C $(PROJECT_ROOT) --no-print-directory rag-test gateway-test; \
+		$(PYTEST) tests/unit -v -s && $(MAKE) -C $(PROJECT_ROOT) --no-print-directory rag-test gateway-test authz-test; \
 	elif [ -e "$(TARGET)" ]; then \
 		$(PYTEST) "$(TARGET)" -v -s; \
 	else \
