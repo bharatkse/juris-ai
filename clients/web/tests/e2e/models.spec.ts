@@ -150,6 +150,7 @@ async function mockBackend(
       memory: true,
       can_manage_settings: manager,
       llm_user_overrides: overrides,
+      conversation_purge_days: 30,
     }),
   );
 

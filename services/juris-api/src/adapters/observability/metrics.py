@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from opentelemetry.metrics import Counter, Histogram
+from opentelemetry.metrics import _Gauge as Gauge
 
 from adapters.observability.telemetry import get_meter
 from core.dto.clients.llm import LLMTokenUsageDTO
@@ -272,10 +273,38 @@ class ApplicationMetrics:
             unit="1",
         )
 
+        self.conversation_purge: Counter = meter.create_counter(
+            name="juris_ai_conversation_purge_total",
+            description=(
+                "Deleted conversations handled by the purge, labeled by result "
+                "(purged; failed: tried again later)."
+            ),
+            unit="1",
+        )
+
+        self.overdue_conversations: Gauge = meter.create_gauge(
+            name="juris_ai_conversation_purge_overdue",
+            description=(
+                "Deleted conversations more than 7 days past their purge, labeled by "
+                "what they wait for (agent_state, run_record, sending, stored_files; "
+                "not_blocked: it failed, the backlog is long, or purging isn't "
+                "confirmed). Each API process reports the same number."
+            ),
+            unit="1",
+        )
+
     def record_agent_state_cleanup(self, *, result: str) -> None:
         """One run handled by AgentStateCleanup."""
 
         self.agent_state_cleanup.add(1, attributes={"result": result})
+
+    def record_conversation_purge(self, *, result: str) -> None:
+        """One conversation handled by ConversationPurge."""
+
+        self.conversation_purge.add(1, attributes={"result": result})
+
+    def set_overdue_conversations(self, count: int, *, reason: str) -> None:
+        self.overdue_conversations.set(count, attributes={"reason": reason})
 
     def increment_health_checks(
         self,

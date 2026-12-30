@@ -211,7 +211,8 @@ class ConversationService(BaseService):
         Delete a conversation for its user. In one transaction it is hidden and
         its approvals that sent nothing are cancelled for good; its running turns
         are then stopped, and its saved agent state goes once they have ended
-        (AgentStateCleanup). Its messages stay (MSG-7).
+        (AgentStateCleanup). Its messages go after CONVERSATION_PURGE_DAYS
+        (ConversationPurge).
 
         Returns the approved messages that may have gone out, or still may.
         """

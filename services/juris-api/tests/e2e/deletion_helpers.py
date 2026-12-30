@@ -1,6 +1,6 @@
 """
-Shared by the e2e tests of deleting a conversation: a cleanup that only sees
-this test's conversations, and what is stored for them.
+Shared by the e2e tests of deleting a conversation: a cleanup and a purge that
+only see this test's conversations, and what is stored for them.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from adapters.persistence.sqlalchemy.models.message import Message
 from adapters.persistence.sqlalchemy.repositories.agent_run import AgentRunRepository
 from adapters.persistence.sqlalchemy.session import dispose_engine, engine, session_factory
 from application.services.agent_state_cleanup import AgentStateCleanup
+from application.services.conversation_purge import ConversationPurge
 
 
 @dataclass
@@ -40,6 +41,29 @@ class Scope:
             conversation_ids=self.ids,
         )
 
+    @property
+    def purge_name(self) -> str:
+        return f"{self.name}-purge"
+
+    def purge(self, days: int | None = 30, *, limit: int = 100) -> ConversationPurge:
+        return ConversationPurge(
+            session_factory=session_factory,
+            lock=AdvisoryLock(engine=engine, prefix="cleanup"),
+            days=days,
+            sending_s=80,
+            name=self.purge_name,
+            state_cleanup_name=self.name,
+            conversation_ids=self.ids,
+            limit=limit,
+        )
+
+    async def confirm_purge(self, days: int = 30) -> None:
+        async with session_factory() as session:
+            await session.merge(
+                CleanupConfirmation(name=self.purge_name, confirmed_by="test", period_days=days)
+            )
+            await session.commit()
+
     async def confirm(self) -> None:
         async with session_factory() as session:
             session.add(CleanupConfirmation(name=self.name, confirmed_by="test"))
@@ -48,7 +72,9 @@ class Scope:
     async def unconfirm(self) -> None:
         async with session_factory() as session:
             await session.execute(
-                delete(CleanupConfirmation).where(CleanupConfirmation.name == self.name)
+                delete(CleanupConfirmation).where(
+                    CleanupConfirmation.name.in_((self.name, self.purge_name))
+                )
             )
             await session.commit()
 

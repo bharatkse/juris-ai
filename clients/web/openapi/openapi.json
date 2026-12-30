@@ -498,7 +498,7 @@
           "Conversations"
         ],
         "summary": "Delete a conversation",
-        "description": "Delete a conversation. It is hidden at once, its running turns are stopped,\nand approvals that sent nothing are cancelled for good. Its saved agent state\nis deleted once its runs have ended; its messages stay for now.\n\n204, or 200 with ``unconfirmed_sends`` when an approved message is still\nbeing sent or its outcome is unknown. Such a message is never sent again.",
+        "description": "Delete a conversation. It is hidden at once, its running turns are stopped,\nand approvals that sent nothing are cancelled for good. Its saved agent state\nis deleted once its runs have ended; its messages are deleted after CONVERSATION_PURGE_DAYS.\n\n204, or 200 with ``unconfirmed_sends`` when an approved message is still\nbeing sent or its outcome is unknown. Such a message is never sent again.",
         "operationId": "archive_conversation",
         "security": [
           {
@@ -4178,6 +4178,18 @@
             "type": "boolean",
             "title": "Llm User Overrides",
             "description": "Users may add their own models and pick them per LLM role (GET /me/settings/llm)."
+          },
+          "conversation_purge_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Purge Days",
+            "description": "Days after which a deleted conversation is deleted for good; left out when that isn't promised (purging is off or not confirmed on this database)."
           }
         },
         "type": "object",

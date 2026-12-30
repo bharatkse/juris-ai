@@ -140,7 +140,12 @@ INTENDED_CHANGES: dict[str, str] = {
     # feature/JA-122: llm_user_overrides added (additive), so the web client
     # shows a user's model settings only while an admin allows them. Keys are
     # one shared key per provider (no user keys), so there is no key flag.
-    "capabilities": "answer_provider is the query role's provider; llm_user_overrides added",
+    # MSG-7: conversation_purge_days added (additive): what the delete dialog
+    # may promise.
+    "capabilities": (
+        "answer_provider is the query role's provider; llm_user_overrides and "
+        "conversation_purge_days added"
+    ),
     # MCP gateway: what happened to the approved message, apart from whether
     # the conversation went on, and whether a retry is possible (additive).
     "approvals_decide": "send_outcome and can_retry added",
@@ -894,6 +899,7 @@ def _capabilities_service() -> MagicMock:
             memory=True,
             can_manage_settings=False,
             llm_user_overrides=True,
+            conversation_purge_days=30,
         ),
     )
     return service

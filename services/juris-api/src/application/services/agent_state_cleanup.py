@@ -20,10 +20,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +38,9 @@ from adapters.persistence.sqlalchemy.repositories.conversation import Conversati
 from application.services.approval_state import ApprovalTimeLimits
 from application.services.conversation_deletion import cancel_unsent
 from core.utils.datetime import utcnow
+
+if TYPE_CHECKING:
+    from application.services.conversation_purge import ConversationPurge
 
 logger = get_logger(__name__)
 
@@ -283,12 +288,20 @@ class AgentStateCleanup:
 
 
 class AgentStateCleaner:
-    """Runs the cleanup at startup, every CLEANUP_INTERVAL_S, and when woken."""
+    """
+    Runs the cleanup at startup, every CLEANUP_INTERVAL_S, and when woken, and
+    after it the purge of conversations deleted long ago, every CLEANUP_INTERVAL_S.
+    """
 
     def __init__(
-        self, *, cleanup: AgentStateCleanup, interval_s: float = CLEANUP_INTERVAL_S
+        self,
+        *,
+        cleanup: AgentStateCleanup,
+        purge: ConversationPurge,
+        interval_s: float = CLEANUP_INTERVAL_S,
     ) -> None:
         self._cleanup = cleanup
+        self._purge = purge
         self._interval_s = interval_s
         self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
@@ -299,12 +312,27 @@ class AgentStateCleaner:
     async def start(self) -> None:
         # Before the first conversation can be created.
         try:
+            await self._purge.confirm_new_database()
             await self._cleanup.confirm_new_database()
             if not await self._cleanup.is_confirmed():
                 logger.warning(
                     "Saved agent state of deleted conversations is not cleaned up on this "
                     "database yet. Look at what would be deleted with: make agent-state-cleanup",
                     extra={"operation": "startup"},
+                )
+            purge = await self._purge.status()
+            if purge.days is not None and not purge.on:
+                logger.warning(
+                    "Deleted conversations are not purged on this database: %s. Look at "
+                    "what would be purged with: make conversation-purge",
+                    "not confirmed yet"
+                    if purge.confirmed_days is None
+                    else "the period is shorter than the one confirmed",
+                    extra={
+                        "operation": "startup",
+                        "period_days": purge.days,
+                        "confirmed_days": purge.confirmed_days,
+                    },
                 )
         except Exception:
             logger.exception("Checking the agent state cleanup failed; it is tried again later.")
@@ -317,6 +345,7 @@ class AgentStateCleaner:
                 await self._task
 
     async def _loop(self) -> None:
+        next_purge = 0.0
         while True:
             self._wake.clear()
             try:
@@ -324,6 +353,14 @@ class AgentStateCleaner:
             except Exception:
                 metrics.record_agent_state_cleanup(result="failed")
                 logger.exception("Agent state cleanup failed; it is tried again later.")
+            # Not each time it is woken: nothing gets due by a delete.
+            if time.monotonic() >= next_purge:
+                next_purge = time.monotonic() + self._interval_s
+                try:
+                    await self._purge.run()
+                except Exception:
+                    metrics.record_conversation_purge(result="failed")
+                    logger.exception("Purging conversations failed; it is tried again later.")
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(self._interval_s):
                     await self._wake.wait()

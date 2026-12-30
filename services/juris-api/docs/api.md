@@ -259,8 +259,10 @@ the same transaction, every approval that sent nothing becomes `cancelled`,
 for good. Turns that are still running are stopped: the request that started
 one ends with `409` `CONVERSATION_DELETED` (an `error` event on
 `/chat/stream`), and nothing of it is saved. The saved agent state of its
-turns is deleted once they have ended. The messages themselves stay stored,
-unreachable through the API.
+turns is deleted once they have ended. The messages stay stored, unreachable
+through the API, until the conversation is
+[deleted for good](configuration.md#deleting-conversations-for-good), 30 days
+later by default. Memories saved from it are kept.
 
 `204` with no body, unless an approved message is still being sent or nobody
 knows whether it went out. Then `200`, and the message is never sent again:
@@ -1017,7 +1019,7 @@ secrets.
 
 | Method | Endpoint        | Description |
 | :----: | --------------- | ----------- |
-| `GET`  | `/capabilities` | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides}` |
+| `GET`  | `/capabilities` | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides, conversation_purge_days}` |
 
 `rag` is `enabled`, `initializing` (switched on, models still loading),
 `unavailable` (switched on, models failed to load) or `disabled`.
@@ -1028,6 +1030,10 @@ secrets.
 (`llm.user_overrides_enabled`); while it is off, `GET /me/settings/llm`
 shows the defaults only and a pick returns `403`
 `LLM_USER_SETTINGS_DISABLED`.
+`conversation_purge_days` is after how many days a deleted conversation is
+deleted for good. It is left out when that can't be promised: purging is off, or
+it or the cleanup of saved agent state isn't confirmed on this database. Then
+don't show a date.
 `can_manage_settings` is whether the caller passes the `manage_settings`
 check (below); clients gate every admin feature on it, never on a role
 name.

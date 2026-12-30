@@ -97,6 +97,7 @@ async function mockBackend(
       memory: true,
       can_manage_settings: admin,
       llm_user_overrides: false,
+      conversation_purge_days: 30,
     }),
   );
   // What `/me/usage` answers; a test raises `dailyLimit` as an admin would.

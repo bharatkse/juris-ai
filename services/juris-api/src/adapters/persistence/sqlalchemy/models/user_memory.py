@@ -125,6 +125,8 @@ class UserMemory(
             ondelete="SET NULL",
         ),
         nullable=True,
+        # For the SET NULL when the conversation is purged.
+        index=True,
     )
 
     source_message_id: Mapped[str | None] = mapped_column(
@@ -133,6 +135,8 @@ class UserMemory(
             ondelete="SET NULL",
         ),
         nullable=True,
+        # For the SET NULL when the conversation is purged.
+        index=True,
     )
 
     confidence: Mapped[float] = mapped_column(

@@ -306,6 +306,7 @@ export const capabilities = {
   memory: true,
   can_manage_settings: true,
   llm_user_overrides: true,
+  conversation_purge_days: 30,
 };
 
 const seededAt = "2026-09-15T09:00:00Z";

@@ -914,6 +914,40 @@ test("conversation row menu portals and works in a short viewport", async ({
   await expect(trigger).toBeFocused();
 });
 
+for (const [name, days, purge] of [
+  [
+    "says when the chat goes for good",
+    45,
+    " It will be deleted from Juris AI after 45 days.",
+  ],
+  ["promises no date while nothing is purged", null, ""],
+] as const) {
+  test(`the delete dialog ${name}`, async ({ page }) => {
+    await page.route("**/api/backend/capabilities", (route) =>
+      fulfillJson(route, {
+        rag: "enabled",
+        routing_provider: "default",
+        answer_provider: "groq",
+        memory: true,
+        can_manage_settings: false,
+        llm_user_overrides: false,
+        conversation_purge_days: days,
+      }),
+    );
+    const loaded = page.waitForResponse("**/api/backend/capabilities");
+    await page.goto("/app");
+    await loaded;
+    await page.getByRole("button", { name: /Actions for Article 21/u }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+
+    await expect(
+      page.getByRole("dialog", { name: "Delete this conversation?" }),
+    ).toContainText(
+      `It leaves your sidebar now, and you can't reopen it.${purge} Memories saved from it are kept. You can delete them in Settings → Memory.`,
+    );
+  });
+}
+
 for (const [name, reply, notice] of [
   [
     "says when a message from it may have been sent",
