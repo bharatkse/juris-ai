@@ -86,6 +86,24 @@ class ConversationRepository(
             ),
         )
 
+    async def lock_active(self, *, conversation_id: ConversationId) -> bool:
+        """
+        Whether the conversation exists and isn't deleted, and keep it that way
+        until this transaction ends: a delete waits, and this waits for one that
+        is under way. FOR SHARE, so callers don't block each other.
+
+        Take it before any lock on approvals, agent actions or agent runs (one
+        order everywhere), and never hold it during a send or an LLM call.
+        """
+
+        statement = (
+            select(self._model.id)
+            .where(self._model.id == conversation_id, self._model.deleted_at.is_(None))
+            .with_for_update(read=True)
+        )
+
+        return (await self._session.execute(statement)).scalar_one_or_none() is not None
+
     async def list(
         self,
         *,

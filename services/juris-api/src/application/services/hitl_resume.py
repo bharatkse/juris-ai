@@ -42,6 +42,7 @@ from core.enums import (
 )
 from core.exceptions.agent_action import AgentActionError
 from core.exceptions.approval import (
+    ApprovalConversationDeletedError,
     ApprovalError,
     ApprovalOutcomeUnknownError,
     ApprovalResumeInProgressError,
@@ -588,6 +589,7 @@ class HitlResumeService(BaseService):
         process stopped on the way (see approval_state()).
 
         Refused with 409, and nothing is sent:
+        - ApprovalConversationDeletedError: the conversation was deleted,
         - ApprovalOutcomeUnknownError: the message may already have been sent,
         - ApprovalResumeInProgressError: another request is resuming it, or
           may still be sending,
@@ -612,6 +614,12 @@ class HitlResumeService(BaseService):
 
         if agent_action is None:
             raise ApprovalResumeNotAllowedError("This approval has no action to resume.")
+
+        # Locked until claim_resume(), which checks again, commits.
+        if not await self._agent_action_repository.lock_active_conversation(agent_action.id):
+            raise ApprovalConversationDeletedError(
+                "This conversation was deleted, so its approvals can't be resumed.",
+            )
 
         state = approval_state(
             status=approval.status,

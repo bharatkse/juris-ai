@@ -44,6 +44,7 @@ def repository() -> MagicMock:
     repository = MagicMock(spec=ApprovalRepository)
     repository.get = AsyncMock()
     repository.save = AsyncMock(side_effect=lambda *, entity: entity)
+    repository.lock_active_conversation = AsyncMock(return_value=True)
     return repository
 
 
@@ -139,6 +140,20 @@ async def test_non_owner_still_gets_403_before_state_checks(client, repository: 
         repository.get.return_value = entity
         response = await c.post(URL, json={"decision": "approve"})
         assert _error(response) == (403, "FORBIDDEN")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision", ["approve", "reject", "edit"])
+async def test_an_approval_of_a_deleted_conversation_returns_409(
+    client, repository: MagicMock, decision: str
+) -> None:
+    c, _ = client
+    repository.get.return_value = _entity(status=ApprovalStatusEnum.WAITING)
+    repository.lock_active_conversation.return_value = False
+
+    response = await c.post(URL, json={"decision": decision})
+
+    assert _error(response) == (409, "APPROVAL_CONVERSATION_DELETED")
 
 
 @pytest.mark.asyncio

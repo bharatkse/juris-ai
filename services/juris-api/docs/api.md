@@ -902,6 +902,7 @@ would do anything.
 | `403`  | The caller is not the user who requested this approval, or the caller's account is inactive (`FORBIDDEN`) |
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
 | `409`  | The approval has already been decided (error code `APPROVAL_ALREADY_DECIDED`; `details.current_status` gives its status) |
+| `409`  | Its conversation was deleted; nothing is decided or sent (error code `APPROVAL_CONVERSATION_DELETED`) |
 | `410`  | The approval has expired (error code `APPROVAL_EXPIRED`) |
 | `422`  | Invalid body: unknown `decision` value or an unrecognized field |
 
@@ -943,6 +944,7 @@ never retried automatically.
 | `409`  | Another request is resuming it (error code `APPROVAL_RESUME_IN_PROGRESS`) |
 | `409`  | The call may already have run (error code `APPROVAL_OUTCOME_UNKNOWN`) |
 | `409`  | It was never sent, and was decided more than 24 hours ago (error code `APPROVAL_SEND_EXPIRED`) |
+| `409`  | Its conversation was deleted; nothing is sent (error code `APPROVAL_CONVERSATION_DELETED`) |
 
 Error responses from the application use the standard envelope:
 

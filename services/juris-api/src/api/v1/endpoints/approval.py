@@ -163,6 +163,7 @@ async def retry_approval_resume(
     APPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.
     APPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.
     APPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.
+    APPROVAL_CONVERSATION_DELETED: its conversation was deleted.
     """
 
     logger.info(

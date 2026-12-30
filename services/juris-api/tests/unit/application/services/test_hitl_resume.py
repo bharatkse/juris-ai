@@ -141,6 +141,7 @@ def repository(loaded_action: _Action, refetched_action: SimpleNamespace) -> Mag
     repository.get = AsyncMock(side_effect=chain([loaded_action], repeat(refetched_action)))
     # The atomic claim (see test_hitl_resume_concurrency.py for the real one).
     repository.claim_resume = AsyncMock(return_value=True)
+    repository.lock_active_conversation = AsyncMock(return_value=True)
     return repository
 
 
