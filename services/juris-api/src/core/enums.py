@@ -336,6 +336,8 @@ class ApprovalStatusEnum(StrEnum):
     REJECTED = "rejected"
     EDITED = "edited"
     EXPIRED = "expired"
+    # Its conversation was deleted before anything was sent. Final.
+    CANCELLED = "cancelled"
 
 
 class ApprovalDecisionEnum(StrEnum):

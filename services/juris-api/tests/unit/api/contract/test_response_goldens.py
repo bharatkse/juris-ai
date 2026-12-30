@@ -1,5 +1,6 @@
 """
-Byte-for-byte response goldens: one case per /api/v1 route (50).
+Byte-for-byte response goldens: one case per /api/v1 route, two for the
+conversation delete (50).
 
 Each case calls the real app (router, dependencies, middleware, exception
 handlers) with its services replaced by fixed fixtures and every volatile
@@ -72,6 +73,7 @@ from api.dependencies.user import get_user_service
 from api.dependencies.user_memory import get_user_memory_service
 from application.services.auth import TokenPair
 from application.services.capabilities import Capabilities
+from application.services.conversation_deletion import UnconfirmedSend
 from application.services.hitl_resume import HitlResumeResult
 from application.services.llm_credentials import KeyTestResult, ProviderView, TransportKeyView
 from application.services.llm_models import (
@@ -382,7 +384,7 @@ def _conversation_service() -> MagicMock:
     service.create = AsyncMock(return_value=_conversation())
     service.list = AsyncMock(return_value=([_conversation()], 41))
     service.get_or_raise = AsyncMock(return_value=_conversation())
-    service.archive = AsyncMock(return_value=None)
+    service.archive = AsyncMock(return_value=[])
     service.set_memory_disabled = AsyncMock(
         return_value=_conversation(memory_disabled=True),
     )
@@ -915,6 +917,14 @@ def _conversations() -> dict[Callable[..., Any], Any]:
     }
 
 
+def _conversations_with_an_unconfirmed_send() -> dict[Callable[..., Any], Any]:
+    service = _conversation_service()
+    service.archive.return_value = [
+        UnconfirmedSend(APPROVAL_ID, "email_send", SendOutcomeEnum.UNKNOWN)
+    ]
+    return _signed_in()() | {get_conversation_service: lambda: service}
+
+
 def _memory_routes() -> dict[Callable[..., Any], Any]:
     service = _memory_service()
     return _signed_in()() | {get_user_memory_service: lambda: service}
@@ -1081,6 +1091,13 @@ CASES: list[Case] = [
         f"/api/v1/conversations/{CONV_ID}",
         "/api/v1/conversations/{conversation_id}",
         _conversations,
+    ),
+    Case(
+        "conversations_archive_unconfirmed_send",
+        "DELETE",
+        f"/api/v1/conversations/{CONV_ID}",
+        "/api/v1/conversations/{conversation_id}",
+        _conversations_with_an_unconfirmed_send,
     ),
     Case(
         "conversations_memory",
@@ -1383,7 +1400,8 @@ def _api_routes() -> dict[tuple[str, str], APIRoute]:
 def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
-    assert len(CASES) == 49
+    # One per route, and a second for the delete that has a body.
+    assert len(CASES) == 50
     assert covered == set(_api_routes())
 
 

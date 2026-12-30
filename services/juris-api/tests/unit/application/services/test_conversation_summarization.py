@@ -17,8 +17,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy import inspect
 
 from adapters.clients.llm.base import LLMClient
+from adapters.persistence.sqlalchemy.models.conversation import Conversation
 from application.services.conversation_summarization import (
     UNSUMMARIZED_MESSAGE_LIMIT,
     ConversationSummarizationService,
@@ -174,3 +176,27 @@ async def test_summarization_with_no_time_left_is_not_attempted() -> None:
 
     assert client.calls == 0
     assert result.rolling_summary is None
+
+
+async def test_the_summary_is_committed_on_a_session_of_its_own() -> None:
+    """So the conversation's row isn't locked for the rest of the turn."""
+
+    messages, own = AsyncMock(), AsyncMock()
+    messages.list.return_value = _events(UNSUMMARIZED_MESSAGE_LIMIT + 5)
+    own.__aenter__.return_value = own
+    request_session = AsyncMock()
+    conversation = Conversation(id="conversation-1", user_id="user-1", title="A chat")
+
+    await ConversationSummarizationService(
+        session=request_session,
+        message_service=messages,
+        llm_client=_StubClient(),
+        summary_session_factory=lambda: own,
+    ).ensure_summarized(conversation=conversation)
+
+    assert conversation.rolling_summary == "Summary of the earlier turns."
+    own.execute.assert_awaited_once()
+    own.commit.assert_awaited_once_with()
+    # Nothing left for the request session to write.
+    request_session.flush.assert_not_awaited()
+    assert not inspect(conversation).attrs.rolling_summary.history.has_changes()

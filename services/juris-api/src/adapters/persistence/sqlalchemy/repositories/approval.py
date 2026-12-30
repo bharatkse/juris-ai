@@ -8,7 +8,7 @@ from collections.abc import Collection
 
 from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
+from sqlalchemy.orm import defer, load_only
 
 from adapters.persistence.sqlalchemy.models.agent_action import AgentAction
 from adapters.persistence.sqlalchemy.models.approval import Approval
@@ -121,6 +121,23 @@ class ApprovalRepository(
         )
 
         rows = await self._session.execute(statement)
+
+        return [tuple(row) for row in rows]
+
+    async def list_for_conversation(
+        self, conversation_id: str
+    ) -> list[tuple[Approval, AgentAction]]:
+        """Every approval of a conversation with its action, as they are now."""
+
+        rows = await self._session.execute(
+            select(self._model, AgentAction)
+            .join(AgentAction, AgentAction.id == self._model.agent_action_id)
+            .join(Message, Message.id == AgentAction.message_id)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(self._model.created_at)
+            .options(defer(AgentAction.plan_snapshot)),
+            execution_options={"populate_existing": True},
+        )
 
         return [tuple(row) for row in rows]
 

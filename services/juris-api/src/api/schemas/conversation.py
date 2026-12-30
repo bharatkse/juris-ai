@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.schemas.message import MessageResponse
+from core.enums import SendOutcomeEnum
 from core.models.response import Page
 from core.types import ConversationId, UserId
 
@@ -99,6 +100,29 @@ class ConversationMessageListResponse(
     """
 
     pass
+
+
+class UnconfirmedSendResponse(BaseModel):
+    """
+    An approved message of a deleted conversation that may have gone out. No
+    recipient or text.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    approval_id: str
+    tool_name: str | None
+    send_outcome: SendOutcomeEnum = Field(
+        description="sending: on its way out now. unknown: it may have been sent."
+    )
+
+
+class ConversationDeletedResponse(BaseModel):
+    """
+    What the user should check after deleting a conversation.
+    """
+
+    unconfirmed_sends: list[UnconfirmedSendResponse]
 
 
 class UpdateConversationMemoryRequest(BaseModel):

@@ -14,6 +14,7 @@ from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.collaboration.bus import CollaborationBus
 from agentic.execution.aggregation.response import ResponseAggregator
 from agentic.execution.config import ExecutionTimeoutPolicy
+from agentic.execution.runs import RunTracker
 from agentic.execution.validation.response import ResponseValidator
 from agentic.orchestration.orchestrator import AIOrchestrator
 from application.authorization.approval_lifecycle.verifier import ApprovalRecordVerifier
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
 def create_ai_orchestrator(
     *,
     checkpointer: BaseCheckpointSaver,
+    run_tracker: RunTracker,
     clients: ClientContainer | None = None,
     runtime_config: Callable[[], Awaitable[RuntimeConfig]] | None = None,
 ) -> AIOrchestrator:
@@ -91,6 +93,7 @@ def create_ai_orchestrator(
             checkpointer=checkpointer,
             collaboration_bus=collaboration_bus,
             compliance_log=compliance_log,
+            run_tracker=run_tracker,
         ),
         validator=ResponseValidator(),
         aggregator=ResponseAggregator(),

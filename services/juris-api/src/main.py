@@ -30,6 +30,12 @@ from api.middleware.request_context import RequestContextMiddleware
 from api.openapi import build_openapi
 from api.utilities.api_response import ApiResponse
 from api.v1.routers import api_router
+from application.services.agent_runs import AgentRunTracker
+from application.services.agent_state_cleanup import AgentStateCleaner
+from application.services.conversation_deletion import (
+    CONVERSATION_DELETED_CHANNEL,
+    ConversationDeletions,
+)
 from application.services.user_roles import UserRoleService
 from config.settings import get_settings
 from core.constants import API_DESCRIPTION, API_TITLE
@@ -39,6 +45,7 @@ from core.token_usage import install_token_usage_sink
 from core.utils.file_system import ensure_dir
 from wiring.composition import create_ai_orchestrator
 from wiring.factories.access_policy import create_rbac, get_policy_engine
+from wiring.factories.agent_state import create_agent_state_cleanup
 from wiring.factories.clients import (
     LocalModelWarmer,
     close_clients,
@@ -307,6 +314,20 @@ async def lifespan(
             # and dropped when any worker changes it.
             model_catalog = ModelCatalogCache(session_factory=session_factory)
             runtime_settings.on_notify(LLM_MODELS_CHANNEL, model_catalog.invalidate)
+            # Which conversation each run belongs to, stopping the runs of a
+            # deleted one in every process, and deleting their saved state.
+            run_tracker = AgentRunTracker(session_factory=session_factory)
+            agent_state_cleaner = AgentStateCleaner(cleanup=create_agent_state_cleanup())
+            run_tracker.on_stopped = agent_state_cleaner.wake
+            conversation_deletions = ConversationDeletions(
+                session_factory=session_factory,
+                runs=run_tracker,
+                wake_cleanup=agent_state_cleaner.wake,
+            )
+            app.state.conversation_deletions = conversation_deletions
+            runtime_settings.on_notify(
+                CONVERSATION_DELETED_CHANNEL, conversation_deletions.on_notify
+            )
             await runtime_settings.start()
             app.state.runtime_settings = runtime_settings
             log_feature_configuration(runtime_settings.current())
@@ -374,6 +395,10 @@ async def lifespan(
             install_token_usage_sink(token_usage_recorder.record)
             token_usage_recorder.start()
 
+            # Before the background tasks below: it waits for the database, and
+            # they would run ahead of the rest of startup meanwhile.
+            await agent_state_cleaner.start()
+
             # Each provider's model list, then its unchecked models (also
             # those a worker that stopped mid-check left), in the background
             # with no user: after the usage sink, so the checks are recorded.
@@ -401,6 +426,7 @@ async def lifespan(
 
             app.state.ai_orchestrator = create_ai_orchestrator(
                 checkpointer=checkpointer,
+                run_tracker=run_tracker,
                 clients=clients,
                 # The global snapshot with the user's own LLM roles merged in.
                 runtime_config=UserTurnConfig(
@@ -435,6 +461,7 @@ async def lifespan(
                 yield
 
             finally:
+                await agent_state_cleaner.stop()
                 await memory_extraction_scheduler.shutdown(
                     timeout_seconds=MEMORY_EXTRACTION_SHUTDOWN_TIMEOUT_SECONDS,
                 )

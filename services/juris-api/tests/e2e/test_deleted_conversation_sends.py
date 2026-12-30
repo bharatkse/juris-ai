@@ -13,13 +13,14 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
-from sqlalchemy import text, update
+from sqlalchemy import update
 
 from adapters.persistence.sqlalchemy.models.conversation import Conversation
 from adapters.persistence.sqlalchemy.repositories.agent_action import AgentActionRepository
 from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
 from adapters.persistence.sqlalchemy.session import session_factory
 from core.enums import AgentActionStatusEnum, ApprovalStatusEnum
+from tests.e2e.deletion_helpers import delete_conversation, someone_waits_for_a_lock
 from tests.e2e.hitl_helpers import (
     approve_then_final_script,
     legal_agent_may_send,
@@ -64,30 +65,6 @@ async def _claim(approval_id: str) -> bool:
     return claimed
 
 
-async def _delete(client: AsyncClient, conversation_id: str, user: dict) -> None:
-    response = await client.delete(
-        f"/api/v1/conversations/{conversation_id}", headers=user["headers"]
-    )
-    assert response.status_code in (200, 204), response.text
-
-
-async def _someone_waits_for_a_lock() -> None:
-    """Until another connection to this database waits for a lock."""
-
-    async with asyncio.timeout(10), session_factory() as session:
-        while True:
-            waiting = await session.scalar(
-                text(
-                    "select count(*) from pg_stat_activity where wait_event_type = 'Lock' "
-                    "and datname = current_database()"
-                )
-            )
-            await session.rollback()
-            if waiting:
-                return
-            await asyncio.sleep(0.05)
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "body",
@@ -105,7 +82,7 @@ async def test_an_approval_in_a_deleted_conversation_cannot_be_decided(
     mcp_calls: list,
     body: dict,
 ) -> None:
-    await _delete(e2e_client, conversation_id, registered_user)
+    await delete_conversation(e2e_client, conversation_id, registered_user)
 
     response = await e2e_client.post(
         f"/api/v1/approvals/{approval_id}", json=body, headers=registered_user["headers"]
@@ -125,7 +102,7 @@ async def test_an_approved_message_is_not_sent_once_its_conversation_is_deleted(
     mcp_calls: list,
 ) -> None:
     await commit_decision_only(approval_id, registered_user["user_id"])
-    await _delete(e2e_client, conversation_id, registered_user)
+    await delete_conversation(e2e_client, conversation_id, registered_user)
 
     response = await e2e_client.post(
         f"/api/v1/approvals/{approval_id}/resume", headers=registered_user["headers"]
@@ -168,7 +145,7 @@ async def test_a_delete_under_way_wins_over_the_decision_and_the_claim(
                     headers=registered_user["headers"],
                 )
             )
-        await _someone_waits_for_a_lock()
+        await someone_waits_for_a_lock()
         assert not waiting.done()
         await deleting.commit()
 
@@ -200,8 +177,10 @@ async def test_a_delete_waits_for_a_claim_under_way(
             decided_after=datetime.now(UTC) - timedelta(hours=24),
             stale_before=None,
         )
-        deleting = asyncio.create_task(_delete(e2e_client, conversation_id, registered_user))
-        await _someone_waits_for_a_lock()
+        deleting = asyncio.create_task(
+            delete_conversation(e2e_client, conversation_id, registered_user)
+        )
+        await someone_waits_for_a_lock()
         assert not deleting.done()
         await claiming.commit()
 
@@ -225,7 +204,7 @@ async def test_the_conditional_updates_check_the_conversation_themselves(
 
     monkeypatch.setattr(AgentActionRepository, "lock_active_conversation", not_checked)
     monkeypatch.setattr(ApprovalRepository, "lock_active_conversation", not_checked)
-    await _delete(e2e_client, conversation_id, registered_user)
+    await delete_conversation(e2e_client, conversation_id, registered_user)
 
     async with session_factory() as session:
         repository = ApprovalRepository(session=session)

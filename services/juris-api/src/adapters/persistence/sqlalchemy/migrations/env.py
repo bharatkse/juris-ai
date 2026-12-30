@@ -17,6 +17,7 @@ from alembic.autogenerate import comparators
 from alembic.operations import ops
 from sqlalchemy import CheckConstraint, engine_from_config, pool, text
 
+import adapters.persistence.sqlalchemy.migrations.enum_labels  # noqa: F401
 import adapters.persistence.sqlalchemy.models  # noqa: F401
 from adapters.persistence.sqlalchemy.base import Base
 from config.settings import get_settings

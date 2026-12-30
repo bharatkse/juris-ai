@@ -24,6 +24,7 @@ from agentic.execution.config import (
 from agentic.execution.executor import Executor
 from agentic.execution.graph.builder import ExecutionGraphBuilder
 from agentic.execution.graph.factory import ExecutionGraphFactory
+from agentic.execution.runs import RunTracker
 from agentic.execution.state import ExecutionStateAssembler
 from agentic.policy.guard import AgentPolicyGuard
 from agentic.policy.tool_permission import ToolPermissionGuard
@@ -115,6 +116,7 @@ def create_executor(
     collaboration_bus: CollaborationBus,
     checkpointer: BaseCheckpointSaver,
     compliance_log: StandaloneComplianceLogWriter,
+    run_tracker: RunTracker,
 ) -> Executor:
     """
     Create the configured execution runtime.
@@ -220,4 +222,5 @@ def create_executor(
         timeout_policy=timeout_policy,
         tool_execution_service=tool_execution_service,
         attachment_parser=attachment_parser,
+        run_tracker=run_tracker,
     )
