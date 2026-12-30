@@ -46,6 +46,17 @@ export function starterConversationTitle(starter: StarterPrompt): string {
   return starter.title;
 }
 
+/**
+ * The question before a chat is deleted. `purgeDays` is the server's; without it
+ * (off, not confirmed there, or not loaded) no date is promised.
+ */
+export function deleteChatDescription(purgeDays?: number | null): string {
+  const purge = purgeDays
+    ? ` It will be deleted from Juris AI after ${purgeDays} ${purgeDays === 1 ? "day" : "days"}.`
+    : "";
+  return `It leaves your sidebar now, and you can't reopen it.${purge} Memories saved from it are kept. You can delete them in Settings → Memory.`;
+}
+
 export const COPY = {
   legalDisclaimer:
     "Juris AI is a research assistant, not a lawyer. It does not create an attorney–client relationship. Verify citations against the source text before relying on them.",

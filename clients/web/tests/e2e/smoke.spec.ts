@@ -117,6 +117,7 @@ test("login reaches the authenticated workspace", async ({ page }) => {
       memory: true,
       can_manage_settings: false,
       llm_user_overrides: false,
+      conversation_purge_days: 30,
     }),
   );
 

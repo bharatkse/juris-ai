@@ -38,6 +38,7 @@ describe("feature gating", () => {
       memory: true,
       can_manage_settings: false,
       llm_user_overrides: false,
+      conversation_purge_days: 30,
     };
     expect(ragAvailable(undefined)).toBe(true);
     expect(ragAvailable({ ...base, rag: "enabled" })).toBe(true);

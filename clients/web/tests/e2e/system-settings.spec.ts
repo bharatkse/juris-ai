@@ -112,6 +112,7 @@ async function mockBackend(page: Page, { admin = true } = {}) {
       memory: state.rag === "enabled",
       can_manage_settings: admin,
       llm_user_overrides: false,
+      conversation_purge_days: 30,
     }),
   );
 
