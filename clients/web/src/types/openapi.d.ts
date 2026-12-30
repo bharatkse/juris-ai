@@ -192,8 +192,13 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Archive a conversation
-         * @description Archive a conversation.
+         * Delete a conversation
+         * @description Delete a conversation. It is hidden at once, its running turns are stopped,
+         *     and approvals that sent nothing are cancelled for good. Its saved agent state
+         *     is deleted once its runs have ended; its messages stay for now.
+         *
+         *     204, or 200 with ``unconfirmed_sends`` when an approved message is still
+         *     being sent or its outcome is unknown. Such a message is never sent again.
          */
         delete: operations["archive_conversation"];
         options?: never;
@@ -446,6 +451,7 @@ export interface paths {
          *     APPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.
          *     APPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.
          *     APPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.
+         *     APPROVAL_CONVERSATION_DELETED: its conversation was deleted.
          */
         post: operations["retry_approval_resume"];
         delete?: never;
@@ -895,6 +901,16 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[ConversationDeletedResponse] */
+        ApiResponseModel_ConversationDeletedResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ConversationDeletedResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[ConversationListResponse] */
         ApiResponseModel_ConversationListResponse_: {
             /** Success */
@@ -1214,7 +1230,7 @@ export interface components {
          *     An Approval record exists only when human approval is required.
          * @enum {string}
          */
-        ApprovalStatusEnum: "waiting" | "approved" | "rejected" | "edited" | "expired";
+        ApprovalStatusEnum: "waiting" | "approved" | "rejected" | "edited" | "expired" | "cancelled";
         /** Body_chat */
         Body_chat: {
             /** Conversation Id */
@@ -1515,6 +1531,14 @@ export interface components {
             page?: number | null;
             /** Snippet */
             snippet?: string | null;
+        };
+        /**
+         * ConversationDeletedResponse
+         * @description What the user should check after deleting a conversation.
+         */
+        ConversationDeletedResponse: {
+            /** Unconfirmed Sends */
+            unconfirmed_sends: components["schemas"]["UnconfirmedSendResponse"][];
         };
         /**
          * ConversationEventResponse
@@ -2599,6 +2623,19 @@ export interface components {
             status_detail?: ("model_not_found" | "structured_output_unsupported" | "auth_failed" | "rate_limited" | "timeout" | "provider_error") | null;
         };
         /**
+         * UnconfirmedSendResponse
+         * @description An approved message of a deleted conversation that may have gone out. No
+         *     recipient or text.
+         */
+        UnconfirmedSendResponse: {
+            /** Approval Id */
+            approval_id: string;
+            /** Tool Name */
+            tool_name?: string | null;
+            /** @description sending: on its way out now. unknown: it may have been sent. */
+            send_outcome: components["schemas"]["SendOutcomeEnum"];
+        };
+        /**
          * UpdateConversationMemoryRequest
          * @description Request payload for the per-conversation "don't remember this" switch.
          */
@@ -3348,6 +3385,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Deleted, and an approved message may have gone out */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ConversationDeletedResponse_"];
+                };
+            };
             /** @description Successful Response */
             204: {
                 headers: {
