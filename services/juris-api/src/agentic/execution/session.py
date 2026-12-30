@@ -27,10 +27,12 @@ from core.dto.planning import ExecutionPlanDTO, serialize_plan
 from core.dto.tool import RetrievedContentDTO
 from core.enums import ActionTypeEnum, ActorTypeEnum, ExecutionStatusEnum
 from core.exceptions.execution import ExecutionError, ExecutionTimeoutError
+from core.exceptions.httpx import ConversationDeletedError
 
 if TYPE_CHECKING:
     from agentic.execution.config import ExecutionTimeoutPolicy
     from agentic.execution.graph.factory import ExecutionGraphFactory
+    from agentic.execution.runs import RunTracker
     from agentic.execution.state.assembler import ExecutionStateAssembler
     from application.services.action_workflow import ActionWorkflowService
 
@@ -61,6 +63,7 @@ class ExecutionSession:
         self,
         *,
         request_id: UUID,
+        conversation_id: str,
         conversation: ConversationDTO,
         plan: ExecutionPlanDTO,
         context: AgentContextDTO,
@@ -68,9 +71,12 @@ class ExecutionSession:
         state_assembler: ExecutionStateAssembler,
         timeout_policy: ExecutionTimeoutPolicy,
         action_workflow_service: ActionWorkflowService,
+        run_tracker: RunTracker,
         reasoning_context: tuple[RetrievedContentDTO, ...] = (),
     ) -> None:
         self._request_id = request_id
+        self._conversation_id = conversation_id
+        self._run_tracker = run_tracker
         self._conversation = conversation
         self._plan = plan
         self._context = context
@@ -116,17 +122,23 @@ class ExecutionSession:
             # whichever is less.
             timeout = self._graph_timeout()
             with deadline_within(timeout):
-                graph_state = await asyncio.wait_for(
-                    graph.ainvoke(
-                        initial_state,
-                        config={
-                            "configurable": {
-                                "thread_id": self._context.thread_id,
+                async with self._run_tracker.track(
+                    thread_id=self._context.thread_id,
+                    conversation_id=self._conversation_id,
+                    user_id=self._context.user_id,
+                    limit_s=timeout,
+                ):
+                    graph_state = await asyncio.wait_for(
+                        graph.ainvoke(
+                            initial_state,
+                            config={
+                                "configurable": {
+                                    "thread_id": self._context.thread_id,
+                                },
                             },
-                        },
-                    ),
-                    timeout=timeout,
-                )
+                        ),
+                        timeout=timeout,
+                    )
 
             return await self._finish(
                 graph_state=cast(ExecutionGraphState, graph_state),
@@ -146,6 +158,14 @@ class ExecutionSession:
             )
 
             raise ExecutionTimeoutError(timeout_seconds=timeout) from exc
+
+        except ConversationDeletedError:
+            logger.info(
+                "Execution session stopped: its conversation was deleted.",
+                extra={"operation": "execute_session", "request_id": str(self._request_id)},
+            )
+
+            raise
 
         except Exception:
             logger.exception(
@@ -201,17 +221,23 @@ class ExecutionSession:
 
             # LLM calls inside the graph see this deadline (core.deadline).
             with deadline_within(self._timeout_policy.timeout_seconds):
-                graph_state = await asyncio.wait_for(
-                    graph.ainvoke(
-                        Command(resume=resume_value),
-                        config={
-                            "configurable": {
-                                "thread_id": thread_id,
+                async with self._run_tracker.track(
+                    thread_id=thread_id,
+                    conversation_id=self._conversation_id,
+                    user_id=user_id,
+                    limit_s=self._timeout_policy.timeout_seconds,
+                ):
+                    graph_state = await asyncio.wait_for(
+                        graph.ainvoke(
+                            Command(resume=resume_value),
+                            config={
+                                "configurable": {
+                                    "thread_id": thread_id,
+                                },
                             },
-                        },
-                    ),
-                    timeout=self._timeout_policy.timeout_seconds,
-                )
+                        ),
+                        timeout=self._timeout_policy.timeout_seconds,
+                    )
 
             return await self._finish(
                 graph_state=cast(ExecutionGraphState, graph_state),
@@ -235,6 +261,14 @@ class ExecutionSession:
                     f"{self._timeout_policy.timeout_seconds} seconds."
                 ),
             ) from exc
+
+        except ConversationDeletedError:
+            logger.info(
+                "Execution session stopped: its conversation was deleted.",
+                extra={"operation": "resume_session", "request_id": str(self._request_id)},
+            )
+
+            raise
 
         except Exception:
             logger.exception(

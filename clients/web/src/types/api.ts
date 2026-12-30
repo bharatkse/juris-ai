@@ -42,6 +42,7 @@ export interface Paginated<T> {
 // --- Conversations and messages -------------------------------------------
 
 export type Conversation = Schemas["ConversationResponse"];
+export type ConversationDeleted = Schemas["ConversationDeletedResponse"];
 
 export type ConversationRole = Schemas["MessageRoleEnum"];
 

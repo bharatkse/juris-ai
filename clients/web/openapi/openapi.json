@@ -497,8 +497,8 @@
         "tags": [
           "Conversations"
         ],
-        "summary": "Archive a conversation",
-        "description": "Archive a conversation.",
+        "summary": "Delete a conversation",
+        "description": "Delete a conversation. It is hidden at once, its running turns are stopped,\nand approvals that sent nothing are cancelled for good. Its saved agent state\nis deleted once its runs have ended; its messages stay for now.\n\n204, or 200 with ``unconfirmed_sends`` when an approved message is still\nbeing sent or its outcome is unknown. Such a message is never sent again.",
         "operationId": "archive_conversation",
         "security": [
           {
@@ -521,6 +521,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "200": {
+            "description": "Deleted, and an approved message may have gone out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_ConversationDeletedResponse_"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation error",
@@ -1196,7 +1206,7 @@
           "Approvals"
         ],
         "summary": "Retry resuming a decided approval",
-        "description": "Retry the resume of an approval that was decided but whose\nconversation never continued (the resume failed, or the server\nstopped before it finished).\n\nOnly the approval's requester may retry (403 otherwise, 404 for an\nunknown id). An approved message that was never sent is sent now; one\nthat was sent is not sent again, only the conversation continues.\n\n409, sending nothing:\nAPPROVAL_OUTCOME_UNKNOWN: the message may already have been sent.\nAPPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.\nAPPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.\nAPPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.",
+        "description": "Retry the resume of an approval that was decided but whose\nconversation never continued (the resume failed, or the server\nstopped before it finished).\n\nOnly the approval's requester may retry (403 otherwise, 404 for an\nunknown id). An approved message that was never sent is sent now; one\nthat was sent is not sent again, only the conversation continues.\n\n409, sending nothing:\nAPPROVAL_OUTCOME_UNKNOWN: the message may already have been sent.\nAPPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.\nAPPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.\nAPPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.\nAPPROVAL_CONVERSATION_DELETED: its conversation was deleted.",
         "operationId": "retry_approval_resume",
         "security": [
           {
@@ -2644,6 +2654,55 @@
         ],
         "title": "ApiResponseModel[ChatResponse]"
       },
+      "ApiResponseModel_ConversationDeletedResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationDeletedResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ConversationDeletedResponse]"
+      },
       "ApiResponseModel_ConversationListResponse_": {
         "properties": {
           "success": {
@@ -3962,7 +4021,8 @@
           "approved",
           "rejected",
           "edited",
-          "expired"
+          "expired",
+          "cancelled"
         ],
         "title": "ApprovalStatusEnum",
         "description": "Lifecycle state of a persisted human approval request.\n\nAn Approval record exists only when human approval is required."
@@ -4540,6 +4600,23 @@
         ],
         "title": "Citation",
         "description": "Citation supporting the generated response.\n\nfrom_attributes=True: ResponseAggregator._aggregate_citations()\npasses core.dto.response.CitationDTO instances (a frozen dataclass,\nfield-for-field identical to this model) straight through into\nAggregatedResponse.citations: list[Citation] -- without this,\npydantic rejects a dataclass instance outright wherever a\nBaseModel is declared, since it's neither a dict nor an instance\nof this exact class. Confirmed live: this made every FINAL answer\ncarrying a non-empty citation fail at the aggregation boundary --\ncaught while verifying the HITL resume path end-to-end, since that\nwas the first thing to actually drive a real citation through this\nexact construction (see claude.md's HITL trace)."
+      },
+      "ConversationDeletedResponse": {
+        "properties": {
+          "unconfirmed_sends": {
+            "items": {
+              "$ref": "#/components/schemas/UnconfirmedSendResponse"
+            },
+            "type": "array",
+            "title": "Unconfirmed Sends"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unconfirmed_sends"
+        ],
+        "title": "ConversationDeletedResponse",
+        "description": "What the user should check after deleting a conversation."
       },
       "ConversationEventResponse": {
         "properties": {
@@ -6994,6 +7071,36 @@
           "status"
         ],
         "title": "UnavailableModelResponse"
+      },
+      "UnconfirmedSendResponse": {
+        "properties": {
+          "approval_id": {
+            "type": "string",
+            "title": "Approval Id"
+          },
+          "tool_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Name"
+          },
+          "send_outcome": {
+            "$ref": "#/components/schemas/SendOutcomeEnum",
+            "description": "sending: on its way out now. unknown: it may have been sent."
+          }
+        },
+        "type": "object",
+        "required": [
+          "approval_id",
+          "send_outcome"
+        ],
+        "title": "UnconfirmedSendResponse",
+        "description": "An approved message of a deleted conversation that may have gone out. No\nrecipient or text."
       },
       "UpdateConversationMemoryRequest": {
         "properties": {

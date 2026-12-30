@@ -913,3 +913,51 @@ test("conversation row menu portals and works in a short viewport", async ({
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
 });
+
+for (const [name, reply, notice] of [
+  [
+    "says when a message from it may have been sent",
+    {
+      status: 200,
+      body: {
+        success: true,
+        data: {
+          unconfirmed_sends: [
+            {
+              approval_id: "appr_1",
+              tool_name: "email_send",
+              send_outcome: "unknown",
+            },
+          ],
+        },
+      },
+    },
+    true,
+  ],
+  ["says nothing more otherwise", { status: 204 }, false],
+] as const) {
+  test(`deleting a conversation ${name}`, async ({ page }) => {
+    await page.route(
+      `**/api/backend/conversations/${conversation.id}`,
+      async (route) => {
+        if (route.request().method() !== "DELETE") return route.fallback();
+        await route.fulfill({
+          status: reply.status,
+          contentType: "application/json",
+          body: "body" in reply ? JSON.stringify(reply.body) : undefined,
+        });
+      },
+    );
+    await page.goto("/app");
+    await page.getByRole("button", { name: /Actions for Article 21/u }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+
+    await expect(page.getByText("Conversation deleted.")).toBeVisible();
+    const text = page.getByText(
+      "A message from this chat may have been sent. Check whether it arrived.",
+    );
+    if (notice) await expect(text).toBeVisible();
+    else await expect(text).toHaveCount(0);
+  });
+}

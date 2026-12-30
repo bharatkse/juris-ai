@@ -40,6 +40,7 @@ import {
   SIDEBAR_HISTORY_EXPANDED_FEATURE,
   SIDEBAR_HISTORY_PREVIEW_COUNT,
 } from "@/config/sidebar";
+import { COPY } from "@/constants/copy";
 import { defaultCapabilities } from "@/features/auth/capabilities";
 import { sortByUpdated } from "@/features/chambers/activity";
 import {
@@ -227,11 +228,19 @@ export function ConversationSidebar({
   async function archiveSelected() {
     if (!archiveTarget) return;
     try {
-      await archiveConversation.mutateAsync(archiveTarget.id);
+      const maySend = await archiveConversation.mutateAsync(archiveTarget.id);
       if (pathname === `/app/c/${archiveTarget.id}`) {
         router.replace("/app");
       }
-      toast.success("Conversation deleted.");
+      if (maySend) {
+        toast.warning("Conversation deleted.", {
+          description: COPY.deletedChatMaySend,
+          duration: Number.POSITIVE_INFINITY,
+          closeButton: true,
+        });
+      } else {
+        toast.success("Conversation deleted.");
+      }
       setArchiveTarget(null);
     } catch (error) {
       toast.error(

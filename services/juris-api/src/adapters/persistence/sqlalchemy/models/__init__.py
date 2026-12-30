@@ -4,7 +4,9 @@ Database models.
 
 from .agent_action import AgentAction
 from .agent_policy import AgentPolicyModel
+from .agent_run import AgentRun
 from .approval import Approval
+from .cleanup_confirmation import CleanupConfirmation
 from .compliance_log import ComplianceLog
 from .conversation import Conversation
 from .knowledge_chunk import KnowledgeChunk
@@ -36,6 +38,8 @@ __all__ = [
     "KnowledgeChunk",
     "KnowledgeEmbedding",
     "AgentAction",
+    "AgentRun",
+    "CleanupConfirmation",
     "Approval",
     "LLMCallTokenUsage",
     "UserTokenQuotaUsage",

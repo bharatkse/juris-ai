@@ -59,7 +59,10 @@ with (
 ):
     clients = clients_factory.create_clients(settings=settings, runtime_config=config)
     create_ai_orchestrator(
-        checkpointer=MagicMock(), clients=clients, runtime_config=lambda: config
+        checkpointer=MagicMock(),
+        run_tracker=MagicMock(),
+        clients=clients,
+        runtime_config=lambda: config,
     )
     create_memory_extraction_scheduler(settings=settings, clients=clients)
 

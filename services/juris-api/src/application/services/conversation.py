@@ -4,6 +4,7 @@ Conversation service.
 
 from __future__ import annotations
 
+import builtins
 from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -15,6 +16,11 @@ from adapters.persistence.sqlalchemy.repositories.conversation import (
     ConversationRepository,
 )
 from application.services.base import BaseService
+from application.services.conversation_deletion import (
+    ConversationDeletions,
+    UnconfirmedSend,
+    cancel_unsent,
+)
 from core.constants import DEFAULT_CONVERSATION_TITLE
 from core.exceptions.database import DatabaseError
 from core.exceptions.httpx import ConversationInactiveError
@@ -38,9 +44,13 @@ class ConversationService(BaseService):
         *,
         session: AsyncSession,
         repository: ConversationRepository,
+        deletions: ConversationDeletions | None = None,
     ) -> None:
         super().__init__(session)
         self._repository = repository
+        # Hears about each delete (main.py's lifespan). None: nobody does, and
+        # the periodic cleanup finds it.
+        self._deletions = deletions
 
     async def create(
         self,
@@ -186,40 +196,60 @@ class ConversationService(BaseService):
             limit=limit,
         )
 
+    async def lock_active(self, *, conversation_id: ConversationId) -> bool:
+        """See ConversationRepository.lock_active()."""
+
+        return await self._repository.lock_active(conversation_id=conversation_id)
+
     async def archive(
         self,
         *,
         conversation_id: ConversationId,
         user_id: UserId,
-    ) -> Conversation:
+    ) -> builtins.list[UnconfirmedSend]:
         """
-        Archive a conversation.
+        Delete a conversation for its user. In one transaction it is hidden and
+        its approvals that sent nothing are cancelled for good; its running turns
+        are then stopped, and its saved agent state goes once they have ended
+        (AgentStateCleanup). Its messages stay (MSG-7).
+
+        Returns the approved messages that may have gone out, or still may.
         """
 
-        conversation = await self.get_or_raise(
+        await self.get_or_raise(
             conversation_id=conversation_id,
             user_id=user_id,
         )
 
-        conversation.archive()
-
         try:
-            conversation = await self._repository.update(
-                conversation,
+            conversation = await self._repository.lock_to_delete(
+                conversation_id=conversation_id, user_id=user_id
+            )
+            if conversation is None:
+                raise ConversationNotFoundError(message="Conversation not found.")
+
+            conversation.archive()
+            await self.flush()
+            unconfirmed = await cancel_unsent(
+                session=self._session, conversation_id=str(conversation_id)
             )
 
             await self.commit()
+
+            if self._deletions is not None:
+                await self._deletions.announce(str(conversation_id))
 
             logger.info(
                 "Conversation archived.",
                 extra={
                     "operation": "archive_conversation",
-                    "conversation_id": str(conversation.id),
+                    "conversation_id": str(conversation_id),
                     "user_id": str(user_id),
+                    "unconfirmed_sends": len(unconfirmed),
                 },
             )
 
-            return conversation
+            return unconfirmed
 
         except SQLAlchemyError as exc:
             await self.rollback()

@@ -20,12 +20,14 @@ def test_get_conversation_service(
     session = MagicMock()
     repository = MagicMock()
     service = MagicMock()
+    deletions = MagicMock()
 
     mock_conversation_service.return_value = service
 
     result = get_conversation_service(
         session=session,
         repository=repository,
+        deletions=deletions,
     )
 
     assert result is service
@@ -33,4 +35,5 @@ def test_get_conversation_service(
     mock_conversation_service.assert_called_once_with(
         session=session,
         repository=repository,
+        deletions=deletions,
     )

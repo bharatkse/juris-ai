@@ -42,12 +42,14 @@ from core.enums import (
 )
 from core.exceptions.agent_action import AgentActionError
 from core.exceptions.approval import (
+    ApprovalConversationDeletedError,
     ApprovalError,
     ApprovalOutcomeUnknownError,
     ApprovalResumeInProgressError,
     ApprovalResumeNotAllowedError,
     ApprovalSendExpiredError,
 )
+from core.exceptions.httpx import ConversationDeletedError
 from core.exceptions.registry import ToolNotFoundError
 from core.request_context import current_request_context
 from core.runtime_config import current_runtime_config
@@ -360,9 +362,6 @@ class HitlResumeService(BaseService):
             )
             send_outcome = shown(agent_action).send_outcome or send_outcome
 
-            agent_action.status = AgentActionStatusEnum.EXECUTING
-            await self.flush()
-
             # The resumed turn's answer message is keyed by a fresh id (see
             # the message below); its LLM calls stay on the original turn
             # (bound below), so the query's token usage sums both runs.
@@ -428,6 +427,10 @@ class HitlResumeService(BaseService):
                 else {}
             )
 
+            # Locked until the commit below, which nothing slow comes before.
+            if not await self._agent_action_repository.lock_active_conversation(agent_action_id):
+                raise ConversationDeletedError
+
             resumed_message = await self._message_service.create(
                 conversation_id=originating_message.conversation_id,
                 # A fresh UUID, NOT the original request's -- the
@@ -480,6 +483,22 @@ class HitlResumeService(BaseService):
             conversation_id = originating_message.conversation_id
 
             await self.commit()
+
+        except ConversationDeletedError:
+            await self.rollback()
+
+            logger.info(
+                "The conversation was deleted during a resume; it doesn't continue.",
+                extra={
+                    "operation": "resume_after_decision",
+                    "approval_id": approval_id,
+                    "agent_action_id": agent_action_id,
+                },
+            )
+
+            return await self._record_conversation_deleted(
+                agent_action_id=agent_action_id, approved=approved, shown=shown
+            ) or unrecorded(send_outcome)
 
         except _ApprovedCallNotSentError:
             await self.rollback()
@@ -588,6 +607,7 @@ class HitlResumeService(BaseService):
         process stopped on the way (see approval_state()).
 
         Refused with 409, and nothing is sent:
+        - ApprovalConversationDeletedError: the conversation was deleted,
         - ApprovalOutcomeUnknownError: the message may already have been sent,
         - ApprovalResumeInProgressError: another request is resuming it, or
           may still be sending,
@@ -612,6 +632,12 @@ class HitlResumeService(BaseService):
 
         if agent_action is None:
             raise ApprovalResumeNotAllowedError("This approval has no action to resume.")
+
+        # Locked until claim_resume(), which checks again, commits.
+        if not await self._agent_action_repository.lock_active_conversation(agent_action.id):
+            raise ApprovalConversationDeletedError(
+                "This conversation was deleted, so its approvals can't be resumed.",
+            )
 
         state = approval_state(
             status=approval.status,
@@ -851,6 +877,36 @@ class HitlResumeService(BaseService):
                 await self._message_service.get_by_id(message_id=message_id)
             except Exception as exc:
                 raise _ApprovedCallNotRecordedError from exc
+
+    async def _record_conversation_deleted(
+        self,
+        *,
+        agent_action_id: str,
+        approved: bool,
+        shown: Callable[[AgentAction], ApprovalStateDTO],
+    ) -> HitlResumeResult | None:
+        """
+        Finish the action of a deleted conversation: its result and outcome stay
+        as stored, and there is no answer. Left as it is when that can't be
+        written: nothing claims it any more.
+        """
+
+        try:
+            agent_action = await self._agent_action_repository.get(agent_action_id, fresh=True)
+            if agent_action is None:
+                return None
+            agent_action.status = (
+                AgentActionStatusEnum.COMPLETED if approved else AgentActionStatusEnum.REJECTED
+            )
+            await self.commit()
+            return _result(shown(agent_action))
+        except Exception:
+            await self.rollback()
+            logger.exception(
+                "Could not finish the action of a deleted conversation.",
+                extra={"agent_action_id": agent_action_id},
+            )
+            return None
 
     async def _record_failure(
         self,

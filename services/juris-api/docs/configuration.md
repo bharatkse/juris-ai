@@ -1291,6 +1291,49 @@ approved sends only: anything unclear once the call has started is `unknown` and
 is never sent again. This is the one approved exception to "with the flag off,
 nothing changes". Every other direct call behaves as before.
 
+## Saved agent state of deleted conversations
+
+LangGraph saves the state of every run (`checkpoints`, `checkpoint_blobs`,
+`checkpoint_writes`), chat text included. Each run has a row in `agent_runs`
+that names its conversation and user. The API deletes the state of deleted
+conversations at startup, every 10 minutes, and right after a delete. Only one
+process does it at a time.
+
+**It deletes nothing on a database until its first run is confirmed there.** A
+new, empty database starts confirmed. Until then the API logs a warning at
+startup.
+
+```bash
+make agent-state-cleanup                      # what would be deleted; changes nothing
+make agent-state-cleanup-confirm [BY=<name>]  # first run: asks for the database name
+```
+
+- **What is deleted:** the state of a run whose record names a conversation that
+  is deleted or missing. A run from before `agent_runs` existed is matched by
+  its request ID, and only when every message and compliance row of that request
+  names one conversation and one user. Anything else is `unclear`: it is counted
+  and left.
+- **When:** once the run has ended, or its time limit has passed (the graph's
+  300 s or what was left of the turn, plus 60 s), and no approved message of it
+  is being sent.
+- **Twice:** the row stays after the first pass. A second pass, after the time
+  limit, deletes what a stalled worker wrote since; the row goes only when a pass
+  finds nothing.
+- **Failures** are logged (`operation=agent_state_cleanup`) and counted in
+  `juris_ai_agent_state_cleanup_total{result="failed"}`; the next pass tries
+  again. A run's state is deleted whole or not at all.
+- **A delete tells the other processes** through Postgres `NOTIFY`
+  (`conversation_deleted`). If that fails, the delete still succeeds: the run
+  can't save anything, and cleanup waits for its time limit.
+- **Restoring** a conversation isn't a feature. If `deleted_at` is cleared by
+  hand, its messages come back and its cancelled approvals stay cancelled. State
+  that was deleted is gone, so a paused turn can't go on; state that wasn't yet
+  stays.
+- **Downgrading** the migration turns `cancelled` approvals into `expired`. Their
+  actions are `EXPIRED` too, which older code never claims for a send.
+
+State of finished turns in conversations that are kept is not deleted.
+
 ## Tests
 
 Both RAG modes run in CI (`pra-juris-api.yaml`, `integration-tests.yaml`

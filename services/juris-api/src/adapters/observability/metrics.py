@@ -262,6 +262,21 @@ class ApplicationMetrics:
             unit="1",
         )
 
+        self.agent_state_cleanup: Counter = meter.create_counter(
+            name="juris_ai_agent_state_cleanup_total",
+            description=(
+                "Runs of deleted conversations handled by the saved-state cleanup, "
+                "labeled by result (deleted; late_write: written after it was "
+                "deleted, and deleted again; finished; failed: tried again later)."
+            ),
+            unit="1",
+        )
+
+    def record_agent_state_cleanup(self, *, result: str) -> None:
+        """One run handled by AgentStateCleanup."""
+
+        self.agent_state_cleanup.add(1, attributes={"result": result})
+
     def increment_health_checks(
         self,
         *,

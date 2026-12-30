@@ -6,12 +6,14 @@ from __future__ import annotations
 
 from collections.abc import Collection
 
-from sqlalchemy import select, update
+from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
+from sqlalchemy.orm import defer, load_only
 
 from adapters.persistence.sqlalchemy.models.agent_action import AgentAction
 from adapters.persistence.sqlalchemy.models.approval import Approval
+from adapters.persistence.sqlalchemy.models.conversation import Conversation
+from adapters.persistence.sqlalchemy.models.message import Message
 from adapters.persistence.sqlalchemy.repositories.base import BaseRepository
 from core.enums import ApprovalStatusEnum
 
@@ -79,6 +81,23 @@ class ApprovalRepository(
 
         return result.scalar_one_or_none()
 
+    async def lock_active_conversation(self, approval_id: str) -> bool:
+        """
+        Whether the approval's conversation isn't deleted, and keep it that way
+        until this transaction ends (ConversationRepository.lock_active()).
+        """
+
+        statement = (
+            select(Conversation.id)
+            .join(Message, Message.conversation_id == Conversation.id)
+            .join(AgentAction, AgentAction.message_id == Message.id)
+            .join(self._model, self._model.agent_action_id == AgentAction.id)
+            .where(self._model.id == approval_id, Conversation.deleted_at.is_(None))
+            .with_for_update(read=True, of=Conversation)
+        )
+
+        return (await self._session.execute(statement)).scalar_one_or_none() is not None
+
     async def list_with_actions(
         self,
         *,
@@ -102,6 +121,23 @@ class ApprovalRepository(
         )
 
         rows = await self._session.execute(statement)
+
+        return [tuple(row) for row in rows]
+
+    async def list_for_conversation(
+        self, conversation_id: str
+    ) -> list[tuple[Approval, AgentAction]]:
+        """Every approval of a conversation with its action, as they are now."""
+
+        rows = await self._session.execute(
+            select(self._model, AgentAction)
+            .join(AgentAction, AgentAction.id == self._model.agent_action_id)
+            .join(Message, Message.id == AgentAction.message_id)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(self._model.created_at)
+            .options(defer(AgentAction.plan_snapshot)),
+            execution_options={"populate_existing": True},
+        )
 
         return [tuple(row) for row in rows]
 
@@ -136,6 +172,9 @@ class ApprovalRepository(
         committed. Either way entity is reloaded from the row afterwards:
         the recorded decision, or on False the decision that won (its
         own unwritten changes are discarded). The caller commits.
+
+        Never recorded when the conversation is deleted. The caller locks it
+        first (lock_active_conversation()).
         """
 
         statement = (
@@ -143,6 +182,12 @@ class ApprovalRepository(
             .where(
                 self._model.id == entity.id,
                 self._model.status == ApprovalStatusEnum.WAITING,
+                exists().where(
+                    AgentAction.id == self._model.agent_action_id,
+                    Message.id == AgentAction.message_id,
+                    Conversation.id == Message.conversation_id,
+                    Conversation.deleted_at.is_(None),
+                ),
             )
             .values(
                 status=entity.status,

@@ -194,7 +194,7 @@ conversations.
 |  `GET`   | `/conversations`                          | List the caller's conversations (paginated)                    |
 |  `GET`   | `/conversations/{conversation_id}`        | Retrieve a conversation                                        |
 |  `GET`   | `/conversations/{conversation_id}/messages` | List the conversation's stored messages, oldest first (paginated) |
-| `DELETE` | `/conversations/{conversation_id}`        | Archive a conversation (`204`, no body)                         |
+| `DELETE` | `/conversations/{conversation_id}`        | [Delete a conversation](#deleting-a-conversation) (`204`, or `200` when a message may have gone out) |
 |  `PUT`   | `/conversations/{conversation_id}/memory` | Turn "don't remember this" on or off for this conversation (see [Memory](#memory)) |
 
 #### Conversation ID Format
@@ -252,6 +252,37 @@ bounds, or a non-integer, returns `422`.
 }
 ```
 
+#### Deleting a conversation
+
+`DELETE /conversations/{conversation_id}` hides the conversation at once. In
+the same transaction, every approval that sent nothing becomes `cancelled`,
+for good. Turns that are still running are stopped: the request that started
+one ends with `409` `CONVERSATION_DELETED` (an `error` event on
+`/chat/stream`), and nothing of it is saved. The saved agent state of its
+turns is deleted once they have ended. The messages themselves stay stored,
+unreachable through the API.
+
+`204` with no body, unless an approved message is still being sent or nobody
+knows whether it went out. Then `200`, and the message is never sent again:
+
+```json
+{
+  "success": true,
+  "data": {
+    "unconfirmed_sends": [
+      {
+        "approval_id": "appr_474554ac1f5d410aaf7ca7da84a9f9a5",
+        "tool_name": "email_send",
+        "send_outcome": "unknown"
+      }
+    ]
+  }
+}
+```
+
+`send_outcome` is `sending` or `unknown`. Tell the user to check whether the
+message arrived; its recipient and text are not in the response.
+
 #### Conversation Messages
 
 `GET /conversations/{conversation_id}/messages` returns the messages
@@ -263,7 +294,7 @@ Query parameters: `offset` (integer, default `0`, at least `0`) and
 `limit` (integer, default `20`, `1` to `100`); a value outside these
 returns `422`. The same ownership check as
 `GET /conversations/{conversation_id}` applies: another user's
-conversation returns `404`, and an archived one fails the same way it
+conversation returns `404`, and a deleted one fails the same way it
 does there.
 
 Each item:
@@ -854,7 +885,8 @@ approve, edit or reject it."
 }
 ```
 
-`status` is one of `waiting`, `approved`, `rejected`, `edited`, `expired`.
+`status` is one of `waiting`, `approved`, `rejected`, `edited`, `expired`,
+`cancelled` (its conversation was deleted before anything was sent).
 `resume_status` is `completed`, `failed`, or `in_progress` while a request
 is resuming the approval (only one request ever runs the approved call).
 (The enum also has `not_resumed`, which these endpoints no longer return,
@@ -902,6 +934,7 @@ would do anything.
 | `403`  | The caller is not the user who requested this approval, or the caller's account is inactive (`FORBIDDEN`) |
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
 | `409`  | The approval has already been decided (error code `APPROVAL_ALREADY_DECIDED`; `details.current_status` gives its status) |
+| `409`  | Its conversation was deleted; nothing is decided or sent (error code `APPROVAL_CONVERSATION_DELETED`) |
 | `410`  | The approval has expired (error code `APPROVAL_EXPIRED`) |
 | `422`  | Invalid body: unknown `decision` value or an unrecognized field |
 
@@ -943,6 +976,7 @@ never retried automatically.
 | `409`  | Another request is resuming it (error code `APPROVAL_RESUME_IN_PROGRESS`) |
 | `409`  | The call may already have run (error code `APPROVAL_OUTCOME_UNKNOWN`) |
 | `409`  | It was never sent, and was decided more than 24 hours ago (error code `APPROVAL_SEND_EXPIRED`) |
+| `409`  | Its conversation was deleted; nothing is sent (error code `APPROVAL_CONVERSATION_DELETED`) |
 
 Error responses from the application use the standard envelope:
 
@@ -1269,12 +1303,12 @@ validation, uses the standard envelope (`ErrorResponse` in OpenAPI):
 | :----: | ------------------------------ |
 | `200`  | Request completed successfully |
 | `201`  | Resource created successfully  |
-| `204`  | Resource archived or deleted; no body |
+| `204`  | Resource deleted; no body |
 | `400`  | Invalid request                |
 | `401`  | Missing, invalid or expired bearer token (every endpoint that requires one) |
 | `403`  | Authenticated but not permitted (inactive account, or deciding another user's approval) |
 | `404`  | Resource not found             |
-| `409`  | Conflict with the resource's current state (e.g. an approval already decided, a stale settings `version`), or a feature that needs RAG while `rag.enabled=false` (`RAG_DISABLED`) |
+| `409`  | Conflict with the resource's current state (e.g. an approval already decided, a stale settings `version`, a conversation deleted during the turn: `CONVERSATION_DELETED`), or a feature that needs RAG while `rag.enabled=false` (`RAG_DISABLED`) |
 | `410`  | Resource no longer available (e.g. an expired approval) |
 | `413`  | An uploaded file is over the size limit (`UPLOAD_TOO_LARGE`), or the request would use more tokens than one request may (`REQUEST_TOKEN_QUOTA_EXCEEDED`) |
 | `422`  | Request validation failed, too many files uploaded (`TOO_MANY_UPLOADS`), a file of an unsupported type (`UPLOAD_UNSUPPORTED_TYPE`), or a message refused by input screening (`INPUT_REJECTED`) |

@@ -211,7 +211,10 @@ async def test_lifespan(
         patch.object(main, "build_credential_store", return_value=credential_store),
         patch.object(main, "ModelCatalogCache") as catalog_cls,
         patch.object(main, "build_llm_model_objects") as build_llm_models,
+        patch.object(main, "AgentStateCleaner") as cleaner_cls,
     ):
+        cleaner_cls.return_value.start = AsyncMock()
+        cleaner_cls.return_value.stop = AsyncMock()
         build_llm_models.return_value.sync.aclose = AsyncMock()
         warmer_cls.return_value.stop = AsyncMock()
         recorder_cls.return_value.stop = AsyncMock()
@@ -237,6 +240,9 @@ async def test_lifespan(
     recorder.start.assert_called_once_with()
     recorder.stop.assert_awaited_once()
     assert [c.args for c in install_sink.call_args_list] == [(recorder.record,), (None,)]
+    # Saved agent state of deleted conversations is cleaned up while it runs.
+    cleaner_cls.return_value.start.assert_awaited_once_with()
+    cleaner_cls.return_value.stop.assert_awaited_once_with()
     # So are the RAG models' weights (built, not loaded, by create_clients).
     clients.rag_runtime.warm_up.assert_called_once_with()
     # And the token counter's encoding (tiktoken), off the event loop.
@@ -292,6 +298,7 @@ async def test_lifespan(
     assert [c.args for c in runtime_settings.on_notify.call_args_list] == [
         ("llm_credentials_changed", credential_store.invalidate),
         ("llm_models_changed", model_catalog.invalidate),
+        ("conversation_deleted", app.state.conversation_deletions.on_notify),
     ]
     # The global model list: one runner per provider across workers, started
     # in the background at startup (also re-checking what a stopped worker

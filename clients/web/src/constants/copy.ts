@@ -65,6 +65,8 @@ export const COPY = {
   approvalRefused: "Not sent: the request was refused.",
   approvalOutcomeUnknown:
     "This may already have been sent, but nothing confirmed it. Check whether it arrived before you ask for it again.",
+  deletedChatMaySend:
+    "A message from this chat may have been sent. Check whether it arrived.",
   approvalResumeFailed:
     "The conversation couldn't continue after your decision. Retry to finish it.",
   preferencesStorage:

@@ -227,3 +227,16 @@ async def test_without_approvals_nothing_is_read() -> None:
         == {}
     )
     repository.list_with_actions.assert_not_awaited()
+
+
+@pytest.mark.parametrize("decision", [Decision.APPROVE, Decision.EDIT])
+def test_a_message_cancelled_with_its_conversation_was_not_sent_and_has_no_retry(
+    decision: Decision,
+) -> None:
+    state = _state(Action.EXPIRED, decision=decision, approval_status=Status.CANCELLED)
+
+    assert (state.status, state.send_outcome, state.can_retry) == (
+        Status.CANCELLED,
+        Send.NOT_SENT,
+        False,
+    )

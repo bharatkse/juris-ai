@@ -51,6 +51,11 @@ const statusConfig: Record<
     className: "border-danger/30 bg-danger/15 text-danger",
     icon: Clock3,
   },
+  cancelled: {
+    label: "Cancelled",
+    className: "border-danger/30 bg-danger/15 text-danger",
+    icon: Ban,
+  },
   edited: {
     label: "Updated",
     className: "border-success/30 bg-success/15 text-success",
@@ -143,7 +148,9 @@ export function ApprovalCard({
                 ? "The external action was not authorized."
                 : status === "expired"
                   ? "Send a new message to request this action again."
-                  : "The approval was updated.")}
+                  : status === "cancelled"
+                    ? "Nothing was sent. The conversation was deleted first."
+                    : "The approval was updated.")}
         </span>
         {onResume && approval.can_retry ? (
           <Button

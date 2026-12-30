@@ -1,6 +1,7 @@
 import { apiFetch, jsonRequest } from "@/lib/api/client";
 import type {
   Conversation,
+  ConversationDeleted,
   Message,
   MessageMetadata,
   MessageResponse,
@@ -80,10 +81,13 @@ export async function setConversationMemoryDisabled(
   );
 }
 
-export async function archiveConversation(id: string): Promise<void> {
-  return apiFetch<void>(`${CONVERSATIONS_ENDPOINT}/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-  });
+/** Whether an approved message from it may have been sent (200 instead of 204). */
+export async function archiveConversation(id: string): Promise<boolean> {
+  const deleted = await apiFetch<ConversationDeleted | undefined>(
+    `${CONVERSATIONS_ENDPOINT}/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+  return Boolean(deleted?.unconfirmed_sends.length);
 }
 
 export async function listConversationMessages(

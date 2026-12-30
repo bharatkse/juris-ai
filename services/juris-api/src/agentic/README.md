@@ -367,6 +367,11 @@ accepts only:
   `FAILED`, or it stopped `HITL_RESUME_STALE_SECONDS` (default 600) ago.
   A rejection, which sends nothing either, likewise.
 
+And only while the conversation isn't deleted. The claim locks the
+conversation row first (`FOR SHARE`), so a delete that overlaps either wins,
+and nothing is sent, or finds the send already started. Deciding is refused
+the same way (409 `APPROVAL_CONVERSATION_DELETED`).
+
 So the committed claim marks the send as started. An action left
 `EXECUTING` without a result may have been sent: it shows as `sending`,
 then `unknown`, and is never claimed again (409
