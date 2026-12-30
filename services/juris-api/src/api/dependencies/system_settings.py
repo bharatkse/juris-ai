@@ -113,4 +113,5 @@ def get_capabilities_service(
         runtime=runtime,
         rag=request.app.state.rag_runtime,
         authorization=authorization,
+        purge=request.app.state.conversation_purge,
     )

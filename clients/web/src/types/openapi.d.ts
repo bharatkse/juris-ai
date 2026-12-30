@@ -195,7 +195,7 @@ export interface paths {
          * Delete a conversation
          * @description Delete a conversation. It is hidden at once, its running turns are stopped,
          *     and approvals that sent nothing are cancelled for good. Its saved agent state
-         *     is deleted once its runs have ended; its messages stay for now.
+         *     is deleted once its runs have ended; its messages are deleted after CONVERSATION_PURGE_DAYS.
          *
          *     204, or 200 with ``unconfirmed_sends`` when an approved message is still
          *     being sent or its outcome is unknown. Such a message is never sent again.
@@ -1308,6 +1308,11 @@ export interface components {
              * @description Users may add their own models and pick them per LLM role (GET /me/settings/llm).
              */
             llm_user_overrides: boolean;
+            /**
+             * Conversation Purge Days
+             * @description Days after which a deleted conversation is deleted for good; left out when that isn't promised (purging is off or not confirmed on this database).
+             */
+            conversation_purge_days?: number | null;
         };
         /**
          * ChatResponse

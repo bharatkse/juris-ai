@@ -45,7 +45,10 @@ from core.token_usage import install_token_usage_sink
 from core.utils.file_system import ensure_dir
 from wiring.composition import create_ai_orchestrator
 from wiring.factories.access_policy import create_rbac, get_policy_engine
-from wiring.factories.agent_state import create_agent_state_cleanup
+from wiring.factories.agent_state import (
+    create_agent_state_cleanup,
+    create_conversation_purge,
+)
 from wiring.factories.clients import (
     LocalModelWarmer,
     close_clients,
@@ -317,7 +320,11 @@ async def lifespan(
             # Which conversation each run belongs to, stopping the runs of a
             # deleted one in every process, and deleting their saved state.
             run_tracker = AgentRunTracker(session_factory=session_factory)
-            agent_state_cleaner = AgentStateCleaner(cleanup=create_agent_state_cleanup())
+            conversation_purge = create_conversation_purge()
+            app.state.conversation_purge = conversation_purge
+            agent_state_cleaner = AgentStateCleaner(
+                cleanup=create_agent_state_cleanup(), purge=conversation_purge
+            )
             run_tracker.on_stopped = agent_state_cleaner.wake
             conversation_deletions = ConversationDeletions(
                 session_factory=session_factory,

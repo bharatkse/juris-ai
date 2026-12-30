@@ -431,6 +431,23 @@ class ComplianceEventTypeEnum(StrEnum):
 
 
 # ============================================================================
+# Conversation purge
+# ============================================================================
+
+
+class PurgeBlockerEnum(StrEnum):
+    """What a deleted conversation still waits for before it is purged."""
+
+    # Saved by LangGraph; the agent state cleanup deletes it.
+    AGENT_STATE = "agent_state"
+    # The state is gone, but the cleanup hasn't looked a second time.
+    RUN_RECORD = "run_record"
+    SENDING = "sending"
+    # Nothing deletes the files themselves yet.
+    STORED_FILES = "stored_files"
+
+
+# ============================================================================
 # User memory
 # ============================================================================
 

@@ -654,7 +654,7 @@ endif
 # Local dev DB role separation
 # ============================================================================
 
-.PHONY: db-setup-role db-query token-usage-prune admin-create-first user-set-role authz-compare agent-state-cleanup agent-state-cleanup-confirm
+.PHONY: db-setup-role db-query token-usage-prune admin-create-first user-set-role authz-compare agent-state-cleanup agent-state-cleanup-confirm conversation-purge conversation-purge-confirm
 
 db-setup-role: ## Create/sync the restricted local-dev runtime role (APP_DB_USER) -- safe to re-run, needed once per Postgres volume
 	@chmod +x $(SERVER_DIR)/scripts/bash/setup_app_role.sh
@@ -700,6 +700,13 @@ agent-state-cleanup: ## Show what saved agent state of deleted chats would be de
 agent-state-cleanup-confirm: export CLEANUP_BY = $(value BY)
 agent-state-cleanup-confirm: ## Delete it once and turn the automatic cleanup on (asks first) [BY=...]
 	@$(IN_SERVER_CLI) wiring.cli.agent_state_cleanup --confirm --by "$$CLEANUP_BY"
+
+conversation-purge: ## Show which deleted chats would be deleted for good, and which are stuck (read-only)
+	@$(IN_SERVER_CLI) wiring.cli.conversation_purge
+
+conversation-purge-confirm: export CLEANUP_BY = $(value BY)
+conversation-purge-confirm: ## Delete them and turn purging on, or accept a shorter period (asks first) [BY=...]
+	@$(IN_SERVER_CLI) wiring.cli.conversation_purge --confirm --by "$$CLEANUP_BY"
 
 authz-compare: ## Compare the old policy tables with the access policy, for this database (read-only)
 	@$(IN_SERVER_CLI) wiring.cli.compare_authz

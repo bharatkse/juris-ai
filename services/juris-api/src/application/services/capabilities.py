@@ -23,6 +23,10 @@ class RagStatusPort(Protocol):
     def status(self, config: RuntimeConfig) -> str: ...
 
 
+class PurgePort(Protocol):
+    async def promised_days(self) -> int | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class Capabilities:
     # enabled | initializing | unavailable | disabled
@@ -39,6 +43,9 @@ class Capabilities:
     # Whether users may choose their own models (llm.user_overrides_enabled):
     # the web client shows Settings, Models only then.
     llm_user_overrides: bool
+    # Days after which a deleted conversation is deleted for good. None: not
+    # promised (off, or not confirmed on this database).
+    conversation_purge_days: int | None
 
 
 class CapabilitiesService:
@@ -48,10 +55,12 @@ class CapabilitiesService:
         runtime: RuntimeSettingsPort,
         rag: RagStatusPort,
         authorization: AuthorizationService,
+        purge: PurgePort,
     ) -> None:
         self._runtime = runtime
         self._rag = rag
         self._authorization = authorization
+        self._purge = purge
 
     async def for_user(self, *, user_id: str) -> Capabilities:
         config = self._runtime.current()
@@ -64,4 +73,5 @@ class CapabilitiesService:
                 user_id=user_id, permission=ActionTypeEnum.MANAGE_SETTINGS
             ),
             llm_user_overrides=config.llm_user_overrides_enabled,
+            conversation_purge_days=await self._purge.promised_days(),
         )

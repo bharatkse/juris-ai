@@ -259,7 +259,7 @@ async def archive_conversation(
     """
     Delete a conversation. It is hidden at once, its running turns are stopped,
     and approvals that sent nothing are cancelled for good. Its saved agent state
-    is deleted once its runs have ended; its messages stay for now.
+    is deleted once its runs have ended; its messages are deleted after CONVERSATION_PURGE_DAYS.
 
     204, or 200 with ``unconfirmed_sends`` when an approved message is still
     being sent or its outcome is unknown. Such a message is never sent again.

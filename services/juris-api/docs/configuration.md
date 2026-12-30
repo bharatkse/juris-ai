@@ -1334,6 +1334,50 @@ make agent-state-cleanup-confirm [BY=<name>]  # first run: asks for the database
 
 State of finished turns in conversations that are kept is not deleted.
 
+## Deleting conversations for good
+
+A conversation its user deleted is only hidden at first. After
+`CONVERSATION_PURGE_DAYS` the API deletes it for good: its messages, agent
+actions, approvals, library rows, title and summary. It checks at startup and
+every 10 minutes, one process at a time, at most 100 conversations each time.
+
+| Variable | Default | |
+|---|---|---|
+| `CONVERSATION_PURGE_DAYS` | `30` | A whole number from 1 to 36500; empty turns purging off. Anything else stops the API from starting. Environment only, not a runtime setting |
+
+**It purges nothing on a database until that was confirmed there**, for this
+period or a shorter one. A new, empty database starts confirmed. If the period
+becomes shorter than the confirmed one, purging stops until it is confirmed
+again; a longer one needs nothing. Until then the API logs a warning at startup.
+
+```bash
+make conversation-purge                      # what would be deleted, what is stuck; changes nothing
+make conversation-purge-confirm [BY=<name>]  # asks for the database name, then deletes
+```
+
+- **When:** the period has passed by the database's clock, and nothing still
+  needs the conversation: its saved agent state and run records are gone (see
+  above, so that cleanup must be confirmed too), no approved message of it is
+  being sent, and it has no stored file (nothing deletes the files themselves
+  yet). A send whose outcome is `unknown` doesn't wait: its record goes too.
+- **How:** one transaction per conversation, all of it or nothing. Everything is
+  checked again under the conversation's lock, so one that was brought back
+  (`deleted_at` cleared by hand) stays.
+- **What stays:** the user's memories, without their link to the conversation,
+  and the compliance log and token usage, which hold no text. Backups, LangSmith
+  traces and messages already sent are out of its reach.
+- **Failures** don't stop the others. They are logged
+  (`operation=conversation_purge`, IDs only), counted in
+  `juris_ai_conversation_purge_total{result="failed"}` and tried again, after the
+  other conversations.
+- **Stuck conversations:** more than 7 days overdue. The dry run lists them, and
+  the gauge `juris_ai_conversation_purge_overdue` counts them by `reason`:
+  `agent_state`, `run_record`, `sending`, `stored_files`, or `not_blocked` (it
+  failed, the backlog is long, or purging isn't confirmed). Every API process
+  reports the same number: use `max`, not `sum`.
+
+**There is no undo.** After a purge only a database backup has the conversation.
+
 ## Tests
 
 Both RAG modes run in CI (`pra-juris-api.yaml`, `integration-tests.yaml`

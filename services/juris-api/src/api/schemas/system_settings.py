@@ -80,3 +80,9 @@ class CapabilitiesResponse(BaseModel):
     llm_user_overrides: bool = Field(
         description="Users may add their own models and pick them per LLM role (GET /me/settings/llm)."
     )
+    conversation_purge_days: int | None = Field(
+        description=(
+            "Days after which a deleted conversation is deleted for good; left out when that "
+            "isn't promised (purging is off or not confirmed on this database)."
+        )
+    )
