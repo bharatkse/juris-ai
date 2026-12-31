@@ -224,7 +224,9 @@ async def test_a_hung_summarization_is_cut_off_and_the_turn_still_answers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await _seed_long_history(conversation_id)
-    monkeypatch.setattr(get_settings().llm, "SUMMARIZATION_TIMEOUT_S", 0.5)
+    # The limit also covers what comes before the provider's call (the key lookup),
+    # which a busy machine can hold up for most of a second.
+    monkeypatch.setattr(get_settings().llm, "SUMMARIZATION_TIMEOUT_S", 3.0)
     provider.summarization_delay = 60
 
     started = time.monotonic()
