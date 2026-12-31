@@ -85,7 +85,7 @@ jobs:
       fail-fast: false
       matrix:
         rag_enabled: ["true", "false"]
-    timeout-minutes: 45
+    timeout-minutes: 2
 
     permissions:
       contents: read
