@@ -152,7 +152,7 @@ async def test_any_other_answer_is_unavailable_and_shows_no_content(
     logged = caplog.text + " ".join(str(vars(record)) for record in caplog.records)
     assert "mcp_audit_read" in logged
     assert SECRET not in logged
-    assert "4711" not in logged
+    assert "Complaint" not in logged
 
 
 async def test_an_admin_without_a_role_asks_nothing() -> None:
