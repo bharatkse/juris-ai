@@ -300,6 +300,8 @@ class ActionTypeEnum(StrEnum):
     MANAGE_SETTINGS = "manage_settings"
     # Another one: read the MCP gateway's audit of tool calls.
     READ_AUDIT = "read_audit"
+    # And another: switch sends through the gateway off and on.
+    MANAGE_SENDS = "manage_sends"
     SUBMIT = "submit"
     EXTERNAL = "external"
     AGENT_CALL = "agent_call"
@@ -403,6 +405,8 @@ class NotSentReasonEnum(StrEnum):
     APPROVAL_MISMATCH = "approval_mismatch"
     APPROVAL_TOKEN_REFUSED = "approval_token_refused"
     APPROVAL_UNAVAILABLE = "approval_unavailable"
+    # Sends are switched off in the gateway: all, this server's or this tool's.
+    SENDS_BLOCKED = "sends_blocked"
     # The server is called directly, which is for local test servers only.
     DIRECT_SEND_REFUSED = "direct_send_refused"
 

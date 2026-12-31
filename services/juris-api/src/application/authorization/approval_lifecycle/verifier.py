@@ -21,8 +21,8 @@ from adapters.persistence.sqlalchemy.repositories.agent_action import (
     AgentActionRepository,
 )
 from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
-from core.constants import TOOL_RESULT_KEY
-from core.enums import AgentActionStatusEnum, ApprovalStatusEnum
+from core.constants import SEND_OUTCOME_KEY, TOOL_RESULT_KEY
+from core.enums import AgentActionStatusEnum, ApprovalStatusEnum, SendOutcomeEnum
 from core.request_context import current_request_context
 
 logger = get_logger(__name__)
@@ -62,7 +62,8 @@ class ApprovalRecordVerifier:
       signed-in user, who is also who the send is made for,
     - the payload equals the approved parameters exactly,
     - the action hasn't already run (no stored tool result, not
-      completed/rejected/expired) -- a token is single-use.
+      completed/rejected/expired) and can't have (cancelled after a restore,
+      sends_after_restore.py) -- a token is single-use.
 
     Time limits are not checked here. Approval expiry bounds the time to
     decide (ApprovalLifecycleService), and HITL_SEND_WINDOW_HOURS the time
@@ -107,8 +108,11 @@ class ApprovalRecordVerifier:
             if context is None or str(agent_action.user_id) != context.user_id:
                 return self._deny(token=token, action=action, reason="approval is for another user")
 
-            if agent_action.status in _SPENT_ACTION_STATUSES or TOOL_RESULT_KEY in (
-                agent_action.result or {}
+            result = agent_action.result or {}
+            if (
+                agent_action.status in _SPENT_ACTION_STATUSES
+                or TOOL_RESULT_KEY in result
+                or result.get(SEND_OUTCOME_KEY) == SendOutcomeEnum.UNKNOWN
             ):
                 return self._deny(token=token, action=action, reason="approval already used")
 

@@ -1,8 +1,12 @@
 """
-Claims approvals in Postgres, for all gateway processes.
+Checks the send switches and claims approvals in Postgres, for all gateway processes.
 
 A claim is committed before the write is sent. It is released only if the
 write provably was not; after a crash it stays, and the approval is used up.
+
+The switches are read in the claim's transaction, under a lock that changing
+one waits for: once a change is saved, no claim made before it is still
+unseen, and none after it goes against it.
 """
 
 from __future__ import annotations
@@ -13,12 +17,16 @@ from collections.abc import Coroutine
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from mcp_gateway.errors import ApprovalUnavailableError, ApprovalUsedError
-from mcp_gateway.sends.tables import OPEN, RELEASED, USED, approval_uses
+from mcp_gateway.errors import (
+    ApprovalUnavailableError,
+    ApprovalUsedError,
+    SendsBlockedError,
+)
+from mcp_gateway.sends.tables import OPEN, RELEASED, USED, approval_uses, send_switches
 
 logger = logging.getLogger(__name__)
 
@@ -26,24 +34,44 @@ logger = logging.getLogger(__name__)
 # most 7 days (HITL_SEND_WINDOW_HOURS).
 KEPT_FOR = timedelta(days=8)
 
+# Of pg_advisory_xact_lock: "mcpgwswi", any constant no one else uses. Claims
+# share it; a change of a switch takes it alone.
+SWITCH_LOCK = 0x6D63706777737769
+
 
 class ApprovalStore:
-    def __init__(self, *, engine: AsyncEngine, timeout_s: float) -> None:
+    def __init__(
+        self, *, engine: AsyncEngine, timeout_s: float, block_writes: bool = False
+    ) -> None:
         self._engine = engine
+        self._block_writes = block_writes
         self._timeout_s = timeout_s
         self._tasks: set[asyncio.Task[bool]] = set()
 
-    async def claim(self, *, approval_id: str, token_id: str, call_id: str) -> None:
+    async def claim(
+        self, *, server: str, tool: str, approval_id: str, token_id: str, call_id: str
+    ) -> None:
         """
-        Raises ApprovalUsedError if this token or another one for the same
-        approval has claimed it, and ApprovalUnavailableError if that can't be
-        read or saved. Goes on if the caller leaves: the claim then stays.
+        Raises SendsBlockedError while sends are switched off, ApprovalUsedError
+        if this token or another one for the same approval has claimed it, and
+        ApprovalUnavailableError if either can't be read or saved. Goes on if
+        the caller leaves: the claim then stays.
         """
 
+        if self._block_writes:
+            raise SendsBlockedError
         try:
             claimed = await self._in_background(
-                self._insert(approval_id=approval_id, token_id=token_id, call_id=call_id)
+                self._insert(
+                    server=server,
+                    tool=tool,
+                    approval_id=approval_id,
+                    token_id=token_id,
+                    call_id=call_id,
+                )
             )
+        except SendsBlockedError:
+            raise
         except Exception as exc:
             _warn("The approval could not be claimed.", exc)
             raise ApprovalUnavailableError from None
@@ -65,8 +93,13 @@ class ApprovalStore:
         while self._tasks:
             await asyncio.wait(self._tasks)
 
-    async def _insert(self, *, approval_id: str, token_id: str, call_id: str) -> bool:
+    async def _insert(
+        self, *, server: str, tool: str, approval_id: str, token_id: str, call_id: str
+    ) -> bool:
         async with asyncio.timeout(self._timeout_s), self._engine.begin() as connection:
+            await connection.execute(select(func.pg_advisory_xact_lock_shared(SWITCH_LOCK)))
+            if await _blocked(connection, server=server, tool=tool):
+                raise SendsBlockedError
             inserted = await connection.scalar(
                 insert(approval_uses)
                 .values(
@@ -98,6 +131,17 @@ class ApprovalStore:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return await asyncio.shield(task)
+
+
+async def _blocked(connection: AsyncConnection, *, server: str, tool: str) -> bool:
+    switches = send_switches.c
+    rows = await connection.execute(
+        select(switches.server, switches.blocked).where(
+            switches.server.in_(["", server]), switches.tool.in_(["", tool])
+        )
+    )
+    found = [(row.server, row.blocked) for row in rows]
+    return any(blocked for _, blocked in found) or not any(name == "" for name, _ in found)
 
 
 async def delete_old_uses(engine: AsyncEngine) -> int:

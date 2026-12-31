@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "content_type": "application/json",
+  "body": "{\"success\":true,\"data\":{\"blocked_by_setting\":false,\"switches\":[{\"blocked\":false,\"changed_at\":\"2026-01-02T03:04:05.678901Z\",\"changed_by\":\"user_11111111111111111111111111111111\"},{\"server\":\"sandbox-messaging\",\"blocked\":false},{\"server\":\"sandbox-messaging\",\"tool\":\"send_message\",\"blocked\":true,\"changed_at\":\"2026-01-03T04:05:06Z\",\"changed_by\":\"command:ops\"}],\"running\":1},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
+}

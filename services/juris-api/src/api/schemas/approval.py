@@ -111,7 +111,7 @@ class ApprovalResponse(BaseModel):
         description=(
             "With `send_outcome` `not_sent`: why the message was held back. The user's or "
             "everyone's send limit, the sends could not be counted, the MCP gateway did "
-            "not accept the approval or could not check it, or the server may not be sent "
+            "not accept the approval or could not check it, sending is switched off, or the server may not be sent "
             "to directly. Absent when it simply could not be sent."
         ),
     )

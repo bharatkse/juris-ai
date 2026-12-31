@@ -205,6 +205,7 @@ async def test_the_token_of_a_send_names_exactly_what_was_approved() -> None:
         (_error("not_sent", "approval_mismatch"), NotSentReasonEnum.APPROVAL_MISMATCH),
         (_error("not_sent", "approval_unavailable"), NotSentReasonEnum.APPROVAL_UNAVAILABLE),
         (_error("not_sent", "audit_unavailable"), NotSentReasonEnum.APPROVAL_UNAVAILABLE),
+        (_error("not_sent", "sends_blocked"), NotSentReasonEnum.SENDS_BLOCKED),
         (_refused(401, "unauthenticated"), NotSentReasonEnum.APPROVAL_TOKEN_REFUSED),
         # Of no use to the user, or not one of ours.
         (_error("not_sent", "tool_quarantined"), None),

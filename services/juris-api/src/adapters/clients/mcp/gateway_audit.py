@@ -5,20 +5,17 @@ own token, for the audit only: it can't call a tool.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any, Protocol, TypeVar
 from urllib.parse import quote
 
 import httpx2
-from pydantic import TypeAdapter, ValidationError
+from pydantic import TypeAdapter
 
-from adapters.observability.logger import get_logger
+from adapters.clients.mcp.gateway_admin import GatewayAdminRequests
 from core.dto.clients.mcp_audit import AuditedCallFilter, AuditedCallPage, OpenedCall
 from core.exceptions.mcp import MCPAuditUnavailableError, MCPCallNotFoundError
-
-log = get_logger(__name__)
 
 T = TypeVar("T")
 
@@ -41,10 +38,15 @@ class GatewayAuditClient:
         timeout_s: float,
         transport_factory: Callable[[], httpx2.AsyncBaseTransport] = httpx2.AsyncHTTPTransport,
     ) -> None:
-        self._url = f"{base_url}/audit/calls"
         self._tokens = tokens
-        self._timeout_s = timeout_s
-        self._transport_factory = transport_factory
+        self._requests = GatewayAdminRequests(
+            url=f"{base_url}/audit/calls",
+            timeout_s=timeout_s,
+            transport_factory=transport_factory,
+            operation="mcp_audit_read",
+            unavailable=MCPAuditUnavailableError,
+            not_found=MCPCallNotFoundError,
+        )
 
     async def list_calls(
         self, wanted: AuditedCallFilter, *, admin_id: str, offset: int, limit: int
@@ -68,37 +70,10 @@ class GatewayAuditClient:
     async def _send(
         self, method: str, path: str, answer: TypeAdapter[T], *, admin_id: str, **request: Any
     ) -> T:
-        status: int | None = None
-        try:
-            token = await self._tokens.issue_for_audit(user_id=admin_id)
-            async with (
-                asyncio.timeout(self._timeout_s),
-                httpx2.AsyncClient(
-                    transport=self._transport_factory(),
-                    timeout=self._timeout_s,
-                    follow_redirects=False,
-                    trust_env=False,
-                ) as client,
-            ):
-                response = await client.request(
-                    method,
-                    self._url + path,
-                    headers={"Authorization": f"Bearer {token}"},
-                    **request,
-                )
-            status = response.status_code
-            if status != httpx2.codes.NOT_FOUND:
-                response.raise_for_status()
-                return answer.validate_json(response.content)
-        except (httpx2.HTTPError, TimeoutError, ValidationError, ValueError) as exc:
-            # Types only: the text of these can quote what a call carried.
-            log.error(
-                "The MCP gateway's audit can't be read.",
-                extra={
-                    "operation": "mcp_audit_read",
-                    "status": status,
-                    "error_type": type(exc).__name__,
-                },
-            )
-            raise MCPAuditUnavailableError() from None
-        raise MCPCallNotFoundError()
+        return await self._requests.send(
+            method,
+            path,
+            answer,
+            token=lambda: self._tokens.issue_for_audit(user_id=admin_id),
+            **request,
+        )

@@ -45,6 +45,7 @@ from starlette.types import Message, Receive, Scope, Send
 from mcp_gateway.api.audit import AUDIT_AUDIENCE_SUFFIX, audit_routes
 from mcp_gateway.api.health import health_route
 from mcp_gateway.api.metadata import metadata_route, metadata_url
+from mcp_gateway.api.switches import SWITCHES_AUDIENCE_SUFFIX, switch_routes
 from mcp_gateway.audit.build import build_audit
 from mcp_gateway.audit.recorder import Recorder
 from mcp_gateway.config import GatewaySettings
@@ -67,6 +68,7 @@ from mcp_gateway.pipeline.context import CallContext
 from mcp_gateway.pipeline.proxy import Proxy
 from mcp_gateway.pipeline.runner import PipelineRunner, caller_of
 from mcp_gateway.registry.loader import ServerRegistry, load_registry
+from mcp_gateway.sends.build import build_switches
 from mcp_gateway.sends.store import ApprovalStore, keep_uses_short
 from mcp_gateway.upstream.client import LiveToolCatalog, UpstreamClient
 from mcp_gateway.upstream.egress import assert_egress_allowed
@@ -310,7 +312,11 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
 
     audit = build_audit(settings)
     recorder = audit.recorder
-    approvals = ApprovalStore(engine=audit.writer_engine, timeout_s=settings.AUDIT_SAVE_TIMEOUT_S)
+    approvals = ApprovalStore(
+        engine=audit.writer_engine,
+        timeout_s=settings.AUDIT_SAVE_TIMEOUT_S,
+        block_writes=settings.BLOCK_WRITES,
+    )
     upstream = UpstreamClient(
         allowed_origins=settings.EGRESS_ALLOWLIST,
         connect_timeout_s=settings.UPSTREAM_CONNECT_TIMEOUT_S,
@@ -350,6 +356,15 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
         max_stale_s=settings.JWKS_MAX_STALE_S,
         min_refetch_s=settings.JWKS_MIN_REFETCH_S,
     )
+
+    def for_people(audience_suffix: str) -> JwtAuthenticator:
+        return JwtAuthenticator(
+            keys=signing_keys,
+            issuer=settings.ISSUER,
+            audience=f"{settings.AUDIENCE}{audience_suffix}",
+            names_agent=False,
+        )
+
     endpoint = McpEndpoint(
         authenticator=JwtAuthenticator(
             keys=signing_keys,
@@ -362,6 +377,9 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
         policy_version=engine.policy.version,
         recorder=recorder,
     )
+
+    if settings.BLOCK_WRITES:
+        logger.warning("MCP_GATEWAY_BLOCK_WRITES is on: every write is refused.")
 
     @asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncIterator[None]:
@@ -397,7 +415,11 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
     return Starlette(
         routes=[
             health_route(
-                registry=registry, catalog=catalog, recorder=recorder, eraser=audit.eraser
+                registry=registry,
+                catalog=catalog,
+                recorder=recorder,
+                eraser=audit.eraser,
+                block_writes=settings.BLOCK_WRITES,
             ),
             metadata_route(
                 registry=registry,
@@ -407,12 +429,12 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
             *audit_routes(
                 reader=audit.reader,
                 engine=engine,
-                authenticator=JwtAuthenticator(
-                    keys=signing_keys,
-                    issuer=settings.ISSUER,
-                    audience=f"{settings.AUDIENCE}{AUDIT_AUDIENCE_SUFFIX}",
-                    names_agent=False,
-                ),
+                authenticator=for_people(AUDIT_AUDIENCE_SUFFIX),
+            ),
+            *switch_routes(
+                switches=build_switches(settings, engine=audit.operator_engine, registry=registry),
+                engine=engine,
+                authenticator=for_people(SWITCHES_AUDIENCE_SUFFIX),
             ),
             Route("/servers/{server}/mcp", endpoint),
         ],

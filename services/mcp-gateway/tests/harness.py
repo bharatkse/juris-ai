@@ -62,7 +62,7 @@ POLICY = Policy.model_validate(
         "schema_version": 1,
         "roles": ["reader", "member", "admin"],
         "agents": ["legal", "contract"],
-        "actions": ["read", "send", "read_audit"],
+        "actions": ["read", "send", "read_audit", "manage_sends"],
         "attributes": {"messaging_tools": {"api_only": True}},
         "tools": {
             "lookup": {"action": "read", "mcp": [{"server": "test-server", "tool": "lookup"}]},
@@ -72,6 +72,7 @@ POLICY = Policy.model_validate(
             {"id": "read", "effect": "allow", "roles": ["reader", "member"], "actions": ["read"]},
             {"id": "send", "effect": "allow", "roles": ["member"], "actions": ["send"]},
             {"id": "audit", "effect": "allow", "roles": ["admin"], "actions": ["read_audit"]},
+            {"id": "sends", "effect": "allow", "roles": ["admin"], "actions": ["manage_sends"]},
             {"id": "legal-lookup", "effect": "allow", "agents": ["legal"], "tools": ["lookup"]},
             {
                 "id": "legal-send",

@@ -18,7 +18,7 @@ RESEARCH = {"read", "analyze", "generate"}
 ROLE_ACTIONS = {
     "reader": RESEARCH,
     "member": RESEARCH | {"send"},
-    "admin": RESEARCH | {"send", "manage_settings", "read_audit"},
+    "admin": RESEARCH | {"send", "manage_settings", "read_audit", "manage_sends"},
     "no-such-role": set(),
     None: set(),
 }

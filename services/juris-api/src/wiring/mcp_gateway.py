@@ -29,6 +29,7 @@ import httpx2
 from adapters.clients.mcp.base import MCPClient
 from adapters.clients.mcp.gateway_audit import GatewayAuditClient
 from adapters.clients.mcp.gateway_client import GatewayMCPClient, ReadToolNames
+from adapters.clients.mcp.gateway_switches import GatewaySwitchesClient
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from adapters.security.gateway_token import ApprovalClaim, GatewayTokenIssuer
@@ -44,8 +45,8 @@ log = get_logger(__name__)
 _CHECK_TIMEOUT_S = 3.0
 # How soon a gateway that came up, or went down, is noticed.
 _CHECK_INTERVAL_S = 15.0
-# For an administrator who reads the audit.
-_AUDIT_TIMEOUT_S = 30.0
+# For an administrator who reads the audit, or changes a send switch.
+_ADMIN_TIMEOUT_S = 30.0
 
 
 class RouteState(StrEnum):
@@ -99,7 +100,7 @@ _LOG_LEVEL_AND_TEXT = {
 
 
 class CallTokens:
-    """Who a call to the gateway, or a request to its audit, is for, as of now."""
+    """Who a call to the gateway, or an administrator's request, is for, as of now."""
 
     def __init__(self, *, issuer: GatewayTokenIssuer, access: RBACService) -> None:
         self._issuer = issuer
@@ -119,6 +120,13 @@ class CallTokens:
 
     async def issue_for_audit(self, *, user_id: str) -> str:
         return self._issuer.issue_for_audit(
+            user_id=user_id,
+            role=await self._access.role_of(user_id=user_id) or "",
+            policy_version=self._access.policy_version,
+        )
+
+    async def issue_for_switches(self, *, user_id: str) -> str:
+        return self._issuer.issue_for_switches(
             user_id=user_id,
             role=await self._access.role_of(user_id=user_id) or "",
             policy_version=self._access.policy_version,
@@ -153,7 +161,12 @@ class McpGateway:
         self.audit = GatewayAuditClient(
             base_url=self._base_url,
             tokens=CallTokens(issuer=tokens, access=access),
-            timeout_s=_AUDIT_TIMEOUT_S,
+            timeout_s=_ADMIN_TIMEOUT_S,
+        )
+        self.switches = GatewaySwitchesClient(
+            base_url=self._base_url,
+            tokens=CallTokens(issuer=tokens, access=access),
+            timeout_s=_ADMIN_TIMEOUT_S,
         )
         self._audit_state: AuditState | None = None
         # How long the audit keeps what calls carried; None: not known.

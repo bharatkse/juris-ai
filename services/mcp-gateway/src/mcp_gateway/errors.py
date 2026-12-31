@@ -105,6 +105,13 @@ class ApprovalMismatchError(GatewayError):
     message = "The approval is for another call."
 
 
+class SendsBlockedError(GatewayError):
+    """Sends are switched off: all, this server's or this tool's."""
+
+    reason = "sends_blocked"
+    message = "Sending is switched off, so the call was not sent."
+
+
 class ApprovalUnavailableError(GatewayError):
     """Whether the approval was used can't be read or saved, so nothing is sent."""
 

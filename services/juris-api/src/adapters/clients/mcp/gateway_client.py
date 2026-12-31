@@ -64,6 +64,7 @@ _REASONS = {
     "approval_unavailable": NotSentReasonEnum.APPROVAL_UNAVAILABLE,
     # The same database, noticed one step earlier.
     "audit_unavailable": NotSentReasonEnum.APPROVAL_UNAVAILABLE,
+    "sends_blocked": NotSentReasonEnum.SENDS_BLOCKED,
     "unauthenticated": NotSentReasonEnum.APPROVAL_TOKEN_REFUSED,
 }
 

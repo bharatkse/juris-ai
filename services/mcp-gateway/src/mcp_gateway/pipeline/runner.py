@@ -2,8 +2,8 @@
 Runs the steps in order and logs one line per call, refused ones included.
 
 Order: authenticate (HTTP layer) -> record -> authorize -> match a write's
-approval -> check the tool's definition -> claim the approval -> call the server
--> release the approval if nothing was sent -> record the outcome.
+approval -> check the tool's definition -> check the send switches and claim the approval
+-> call the server -> release the approval if nothing was sent -> record the outcome.
 """
 
 from __future__ import annotations
@@ -150,7 +150,11 @@ class PipelineRunner:
             await self._proxy.check(server=server_entry, tool=tool_entry)
             if approval is not None:
                 await self._approvals.claim(
-                    approval_id=approval.id, token_id=principal.token_id, call_id=call.id
+                    server=server_entry.name,
+                    tool=tool_entry.name,
+                    approval_id=approval.id,
+                    token_id=principal.token_id,
+                    call_id=call.id,
                 )
                 claimed = True
 
@@ -228,5 +232,6 @@ _VERDICTS = {
     "approval_missing": "denied",
     "approval_mismatch": "denied",
     "approval_used": "denied",
+    "sends_blocked": "denied",
     "outcome_unknown": "outcome_unknown",
 }

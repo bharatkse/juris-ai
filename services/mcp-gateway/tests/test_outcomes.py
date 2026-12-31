@@ -86,6 +86,7 @@ def test_what_each_error_says_about_the_call() -> None:
         "approval_missing": Outcome.NOT_SENT,
         "approval_mismatch": Outcome.NOT_SENT,
         "approval_unavailable": Outcome.NOT_SENT,
+        "sends_blocked": Outcome.NOT_SENT,
         # The request that claimed it may have sent.
         "approval_used": Outcome.UNKNOWN,
         "upstream_unavailable": Outcome.NOT_SENT,

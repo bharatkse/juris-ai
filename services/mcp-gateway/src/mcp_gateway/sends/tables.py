@@ -1,11 +1,12 @@
 """
-The table of used approvals, next to the audit's and migrated with it.
+The tables of used approvals and of the send switches, next to the audit's and
+migrated with them.
 Grants: audit/privileges.py.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import CheckConstraint, Column, DateTime, Index, String, Table, text
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, Index, String, Table, text
 
 from mcp_gateway.audit.tables import metadata
 
@@ -35,4 +36,19 @@ approval_uses = Table(
         postgresql_where=text(f"state <> '{RELEASED}'"),
     ),
     Index("ix_approval_uses_claimed_at", "claimed_at"),
+)
+
+# Whether writes may go out. One row for all of them (no server, no tool), and
+# one for each server and tool that was ever switched. Any that says "blocked"
+# is enough. Without the first row everything is blocked.
+send_switches = Table(
+    "send_switches",
+    metadata,
+    # "" for every server, or every tool.
+    Column("server", String(64), primary_key=True),
+    Column("tool", String(255), primary_key=True),
+    Column("blocked", Boolean, nullable=False),
+    Column("changed_at", DateTime(timezone=True), nullable=False),
+    Column("changed_by", String(255), nullable=False),
+    CheckConstraint("server <> '' OR tool = ''", name="ck_send_switches_scope"),
 )

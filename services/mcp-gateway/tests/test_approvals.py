@@ -44,6 +44,7 @@ from mcp_gateway.upstream.client import UpstreamClient
 HELLO = {"text": "hello"}
 SENT = [("send", HELLO)]
 USED = ("unknown", "approval_used")
+BEFORE_APPROVALS = "c0c6a91e61e2"
 
 
 async def _send(gateway: Gateway, token: str | None = None, **claims: Any) -> tuple[str, str]:
@@ -299,7 +300,7 @@ async def test_a_downgrade_does_not_forget_recent_uses(
 ) -> None:
     await _send(gateway)
     with pytest.raises(RuntimeError, match="used in the last 24 hours"):
-        audit.server.alembic(audit.name, "downgrade", "-1")
+        audit.server.alembic(audit.name, "downgrade", BEFORE_APPROVALS)
     assert _states(audit) == ["used"]
 
     audit.server.sql(
@@ -307,7 +308,7 @@ async def test_a_downgrade_does_not_forget_recent_uses(
         database=audit.name,
     )
     # The audit's records stay.
-    audit.server.alembic(audit.name, "downgrade", "-1")
+    audit.server.alembic(audit.name, "downgrade", BEFORE_APPROVALS)
     assert len(audit.records()) == 2
     audit.server.alembic(audit.name, "upgrade", "head")
     assert _uses(audit) == []

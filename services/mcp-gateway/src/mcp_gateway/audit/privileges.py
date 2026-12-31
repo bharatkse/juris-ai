@@ -47,6 +47,12 @@ SENDS_UPGRADE = (
     f"GRANT SELECT, DELETE ON {SCHEMA}.approval_uses TO {OPERATOR_ROLE}",
 )
 
+# Of send_switches, in the revision that creates it. The call path only reads it.
+SWITCHES_UPGRADE = (
+    f"GRANT SELECT (server, tool, blocked) ON {SCHEMA}.send_switches TO {WRITER_ROLE}",
+    f"GRANT SELECT, INSERT, UPDATE ON {SCHEMA}.send_switches TO {OPERATOR_ROLE}",
+)
+
 DOWNGRADE = (
     f"DROP TRIGGER audit_records_append_only ON {SCHEMA}.audit_records",
     f"DROP FUNCTION {SCHEMA}.refuse_record_change()",

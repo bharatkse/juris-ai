@@ -25,6 +25,9 @@ services:
       # Must cover the address of every server in registry/servers.yaml. The
       # sandbox: docker/development/docker-compose-messaging-test.yml.
       MCP_GATEWAY_EGRESS_ALLOWLIST: ${MCP_GATEWAY_EGRESS_ALLOWLIST:-http://sandbox-mcp:8765}
+      # "true" refuses every write, whatever the stored send switches say
+      # (docs/runbooks/stop-sends.md).
+      MCP_GATEWAY_BLOCK_WRITES: ${MCP_GATEWAY_BLOCK_WRITES:-false}
       # The audit (services/mcp-gateway/README.md): every call is recorded
       # before it runs, and the gateway doesn't start without these.
       MCP_GATEWAY_AUDIT_DATABASE_URL_FILE: /run/secrets/audit_database_url

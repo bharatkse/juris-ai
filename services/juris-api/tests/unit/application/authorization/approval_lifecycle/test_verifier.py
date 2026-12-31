@@ -153,3 +153,15 @@ def test_approved_parameters_apply_edits_over_the_proposal() -> None:
         **DRAFT,
         "subject": "New",
     }
+
+
+async def test_a_send_cancelled_after_a_restore_is_refused(verifier, records: dict) -> None:
+    records["action"] = _action(
+        status=AgentActionStatusEnum.FAILED, result={"send_outcome": "unknown"}
+    )
+    assert await _check(verifier) is False
+
+    records["action"] = _action(
+        status=AgentActionStatusEnum.FAILED, result={"send_outcome": "not_sent"}
+    )
+    assert await _check(verifier) is True

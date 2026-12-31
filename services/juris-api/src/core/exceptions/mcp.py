@@ -71,6 +71,25 @@ class MCPAuditUnavailableError(MCPError):
     expose_message = True
 
 
+class SendSwitchesUnavailableError(MCPError):
+    """The gateway's send switches can't be read, or a change not be confirmed."""
+
+    status_code = HTTP_503_SERVICE_UNAVAILABLE
+    error_code = "SEND_SWITCHES_UNAVAILABLE"
+    default_message = (
+        "The send switches are unavailable right now. If you changed one, look again: "
+        "the change may have been made."
+    )
+    expose_message = True
+
+
+class SendSwitchNotFoundError(MCPError):
+    status_code = HTTP_404_NOT_FOUND
+    error_code = "SEND_SWITCH_NOT_FOUND"
+    default_message = "There is no such server, or it has no such tool that sends."
+    expose_message = True
+
+
 class MCPCallNotFoundError(MCPError):
     status_code = HTTP_404_NOT_FOUND
     error_code = "MCP_CALL_NOT_FOUND"
