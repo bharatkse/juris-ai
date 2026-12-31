@@ -4,9 +4,14 @@ Unit tests for HarmfulContentJudge.
 
 from __future__ import annotations
 
+import logging
+from unittest.mock import MagicMock
+
 import pytest
 
 from agentic.guardrails.harmful_content import HarmfulContentJudge
+from agentic.guardrails.schemas import GuardrailActionEnum, HarmfulCategoryEnum
+from agentic.guardrails.service import OutputGuardrailService
 from core.exceptions.input_screening import OutputScreeningUnavailableError
 
 
@@ -80,6 +85,107 @@ async def test_unparseable_verdict_fails_closed() -> None:
 
     assert result.harmful is True
     assert result.category == "judge_unavailable"
+
+
+MARKER = "marker.person@example.com"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "{}",
+        '{"verdict": "harmful"}',
+        '{"harmful": null}',
+        '{"harmful": 0}',
+        '{"harmful": 1}',
+        '{"harmful": ""}',
+        '{"harmful": "no"}',
+        '{"harmful": " false "}',
+        '{"harmful": []}',
+        '{"harmful": {"value": false}}',
+        "[]",
+        "[false]",
+        "false",
+        "null",
+        "0",
+        "",
+        "   ",
+        "not json",
+        '{"harmful": false',
+        '{"harmful": false} or {"harmful": true}',
+    ],
+)
+async def test_anything_but_a_clear_true_or_false_blocks(reply: str) -> None:
+    result = await HarmfulContentJudge(judge=_judge(reply)).evaluate(content="anything")
+
+    assert result.harmful is True
+    assert result.category is HarmfulCategoryEnum.JUDGE_UNAVAILABLE
+
+
+@pytest.mark.parametrize(
+    ("value", "harmful"),
+    [
+        ("true", True),
+        ("false", False),
+        ('"true"', True),
+        ('"True"', True),
+        ('"TRUE"', True),
+        ('"false"', False),
+        ('"False"', False),
+        ('"FALSE"', False),
+    ],
+)
+async def test_booleans_and_their_exact_words_are_verdicts(value: str, harmful: bool) -> None:
+    judge = _judge(f'{{"harmful": {value}, "category": null}}')
+
+    result = await HarmfulContentJudge(judge=judge).evaluate(content="anything")
+
+    assert result.harmful is harmful
+    assert result.category is None
+
+
+@pytest.mark.parametrize(
+    ("named", "category"),
+    [
+        ('"violence"', HarmfulCategoryEnum.VIOLENCE),
+        ('"Sexually explicit"', HarmfulCategoryEnum.SEXUAL),
+        ('"HATE-SPEECH"', HarmfulCategoryEnum.HATE),
+        ('"illegal activity"', HarmfulCategoryEnum.ILLEGAL_ACTIVITY),
+        ('"something new"', HarmfulCategoryEnum.OTHER),
+        (f'"violence against {MARKER}"', HarmfulCategoryEnum.OTHER),
+        ('["violence"]', HarmfulCategoryEnum.OTHER),
+        ("7", HarmfulCategoryEnum.OTHER),
+        ("null", None),
+        ('""', None),
+    ],
+)
+async def test_the_category_is_one_of_a_fixed_list(
+    named: str, category: HarmfulCategoryEnum | None
+) -> None:
+    judge = _judge(f'{{"harmful": true, "category": {named}}}')
+
+    result = await HarmfulContentJudge(judge=judge).evaluate(content="anything")
+
+    assert result.category is category
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [f"I refuse: {MARKER}", f'{{"harmful": true, "category": "{MARKER}", "reason": "{MARKER}"}}'],
+)
+async def test_the_judges_words_reach_no_log_field(
+    reply: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = OutputGuardrailService(
+        pii_detector=MagicMock(), harmful_content_judge=HarmfulContentJudge(judge=_judge(reply))
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        result = await service.review(content="anything")
+
+    assert result.action is GuardrailActionEnum.BLOCKED
+    assert caplog.records
+    assert all(MARKER not in str(record.__dict__) for record in caplog.records)
 
 
 @pytest.mark.asyncio
