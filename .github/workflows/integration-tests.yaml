@@ -8,6 +8,11 @@ name: Integration Tests
 # app connects as. LLM and outbound MCP calls are mocked by the tests
 # themselves; the RAG smoke tests download the embedding/reranker models.
 #
+# On a pull request that only touches documentation folders, .claude/ or clients/
+# the tests are skipped (.github/scripts/e2e_gate.py has the list). e2e-gate always
+# runs and says whether the pull request may merge: it is the check to require,
+# because GitHub counts a skipped job as passed.
+#
 # Runs on every pull request into develop (e2e and timing only), and is called
 # from ci.yml on the merge itself, smoke included, where publishing
 # waits for it. The PR trigger is here
@@ -39,7 +44,36 @@ defaults:
     shell: bash -eo pipefail {0}
 
 jobs:
+  changes:
+    name: E2E needed?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      e2e: ${{ steps.paths.outputs.e2e }}
+    steps:
+      # The merge commit and its parents: what the pull request changes.
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Look at the changed paths
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            answer=$(python3 .github/scripts/e2e_gate.py changes)
+          else
+            answer=e2e=true
+          fi
+          echo "$answer" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
   integration-tests:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     # Pull requests run no smoke tests, so the name there doesn't say so.
     name: ${{ github.event_name == 'pull_request' && 'E2E Tests' || 'Smoke + E2E Tests' }} (RAG_ENABLED=${{ matrix.rag_enabled }})
     runs-on: ubuntu-24.04
@@ -230,3 +264,26 @@ jobs:
             services/juris-api/e2e-results.xml
             services/juris-api/timing-results.xml
           if-no-files-found: ignore
+
+  # Passes only if every leg above passed, or the changed paths didn't need
+  # them. A failed, cancelled, timed-out or otherwise skipped leg fails it.
+  e2e-gate:
+    name: e2e-gate
+    needs:
+      - changes
+      - integration-tests
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Judge the results
+        env:
+          DETECTION_RESULT: ${{ needs.changes.result }}
+          E2E_NEEDED: ${{ needs.changes.outputs.e2e }}
+          TESTS_RESULT: ${{ needs.integration-tests.result }}
+        run: python3 .github/scripts/e2e_gate.py verdict

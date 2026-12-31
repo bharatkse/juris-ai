@@ -53,6 +53,11 @@ def pytest_configure(config: pytest.Config) -> None:
         "timing: asserts wall-clock bounds; run alone on an idle machine "
         "(make test-timing), deselected from make test-e2e",
     )
+    config.addinivalue_line(
+        "markers",
+        "real_model_loading: loads the RAG models as the app does, instead of sharing "
+        "one copy (tests/e2e/shared_models.py)",
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

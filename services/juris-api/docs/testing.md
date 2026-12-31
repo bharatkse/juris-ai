@@ -45,10 +45,18 @@ make targets set the rest:
 E2E makes no real LLM calls (the autouse `hermetic_llm` fixture), so it
 needs no provider key.
 
+With RAG on, the e2e tests share one loaded copy of the embedding model and the
+reranker (`tests/e2e/shared_models.py`); everything else is built per test. Mark a
+test `real_model_loading` if it must load them as the app does.
+
 ## CI
 
 `integration-tests.yaml` runs e2e and the timing tests on every pull request
-into `develop`, and again on the merge. Smoke runs only after the merge, so run
+into `develop`, and again on the merge. A pull request that only touches `docs/`,
+`services/juris-api/docs/`, `clients/` or `.claude/` skips them
+(`.github/scripts/e2e_gate.py`; the merge never does). `e2e-gate` passes only if
+they passed or were rightly skipped. `ci.yml`'s API Contract job checks on every
+run that the web client's OpenAPI file and types match the API. Smoke runs only after the merge, so run
 `make test-smoke` before opening a pull request that could affect it. There is no `.env`, so it sets
 `TEST_READS_DOTENV=1` (without it the unit suite's dummy settings replace the
 workflow's, SQLite included) and every value as an explicit env var: `DB_HOST=localhost`, `DB_PORT=5432`, `DB_USER`, `DB_PASSWORD`,
