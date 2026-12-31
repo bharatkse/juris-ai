@@ -10,6 +10,9 @@ Claude Code here gets these hooks and permissions automatically.
 | `hooks/` | yes | Hook scripts referenced by `settings.json` |
 | `commands/phase-report.md` | yes | `/phase-report`: the standard end-of-phase report |
 | `scripts/phase-checks.py` | yes | Runs the checks for `/phase-report` |
+| `rules/save-tokens-and-time.md` | yes | Loaded in every session: short output, targeted runs, no polling |
+| `rules/hooks-and-permissions.md` | yes | Loaded in every session: what is refused and what to do instead |
+| `rules/database-tests.md` | yes | Loaded only with e2e and smoke test files (`paths:`) |
 | `agents/docs-sync.md` | yes | Read-only subagent: doc claims a diff made stale |
 | `agents/screen-recorder.md` | yes | Subagent: screenshots/videos of a UI change, only on request (`agents/README.md`) |
 | `agents/README.md` | yes | Subagent index and `screen-recorder` request format |
@@ -131,14 +134,19 @@ Claude fixes them in the same turn. Uses `$CLAUDE_PROJECT_DIR/.venv/bin/ruff`
 explicitly (not `PATH`); if that's missing it reports a non-blocking error.
 
 ### check-types-and-tests-on-stop.sh — mypy + unit tests on Stop
-Runs `make type-check` (~2s warm) and `make test-unit` (unit only, ~40s)
-when Claude ends a turn. mypy runs here rather than after each edit so a
+Runs `make type-check` and `make test-unit` when Claude ends a turn (4 to 7
+minutes: the package and gateway tests are part of it). mypy runs here rather than after each edit so a
 half-finished multi-file change doesn't fail mid-turn. Both always run, so
 one retry can fix type errors and test failures together.
 - **Skip when unchanged**: fingerprints the tree (HEAD + `git diff HEAD` +
-  untracked non-ignored files). If it matches the last green run, tests are
-  skipped — chat-only turns cost nothing. Changes to gitignored files
-  (e.g. `.env`) don't count.
+  untracked non-ignored files). If it matches the last green run, the checks are
+  skipped, so chat-only turns cost nothing. Changes to gitignored files (e.g.
+  `.env`) don't count.
+- **Documentation doesn't count either, but only the exact paths in the hook's
+  `docs` list**, never a file type: the agents' prompts are Markdown too. List a
+  document only if no unit test reads it.
+- **When it can't tell, it runs**: git fails, a file can't be read, or files
+  changed during the last run.
 - **One retry, never a loop**: on failure it blocks the stop once with the
   mypy errors and/or failing tests as the reason. On the retry (`stop_hook_active=true`) the
   stop is always allowed and the failure is shown to you as a
