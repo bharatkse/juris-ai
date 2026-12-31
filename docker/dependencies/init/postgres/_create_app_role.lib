@@ -83,7 +83,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "${ADMIN_ROLE}" IN SCHEMA public
     GRANT USAGE, SELECT ON SEQUENCES TO "${APP_DB_USER}";
 
 -- Re-assert table-specific restrictions that a real migration applies
--- on top of the baseline above (currently just compliance_log's
+-- on top of the baseline above (retention_records', and compliance_log's
 -- REVOKE UPDATE, DELETE -- see
 -- dd110a14caf1_restrict_compliance_log_to_insert_.py). Found the hard
 -- way while building this idempotent script: the blanket "GRANT ...
@@ -105,6 +105,15 @@ BEGIN
     ) THEN
         EXECUTE format(
             'REVOKE UPDATE, DELETE ON compliance_log FROM %I',
+            '${APP_DB_USER}'
+        );
+    END IF;
+    -- retention_records: migrations/retention_privileges.py.
+    IF EXISTS (
+        SELECT FROM pg_tables WHERE schemaname = 'public' AND tablename = 'retention_records'
+    ) THEN
+        EXECUTE format(
+            'REVOKE UPDATE, DELETE ON retention_records FROM %I',
             '${APP_DB_USER}'
         );
     END IF;

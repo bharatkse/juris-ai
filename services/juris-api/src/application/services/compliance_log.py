@@ -19,9 +19,11 @@ nothing on its own; nothing in this codebase calls it automatically.
 No-raw-content rule: every record_*() method here builds its own
 payload shape and is the ONLY place a ComplianceLog row is ever
 constructed -- callers never hand this service a raw payload dict.
-Message/response text is hashed (sha256) plus length, never stored
-verbatim (it already lives durably in messages -- this
-table needs enough to correlate/prove, not a second copy). Retrieved
+Message/response text is a keyed hash (compliance_hash.py) plus length,
+never stored verbatim (it already lives durably in messages -- this
+table needs enough to correlate/prove, not a second copy, and nothing
+that could be guessed back once the message is deleted). Without a key
+the hash is left out. Retrieved
 evidence is stored as identifiers (source, source_name, resource_id),
 never chunk content. A guardrail firing stores category/action/count,
 never the matched PII substring.
@@ -48,7 +50,6 @@ Two ways to write a row, one code path underneath:
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -58,6 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.models.compliance_log import ComplianceLog
 from application.services.base import BaseService
+from application.services.compliance_hash import ComplianceHasher
 from core.enums import ActorTypeEnum, ComplianceEventTypeEnum, UserMemoryOperationEnum
 
 if TYPE_CHECKING:
@@ -72,10 +74,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-def _hash(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
 class ComplianceLogService(BaseService):
     """
     Writes compliance log rows for a caller that already owns a
@@ -87,9 +85,11 @@ class ComplianceLogService(BaseService):
         *,
         session: AsyncSession,
         repository: ComplianceLogRepository,
+        hasher: ComplianceHasher,
     ) -> None:
         super().__init__(session)
         self._repository = repository
+        self._hasher = hasher
 
     async def record_request_received(
         self,
@@ -110,7 +110,7 @@ class ComplianceLogService(BaseService):
             conversation_id=conversation_id,
             message_id=message_id,
             payload={
-                "message_hash": _hash(message),
+                **self._hasher.of_text(message, field="message_hash"),
                 "message_length": len(message),
             },
         )
@@ -136,7 +136,7 @@ class ComplianceLogService(BaseService):
             conversation_id=conversation_id,
             message_id=message_id,
             payload={
-                "content_hash": _hash(content),
+                **self._hasher.of_text(content, field="content_hash"),
                 "content_length": len(content),
                 "citation_count": citation_count,
                 "action_required": action_required,
@@ -372,21 +372,22 @@ class ComplianceLogService(BaseService):
         no free-text parameter on purpose: memory text is user data
         that must stay erasable, and this table is insert-only and
         retained indefinitely by default, so text logged here could
-        never be removed. ``content_hash`` (sha256 of the normalized
-        content) is enough to prove which fact was involved without
-        storing it.
+        never be removed. ``content_hash`` is the sha256 of the
+        normalized content; what is stored is its keyed hash, enough to
+        prove which fact was involved.
         """
 
         payload: dict[str, Any] = {"operation": operation.value}
 
         for key, value in (
             ("memory_id", memory_id),
-            ("content_hash", content_hash),
             ("kind", kind),
             ("count", count),
         ):
             if value is not None:
                 payload[key] = value
+        if content_hash is not None:
+            payload.update(self._hasher.of_sha256(content_hash, field="content_hash"))
 
         return await self._record(
             request_id=request_id,
@@ -525,8 +526,10 @@ class StandaloneComplianceLogWriter:
         self,
         *,
         session_factory: Callable[[], AsyncSession],
+        hasher: ComplianceHasher,
     ) -> None:
         self._session_factory = session_factory
+        self._hasher = hasher
 
     async def record_plan_created(self, **kwargs: Any) -> None:
         await self._run(lambda service: service.record_plan_created(**kwargs))
@@ -562,6 +565,7 @@ class StandaloneComplianceLogWriter:
                 service = ComplianceLogService(
                     session=session,
                     repository=ComplianceLogRepository(session=session),
+                    hasher=self._hasher,
                 )
                 await call(service)
                 await session.commit()

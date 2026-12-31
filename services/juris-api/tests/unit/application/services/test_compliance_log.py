@@ -22,6 +22,7 @@ from application.services.compliance_log import (
 )
 from core.dto.tool import RetrievedContentDTO
 from core.enums import ActorTypeEnum, ComplianceEventTypeEnum, RetrievalSourceEnum
+from wiring.factories.retention import create_compliance_hasher
 
 
 @pytest.fixture
@@ -33,7 +34,9 @@ def repository() -> MagicMock:
 
 @pytest.fixture
 def service(repository: MagicMock) -> ComplianceLogService:
-    return ComplianceLogService(session=MagicMock(), repository=repository)
+    return ComplianceLogService(
+        session=MagicMock(), repository=repository, hasher=create_compliance_hasher()
+    )
 
 
 @pytest.mark.asyncio
@@ -62,7 +65,8 @@ async def test_record_request_received_never_stores_raw_message(
     assert "ABCDE1234F" not in payload_text
     assert "123-45-6789" not in payload_text
 
-    assert entry.payload["message_hash"] == hashlib.sha256(message.encode("utf-8")).hexdigest()
+    assert entry.payload["message_hash"] != hashlib.sha256(message.encode()).hexdigest()
+    assert entry.payload["hash_key_id"] == "test-1"
     assert entry.payload["message_length"] == len(message)
 
     repository.create.assert_awaited_once()
@@ -90,7 +94,8 @@ async def test_record_response_returned_never_stores_raw_content(
     assert content not in payload_text
     assert "1234 5678 9012" not in payload_text
 
-    assert entry.payload["content_hash"] == hashlib.sha256(content.encode("utf-8")).hexdigest()
+    assert entry.payload["content_hash"] != hashlib.sha256(content.encode()).hexdigest()
+    assert entry.payload["hash_key_id"] == "test-1"
     assert entry.payload["content_length"] == len(content)
     assert entry.payload["citation_count"] == 2
     assert entry.payload["action_required"] is False
@@ -223,7 +228,9 @@ async def test_standalone_writer_opens_its_own_session_and_commits() -> None:
 
     session_factory = MagicMock(return_value=session)
 
-    writer = StandaloneComplianceLogWriter(session_factory=session_factory)
+    writer = StandaloneComplianceLogWriter(
+        session_factory=session_factory, hasher=create_compliance_hasher()
+    )
 
     # Patch the repository this writer constructs internally so no
     # real DB call happens -- this test is about session lifecycle
@@ -262,7 +269,9 @@ async def test_standalone_writer_swallows_failures_without_raising() -> None:
     def _raise():
         raise RuntimeError("db unavailable")
 
-    writer = StandaloneComplianceLogWriter(session_factory=_raise)
+    writer = StandaloneComplianceLogWriter(
+        session_factory=_raise, hasher=create_compliance_hasher()
+    )
 
     await writer.record_plan_created(
         request_id=uuid4(),

@@ -19,6 +19,8 @@ until dependencies were freshly resolved against the ^8.3.0 pin).
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
 import shutil
 
@@ -51,6 +53,18 @@ TEST_UNSET_ENV = (
     "GEMINI_BASE_URL",
     "BRAVE_API_KEY",
     "LANGSMITH_API_KEY",
+)
+
+# In every suite, whatever .env has: fixed keys, so that hashes can be compared.
+os.environ.update(
+    {
+        "COMPLIANCE_HASH_KEYS_FILE": "",
+        "PURGE_CHAIN_KEYS_FILE": "",
+        **{
+            name: f"test-1 {base64.b64encode(hashlib.sha256(name.encode()).digest()).decode()}"
+            for name in ("COMPLIANCE_HASH_KEYS", "PURGE_CHAIN_KEYS")
+        },
+    }
 )
 
 if os.environ.get("TEST_READS_DOTENV") != "1":

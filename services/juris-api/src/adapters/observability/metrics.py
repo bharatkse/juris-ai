@@ -300,7 +300,8 @@ class ApplicationMetrics:
                 "Deleted conversations more than 7 days past their purge, labeled by "
                 "what they wait for (agent_state, run_record, sending, stored_files; "
                 "not_blocked: it failed, the backlog is long, or purging isn't "
-                "confirmed). Each API process reports the same number."
+                "confirmed; no_key: a retention key is missing, and every chat "
+                "that is due counts). Each API process reports the same number."
             ),
             unit="1",
         )

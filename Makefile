@@ -701,7 +701,7 @@ endif
 # Local dev DB role separation
 # ============================================================================
 
-.PHONY: db-setup-role db-query token-usage-prune admin-create-first user-set-role authz-compare agent-state-cleanup agent-state-cleanup-confirm conversation-purge conversation-purge-confirm
+.PHONY: db-setup-role db-query token-usage-prune admin-create-first user-set-role authz-compare agent-state-cleanup agent-state-cleanup-confirm conversation-purge conversation-purge-confirm retention-keys-setup retention-verify compliance-hashes compliance-hashes-convert
 
 db-setup-role: ## Create/sync the restricted local-dev runtime role (APP_DB_USER) -- safe to re-run, needed once per Postgres volume
 	@chmod +x $(SERVER_DIR)/scripts/bash/setup_app_role.sh
@@ -726,7 +726,10 @@ token-usage-prune: ## Prune old token usage rows (dry run; CONFIRM=1 deletes)
 # Who may do what: packages/authz. A user's role is changed only here, never
 # through the API; every change is recorded in user_role_changes. Values go
 # through the environment, not the command line, so quotes in them survive.
-IN_SERVER_CLI = $(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) PYTHONPATH=src $(POETRY) run python -m
+API_SECRETS_DIR := $(PROJECT_ROOT)/docker/server/secrets
+IN_SERVER_CLI = $(IN_SERVER) DB_HOST=$(TEST_SERVICES_HOST) \
+	COMPLIANCE_HASH_KEYS_FILE=$(API_SECRETS_DIR)/compliance_hash_keys \
+	PURGE_CHAIN_KEYS_FILE=$(API_SECRETS_DIR)/purge_chain_keys PYTHONPATH=src $(POETRY) run python -m
 
 admin-create-first user-set-role: export ROLE_EMAIL = $(value EMAIL)
 admin-create-first user-set-role: export ROLE_NAME = $(value ROLE)
@@ -754,6 +757,20 @@ conversation-purge: ## Show which deleted chats would be deleted for good, and w
 conversation-purge-confirm: export CLEANUP_BY = $(value BY)
 conversation-purge-confirm: ## Delete them and turn purging on, or accept a shorter period (asks first) [BY=...]
 	@$(IN_SERVER_CLI) wiring.cli.conversation_purge --confirm --by "$$CLEANUP_BY"
+
+retention-keys-setup: ## Create the API's two retention keys as files, keeping those that exist; back them up apart from the database
+	@SECRETS_DIR=$(API_SECRETS_DIR) $(SERVER_DIR)/scripts/bash/setup_retention_keys.sh
+
+retention-verify: ## Check the chained record of purges and hash conversions (read-only) [HEAD=<sequence>:<mac>]
+	@$(IN_SERVER_CLI) wiring.cli.retention_log $(if $(HEAD),--expect-head $(HEAD))
+
+compliance-hashes: ## Show how many compliance log rows still have a plain hash (read-only)
+	@$(IN_SERVER_CLI) wiring.cli.compliance_hashes
+
+compliance-hashes-convert: export CLEANUP_BY = $(value BY)
+compliance-hashes-convert: export HASHES_BACKUP = $(abspath $(value BACKUP))
+compliance-hashes-convert: ## Convert them to keyed hashes, in one transaction (asks first) BACKUP=<pg_dump -Fc file> [BY=...]
+	@$(IN_SERVER_CLI) wiring.cli.compliance_hashes --convert --backup "$$HASHES_BACKUP" --by "$$CLEANUP_BY"
 
 authz-compare: ## Compare the old policy tables with the access policy, for this database (read-only)
 	@$(IN_SERVER_CLI) wiring.cli.compare_authz

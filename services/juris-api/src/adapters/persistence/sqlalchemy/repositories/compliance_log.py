@@ -4,10 +4,12 @@ Compliance log repository.
 
 from __future__ import annotations
 
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adapters.persistence.sqlalchemy.models.compliance_log import ComplianceLog
@@ -15,6 +17,32 @@ from adapters.persistence.sqlalchemy.repositories.base import BaseRepository
 
 if TYPE_CHECKING:
     from core.enums import ComplianceEventTypeEnum
+
+
+# The payload fields that hold a hash of what a user or an agent wrote.
+_HASH_FIELDS = ("message_hash", "content_hash")
+
+_PLAIN_HASHES = """
+select id, event_type::text as event_type, payload from compliance_log
+where json_extract_path_text(payload::json, cast(:key_id_field as text)) is null
+  and coalesce(json_extract_path_text(payload::json, 'message_hash'),
+               json_extract_path_text(payload::json, 'content_hash')) ~ '^[0-9a-f]{64}$'
+  and (cast(:ids as varchar[]) is null or id = any(cast(:ids as varchar[])))
+order by id
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class PlainHashRow:
+    """A row whose hash has no key, from before hashes were keyed."""
+
+    id: str
+    event_type: str
+    payload: dict[str, Any]
+
+    @property
+    def hashes(self) -> dict[str, str]:
+        return {name: self.payload[name] for name in _HASH_FIELDS if name in self.payload}
 
 
 class ComplianceLogRepository(BaseRepository[ComplianceLog]):
@@ -39,8 +67,9 @@ class ComplianceLogRepository(BaseRepository[ComplianceLog]):
     (9338dbb3a96f) cannot restrict (see its docstring). delete_older_than()
     above will therefore fail against a real database unless the
     trigger has first been disabled via disable_immutability_guard()
-    below -- see scripts/python/purge_compliance_log.py, the only
-    caller that does this.
+    below -- see scripts/python/purge_compliance_log.py, and
+    ComplianceHashConversion for replace_payload(), the only two
+    callers that do this.
     """
 
     _model = ComplianceLog
@@ -212,6 +241,30 @@ class ComplianceLogRepository(BaseRepository[ComplianceLog]):
 
         await self._session.execute(
             text(f"ALTER TABLE compliance_log ENABLE TRIGGER {self._IMMUTABILITY_TRIGGER}"),
+        )
+
+    async def list_plain_hashes(
+        self, *, key_id_field: str, ids: Collection[str] | None = None
+    ) -> list[PlainHashRow]:
+        """Rows with a plain sha256; with ids, only among those."""
+
+        rows = await self._session.execute(
+            text(_PLAIN_HASHES),
+            {"key_id_field": key_id_field, "ids": None if ids is None else list(ids)},
+        )
+        return [PlainHashRow(row.id, row.event_type, row.payload) for row in rows]
+
+    async def replace_payload(self, row_id: str, payload: dict[str, Any]) -> None:
+        """
+        Only for the conversion of old hashes, with the guard disabled.
+        updated_at stays: the event didn't change.
+        """
+
+        await self._session.execute(
+            update(self._model)
+            .where(self._model.id == row_id)
+            .values(payload=payload, updated_at=self._model.updated_at)
+            .execution_options(synchronize_session=False)
         )
 
     async def list_for_request(

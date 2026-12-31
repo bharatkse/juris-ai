@@ -325,7 +325,9 @@ class AgentStateCleaner:
                 logger.warning(
                     "Deleted conversations are not purged on this database: %s. Look at "
                     "what would be purged with: make conversation-purge",
-                    "not confirmed yet"
+                    "a retention key is missing"
+                    if not purge.has_keys
+                    else "not confirmed yet"
                     if purge.confirmed_days is None
                     else "the period is shorter than the one confirmed",
                     extra={

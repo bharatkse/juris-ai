@@ -19,6 +19,7 @@ from .llm_provider_setting import LLMProviderSetting, LLMProviderSettingsAuditLo
 from .llm_provider_sync_state import LLMProviderSyncState
 from .message import Message
 from .refresh_token import RefreshToken
+from .retention_record import RetentionRecord
 from .role import RoleModel, RolePermissionGrant
 from .system_setting import SystemSetting, SystemSettingAudit
 from .user import User
@@ -59,4 +60,5 @@ __all__ = [
     "UserLLMRoleSetting",
     "SystemSettingAudit",
     "RefreshToken",
+    "RetentionRecord",
 ]

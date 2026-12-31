@@ -44,6 +44,7 @@ from adapters.persistence.sqlalchemy.session import admin_session_factory as ses
 from adapters.persistence.sqlalchemy.session import dispose_admin_engine as dispose_engine
 from application.services.compliance_log import ComplianceLogService
 from core.enums import ActorTypeEnum, ComplianceEventTypeEnum
+from wiring.factories.retention import create_compliance_hasher
 
 
 def _entry(*, created_at: datetime) -> ComplianceLog:
@@ -153,7 +154,9 @@ async def test_purge_script_mechanism_deletes_through_the_trigger_and_restores_i
 
     async with session_factory() as session:
         repository = ComplianceLogRepository(session=session)
-        service = ComplianceLogService(session=session, repository=repository)
+        service = ComplianceLogService(
+            session=session, repository=repository, hasher=create_compliance_hasher()
+        )
 
         try:
             await repository.disable_immutability_guard()

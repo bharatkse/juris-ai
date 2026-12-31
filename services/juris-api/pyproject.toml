@@ -465,6 +465,18 @@ ignore_imports = [
 ]
 allow_indirect_imports = true
 
+# Keys are loaded in wiring and used by the services that hash and chain.
+[[tool.importlinter.contracts]]
+name = "Only wiring and the retention services import juris_crypto"
+type = "forbidden"
+source_modules = ["core", "config", "adapters", "agentic", "api", "application"]
+forbidden_modules = ["juris_crypto"]
+ignore_imports = [
+  "application.services.compliance_hash -> juris_crypto",
+  "application.services.retention_log -> juris_crypto",
+]
+allow_indirect_imports = true
+
 # One policy, asked in one place: RBACService. Everything else goes through
 # it, so no second way to decide an access question can appear.
 [[tool.importlinter.contracts]]

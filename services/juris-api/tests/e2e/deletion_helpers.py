@@ -23,6 +23,7 @@ from adapters.persistence.sqlalchemy.repositories.agent_run import AgentRunRepos
 from adapters.persistence.sqlalchemy.session import dispose_engine, engine, session_factory
 from application.services.agent_state_cleanup import AgentStateCleanup
 from application.services.conversation_purge import ConversationPurge
+from wiring.factories.retention import create_retention_log
 
 
 @dataclass
@@ -45,12 +46,15 @@ class Scope:
     def purge_name(self) -> str:
         return f"{self.name}-purge"
 
-    def purge(self, days: int | None = 30, *, limit: int = 100) -> ConversationPurge:
+    def purge(
+        self, days: int | None = 30, *, limit: int = 100, keys: bool = True
+    ) -> ConversationPurge:
         return ConversationPurge(
             session_factory=session_factory,
             lock=AdvisoryLock(engine=engine, prefix="cleanup"),
             days=days,
             sending_s=80,
+            records=create_retention_log() if keys else None,
             name=self.purge_name,
             state_cleanup_name=self.name,
             conversation_ids=self.ids,

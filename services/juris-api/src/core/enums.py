@@ -437,6 +437,13 @@ class ComplianceEventTypeEnum(StrEnum):
 # ============================================================================
 
 
+class RetentionRecordKindEnum(StrEnum):
+    """What a row of retention_records says was done."""
+
+    CONVERSATION_PURGED = "conversation_purged"
+    COMPLIANCE_HASHES_CONVERTED = "compliance_hashes_converted"
+
+
 class PurgeBlockerEnum(StrEnum):
     """What a deleted conversation still waits for before it is purged."""
 

@@ -7,6 +7,10 @@ once its agent state and run records are gone (AgentStateCleanup), none of its
 messages is being sent, and it has no stored file. All of that, and that it is
 still deleted, is checked again under its lock.
 
+Each purge leaves one chained row in retention_records, in the same
+transaction (retention_log.py): IDs, dates and counts. Without the keys for
+that nothing is purged, and what is due shows as overdue.
+
 Nothing is purged on a database until that was confirmed there
 (`make conversation-purge-confirm`), for a period of that many days or more. A
 new, empty database starts confirmed.
@@ -30,7 +34,8 @@ from adapters.persistence.sqlalchemy.repositories.conversation_purge import (
     DeletedConversation,
 )
 from application.services.agent_state_cleanup import CLEANUP_NAME, CleanupRefusedError
-from core.enums import PurgeBlockerEnum
+from application.services.retention_log import RetentionLog
+from core.enums import PurgeBlockerEnum, RetentionRecordKindEnum
 from core.utils.datetime import utcnow
 
 logger = get_logger(__name__)
@@ -43,6 +48,8 @@ OVERDUE_DAYS = 7
 # Overdue and waiting for nothing we know of: it failed (see the log), the
 # backlog is long, or purging isn't confirmed.
 NOT_BLOCKED = "not_blocked"
+# A retention key is missing: nothing is purged, whatever else it waits for.
+NO_KEY = "no_key"
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,15 +60,21 @@ class PurgePlan:
     confirmed_days: int | None
     # Whether saved agent state is cleaned up here; it blocks a purge.
     state_cleanup_on: bool
+    # Whether purges can be recorded; without that there are none.
+    has_keys: bool = True
     deleted: tuple[DeletedConversation, ...] = ()
 
     @property
-    def on(self) -> bool:
+    def confirmed(self) -> bool:
         return (
             self.days is not None
             and self.confirmed_days is not None
             and self.days >= self.confirmed_days
         )
+
+    @property
+    def on(self) -> bool:
+        return self.confirmed and self.has_keys
 
     @property
     def ready(self) -> list[DeletedConversation]:
@@ -77,7 +90,11 @@ class PurgePlan:
 
     @property
     def overdue(self) -> list[DeletedConversation]:
-        return [found for found in self.deleted if found.overdue]
+        """Long due; without the keys, everything that is due."""
+
+        return [
+            found for found in self.deleted if found.overdue or (found.due and not self.has_keys)
+        ]
 
 
 class ConversationPurge:
@@ -93,6 +110,7 @@ class ConversationPurge:
         lock: AdvisoryLock,
         days: int | None,
         sending_s: float,
+        records: RetentionLog | None,
         name: str = PURGE_NAME,
         state_cleanup_name: str = CLEANUP_NAME,
         conversation_ids: Collection[str] | None = None,
@@ -102,6 +120,8 @@ class ConversationPurge:
         self._lock = lock
         self._days = days
         self._sending_s = sending_s
+        # None: a retention key is missing.
+        self._records = records
         self._name = name
         self._state_cleanup_name = state_cleanup_name
         self._conversation_ids = conversation_ids
@@ -140,13 +160,15 @@ class ConversationPurge:
                 days=status.days,
                 confirmed_days=status.confirmed_days,
                 state_cleanup_on=status.state_cleanup_on,
+                has_keys=status.has_keys,
                 deleted=tuple(await self._find(session, self._conversation_ids)),
             )
 
     async def promised_days(self) -> int | None:
         """
         The number of days a user can be told. None while purging is off or not
-        confirmed, or the state cleanup isn't: most conversations would wait for it.
+        confirmed, a retention key is missing, or the state cleanup isn't
+        confirmed: most conversations would wait for it.
         """
 
         status = await self.status()
@@ -181,7 +203,9 @@ class ConversationPurge:
             plan = await self.plan()
             if plan.days is None:
                 raise CleanupRefusedError("Purging is off: CONVERSATION_PURGE_DAYS is empty.")
-            if plan.on:
+            if not plan.has_keys:
+                raise CleanupRefusedError("A retention key is missing, so nothing is purged.")
+            if plan.confirmed:
                 raise CleanupRefusedError("This period was already confirmed.")
             if (plan.days, plan.ready) != (shown.days, shown.ready):
                 raise CleanupRefusedError("What would be purged has changed. Look again.")
@@ -205,6 +229,7 @@ class ConversationPurge:
             confirmed_days=confirmation.period_days if confirmation else None,
             state_cleanup_on=await session.get(CleanupConfirmation, self._state_cleanup_name)
             is not None,
+            has_keys=self._records is not None,
         )
 
     async def _find(
@@ -260,6 +285,15 @@ class ConversationPurge:
             if not found or not found[0].due or found[0].blockers:
                 return None
             rows = await conversations.delete(conversation_id)
+            assert self._records is not None  # run() and confirm() check it
+            await self._records.append(
+                session,
+                kind=RetentionRecordKindEnum.CONVERSATION_PURGED,
+                conversation_id=conversation_id,
+                user_id=found[0].user_id,
+                deleted_at=found[0].deleted_at,
+                counts=rows,
+            )
             await session.commit()
             return rows
 
@@ -268,5 +302,12 @@ class ConversationPurge:
         counts = Counter(
             reason for found in plan.overdue for reason in (found.blockers or (NOT_BLOCKED,))
         )
-        for reason in (*PurgeBlockerEnum, NOT_BLOCKED):
+        if not plan.has_keys:
+            counts = Counter({NO_KEY: len(plan.overdue)})
+            if plan.overdue:
+                logger.error(
+                    "Deleted chats are due but not purged: a retention key is missing.",
+                    extra={"operation": "conversation_purge", "conversations": len(plan.overdue)},
+                )
+        for reason in (*PurgeBlockerEnum, NOT_BLOCKED, NO_KEY):
             metrics.set_overdue_conversations(counts[reason], reason=str(reason))

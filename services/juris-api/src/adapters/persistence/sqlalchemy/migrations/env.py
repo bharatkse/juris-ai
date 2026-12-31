@@ -15,11 +15,12 @@ from pathlib import Path
 from alembic import context
 from alembic.autogenerate import comparators
 from alembic.operations import ops
-from sqlalchemy import CheckConstraint, engine_from_config, pool, text
+from sqlalchemy import CheckConstraint, engine_from_config, func, pool, select, text
 
 import adapters.persistence.sqlalchemy.migrations.enum_labels  # noqa: F401
 import adapters.persistence.sqlalchemy.models  # noqa: F401
 from adapters.persistence.sqlalchemy.base import Base
+from adapters.persistence.sqlalchemy.migrations import retention_privileges
 from config.settings import get_settings
 
 settings = get_settings()
@@ -99,6 +100,31 @@ def compare_check_values(
         ]
 
 
+def add_retention_privileges(_context, _revision, directives) -> None:
+    """Puts retention_privileges.py into the revision that creates its table."""
+
+    for script in directives:
+        if any(
+            isinstance(op, ops.CreateTableOp) and op.table_name == retention_privileges.TABLE
+            for op in script.upgrade_ops.ops
+        ):
+            script.upgrade_ops.ops += [
+                ops.ExecuteSQLOp(sql) for sql in retention_privileges.UPGRADE
+            ]
+            script.downgrade_ops.ops[:0] = [
+                ops.ExecuteSQLOp(sql) for sql in retention_privileges.DOWNGRADE
+            ]
+
+
+def _retention_records(connection) -> int | None:
+    """How many there are; None without the table."""
+
+    table = retention_privileges.TABLE
+    if connection.scalar(select(func.to_regclass(table))) is None:
+        return None
+    return connection.scalar(text(f"select count(*) from {table}"))
+
+
 def get_engine():
     """Create SQLAlchemy engine for Alembic."""
 
@@ -131,11 +157,21 @@ def run_migrations_online() -> None:
     engine = get_engine()
 
     with engine.connect() as connection:
+        records = _retention_records(connection)
+        connection.rollback()
+
+        def refuse_to_lose_records(**_) -> None:
+            # After each step, inside its transaction, which this undoes.
+            if records and _retention_records(connection) is None:
+                raise RuntimeError(f"Refused: this would lose {records} retention record(s).")
+
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
             compare_type=True,
             include_object=include_object,
+            on_version_apply=refuse_to_lose_records,
+            process_revision_directives=add_retention_privileges,
         )
 
         with context.begin_transaction():
