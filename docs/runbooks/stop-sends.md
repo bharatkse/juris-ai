@@ -31,25 +31,71 @@ A backup doesn't know what was sent after it was made. Neither do its switches:
 if sends were allowed then, they are allowed again after the restore. So use the
 setting, and cancel what the backup calls unsent before unblocking.
 
-1. **Block.** Stop the API, then `MCP_GATEWAY_BLOCK_WRITES=true make gateway-run`.
-   Check `writes_blocked` in its health.
-2. **Restore** the database. Restore the key files too if they changed since, then
-   `make gateway-audit-check-keys`.
-3. **Cancel.** The first command shows what would be cancelled and changes nothing:
+Keep the current code, even if the backup is older: it brings the old tables up
+to date, and only it can block and cancel. Run everything in one terminal, in
+this order. `$B` is the backup; the names are those of the local setup.
+
+1. **Block.** Nothing can be sent while the gateway is stopped. The setting then
+   holds for every later start in this terminal, until step 6:
+
+   ```bash
+   docker stop juris_api; make gateway-stop
+   export MCP_GATEWAY_BLOCK_WRITES=true
+   ```
+
+2. **Restore** the database, keeping the damaged one under another name. Restore
+   the key files too if they changed since the backup.
+
+   ```bash
+   docker exec juris_ai_postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres -c "alter database juris_ai_db rename to juris_ai_db_failed"'
+   docker exec juris_ai_postgres sh -c 'createdb -U "$POSTGRES_USER" juris_ai_db'
+   docker exec -i juris_ai_postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d juris_ai_db --exit-on-error' < "$B"
+   ```
+
+3. **Migrate.** Also needed if the backup seems up to date: it does nothing then.
+   The API has to run for its migration, and is stopped again so that nobody
+   approves anything before step 6.
+
+   ```bash
+   make gateway-audit-setup
+   make gateway-run
+   until curl -sf localhost:8010/health >/dev/null; do sleep 2; done; curl -s localhost:8010/health; echo    # "writes_blocked": true, or stop here
+   make server-run
+   until curl -sf localhost:8001/api/v1/health >/dev/null; do sleep 2; done; echo up
+   make alembic-upgrade
+   docker stop juris_api
+   ```
+
+4. **Cancel** the unsent messages. The first command shows them and changes
+   nothing; the second asks for the database name:
 
    ```bash
    make sends-after-restore
-   make sends-after-restore-confirm REASON="restored the backup of ..." WAITING=1
+   make sends-after-restore-confirm REASON="restored a backup" WAITING=1
    ```
 
    Approved messages become "may have been sent", which nothing sends again, and
    their users are told to check. `WAITING=1` also closes cards that still wait
    for a decision: their message may have been approved and sent after the backup,
    and approving the card again would send it twice.
-4. **Verify.** `make sends-after-restore` shows none, `make gateway-audit-verify`
-   and `make retention-verify` report no problem, `make gateway-sends-status` shows
-   the switches you want.
-5. **Unblock.** Start the API, then `make gateway-run` without the setting.
+5. **Verify.** No message is left, no problem is reported, and the switches are as
+   you want them. They are the backup's: block here what must stay blocked.
+
+   ```bash
+   make sends-after-restore                # Approved, not sent: 0
+   make gateway-audit-check-keys
+   make gateway-audit-verify
+   make retention-verify
+   make gateway-sends-status
+   ```
+
+6. **Unblock.**
+
+   ```bash
+   unset MCP_GATEWAY_BLOCK_WRITES
+   make gateway-run
+   make server-run
+   ```
 
 Records made after the backup are gone from the audit too. A head of the chain
 kept elsewhere shows that (`make gateway-audit-verify HEAD=...`).
