@@ -26,6 +26,7 @@ from agentic.tools.result import NOT_SENT_KEY, OUTCOME_UNKNOWN_KEY, REFUSED_KEY,
 from application.services import hitl_resume
 from application.services.hitl_resume import HitlResumeResult, HitlResumeService
 from application.services.token_quota import TokenQuotaService
+from core.dto.agent_action import ProposalAnswer
 from core.enums import (
     AgentActionStatusEnum,
     ApprovalDecisionEnum,
@@ -44,6 +45,7 @@ from core.exceptions.registry import ToolNotFoundError
 from core.quota import QuotaStatus, QuotaWindowStatus
 from core.request_context import bind_request_context, current_request_context
 from core.usage import record_llm_usage, usage_scope
+from core.utils.canonical_json import call_hash
 
 APPROVAL_ID = "appr_" + "a" * 32
 ROLES = ("member",)
@@ -84,6 +86,7 @@ class _Action:
                 "agent_id": "contract",
                 "tool_name": "email_send",
                 "parameters": dict(DRAFT),
+                "proposal_number": 2,
                 "status": AgentActionStatusEnum.PENDING_APPROVAL,
                 "result": None,
                 "executed_at": None,
@@ -594,6 +597,12 @@ async def test_edit_runs_the_edited_draft(
         **DRAFT,
         "body": "Please sign by Friday.",
     }
+    # The paused step finds its proposal by what the agent proposed.
+    assert orchestrator.resume.await_args.kwargs["proposal"] == ProposalAnswer(
+        number=2,
+        call_hash=call_hash("email_send", DRAFT),
+        edited_to={**DRAFT, "body": "Please sign by Friday."},
+    )
 
 
 @pytest.mark.asyncio

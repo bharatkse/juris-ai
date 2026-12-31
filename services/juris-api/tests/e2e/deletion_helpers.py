@@ -102,6 +102,17 @@ async def has_state(thread_id: str) -> bool:
     return any((await state_rows(thread_id)).values())
 
 
+async def saved_state(thread_id: str) -> bytes:
+    """What LangGraph saved of a turn's steps, as stored."""
+
+    async with session_factory() as session:
+        blobs = await session.scalars(
+            text("select blob from checkpoint_writes where thread_id = :thread_id"),
+            {"thread_id": thread_id},
+        )
+        return b"\n".join(bytes(blob) for blob in blobs)
+
+
 async def set_run(thread_id: str, **values: object) -> None:
     async with session_factory() as session:
         await session.execute(

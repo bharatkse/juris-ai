@@ -4,9 +4,7 @@ Agent action persistence repository.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy import ColumnElement, and_, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -211,19 +209,11 @@ class AgentActionRepository(BaseRepository[AgentAction]):
         *,
         thread_id: str,
         user_id: str,
-    ) -> list[tuple[str, Mapping[str, Any], Mapping[str, Any] | None, Mapping[str, Any] | None]]:
-        """
-        The approved or edited sends of one turn, oldest first: tool name,
-        proposed parameters, the user's edits, and the stored result.
-        """
+    ) -> list[tuple[AgentAction, Approval]]:
+        """The approved or edited sends of one turn, oldest first."""
 
         rows = await self._session.execute(
-            select(
-                self._model.tool_name,
-                self._model.parameters,
-                Approval.edited_payload,
-                self._model.result,
-            )
+            select(self._model, Approval)
             .join(Approval, Approval.agent_action_id == self._model.id)
             .where(
                 self._model.thread_id == thread_id,
@@ -237,10 +227,7 @@ class AgentActionRepository(BaseRepository[AgentAction]):
             .order_by(self._model.created_at.asc())
         )
 
-        return [
-            (tool_name or "", parameters, edited_payload, result)
-            for tool_name, parameters, edited_payload, result in rows
-        ]
+        return list(rows.tuples())
 
     async def get_by_execution(
         self,

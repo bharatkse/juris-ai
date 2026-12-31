@@ -20,6 +20,7 @@ from agentic.agents.base import BaseAgent
 from agentic.agents.runtime.continuation import ALREADY_SENT_NOTE
 from agentic.decisions.schemas import AgentDecision
 from application.services.sent_calls import SentCallsReader
+from core.dto.agent_action import SentCallDTO
 from core.dto.clients.mcp import MCPCallOutcome
 from core.exceptions.mcp import MCPToolCallError
 from tests.e2e.hitl_helpers import (
@@ -97,7 +98,7 @@ class Turn:
         )
         return str(messages.json()["data"]["items"][-1]["content"])
 
-    async def stored_sends(self, approval_id: str) -> list[list[str]]:
+    async def stored_sends(self, approval_id: str) -> list[SentCallDTO]:
         thread_id = (await fetch_action(approval_id)).thread_id
         return await SentCallsReader(session_factory=session_factory)(
             thread_id=thread_id, user_id=self._user["user_id"]
@@ -125,9 +126,9 @@ async def test_an_identical_repeat_gets_no_second_card(turn: Turn) -> None:
     turn.decisions.append(turn.send())
     approval_id = await turn.ask()
 
-    # The replayed proposal; then the repeat, its arguments in another order.
+    # The repeat, its arguments in another order.
     repeat = send_decision(dict(reversed(turn.draft.items())), tool_name=turn.tool)
-    turn.decisions.extend([turn.send(), repeat, final_decision()])
+    turn.decisions.extend([repeat, final_decision()])
 
     assert await turn.decide(approval_id) is None
     assert await turn.last_message() == FINAL_ANSWER
@@ -144,7 +145,7 @@ async def test_neither_the_original_draft_nor_the_edited_one_is_proposed_again(
     turn.decisions.append(turn.send())
     approval_id = await turn.ask()
 
-    turn.decisions.extend([turn.send(), turn.send(), turn.send(**edit), final_decision()])
+    turn.decisions.extend([turn.send(), turn.send(**edit), final_decision()])
 
     assert await turn.decide(approval_id, "edit", edited_payload=edit) is None
     assert await turn.last_message() == FINAL_ANSWER
@@ -157,14 +158,12 @@ async def test_another_recipient_or_content_is_still_proposed(turn: Turn, change
     turn.decisions.append(turn.send())
     first = await turn.ask()
 
-    turn.decisions.extend([turn.send(), turn.send(**other)])
+    turn.decisions.append(turn.send(**other))
     second = await turn.decide(first)
     assert second is not None
 
-    # Replayed: both proposals. Then repeats of both, neither proposed.
-    turn.decisions.extend(
-        [turn.send(), turn.send(**other), turn.send(), turn.send(**other), final_decision()]
-    )
+    # Repeats of both, neither proposed.
+    turn.decisions.extend([turn.send(), turn.send(**other), final_decision()])
     assert await turn.decide(second) is None
     assert [call["arguments"] for call in turn.sent] == [turn.draft, {**turn.draft, **other}]
 
@@ -173,7 +172,7 @@ async def test_the_same_message_in_a_new_request_is_proposed(turn: Turn) -> None
     for _ in range(2):
         turn.decisions.append(turn.send())
         approval_id = await turn.ask()
-        turn.decisions.extend([turn.send(), final_decision()])
+        turn.decisions.append(final_decision())
         assert await turn.decide(approval_id) is None
 
     assert [call["arguments"] for call in turn.sent] == [turn.draft, turn.draft]
@@ -192,12 +191,12 @@ async def test_a_refused_send_can_be_proposed_again(turn: Turn) -> None:
     first = await turn.ask()
 
     with patch.object(MCPServerRegistry, "call_tool", refuse_once):
-        turn.decisions.extend([turn.send(), turn.send()])
+        turn.decisions.append(turn.send())
         second = await turn.decide(first)
         assert second is not None
         assert await turn.stored_sends(first) == []
 
-        turn.decisions.extend([turn.send(), turn.send(), final_decision()])
+        turn.decisions.extend([turn.send(), final_decision()])
         assert await turn.decide(second) is None
 
     assert len(turn.sent) == 1
@@ -212,13 +211,12 @@ async def test_a_rejected_send_can_be_proposed_again(turn: Turn) -> None:
 
     turn.decisions.append(turn.send())
     first = await turn.ask()
-    turn.decisions.append(turn.send())
     assert await turn.decide(first, "reject") is None
     assert await turn.stored_sends(first) == []
 
     turn.decisions.append(turn.send())
     second = await turn.ask()
-    turn.decisions.extend([turn.send(), final_decision()])
+    turn.decisions.append(final_decision())
     assert await turn.decide(second) is None
 
     assert len(turn.sent) == 1

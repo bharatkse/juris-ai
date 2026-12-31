@@ -82,12 +82,11 @@ def final_decision() -> AgentDecision:
 
 def approve_then_final_script() -> list[AgentDecision]:
     """
-    The whole node (including the reasoning call) replays from the top on
-    resume, so the SAME send decision comes back twice -- once before the
-    pause, once during the replay -- then FINAL once the result is in.
+    The decision that pauses the turn, then FINAL once the result is in. The
+    resume takes the first one from the checkpoint; the model isn't asked again.
     """
 
-    return [send_decision(), send_decision(), final_decision()]
+    return [send_decision(), final_decision()]
 
 
 @asynccontextmanager

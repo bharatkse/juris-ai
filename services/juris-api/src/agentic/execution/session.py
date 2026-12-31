@@ -447,6 +447,8 @@ class ExecutionSession:
             tool_name=payload["tool_name"],
             parameters=payload["parameters"],
             reason=payload["reason"],
+            # Missing from a turn paused by an older release.
+            proposal_number=payload.get("proposal_number"),
         )
 
     @staticmethod

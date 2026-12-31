@@ -3,7 +3,8 @@ Agent execution service.
 
 This module contains the runtime logic for executing one agent request.
 
-AgentExecution is intentionally independent of LangGraph.
+AgentExecution is intentionally independent of LangGraph; replay.py keeps
+its decisions across a pause.
 
 Responsibilities:
     - resolve the agent
@@ -36,6 +37,7 @@ import json
 import re
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from typing import Any
 
 from adapters.observability.error_text import error_text
 from adapters.observability.logger import get_logger
@@ -58,6 +60,7 @@ from agentic.agents.runtime.lifecycle.termination import (
     AgentTerminator,
     TerminationReason,
 )
+from agentic.agents.runtime.replay import saved_step
 from agentic.agents.runtime.retry import RetryClassifier
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision
@@ -90,6 +93,9 @@ from core.exceptions.client import (
 )
 
 logger = get_logger(__name__)
+
+# The saved step a decision is kept in (replay.py).
+DECIDE_STEP = "agent_decision"
 
 # Kept back from a rewrite for the answer checks that follow it.
 _ANSWER_CHECKS_SECONDS = 10.0
@@ -697,14 +703,8 @@ class AgentExecutionHandle:
         turn_elapsed = (datetime.now(UTC) - self.state.started_at).total_seconds()
         turn_remaining = self.state.budget.max_execution_time_seconds - turn_elapsed
 
-        self._reasoning_calls += 1
         try:
-            with deadline_within(max(turn_remaining, 0.0)), completion_scope() as completion:
-                decision = await self._agent._reason(
-                    request=self._request,
-                    context=self._reasoning_context,
-                )
-            self.completion = completion
+            decision, replayed = await self._decide(time_left=max(turn_remaining, 0.0))
         except Exception as exc:
             if isinstance(exc, ClientInvalidResponseError):
                 self._record_rejection(cause="parse_failure")
@@ -714,10 +714,11 @@ class AgentExecutionHandle:
             # call are eligible for RetryClassifier evaluation.
             raise _AgentReasoningFailure(exc) from exc
 
-        metrics.record_agent_decision(
-            agent=self._agent_id,
-            decision_type=decision.decision_type.value,
-        )
+        if not replayed:
+            metrics.record_agent_decision(
+                agent=self._agent_id,
+                decision_type=decision.decision_type.value,
+            )
         self._last_decision = decision
 
         # --------------------------------------------------------------
@@ -819,6 +820,56 @@ class AgentExecutionHandle:
             self._closed = True
 
         return result
+
+    async def _decide(self, *, time_left: float) -> tuple[AgentDecision, bool]:
+        """
+        The agent's next decision, and whether it was made before the turn
+        paused. A resumed turn takes its saved decisions and asks the model
+        only for new ones, so it can't word a sent message differently.
+
+        A saved decision is only what the agent wants. Whatever uses it checks
+        permissions, budgets and approvals again.
+        """
+
+        errors: list[Exception] = []
+        made: list[AgentDecision] = []
+
+        async def ask() -> dict[str, Any]:
+            self._reasoning_calls += 1
+            try:
+                with deadline_within(time_left), completion_scope() as completion:
+                    decision = await self._agent._reason(
+                        request=self._request,
+                        context=self._reasoning_context,
+                    )
+            except Exception as exc:
+                # Saved as well, without its text: a failed step would be
+                # done again on a replay, and move the decisions after it.
+                errors.append(exc)
+                return {"failed": True}
+            made.append(decision)
+            return {
+                "decision": decision.model_dump(mode="json"),
+                "provider": completion.provider,
+                "model": completion.model,
+                "finish_reason": completion.finish_reason,
+            }
+
+        while True:
+            saved = await saved_step(DECIDE_STEP, ask)
+
+            if errors:
+                raise errors[0]
+            if "failed" in saved:
+                # Failed before the pause and was tried again then.
+                continue
+
+            self.completion = Completion(
+                provider=saved["provider"],
+                model=saved["model"],
+                finish_reason=saved["finish_reason"],
+            )
+            return AgentDecision.model_validate(saved["decision"]), not made
 
     def _record_rejection(self, *, cause: RejectionCause, tool_name: str | None = None) -> None:
         record_rejection(

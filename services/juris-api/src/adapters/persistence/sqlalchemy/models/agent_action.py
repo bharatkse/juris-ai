@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import JSON as JSONB
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy import Enum as PgEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -169,6 +169,15 @@ class AgentAction(
         nullable=True,
     )
 
+    # Which gated call of its step this action is, counted from 1. A decision
+    # reaches only the proposal with this number and these parameters. Null
+    # for an action that did not pause execution, or paused it before this
+    # column existed.
+    proposal_number: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
     # ------------------------------------------------------------------
     # Action lifecycle
     # ------------------------------------------------------------------
@@ -288,6 +297,7 @@ class AgentAction(
             status=AgentActionStatusEnum.DRAFT,
             fingerprint=fingerprint,
             plan_snapshot=plan_snapshot,
+            proposal_number=action.proposal_number,
         )
 
     def to_dto(self) -> AgentActionResponseDTO:

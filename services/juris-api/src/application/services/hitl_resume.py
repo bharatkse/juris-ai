@@ -13,7 +13,7 @@ _execute_gated_tool() for the pausing half this resumes.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -30,6 +30,7 @@ from application.services.base import BaseService
 from application.services.message import answer_status, citations_payload
 from config.settings import get_settings
 from core.constants import SEND_OUTCOME_KEY, TOOL_RESULT_KEY
+from core.dto.agent_action import ProposalAnswer
 from core.dto.approval import ApprovalStateDTO
 from core.dto.planning import deserialize_plan
 from core.enums import (
@@ -54,6 +55,7 @@ from core.exceptions.registry import ToolNotFoundError
 from core.request_context import current_request_context
 from core.runtime_config import current_runtime_config
 from core.usage import usage_tally
+from core.utils.canonical_json import call_hash
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -122,6 +124,20 @@ def _result(state: ApprovalStateDTO) -> HitlResumeResult:
         status=state.resume_status or HitlResumeStatusEnum.NOT_RESUMED,
         send_outcome=state.send_outcome,
         can_retry=state.can_retry,
+    )
+
+
+def _answered_proposal(
+    action: AgentAction, edited_payload: Mapping[str, Any] | None
+) -> ProposalAnswer:
+    """Read from the stored action: it, not the agent, says what was decided and sent."""
+
+    proposed = action.parameters
+    final = approved_parameters(proposed=proposed, edited_payload=edited_payload)
+    return ProposalAnswer(
+        number=action.proposal_number,
+        call_hash=call_hash(action.tool_name or "", proposed),
+        edited_to=final if final != proposed else None,
     )
 
 
@@ -399,6 +415,7 @@ class HitlResumeService(BaseService):
                     plan=plan,
                     approved=approved,
                     tool_result=tool_result,
+                    proposal=_answered_proposal(agent_action, edited_payload),
                     action_workflow_service=self._action_workflow_service,
                     **run_ids,
                 )

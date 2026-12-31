@@ -458,7 +458,7 @@ async def test_unknown_outcome_stops_the_run_and_blocks_resume(
             await asyncio.sleep(0.01)
         stack.kill_gateway()
 
-    with scripted_boundaries(approve_then_final_script()[:2], None):
+    with scripted_boundaries(approve_then_final_script()[:1], None):
         approval = await start_pending_send(
             e2e_client, user=registered_user, conversation_id=conversation_id
         )
@@ -577,7 +577,7 @@ async def test_resume_that_broke_after_an_unknown_send_never_sends_again(
     """
 
     stack.mail.answer_delay_s = 5
-    with scripted_boundaries(approve_then_final_script()[:2], None):
+    with scripted_boundaries(approve_then_final_script()[:1], None):
         approval = await start_pending_send(
             e2e_client, user=registered_user, conversation_id=conversation_id
         )
@@ -607,7 +607,7 @@ async def test_a_send_that_answers_with_an_error_result_is_unknown(
     """The mail server takes the message, then hangs up: the tool returns isError."""
 
     stack.mail.hang_up_after_message = True
-    with scripted_boundaries(approve_then_final_script()[:2], None):
+    with scripted_boundaries(approve_then_final_script()[:1], None):
         approval = await start_pending_send(
             e2e_client, user=registered_user, conversation_id=conversation_id
         )

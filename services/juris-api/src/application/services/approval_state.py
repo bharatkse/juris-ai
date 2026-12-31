@@ -97,7 +97,7 @@ def approval_state(
     send_outcome = (
         None
         if decision_type is ApprovalDecisionEnum.REJECT
-        else _send_outcome(action=action, decided_at=decided_at, limits=limits)
+        else send_outcome_of(action=action, decided_at=decided_at, limits=limits)
     )
 
     # Still running: sending, or going on after a stored result or a rejection.
@@ -130,12 +130,14 @@ def approval_state(
     )
 
 
-def _send_outcome(
+def send_outcome_of(
     *,
     action: AgentAction,
     decided_at: datetime | None,
     limits: ApprovalTimeLimits,
 ) -> SendOutcomeEnum:
+    """What the stored action proves about its approved call."""
+
     result: Mapping[str, Any] = action.result or {}
     recorded = result.get(SEND_OUTCOME_KEY)
     stored = result.get(TOOL_RESULT_KEY)
@@ -165,17 +167,6 @@ def _send_outcome(
         return SendOutcomeEnum.NOT_SENT
 
     return SendOutcomeEnum.UNKNOWN
-
-
-def was_sent(result: Mapping[str, Any] | None) -> bool:
-    """Whether an action's stored result says its call went out."""
-
-    stored = (result or {}).get(TOOL_RESULT_KEY)
-    if stored is None:
-        return False
-    recorded = (result or {}).get(SEND_OUTCOME_KEY)
-    outcome = SendOutcomeEnum(recorded) if recorded is not None else _old_outcome(stored)
-    return outcome is SendOutcomeEnum.SENT
 
 
 def _old_outcome(tool_result: Mapping[str, Any]) -> SendOutcomeEnum:
