@@ -1221,7 +1221,8 @@ Routes: `api.md`, "LLM settings".
 
 With `MCP_GATEWAY_ENABLED=true`, MCP servers named in `MCP_GATEWAY_ROUTES` are
 called through [`services/mcp-gateway`](../../mcp-gateway/README.md) instead of
-at their own URL. Off (the default), every server is called directly.
+at their own URL. Every other server is called directly, and then only to read
+unless it is listed in `MCP_DIRECT_SEND_ORIGINS`.
 
 Environment variables only (`config/mcp_gateway.py`). They are deliberately not
 runtime settings.
@@ -1232,13 +1233,16 @@ runtime settings.
 | `MCP_GATEWAY_URL` | unset | e.g. `http://mcp-gateway:8010` |
 | `MCP_GATEWAY_ROUTES` | `{}` | `{"gmail": "sandbox-messaging"}`: our name (`gmail`, `slack`) to the gateway's. A name left out stays direct |
 | `MCP_GATEWAY_SIGNING_KEY` | unset | P-256 private key (PEM, on one line with `\n`); `make gateway-key` prints one |
-| `MCP_GATEWAY_SECONDARY_KEY` | unset | Published but not used to sign, for rotation |
+| `MCP_GATEWAY_SIGNING_KEY_FILE` | unset | The same key in a file, which wins. **Required in staging and production**, where the variable is refused |
+| `MCP_GATEWAY_SECONDARY_KEY`, `MCP_GATEWAY_SECONDARY_KEY_FILE` | unset | Published but not used to sign, for rotation |
+| `MCP_DIRECT_SEND_ORIGINS` | empty: none | Origins (`http://localhost:8765`), comma separated, that the API may send to directly: local or sandbox servers. Development and testing only; refused elsewhere |
 | `MCP_GATEWAY_TOKEN_ISSUER` | `juris-api` | Must equal the gateway's `MCP_GATEWAY_ISSUER` |
 | `MCP_GATEWAY_TOKEN_TTL_S` | `60` | At most 300 |
 | `MCP_GATEWAY_TIMEOUT_S` | `60` | One whole call; keep it above the gateway's own timeouts |
 
 **Startup.** A mistake in these settings stops it: no URL, no routes, no valid
-signing key, or an unknown server name. The active routes are logged. A gateway
+signing key, an unknown server name, or in staging and production a key that is not
+in a file, or any direct send origin. The active routes are logged. A gateway
 that is down does not stop it.
 
 **Availability.** The API asks the gateway what is behind each route, at startup
@@ -1261,6 +1265,15 @@ role, the agent whose call it is and the version of the access policy
 the model or a tool's arguments; for an approved send, the agent stored with the
 action. A call without a user, role or agent is refused.
 The users' own access tokens are never sent to the gateway.
+
+**Approvals.** The token of an approved send also names the approval, the server,
+the tool and a hash of the arguments. The gateway sends only what matches, and
+each approval [once](../../mcp-gateway/README.md#approvals). A retry gets a new
+token for the same approval.
+
+**Direct sends.** A direct call to anything but a tool known to only read is
+refused as `not_sent` (`direct_send_refused`) unless the server's origin is
+listed. In staging, production and any unknown environment it always is.
 
 **Audit.** The gateway records each call it gets
 ([what and how](../../mcp-gateway/README.md#audit)); calls made directly are not
@@ -1289,6 +1302,30 @@ An email or Slack post the user approved is sent at most once
 |---|---|---|
 | `HITL_SEND_WINDOW_HOURS` | `24` | How long after the decision a send that never started can still be sent. Checked in the same `UPDATE` that claims the send |
 | `HITL_RESUME_STALE_SECONDS` | `600` | How long without progress before a conversation whose send already has a stored result can be finished by a retry |
+
+### Send limits
+
+How many approved messages may go out (`config/send_limits.py`), over the last 60
+minutes and the last 24 hours:
+
+| Variable | Default | |
+|---|---|---|
+| `SEND_LIMIT_USER_PER_HOUR` | `10` | |
+| `SEND_LIMIT_USER_PER_DAY` | `30` | |
+| `SEND_LIMIT_GLOBAL_PER_DAY` | `100` | All users together |
+
+- Environment variables only. Whole numbers only: `0` stops every send, and with a
+  value like `2.5` or `-1` the API doesn't start. Administrators have the same limits.
+- A send takes a place (table `send_slots`) in the transaction that claims it, so
+  parallel requests can't pass a limit together. If the places can't be counted,
+  nothing is sent.
+- `not_sent` and `refused` give the place back. `unknown` keeps it, and so does a
+  server that stops during a send.
+- A message over a limit is `not_sent` with the reason and the time from which
+  there is room again. Nothing sends it by itself.
+- Places are deleted after 8 days.
+
+### Time limits
 
 Two limits are derived (`config/mcp_gateway.py`), not set: one approved send may
 take `MCP_GATEWAY_TIMEOUT_S` plus 10 seconds (70 by default), and is shown as

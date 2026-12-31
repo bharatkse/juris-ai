@@ -271,6 +271,13 @@ or a restart. A turn is one user message (one `thread_id`): asking again in
 a new message proposes it again, as does a rejected, refused or unsent
 one, or another recipient or text. A reworded duplicate is not caught.
 
+If the saved decision of a paused step is missing (below) and the model writes a
+different message, a stricter check applies: after a send, or a possible send,
+with the same tool to the same recipient in this turn, no card is shown. The step
+ends and the user is told what was sent, or may have been
+(`_already_sent_to_recipient()`). Recipients are compared without case, spaces,
+display names and order, cc and bcc included (`tools/messaging/recipients.py`).
+
 ### Gated-tool replay safety
 
 `AgentContinuationService._execute_gated_tool()` (`agents/runtime/
@@ -278,10 +285,13 @@ continuation.py`) pauses a `GATED_TOOLS` (`email_send`, `slack_post`) `TOOL_CALL
 via LangGraph's `interrupt()` instead of executing it. LangGraph
 replays the *whole* node function from the top on resume, including
 any tool call that ran earlier in the same turn — `_execute_tool()`'s
-real invocation runs inside a `langgraph.func.task`
-(`_call_replay_safe()` in the same module), which checkpoints its
-result the first time it runs; a replay returns that cached result
-instead of re-invoking the tool. Verified live against the real
+real invocation, and each decision of the model, is a `saved_step()`
+(`agents/runtime/replay.py`, a `langgraph.func.task`), which checkpoints its
+result the first time it runs, before the approval card can appear; a replay
+returns that result instead of calling the tool or the model again. A saved
+decision is not a permission: role, agent, flag, approval, limits and switches
+are checked when the message is sent. It holds recipients and text, so it is
+deleted with the chat and never logged. Verified live against the real
 Postgres checkpointer: an ungated tool (`retriever`) called before a
 gated one in the same turn executes exactly once across a full
 pause/resume cycle, not twice.
@@ -296,9 +306,13 @@ sends it); and a
 thread whose graph already finished returns its final state unchanged
 on resume.
 
+An answer reaches only the proposal it was given for: the action's ID, its
+number in the step (`agent_actions.proposal_number`) and a hash of its tool and
+arguments must all match. If they don't, nothing is sent and the turn pauses for
+a new card.
+
 `@task` itself raises outside an active LangGraph runnable context, so
-`_call_replay_safe()` falls back to calling the task's plain underlying
-function directly when there is none (checked via LangGraph's
+`saved_step()` falls back to doing the work directly when there is none (checked via LangGraph's
 `var_child_runnable_config` contextvar, non-raising) — this is what
 keeps `AgentContinuationService` unit-testable in isolation (constructed
 directly and called without a compiled graph), the pattern this
@@ -366,6 +380,10 @@ accepts only:
 - an action whose tool result is stored, so nothing is sent: the resume
   `FAILED`, or it stopped `HITL_RESUME_STALE_SECONDS` (default 600) ago.
   A rejection, which sends nothing either, likewise.
+
+A claim that will send takes a place under the
+[send limits](../../docs/configuration.md#send-limits) in the same transaction, or
+is undone and answered with `not_sent` and the reason.
 
 And only while the conversation isn't deleted. The claim locks the
 conversation row first (`FOR SHARE`), so a delete that overlaps either wins,
