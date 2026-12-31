@@ -12,3 +12,4 @@ Project-wide documentation. Component docs live next to their code:
 | [`guides/`](guides/README.md) | Developer workflow: setup, running, testing, commit signing |
 | [`runbooks/`](runbooks/README.md) | Operations: monitoring, release process |
 | [`debug/`](debug/) | Investigations and incident write-ups |
+<!-- proof -->
