@@ -35,7 +35,8 @@ Everything runs in GitHub Actions; nobody pushes images or tags by hand.
 Nothing is published unless **all** CI gates pass: actionlint, code quality
 (pre-commit + ruff), type check (mypy), backend unit tests, and coverage
 config validation. On a merge to `develop`, the smoke and e2e suites (real
-Postgres and Redis) must pass too. On a PR into `develop` only e2e runs. The image scan is an additional gate on
+Postgres and Redis) must pass too. On a PR into `develop` only e2e runs, and
+not when only documentation, `clients/` or `.claude/` changed. The image scan is an additional gate on
 the build.
 
 ## 1. Develop: build once, as a release candidate
@@ -72,6 +73,11 @@ with the restricted app role created by the same SQL as
 `docker/dependencies/init/postgres`, and `redis:7-alpine`. LLM and outbound
 MCP calls are mocked by the tests. They start alongside the other gates and
 take roughly 10–15 minutes.
+
+A PR that only touches `docs/`, `services/juris-api/docs/`, `clients/` or
+`.claude/` skips e2e; the merge always runs everything. The check to look at on
+a PR is `e2e-gate`: it always runs, and passes only if e2e passed or was rightly
+skipped ([`e2e_gate.py`](../../.github/scripts/e2e_gate.py)).
 
 The smoke tests are **not** run on PRs. So a PR can pass
 its own checks and still break them after merging. When that happens the

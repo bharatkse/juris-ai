@@ -47,6 +47,10 @@ from tests.db_guard import (
     NotPostgresError,
     require_test_postgres,
 )
+from tests.e2e.shared_models import (  # noqa: F401 -- fixtures; shared_models is autouse
+    _shared_models_for_the_run,
+    shared_models,
+)
 
 # The stubbed harmful-content judge's verdict: "not harmful", so a test's
 # (scripted) answer reaches the client exactly as the agent produced it.

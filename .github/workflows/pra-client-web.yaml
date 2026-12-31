@@ -2,7 +2,8 @@ name: Web Client
 
 # clients/web on its own: ESLint, TypeScript, the Vitest unit tests and a
 # production build. Called from ci.yml on every run. The Playwright suites
-# (tests/e2e, tests/layout) and the OpenAPI drift check are not here: they
+# (tests/e2e, tests/layout) are not here (the OpenAPI drift check is ci.yml's
+# API Contract job): they
 # run locally (`make web-e2e`, `make web-ci`).
 
 on:
