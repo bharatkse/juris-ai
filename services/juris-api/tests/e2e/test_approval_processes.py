@@ -17,7 +17,8 @@ from typing import Any
 import pytest
 from httpx import AsyncClient, HTTPError
 
-from adapters.persistence.sqlalchemy.session import dispose_engine
+from adapters.persistence.sqlalchemy.models.send_slot import SendSlot
+from adapters.persistence.sqlalchemy.session import dispose_engine, session_factory
 from config.settings import get_settings
 from core.constants import TOOL_RESULT_KEY
 from core.enums import AgentActionStatusEnum
@@ -178,6 +179,9 @@ async def test_a_process_killed_after_the_send_never_sends_again(tmp_path: Path)
                 assert await force_status() == 422
 
     assert len(apis.sent) == 1
+    # It may have been sent, so it still counts towards the limits.
+    async with session_factory() as session:
+        assert await session.get(SendSlot, (await fetch_action(approval_id)).id) is not None
 
 
 @pytest.mark.asyncio

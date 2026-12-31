@@ -1294,6 +1294,13 @@ export interface components {
              * @default false
              */
             can_retry: boolean;
+            /** @description With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, or the sends could not be counted. Absent when it simply could not be sent. */
+            not_sent_reason?: components["schemas"]["NotSentReasonEnum"] | null;
+            /**
+             * Retry At
+             * @description When the limit in `not_sent_reason` has room again; nothing retries by itself.
+             */
+            retry_at?: string | null;
             usage_warning?: components["schemas"]["UsageWarning"] | null;
         };
         /**
@@ -2249,7 +2256,7 @@ export interface components {
             content: string;
             /**
              * Metadata
-             * @description What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one (its `status`, `resume_status`, `send_outcome` and `can_retry` are current, as in the approvals API) and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`.
+             * @description What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one (its `status`, `resume_status`, `send_outcome`, `can_retry`, `not_sent_reason` and `retry_at` are current, as in the approvals API) and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`.
              */
             metadata: {
                 [key: string]: unknown;
@@ -2319,6 +2326,12 @@ export interface components {
             /** Today Query Count */
             today_query_count: number;
         };
+        /**
+         * NotSentReasonEnum
+         * @description Why an approved message was held back. Absent when it simply failed to go out.
+         * @enum {string}
+         */
+        NotSentReasonEnum: "user_hour_limit" | "user_day_limit" | "global_day_limit" | "send_count_unavailable";
         /** OpenMcpCallRequest */
         OpenMcpCallRequest: {
             /**

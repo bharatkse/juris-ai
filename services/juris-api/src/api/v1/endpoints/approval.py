@@ -35,6 +35,8 @@ def _approval_response(approval: ApprovalResponseDTO, resume: HitlResumeResult) 
             "resume_status": resume.status,
             "send_outcome": resume.send_outcome,
             "can_retry": resume.can_retry,
+            "not_sent_reason": resume.not_sent_reason,
+            "retry_at": resume.retry_at,
             "usage_warning": (
                 UsageWarning.model_validate(resume.usage_warning.to_payload())
                 if resume.usage_warning is not None

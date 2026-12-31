@@ -17,6 +17,7 @@ from config.logging import LoggingSettings
 from config.mcp_gateway import MCPGatewaySettings
 from config.rate_limit import RateLimitSettings
 from config.security import SecuritySettings
+from config.send_limits import SendLimitSettings
 from core.enums import EnvironmentEnum
 from core.quota import install_quota_exemptions
 
@@ -36,6 +37,8 @@ class Settings(BaseAppSettings):
     conversations: ConversationSettings = Field(default_factory=ConversationSettings)
     features: FeatureSettings = Field(default_factory=FeatureSettings)
     mcp_gateway: MCPGatewaySettings = Field(default_factory=MCPGatewaySettings)
+
+    send_limits: SendLimitSettings = Field(default_factory=SendLimitSettings)
 
     # --------------------------------------------------------------------------
     # Backward Compatibility Proxies

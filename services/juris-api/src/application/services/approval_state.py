@@ -12,13 +12,19 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from config.settings import get_settings
-from core.constants import SEND_OUTCOME_KEY, TOOL_RESULT_KEY
+from core.constants import (
+    NOT_SENT_REASON_KEY,
+    RETRY_AT_KEY,
+    SEND_OUTCOME_KEY,
+    TOOL_RESULT_KEY,
+)
 from core.dto.approval import ApprovalStateDTO
 from core.enums import (
     AgentActionStatusEnum,
     ApprovalDecisionEnum,
     ApprovalStatusEnum,
     HitlResumeStatusEnum,
+    NotSentReasonEnum,
     SendOutcomeEnum,
 )
 
@@ -127,7 +133,19 @@ def approval_state(
             decided_at=decided_at,
             limits=limits,
         ),
+        **(not_sent_details(action.result) if send_outcome is SendOutcomeEnum.NOT_SENT else {}),
     )
+
+
+def not_sent_details(result: Mapping[str, Any] | None) -> dict[str, Any]:
+    """ApprovalStateDTO's not_sent_reason and retry_at, as the refusal stored them."""
+
+    stored = result or {}
+    reason, retry_at = stored.get(NOT_SENT_REASON_KEY), stored.get(RETRY_AT_KEY)
+    return {
+        "not_sent_reason": NotSentReasonEnum(reason) if reason else None,
+        "retry_at": datetime.fromisoformat(retry_at) if retry_at else None,
+    }
 
 
 def send_outcome_of(

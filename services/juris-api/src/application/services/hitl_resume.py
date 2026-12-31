@@ -19,9 +19,16 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.repositories.agent_action import (
     AgentActionRepository,
+)
+from adapters.persistence.sqlalchemy.repositories.send_slot import (
+    LimitReached,
+    SendLimits,
+    SendSlotRepository,
 )
 from agentic.tools.result import NOT_SENT_KEY, OUTCOME_UNKNOWN_KEY, REFUSED_KEY, ToolResult
 from application.authorization.approval_lifecycle.verifier import approved_parameters
@@ -29,7 +36,12 @@ from application.services.approval_state import ApprovalTimeLimits, approval_sta
 from application.services.base import BaseService
 from application.services.message import answer_status, citations_payload
 from config.settings import get_settings
-from core.constants import SEND_OUTCOME_KEY, TOOL_RESULT_KEY
+from core.constants import (
+    NOT_SENT_REASON_KEY,
+    RETRY_AT_KEY,
+    SEND_OUTCOME_KEY,
+    TOOL_RESULT_KEY,
+)
 from core.dto.agent_action import ProposalAnswer
 from core.dto.approval import ApprovalStateDTO
 from core.dto.planning import deserialize_plan
@@ -39,6 +51,7 @@ from core.enums import (
     ApprovalStatusEnum,
     HitlResumeStatusEnum,
     MessageRoleEnum,
+    NotSentReasonEnum,
     SendOutcomeEnum,
 )
 from core.exceptions.agent_action import AgentActionError
@@ -111,6 +124,9 @@ class HitlResumeResult:
     send_outcome: SendOutcomeEnum | None = None
     # Whether retry() would accept this approval.
     can_retry: bool = False
+    # Why the message was held back, and when a retry can work.
+    not_sent_reason: NotSentReasonEnum | None = None
+    retry_at: datetime | None = None
     # False: another request holds the action or finished it, so this one did
     # nothing.
     claimed: bool = True
@@ -124,6 +140,8 @@ def _result(state: ApprovalStateDTO) -> HitlResumeResult:
         status=state.resume_status or HitlResumeStatusEnum.NOT_RESUMED,
         send_outcome=state.send_outcome,
         can_retry=state.can_retry,
+        not_sent_reason=state.not_sent_reason,
+        retry_at=state.retry_at,
     )
 
 
@@ -185,6 +203,7 @@ class HitlResumeService(BaseService):
         action_workflow_service: ActionWorkflowService,
         authorization_service: AuthorizationService,
         token_quota: TokenQuotaService,
+        send_slots: SendSlotRepository,
         memory_extraction_scheduler: MemoryExtractionScheduler | None = None,
         compliance_log_service: ComplianceLogService | None = None,
     ) -> None:
@@ -195,6 +214,7 @@ class HitlResumeService(BaseService):
         self._compliance_log_service = compliance_log_service
         self._authorization_service = authorization_service
         self._token_quota = token_quota
+        self._send_slots = send_slots
         self._agent_action_repository = agent_action_repository
         self._message_service = message_service
         self._orchestrator = orchestrator
@@ -311,6 +331,11 @@ class HitlResumeService(BaseService):
                 decided_after=limits.send_decided_after,
                 stale_before=limits.stale_before if take_over_stale else None,
             )
+            held_back = (
+                await self._hold_back(claimed.user_id, agent_action_id, approval_id)
+                if claimed is not None and approved and not claimed.has_result
+                else None
+            )
             await self.commit()
         except Exception:
             await self.rollback()
@@ -324,7 +349,15 @@ class HitlResumeService(BaseService):
             )
             return await self._read_state(agent_action_id, shown) or unrecorded(send_outcome)
 
-        if not claimed:
+        if held_back is not None:
+            return await self._read_state(agent_action_id, shown) or HitlResumeResult(
+                status=HitlResumeStatusEnum.FAILED,
+                send_outcome=SendOutcomeEnum.NOT_SENT,
+                not_sent_reason=held_back.reason,
+                retry_at=held_back.retry_at,
+            )
+
+        if claimed is None:
             logger.info(
                 "Not resuming: the action is already being resumed or has finished.",
                 extra={
@@ -732,6 +765,53 @@ class HitlResumeService(BaseService):
             return None
         return _result(shown(agent_action)) if agent_action is not None else None
 
+    async def _hold_back(
+        self, user_id: str, agent_action_id: str, approval_id: str
+    ) -> LimitReached | None:
+        """
+        Take a slot for the send just claimed, or undo the claim in the same
+        transaction: with a limit reached, or when the sends can't be counted.
+        """
+
+        settings = get_settings().send_limits
+        try:
+            held_back = await self._send_slots.take(
+                agent_action_id=agent_action_id,
+                user_id=user_id,
+                limits=SendLimits(
+                    user_per_hour=settings.SEND_LIMIT_USER_PER_HOUR,
+                    user_per_day=settings.SEND_LIMIT_USER_PER_DAY,
+                    global_per_day=settings.SEND_LIMIT_GLOBAL_PER_DAY,
+                ),
+            )
+        except SQLAlchemyError:
+            logger.exception(
+                "The sends could not be counted; not sending.",
+                extra={"approval_id": approval_id, "agent_action_id": agent_action_id},
+            )
+            held_back = LimitReached(reason=NotSentReasonEnum.SEND_COUNT_UNAVAILABLE, retry_at=None)
+
+        if held_back is None:
+            return None
+
+        logger.warning(
+            "An approved message was held back.",
+            extra={
+                "operation": "send_limits",
+                "approval_id": approval_id,
+                "agent_action_id": agent_action_id,
+                "user_id": user_id,
+                "reason": held_back.reason.value,
+            },
+        )
+        await self._agent_action_repository.set_not_sent(
+            agent_action_id,
+            approval_id=approval_id,
+            reason=held_back.reason,
+            retry_at=held_back.retry_at,
+        )
+        return held_back
+
     async def _approved_tool_result(
         self,
         *,
@@ -874,6 +954,8 @@ class HitlResumeService(BaseService):
             action.status = AgentActionStatusEnum.EXECUTING
             action.result = result
             action.executed_at = datetime.now(UTC)
+            if result[SEND_OUTCOME_KEY] == SendOutcomeEnum.REFUSED.value:
+                await self._send_slots.give_back(action_id)
             await self.commit()
 
         try:
@@ -954,7 +1036,12 @@ class HitlResumeService(BaseService):
             # Keep a stored tool result: it records that the approved
             # call already ran, which is what makes retry() safe.
             result = {
-                **(agent_action.result or {}),
+                **{
+                    key: value
+                    for key, value in (agent_action.result or {}).items()
+                    # Of an earlier try.
+                    if key not in (NOT_SENT_REASON_KEY, RETRY_AT_KEY)
+                },
                 "error": error,
                 "approval_id": approval_id,
             }
@@ -962,6 +1049,7 @@ class HitlResumeService(BaseService):
                 # Proof for claim_resume(): once a call is made, this method
                 # is only reached with its result stored.
                 result[SEND_OUTCOME_KEY] = SendOutcomeEnum.NOT_SENT.value
+                await self._send_slots.give_back(agent_action_id)
             agent_action.result = result
 
             await self.commit()

@@ -387,6 +387,17 @@ class SendOutcomeEnum(StrEnum):
     UNKNOWN = "unknown"
 
 
+class NotSentReasonEnum(StrEnum):
+    """Why an approved message was held back. Absent when it simply failed to go out."""
+
+    # The send limits (config/send_limits.py).
+    USER_HOUR_LIMIT = "user_hour_limit"
+    USER_DAY_LIMIT = "user_day_limit"
+    GLOBAL_DAY_LIMIT = "global_day_limit"
+    # The sends could not be counted, so none is allowed.
+    SEND_COUNT_UNAVAILABLE = "send_count_unavailable"
+
+
 # ============================================================================
 # Actors
 # ============================================================================

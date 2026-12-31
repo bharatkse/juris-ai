@@ -25,6 +25,7 @@ from tests.unit.application.services.test_hitl_resume import (  # noqa: F401 -- 
     _plan,
     _resume,
     authorization,
+    free_slots,
     loaded_action,
     orchestrator,
     refetched_action,
@@ -104,6 +105,7 @@ def lifecycle_service(
         action_workflow_service=MagicMock(),
         authorization_service=authorization,
         token_quota=token_quota,
+        send_slots=free_slots(),
         memory_extraction_scheduler=MagicMock(),
         compliance_log_service=compliance,
     )

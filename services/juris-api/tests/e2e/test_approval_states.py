@@ -226,7 +226,7 @@ async def test_what_the_claim_accepts(approval_id: str) -> None:
                 stale_before=limits.stale_before,
             )
             await session.commit()
-        return won
+        return won is not None
 
     for case in CLAIMS:
         decision, status, result, decided_ago, updated_ago, claimed = case

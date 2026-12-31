@@ -59,5 +59,7 @@ class AgentPolicySettings(BaseAppSettings):
     HITL_RESUME_STALE_SECONDS: float = Field(default=600.0, gt=0)
 
     # How long after the decision an approved message that was never sent may
-    # still be sent by a retry. Later, the user has to ask again.
-    HITL_SEND_WINDOW_HOURS: float = Field(default=24.0, gt=0)
+    # still be sent by a retry. Later, the user has to ask again. At most 7
+    # days: the records that stop a second send are kept for 8 (send_slots here,
+    # approval_uses in the gateway).
+    HITL_SEND_WINDOW_HOURS: float = Field(default=24.0, gt=0, le=168)
