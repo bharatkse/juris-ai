@@ -171,3 +171,37 @@ async def test_none_of_the_decision_errors_is_a_500(client, repository: MagicMoc
         response = await c.post(URL, json={"decision": "approve"})
         assert response.status_code != 500
         assert response.json()["error"]["code"] != "AI_ERROR"
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        {"params": {"force": "true"}},
+        {"params": {"force": "false"}},
+        {"json": {"force": True}},
+        {"json": [1]},
+    ],
+)
+async def test_resume_refuses_any_parameter_before_anything_runs(
+    client, repository: MagicMock, request_: dict
+) -> None:
+    c, _ = client
+
+    response = await c.post(f"{URL}/resume", **request_)
+
+    assert _error(response) == (422, "VALIDATION_ERROR")
+    repository.get.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "request_", [{}, {"json": {}}, {"headers": {"Content-Type": "application/json"}}]
+)
+async def test_resume_without_parameters_reaches_the_service(
+    client, repository: MagicMock, request_: dict
+) -> None:
+    c, _ = client
+    repository.get.return_value = None
+
+    response = await c.post(f"{URL}/resume", **request_)
+
+    assert _error(response) == (404, "APPROVAL_NOT_FOUND")

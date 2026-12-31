@@ -949,7 +949,7 @@ Ownership is checked first: a caller who isn't the requester receives
 
 #### Retry a Resume
 
-`POST /approvals/{approval_id}/resume` (no body) carries on with an approval
+`POST /approvals/{approval_id}/resume` (no parameters) carries on with an approval
 that was decided but whose conversation never continued: the resume failed, the
 approved call could not be sent, or the server stopped before it finished. It is
 never retried automatically.
@@ -964,7 +964,8 @@ never retried automatically.
   (`HITL_SEND_WINDOW_HOURS`), then the retry is refused with `409`
   `APPROVAL_SEND_EXPIRED`. `expires_at` applies only to deciding.
 - After `unknown` it is always refused with `409` `APPROVAL_OUTCOME_UNKNOWN`,
-  however old it is. There is no way to force it.
+  however old it is. There is no way to force it: any query parameter or body
+  field, such as `force`, is `422` `VALIDATION_ERROR` and sends nothing.
 - Only one request resumes an approval at a time; while one does, a retry is
   refused with `409` `APPROVAL_RESUME_IN_PROGRESS`. If the server stopped after
   the call's result was stored, the conversation can be finished once
@@ -983,6 +984,7 @@ never retried automatically.
 | `409`  | The call may already have run (error code `APPROVAL_OUTCOME_UNKNOWN`) |
 | `409`  | It was never sent, and was decided more than 24 hours ago (error code `APPROVAL_SEND_EXPIRED`) |
 | `409`  | Its conversation was deleted; nothing is sent (error code `APPROVAL_CONVERSATION_DELETED`) |
+| `422`  | A query parameter or body field was sent; nothing is sent (error code `VALIDATION_ERROR`) |
 
 Error responses from the application use the standard envelope:
 

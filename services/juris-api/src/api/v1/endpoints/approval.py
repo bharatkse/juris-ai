@@ -4,14 +4,20 @@ Approval API routes.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from typing import Annotated
+
+from fastapi import APIRouter, Body, Depends, Query, status
 
 from adapters.observability.logger import get_logger
 from api.dependencies.approval import get_approval_lifecycle_service
 from api.dependencies.auth import get_current_user
 from api.dependencies.authorization import require_generate
 from api.dependencies.hitl_resume import get_hitl_resume_service
-from api.schemas.approval import ApprovalDecisionRequest, ApprovalResponse
+from api.schemas.approval import (
+    ApprovalDecisionRequest,
+    ApprovalResponse,
+    ApprovalResumeRequest,
+)
 from api.schemas.chat import UsageWarning
 from api.utilities.api_response import ApiResponse
 from application.services.approval_lifecycle import ApprovalLifecycleService
@@ -143,6 +149,8 @@ async def process_approval(
 )
 async def retry_approval_resume(
     approval_id: str,
+    _query: Annotated[ApprovalResumeRequest, Query()],
+    _body: Annotated[ApprovalResumeRequest | None, Body()] = None,
     current_user=Depends(get_current_user),
     _permitted: None = Depends(require_generate),
     service: ApprovalLifecycleService = Depends(
@@ -167,6 +175,8 @@ async def retry_approval_resume(
     APPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.
     APPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.
     APPROVAL_CONVERSATION_DELETED: its conversation was deleted.
+
+    422 for any parameter: there is no way to force it.
     """
 
     logger.info(
