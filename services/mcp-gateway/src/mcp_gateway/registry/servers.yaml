@@ -7,6 +7,8 @@
 #   internal: run by us (true) or by a third party (false).
 #   access:   read or write, decided here, never taken from the vendor's
 #             annotations. Left out, it means write.
+#   recipients: the arguments that name who receives something. The audit can
+#             find a call by them, and only by them.
 #   sha256:   hash of the name, description and schemas that were reviewed. A
 #             tool whose live definition differs is quarantined. To print a
 #             running server's hashes, from services/mcp-gateway:
@@ -21,7 +23,9 @@ servers:
     tools:
       - name: send_message
         access: write
+        recipients: [to]
         sha256: 1c06ce4cc21fbfe41a5626fb329d9c35d386dfd372beaa46092ecf8b18a52823
       - name: chat_postMessage
         access: write
+        recipients: [channel]
         sha256: 73f58073abbf6fe28fc4762f458ecb2efa7b43ba5fd0d4371115393dde558771

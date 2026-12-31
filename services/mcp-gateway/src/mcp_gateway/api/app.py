@@ -8,9 +8,10 @@ Mcp-Name against the body and answers -32020), then the pipeline.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 import httpx2
@@ -43,6 +44,10 @@ from starlette.types import Message, Receive, Scope, Send
 
 from mcp_gateway.api.health import health_route
 from mcp_gateway.api.metadata import metadata_route, metadata_url
+from mcp_gateway.audit.keys import AuditConfigurationError, load_audit_keys, load_secret
+from mcp_gateway.audit.outbox import Outbox
+from mcp_gateway.audit.recorder import Recorder
+from mcp_gateway.audit.store import AuditStore, create_audit_engine
 from mcp_gateway.config import GatewaySettings
 from mcp_gateway.errors import (
     GatewayError,
@@ -61,7 +66,7 @@ from mcp_gateway.pipeline.authenticate import (
 from mcp_gateway.pipeline.authorize import Authorizer, assert_registry_matches_policy
 from mcp_gateway.pipeline.context import CallContext
 from mcp_gateway.pipeline.proxy import Proxy
-from mcp_gateway.pipeline.runner import PipelineRunner
+from mcp_gateway.pipeline.runner import PipelineRunner, caller_of
 from mcp_gateway.registry.loader import ServerRegistry, load_registry
 from mcp_gateway.upstream.client import LiveToolCatalog, UpstreamClient
 from mcp_gateway.upstream.egress import assert_egress_allowed
@@ -93,12 +98,14 @@ class McpEndpoint:
         sessions: StreamableHTTPSessionManager,
         public_url: AnyHttpUrl,
         policy_version: str,
+        recorder: Recorder,
     ) -> None:
         self._auth_backend = BearerAuthBackend(authenticator)
         self._registry = registry
         self._sessions = sessions
         self._public_url = public_url
         self._policy_version = policy_version
+        self._recorder = recorder
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         send = _marking_not_sent(scope, send)
@@ -129,15 +136,33 @@ class McpEndpoint:
     async def _after_authentication(self, scope: Scope, receive: Receive, send: Send) -> None:
         user = scope["user"]
         assert isinstance(user, AuthenticatedUser)
+        principal = principal_from(user.access_token)
+        refused: list[str] = []
         refusal = self._refusal(HTTPConnection(scope), scope, user)
         if refusal is not None:
+            refused.append(refusal.headers[REFUSED_HEADER])
             await refusal(scope, receive, send)
-            return
+        else:
+            scope[_CONTEXT_KEY] = CallContext(
+                principal=principal, server=scope["path_params"]["server"]
+            )
+            await self._sessions.asgi_app(scope, receive, _noting_refusal(scope, send, refused))
 
-        scope[_CONTEXT_KEY] = CallContext(
-            principal=principal_from(user.access_token), server=scope["path_params"]["server"]
-        )
-        await self._sessions.asgi_app(scope, receive, send)
+        if refused:
+            typed = scope["path_params"]["server"]
+            self._recorder.refused(
+                caller_of(principal),
+                server=typed if self._is_registered(typed) else None,
+                typed_server=typed,
+                reason=refused[0],
+            )
+
+    def _is_registered(self, server: str) -> bool:
+        try:
+            self._registry.server(server)
+        except UnknownServerError:
+            return False
+        return True
 
     def _refusal(
         self, connection: HTTPConnection, scope: Scope, user: AuthenticatedUser
@@ -221,6 +246,21 @@ def _marking_not_sent(scope: Scope, send: Send) -> Send:
     return sending
 
 
+def _noting_refusal(scope: Scope, send: Send, refused: list[str]) -> Send:
+    """Notes an error answer of the SDK's own, given before the pipeline."""
+
+    async def sending(message: Message) -> None:
+        if (
+            message["type"] == "http.response.start"
+            and message["status"] >= 400
+            and not scope.get(_IN_PIPELINE_KEY)
+        ):
+            refused.append("protocol_error")
+        await send(message)
+
+    return sending
+
+
 def _mcp_server(runner: PipelineRunner) -> Server[Any]:
     def call_context(ctx: ServerRequestContext[Any, Any]) -> CallContext:
         assert ctx.request is not None  # always set by the HTTP transport
@@ -255,6 +295,41 @@ def _mcp_server(runner: PipelineRunner) -> Server[Any]:
     return Server("juris-mcp-gateway", on_list_tools=list_tools, on_call_tool=call_tool)
 
 
+def _create_recorder(settings: GatewaySettings) -> Recorder:
+    """AuditConfigurationError unless every key, the database and the outbox are there."""
+
+    keys = load_audit_keys(settings)
+    if settings.AUDIT_OUTBOX_DIR is None:
+        raise AuditConfigurationError(
+            "MCP_GATEWAY_AUDIT_OUTBOX_DIR is not set: a directory that outlives the container."
+        )
+    outbox = Outbox(
+        directory=settings.AUDIT_OUTBOX_DIR,
+        kek=keys.content,
+        max_bytes=settings.AUDIT_OUTBOX_MAX_MB * 1024 * 1024,
+    )
+    try:
+        outbox.prepare()
+    except OSError as exc:
+        raise AuditConfigurationError(
+            f"MCP_GATEWAY_AUDIT_OUTBOX_DIR can't be used ({type(exc).__name__})."
+        ) from None
+    return Recorder(
+        store=AuditStore(
+            engine=create_audit_engine(
+                load_secret(settings, "AUDIT_DATABASE_URL"),
+                timeout_s=settings.AUDIT_SAVE_TIMEOUT_S,
+            ),
+            chain=keys.chain,
+            timeout_s=settings.AUDIT_SAVE_TIMEOUT_S,
+        ),
+        outbox=outbox,
+        keys=keys,
+        save_timeout_s=settings.AUDIT_SAVE_TIMEOUT_S,
+        max_content_bytes=settings.AUDIT_MAX_CONTENT_KB * 1024,
+    )
+
+
 def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> Starlette:
     """
     Composition root: builds every part from the settings. ``policy`` is for
@@ -268,6 +343,7 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
         # A server that could never be called is a configuration mistake.
         assert_egress_allowed(server.url, allowed=settings.EGRESS_ALLOWLIST)
 
+    recorder = _create_recorder(settings)
     upstream = UpstreamClient(
         allowed_origins=settings.EGRESS_ALLOWLIST,
         connect_timeout_s=settings.UPSTREAM_CONNECT_TIMEOUT_S,
@@ -286,6 +362,7 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
             call_timeout_s=settings.UPSTREAM_CALL_TIMEOUT_S,
             read_retries=settings.UPSTREAM_READ_RETRIES,
         ),
+        recorder=recorder,
     )
     sessions = StreamableHTTPSessionManager(
         _mcp_server(runner),
@@ -314,6 +391,7 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
         sessions=sessions,
         public_url=settings.PUBLIC_URL,
         policy_version=engine.policy.version,
+        recorder=recorder,
     )
 
     @asynccontextmanager
@@ -328,12 +406,19 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
                 "mcp_server_registered",
                 extra={"fields": {"server": server.name, "sandbox": server.sandbox, **fields}},
             )
-        async with jwks_client, sessions.run():
-            yield
+        replaying = asyncio.create_task(recorder.run(interval_s=settings.AUDIT_REPLAY_INTERVAL_S))
+        try:
+            async with jwks_client, sessions.run():
+                yield
+        finally:
+            replaying.cancel()
+            with suppress(asyncio.CancelledError):
+                await replaying
+            await recorder.close()
 
     return Starlette(
         routes=[
-            health_route(registry=registry, catalog=catalog),
+            health_route(registry=registry, catalog=catalog, recorder=recorder),
             metadata_route(
                 registry=registry,
                 public_url=settings.PUBLIC_URL,

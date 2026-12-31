@@ -366,7 +366,17 @@ PROFILE_DIR := services/juris-api/profiles
 .PHONY: server-run server-run-profile
 
 # The MCP gateway container (services/mcp-gateway/README.md).
-.PHONY: gateway-run gateway-stop gateway-logs gateway-key
+.PHONY: gateway-run gateway-stop gateway-logs gateway-key \
+        gateway-audit-setup gateway-alembic-revision
+
+# The database is DB_NAME in services/juris-api/.env unless AUDIT_DB_NAME says
+# another one. Needed once before the first gateway-run, and after an update
+# that brings a new revision.
+gateway-audit-setup: ## Create the gateway audit's keys, database roles and tables; keeps what exists [AUDIT_DB_NAME=<database>]
+	@ENV_FILE=$(SERVER_DIR)/.env AUDIT_DB_NAME="$(AUDIT_DB_NAME)" $(GATEWAY_DIR)/scripts/setup_audit.sh
+
+gateway-alembic-revision: ## Generate an audit revision from tables.py, against a throwaway Postgres [msg="..."]
+	@$(IN_GATEWAY) $(RAG_VENV_BIN)/python tests/audit_database.py revision "$(msg)"
 
 gateway-run: ## Build and start the MCP gateway (127.0.0.1:8010)
 	@$(GATEWAY_COMPOSE) up -d --build
@@ -904,7 +914,8 @@ test: test-db ## Run all tests, backend, juris_rag, mcp-gateway and juris_authz 
 rag-test: ## Run packages/rag tests [TARGET=<path under packages/rag>]
 	@$(IN_RAG) $(RAG_VENV_BIN)/pytest $(if $(TARGET),"$(TARGET)",tests) -v
 
-# services/mcp-gateway's tests: real sockets on localhost, no DB. The flow
+# services/mcp-gateway's tests: real sockets on localhost, and a Postgres
+# container of their own for the audit (Docker is needed). The flow
 # from the API through the gateway is tests/e2e/test_mcp_gateway.py (test-e2e).
 gateway-test: ## Run services/mcp-gateway tests [TARGET=<path under services/mcp-gateway>]
 	@$(IN_GATEWAY) $(RAG_VENV_BIN)/pytest $(if $(TARGET),"$(TARGET)",tests) -v

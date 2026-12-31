@@ -294,6 +294,9 @@ docker/.volumes/
 docker/.setup-state
 docker/dependencies/.volumes/
 
+# The MCP gateway's audit keys and database passwords
+docker/mcp-gateway/secrets/
+
 # Local status summaries of the gitignored reports
 /docs/status/
 

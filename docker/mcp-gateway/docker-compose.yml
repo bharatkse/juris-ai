@@ -1,5 +1,6 @@
 # MCP gateway (services/mcp-gateway/README.md).
 #
+#   make gateway-audit-setup   once: the audit's keys, database roles and tables
 #   make gateway-run      build and start
 #   make gateway-logs     follow its log
 #   make gateway-stop     stop it
@@ -11,7 +12,7 @@ name: juris-ai-mcp-gateway
 services:
   mcp-gateway:
     build:
-      # The repo root: the image needs packages/authz too.
+      # The repo root: the image needs packages/authz and packages/crypto too.
       context: ../..
       dockerfile: services/mcp-gateway/Dockerfile
     container_name: juris_ai_mcp_gateway
@@ -24,12 +25,43 @@ services:
       # Must cover the address of every server in registry/servers.yaml. The
       # sandbox: docker/development/docker-compose-messaging-test.yml.
       MCP_GATEWAY_EGRESS_ALLOWLIST: ${MCP_GATEWAY_EGRESS_ALLOWLIST:-http://sandbox-mcp:8765}
+      # The audit (services/mcp-gateway/README.md): every call is recorded
+      # before it runs, and the gateway doesn't start without these.
+      MCP_GATEWAY_AUDIT_DATABASE_URL_FILE: /run/secrets/audit_database_url
+      MCP_GATEWAY_AUDIT_CONTENT_KEYS_FILE: /run/secrets/audit_content_keys
+      MCP_GATEWAY_AUDIT_INDEX_KEYS_FILE: /run/secrets/audit_index_keys
+      MCP_GATEWAY_AUDIT_CHAIN_KEYS_FILE: /run/secrets/audit_chain_keys
+      MCP_GATEWAY_AUDIT_OUTBOX_DIR: /var/lib/mcp-gateway/outbox
       MCP_GATEWAY_LOG_LEVEL: ${MCP_GATEWAY_LOG_LEVEL:-INFO}
+    secrets:
+      - audit_database_url
+      - audit_content_keys
+      - audit_index_keys
+      - audit_chain_keys
+    volumes:
+      # Records wait here while the database is away. Losing it loses them.
+      - audit_outbox:/var/lib/mcp-gateway/outbox
     ports:
       # This machine only; the API reaches it as mcp-gateway:8010.
       - "127.0.0.1:${MCP_GATEWAY_PORT:-8010}:8010"
     networks:
       - juris_ai_network
+
+# Files that `make gateway-audit-setup` creates, never committed. Back the
+# keys up apart from the database: without them its records can't be read,
+# and with both in one place they protect nothing.
+secrets:
+  audit_database_url:
+    file: ${MCP_GATEWAY_SECRETS_DIR:-./secrets}/audit_database_url
+  audit_content_keys:
+    file: ${MCP_GATEWAY_SECRETS_DIR:-./secrets}/audit_content_keys
+  audit_index_keys:
+    file: ${MCP_GATEWAY_SECRETS_DIR:-./secrets}/audit_index_keys
+  audit_chain_keys:
+    file: ${MCP_GATEWAY_SECRETS_DIR:-./secrets}/audit_chain_keys
+
+volumes:
+  audit_outbox:
 
 networks:
   juris_ai_network:

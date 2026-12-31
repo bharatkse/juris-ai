@@ -1,9 +1,9 @@
 # MCP gateway image. Build context: the repo root
 # (docker/mcp-gateway/docker-compose.yml), for the access policy package it
-# depends on (packages/authz). Paths match the repo's, so that the path
+# depends on (packages/authz, packages/crypto). Paths match the repo's, so that the path
 # dependency resolves. It holds no secret: upstream
-# addresses and the JWKS URL come from the environment, and the token signing
-# key stays with juris-api.
+# addresses and the JWKS URL come from the environment, the audit's keys from
+# secret files, and the token signing key stays with juris-api.
 FROM python:3.11-slim AS builder
 
 ARG POETRY_VERSION=2.5.1
@@ -18,6 +18,8 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
 COPY services/mcp-gateway/pyproject.toml services/mcp-gateway/poetry.lock ./
 COPY packages/authz/pyproject.toml packages/authz/README.md /packages/authz/
 COPY packages/authz/src /packages/authz/src
+COPY packages/crypto/pyproject.toml packages/crypto/README.md /packages/crypto/
+COPY packages/crypto/src /packages/crypto/src
 RUN poetry install --only main --no-root --no-interaction --no-ansi
 
 
@@ -40,7 +42,12 @@ RUN useradd --no-create-home --uid 1000 gateway
 COPY --from=builder /services/mcp-gateway/.venv ./.venv
 # Installed editable from this path in the builder stage.
 COPY packages/authz/src /packages/authz/src
+COPY packages/crypto/src /packages/crypto/src
+COPY services/mcp-gateway/alembic.ini ./
 COPY services/mcp-gateway/src ./src
+
+# The audit's outbox. A volume mounted here gets this owner.
+RUN install --directory --owner=gateway --group=gateway --mode=700 /var/lib/mcp-gateway/outbox
 
 USER gateway
 

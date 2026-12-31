@@ -14,7 +14,7 @@ import asyncio
 import os
 import shutil
 import subprocess
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from email import message_from_string
@@ -29,6 +29,7 @@ import uvicorn
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from httpx import AsyncClient, Response
+from juris_crypto import new_key_line
 from pydantic import SecretStr
 
 from adapters.persistence.sqlalchemy.repositories.message import MessageRepository
@@ -41,6 +42,7 @@ from config.mcp_gateway import MCPGatewaySettings
 from config.settings import get_settings
 from core.request_context import acting_agent, bind_request_context
 from main import app as fastapi_app
+from tests.e2e.gateway_audit import PostgresServer, postgres_server
 from tests.e2e.hitl_helpers import (
     DRAFT,
     FINAL_ANSWER,
@@ -149,9 +151,34 @@ async def mail() -> AsyncIterator[MailServer]:
     listener.close()
 
 
+@pytest.fixture(scope="module")
+def audit_server() -> Iterator[PostgresServer]:
+    """A Postgres of the gateway's own: its roles belong to a whole server."""
+
+    with postgres_server() as server:
+        yield server
+
+
+@pytest.fixture
+def audit_env(audit_server: PostgresServer, tmp_path: Path) -> dict[str, str]:
+    """What the gateway needs to record calls, without which it doesn't start."""
+
+    database = audit_server.migrated_database()
+    return {
+        "MCP_GATEWAY_AUDIT_DATABASE_URL": audit_server.url(database, "mcp_gateway_writer"),
+        "MCP_GATEWAY_AUDIT_CONTENT_KEYS": new_key_line("content-1"),
+        "MCP_GATEWAY_AUDIT_INDEX_KEYS": new_key_line("index-1"),
+        "MCP_GATEWAY_AUDIT_CHAIN_KEYS": new_key_line("chain-1"),
+        "MCP_GATEWAY_AUDIT_OUTBOX_DIR": str(tmp_path / "outbox"),
+    }
+
+
 @pytest_asyncio.fixture
 async def stack_without_gateway(
-    mail: MailServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    mail: MailServer,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    audit_env: dict[str, str],
 ) -> AsyncIterator[Stack]:
     """
     Everything outside the API but the gateway, which the API is already
@@ -213,6 +240,7 @@ async def stack_without_gateway(
                 "MCP_GATEWAY_EGRESS_ALLOWLIST": sandbox_origin,
                 "MCP_GATEWAY_UPSTREAM_CALL_TIMEOUT_S": "2",
                 "MCP_GATEWAY_LOG_LEVEL": "DEBUG",
+                **audit_env,
             },
         )
         yield running
