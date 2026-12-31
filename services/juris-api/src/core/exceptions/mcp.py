@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from core.constants import HTTP_404_NOT_FOUND, HTTP_503_SERVICE_UNAVAILABLE
 from core.dto.clients.mcp import MCPCallOutcome
+from core.enums import NotSentReasonEnum
 from core.exceptions.base import AppError
 
 
@@ -36,11 +37,21 @@ class MCPToolCallError(MCPError):
     outcome is set when the server is behind the MCP gateway: NOT_SENT or
     FAILED. UNKNOWN is a class of its own, MCPOutcomeUnknownError, so
     nothing can handle it as an ordinary failure by mistake.
+
+    reason is what the user is told about a send that was held back; None when
+    it simply could not be sent.
     """
 
-    def __init__(self, message: str | None = None, *, outcome: MCPCallOutcome | None = None):
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        outcome: MCPCallOutcome | None = None,
+        reason: NotSentReasonEnum | None = None,
+    ):
         super().__init__(message)
         self.outcome = outcome
+        self.reason = reason
 
 
 class MCPOutcomeUnknownError(MCPError):
@@ -57,6 +68,25 @@ class MCPAuditUnavailableError(MCPError):
     status_code = HTTP_503_SERVICE_UNAVAILABLE
     error_code = "MCP_AUDIT_UNAVAILABLE"
     default_message = "The audit of tool calls is unavailable right now."
+    expose_message = True
+
+
+class SendSwitchesUnavailableError(MCPError):
+    """The gateway's send switches can't be read, or a change not be confirmed."""
+
+    status_code = HTTP_503_SERVICE_UNAVAILABLE
+    error_code = "SEND_SWITCHES_UNAVAILABLE"
+    default_message = (
+        "The send switches are unavailable right now. If you changed one, look again: "
+        "the change may have been made."
+    )
+    expose_message = True
+
+
+class SendSwitchNotFoundError(MCPError):
+    status_code = HTTP_404_NOT_FOUND
+    error_code = "SEND_SWITCH_NOT_FOUND"
+    default_message = "There is no such server, or it has no such tool that sends."
     expose_message = True
 
 

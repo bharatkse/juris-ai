@@ -70,7 +70,7 @@ async def approval_id(
     mcp_calls: list[dict[str, Any]],
 ) -> AsyncIterator[str]:
     # Enough decisions for the pause, and two resumes of it.
-    script = [send_decision(), send_decision(), final_decision(), send_decision(), final_decision()]
+    script = [send_decision(), final_decision(), final_decision()]
     async with legal_agent_may_send():
         with scripted_boundaries(script, mcp_calls):
             approval = await start_pending_send(
@@ -226,7 +226,7 @@ async def test_what_the_claim_accepts(approval_id: str) -> None:
                 stale_before=limits.stale_before,
             )
             await session.commit()
-        return won
+        return won is not None
 
     for case in CLAIMS:
         decision, status, result, decided_ago, updated_ago, claimed = case
@@ -468,7 +468,7 @@ async def test_a_new_request_after_unknown_is_a_new_approval_and_one_new_send(
     assert await api.refused() == "APPROVAL_OUTCOME_UNKNOWN"
     assert len(mcp_calls) == 1
 
-    script = [send_decision(), send_decision(), final_decision()]
+    script = [send_decision(), final_decision()]
     with scripted_boundaries(script, again := []):
         second = await start_pending_send(
             e2e_client, user=registered_user, conversation_id=conversation_id

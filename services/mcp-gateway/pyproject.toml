@@ -124,12 +124,13 @@ source_modules = ["mcp_gateway"]
 forbidden_modules = ["core", "config", "adapters", "application", "agentic", "api", "wiring", "main", "juris_rag"]
 
 [[tool.importlinter.contracts]]
-name = "HTTP layer -> pipeline -> upstream and audit -> registry"
+name = "HTTP layer -> pipeline -> sends -> upstream and audit -> registry"
 type = "layers"
 layers = [
   "mcp_gateway.main",
   "mcp_gateway.api",
   "mcp_gateway.pipeline",
+  "mcp_gateway.sends",
   "mcp_gateway.upstream | mcp_gateway.audit",
   "mcp_gateway.registry",
   "mcp_gateway.config | mcp_gateway.errors",

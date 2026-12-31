@@ -53,7 +53,7 @@ graph node) — this file is the layer in between.
   node's whole function body from the top, and a tool call must not
   run twice. See `AgentContinuationService._execute_gated_tool()`'s
   docstring (`agents/runtime/continuation.py`) for the full hazard and
-  `_call_replay_safe()`'s checkpointing fix for ordinary (ungated)
+  `saved_step()`'s (`replay.py`) checkpointing fix for ordinary (ungated)
   tool calls in the same turn.
 
 Every run and resume goes through `RunTracker.track()` (`runs.py`; implemented

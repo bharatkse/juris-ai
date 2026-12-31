@@ -925,6 +925,19 @@ would do anything.
 - `sending` lasts at most as long as an approved send may take, plus a margin
   (see [Approved sends](configuration.md#approved-sends)), then it becomes
   `unknown`. A result that arrives later is still saved, and shown.
+- With `not_sent`, `not_sent_reason` says why the message was held back, if there
+  is more to say than that it could not be sent. Both fields stay on the approval
+  in the messages until a retry changes them:
+
+  | `not_sent_reason` | |
+  | --- | --- |
+  | `user_hour_limit`, `user_day_limit`, `global_day_limit` | A [send limit](configuration.md#send-limits) is reached. `retry_at` is when there is room again |
+  | `send_count_unavailable` | The sends could not be counted |
+  | `sends_blocked` | An administrator has [stopped sends](#send-switches) |
+  | `approval_missing`, `approval_mismatch`, `approval_token_refused` | The MCP gateway did not accept the approval |
+  | `approval_unavailable` | The gateway could not check or record the approval |
+  | `direct_send_refused` | The message would not have gone through the gateway |
+
 - After `unknown`, asking for the message again creates a new approval with its
   own ID.
 - Within one turn, the assistant doesn't propose a message again once it is
@@ -971,7 +984,8 @@ never retried automatically.
   the call's result was stored, the conversation can be finished once
   `HITL_RESUME_STALE_SECONDS` (default 600) have passed without progress.
 - The response has the same shape as the decision response, with the
-  approval's current `status`, `resume_status`, `send_outcome` and `can_retry`.
+  approval's current `status`, `resume_status`, `send_outcome` and `can_retry`
+  (and `not_sent_reason` and `retry_at`, if there are any).
 
 | Status | Description |
 | :----: | ----------- |
@@ -1208,6 +1222,28 @@ been made) or `unfinished` (no outcome was recorded). `content` is `kept`,
 reason, before anything is returned; if that fails, nothing is. Errors: `503`
 `MCP_AUDIT_UNAVAILABLE` (the gateway is off, down or can't record the access),
 `404` `MCP_CALL_NOT_FOUND`.
+
+### Send switches
+
+Stop messages that go out through the MCP gateway, and let them out again
+([how it works](../../mcp-gateway/README.md#stopping-sends)). Needs the
+`manage_sends` action, which only the role `admin` has.
+
+| Method | Endpoint | Description |
+| :----: | -------- | ----------- |
+| `GET` | `/admin/send-switches` | `{blocked_by_setting, switches: [{server?, tool?, blocked, changed_at?, changed_by?}], running}` |
+| `POST` | `/admin/send-switches` | Body `{server?, tool?, blocked, reason}`: change one switch. Returns the same, as it is afterwards |
+
+- The switch without `server` is for all sends, the one without `tool` for all of
+  a server. A message goes out only if none of them blocks it. Reads go on.
+- `blocked_by_setting`: the gateway runs with `MCP_GATEWAY_BLOCK_WRITES`, so
+  nothing is sent whatever the switches say.
+- `running` counts sends that started before and may not have ended yet. They
+  are not stopped.
+- `reason` has 10 to 500 characters and is recorded in the audit with the change.
+- Errors: `503` `SEND_SWITCHES_UNAVAILABLE` (the gateway is off, down or can't
+  record the change; after a `POST`, read the state again, since the change may
+  have been made), `404` `SEND_SWITCH_NOT_FOUND`.
 
 ---
 

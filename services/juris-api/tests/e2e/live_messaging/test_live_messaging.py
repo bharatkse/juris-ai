@@ -85,9 +85,8 @@ async def pending_approval(
         reason="The user asked to send a message.",
         tool_call=AgentToolCall(tool_name=channel.tool_name, parameters=channel.parameters(marker)),
     )
-    # The node replays from the top on each resume: the same send
-    # decision again, then FINAL.
-    script = [send, send, final_decision()]
+    # A resume takes the send decision from the checkpoint; then FINAL.
+    script = [send, final_decision()]
 
     async with legal_agent_may_send():
         with scripted_boundaries(script, None):

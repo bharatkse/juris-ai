@@ -17,7 +17,8 @@ from typing import Any
 import pytest
 from httpx import AsyncClient, HTTPError
 
-from adapters.persistence.sqlalchemy.session import dispose_engine
+from adapters.persistence.sqlalchemy.models.send_slot import SendSlot
+from adapters.persistence.sqlalchemy.session import dispose_engine, session_factory
 from config.settings import get_settings
 from core.constants import TOOL_RESULT_KEY
 from core.enums import AgentActionStatusEnum
@@ -40,6 +41,7 @@ class ApiProcesses:
         self._count = 0
         self.sent_file = tmp_path / "sent.txt"
         self.sent_file.touch()
+        self.resumed_file = tmp_path / "resumed.txt"
 
     @property
     def sent(self) -> list[str]:
@@ -51,6 +53,7 @@ class ApiProcesses:
         decisions: str,
         answer_delay_s: float = 0,
         resume_delay_s: float = 0,
+        save_delay_s: float = 0,
         tool: str = "email_send",
     ) -> tuple[subprocess.Popen[bytes], int, Path]:
         self._count += 1
@@ -68,6 +71,8 @@ class ApiProcesses:
                     "DECISIONS": decisions,
                     "ANSWER_DELAY_S": str(answer_delay_s),
                     "RESUME_DELAY_S": str(resume_delay_s),
+                    "SAVE_DELAY_S": str(save_delay_s),
+                    "RESUMED_FILE": str(self.resumed_file),
                     "SEND_TOOL": tool,
                 },
                 log=log,
@@ -112,7 +117,7 @@ async def _messages(client: AsyncClient, user: dict, conversation_id: str) -> li
 @pytest.mark.asyncio
 async def test_a_process_killed_after_the_send_never_sends_again(tmp_path: Path) -> None:
     async with ApiProcesses(tmp_path) as apis:
-        process, client = await apis.start(decisions="send,send,final", answer_delay_s=600)
+        process, client = await apis.start(decisions="send,final", answer_delay_s=600)
         async with client:
             user, conversation_id, approval_id = await _pending(client)
             approving = asyncio.create_task(
@@ -130,7 +135,7 @@ async def test_a_process_killed_after_the_send_never_sends_again(tmp_path: Path)
             with pytest.raises(Exception, match=""):
                 await approving
 
-        _, client = await apis.start(decisions="send,final", answer_delay_s=0)
+        _, client = await apis.start(decisions="final", answer_delay_s=0)
         async with client:
 
             async def card() -> tuple[str, str, bool]:
@@ -174,14 +179,17 @@ async def test_a_process_killed_after_the_send_never_sends_again(tmp_path: Path)
                 assert await force_status() == 422
 
     assert len(apis.sent) == 1
+    # It may have been sent, so it still counts towards the limits.
+    async with session_factory() as session:
+        assert await session.get(SendSlot, (await fetch_action(approval_id)).id) is not None
 
 
 @pytest.mark.asyncio
 async def test_two_processes_resuming_one_approval_send_once(tmp_path: Path) -> None:
     async with ApiProcesses(tmp_path) as apis:
         (_, first), (_, second) = await asyncio.gather(
-            apis.start(decisions="send,send,final", answer_delay_s=0.5),
             apis.start(decisions="send,final", answer_delay_s=0.5),
+            apis.start(decisions="final", answer_delay_s=0.5),
         )
         async with first, second:
             user, conversation_id, approval_id = await _pending(first)
@@ -219,7 +227,7 @@ async def test_a_restart_between_send_and_resume_does_not_lead_to_a_second_card(
     """The new process knows the send only from its stored action."""
 
     async with ApiProcesses(tmp_path) as apis:
-        process, client = await apis.start(decisions="send,send", resume_delay_s=600, tool=tool)
+        process, client = await apis.start(decisions="send", resume_delay_s=600, tool=tool)
         async with client:
             user, conversation_id, approval_id = await _pending(client)
             approving = asyncio.create_task(
@@ -237,8 +245,8 @@ async def test_a_restart_between_send_and_resume_does_not_lead_to_a_second_card(
             with pytest.raises(HTTPError):
                 await approving
 
-        # The replayed proposal, the repeat, the answer.
-        _, client = await apis.start(decisions="send,send,final", tool=tool)
+        # The repeat, the answer.
+        _, client = await apis.start(decisions="send,final", tool=tool)
         async with client:
             await set_action(approval_id, updated_at=datetime.now(UTC) - timedelta(hours=1))
             resumed = await client.post(
@@ -252,3 +260,59 @@ async def test_a_restart_between_send_and_resume_does_not_lead_to_a_second_card(
             assert "approval" not in messages[-1]["metadata"]
 
     assert len(apis.sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_process_killed_after_the_second_pause_leaves_the_second_message_unsent(
+    tmp_path: Path,
+) -> None:
+    """
+    The graph waits for a second approval that was never stored. The retry
+    must ask for it, and must not take the first message's result for it.
+    """
+
+    async with ApiProcesses(tmp_path) as apis:
+        process, client = await apis.start(decisions="send,send-other", save_delay_s=600)
+        async with client:
+            user, conversation_id, first = await _pending(client)
+            approving = asyncio.create_task(
+                client.post(
+                    f"/api/v1/approvals/{first}",
+                    json={"decision": "approve"},
+                    headers=user["headers"],
+                )
+            )
+            async with asyncio.timeout(30):
+                while not apis.resumed_file.exists():
+                    await asyncio.sleep(0.05)
+            process.kill()
+            process.wait(timeout=10)
+            with pytest.raises(HTTPError):
+                await approving
+        assert len(apis.sent) == 1
+
+        # One decision, for after the second approval: the first two are saved.
+        _, client = await apis.start(decisions="final")
+        async with client:
+            await set_action(first, updated_at=datetime.now(UTC) - timedelta(hours=1))
+            resumed = await client.post(
+                f"/api/v1/approvals/{first}/resume", headers=user["headers"]
+            )
+            assert resumed.status_code == 200, resumed.text
+            assert len(apis.sent) == 1
+
+            card = (await _messages(client, user, conversation_id))[-1]["metadata"]["approval"]
+            second = card["approval_id"]
+            assert (second != first, card["status"]) == (True, "waiting")
+            assert (await fetch_action(second)).parameters["to"] == "second@example.org"
+
+            done = await client.post(
+                f"/api/v1/approvals/{second}",
+                json={"decision": "approve"},
+                headers=user["headers"],
+            )
+            assert done.json()["data"]["send_outcome"] == "sent"
+            messages = await _messages(client, user, conversation_id)
+            assert messages[-1]["content"] == FINAL_ANSWER
+
+    assert len(apis.sent) == 2

@@ -49,7 +49,11 @@ from agentic.orchestration.schemas.response import (
 from agentic.orchestration.timing import RuntimeMode, TurnTimer
 from core.deadline import deadline_within
 from core.dto.agent import AgentContextDTO, AgentResponseDTO
-from core.dto.agent_action import AgentActionRequestDTO, AgentActionResponseDTO
+from core.dto.agent_action import (
+    AgentActionRequestDTO,
+    AgentActionResponseDTO,
+    ProposalAnswer,
+)
 from core.dto.approval import ApprovalResponseDTO
 from core.dto.conversation import ConversationDTO
 from core.dto.message import MessageDTO
@@ -512,6 +516,7 @@ class AIOrchestrator:
         plan: ExecutionPlanDTO,
         approved: bool,
         tool_result: ToolResult | None,
+        proposal: ProposalAnswer,
         action_workflow_service: ActionWorkflowService,
         execution_id: str | None = None,
         message_id: str | None = None,
@@ -539,6 +544,7 @@ class AIOrchestrator:
                 plan=plan,
                 approved=approved,
                 tool_result=tool_result,
+                proposal=proposal,
                 action_workflow_service=action_workflow_service,
                 **ids,
             )
@@ -633,6 +639,7 @@ class AIOrchestrator:
         plan: ExecutionPlanDTO,
         approved: bool,
         tool_result: ToolResult | None,
+        proposal: ProposalAnswer,
         action_workflow_service: ActionWorkflowService,
         execution_id: str | None = None,
         message_id: str | None = None,
@@ -676,6 +683,7 @@ class AIOrchestrator:
             action_workflow_service=action_workflow_service,
             approved=approved,
             tool_result=tool_result,
+            proposal=proposal,
             **ids,
         )
 

@@ -30,7 +30,7 @@ from wiring.factories.access_policy import feature_flags, get_policy_engine
 _OLD_SENDING_AGENTS = frozenset({"legal", "contract"})
 _SETTINGS = ActionTypeEnum.MANAGE_SETTINGS.value
 # Didn't exist then, so there is nothing to compare.
-_NEW_ACTIONS = frozenset({ActionTypeEnum.READ_AUDIT})
+_NEW_ACTIONS = frozenset({ActionTypeEnum.READ_AUDIT, ActionTypeEnum.MANAGE_SENDS})
 
 
 @dataclass(frozen=True, slots=True)

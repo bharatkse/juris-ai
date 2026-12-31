@@ -13,6 +13,7 @@ import pytest
 
 from agentic.guardrails.schemas import GuardrailActionEnum, GuardrailReviewResult
 from agentic.orchestration.orchestrator import AIOrchestrator
+from core.dto.agent_action import ProposalAnswer
 from core.runtime_config import RuntimeConfig, runtime_config_scope
 from tests.builders.agentic.orchestrator import build_orchestrator_request
 from tests.unit.agentic.orchestration.test_orchestrator import (
@@ -188,6 +189,7 @@ async def test_resume_hands_the_paused_runs_ids_to_the_executor(
         plan=MagicMock(),
         approved=False,
         tool_result=None,
+        proposal=ProposalAnswer(number=1, call_hash="hash"),
         action_workflow_service=MagicMock(),
         execution_id="e" * 32,
         message_id="msg_" + "f" * 32,
@@ -211,6 +213,7 @@ async def test_resume_without_ids_passes_none_on(
         plan=MagicMock(),
         approved=False,
         tool_result=None,
+        proposal=ProposalAnswer(number=1, call_hash="hash"),
         action_workflow_service=MagicMock(),
     )
 

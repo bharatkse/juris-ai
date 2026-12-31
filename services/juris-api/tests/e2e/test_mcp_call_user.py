@@ -41,7 +41,7 @@ SeenCalls = list[tuple[str, str | None, str | None]]
 def seen(monkeypatch: pytest.MonkeyPatch) -> SeenCalls:
     calls: SeenCalls = []
 
-    async def call_tool(self, *, server_name, tool_name, arguments):
+    async def call_tool(self, *, server_name, tool_name, arguments, approval_id=None):
         context = current_request_context()
         calls.append((tool_name, context.user_id if context else None, current_acting_agent()))
         return MCPToolCallResult(

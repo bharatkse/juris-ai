@@ -39,6 +39,9 @@ make targets set the rest:
 - `DB_NAME`: `<DB_NAME from .env>_test`, created and migrated by
   `make test-db` (never the dev database; `tests/db_guard.py` refuses any
   name that doesn't match `TEST_DATABASE_PATTERN`).
+  `make alembic-revision-test-db msg="..."` generates a migration from it, after
+  bringing it to the current head, so the dev database isn't needed. It refuses a
+  name that doesn't end in `_test`.
 - `DB_HOST`, `REDIS_HOST`, `LLM_LOCAL_BASE_URL`,
   `OTEL_EXPORTER_OTLP_ENDPOINT`: `localhost` (`TEST_ENV`).
 

@@ -260,6 +260,9 @@ REFRESH_TOKEN_REUSE_GRACE_SECONDS: int = 10
 # don't have it (application/services/approval_state.py).
 TOOL_RESULT_KEY: str = "tool_result"
 SEND_OUTCOME_KEY: str = "send_outcome"
+# With "not_sent": a NotSentReasonEnum value, and when a retry can work (ISO).
+NOT_SENT_REASON_KEY: str = "not_sent_reason"
+RETRY_AT_KEY: str = "retry_at"
 
 # RBAC role given to every user unless changed in the database (the
 # users.role column default). What a role grants is data, in the roles

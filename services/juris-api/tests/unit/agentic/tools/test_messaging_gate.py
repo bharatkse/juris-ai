@@ -21,7 +21,9 @@ from agentic.tools.messaging.email import EmailSendTool, EmailTool
 from agentic.tools.messaging.slack import SlackPostTool, SlackTool
 from agentic.tools.result import NOT_SENT_KEY, OUTCOME_UNKNOWN_KEY, REFUSED_KEY
 from agentic.tools.runtime.invocation import ToolExecutionService
+from core.constants import NOT_SENT_REASON_KEY
 from core.dto.clients.mcp import MCPCallOutcome, MCPToolCallResult
+from core.enums import NotSentReasonEnum
 from core.exceptions.mcp import (
     MCPConnectionError,
     MCPOutcomeUnknownError,
@@ -36,7 +38,11 @@ TOKEN = "appr_" + "a" * 32
 def _mcp_registry() -> MagicMock:
     registry = MagicMock()
     registry.call_tool = AsyncMock(
-        side_effect=lambda *, server_name, tool_name, arguments: MCPToolCallResult(
+        side_effect=lambda *,
+        server_name,
+        tool_name,
+        arguments,
+        approval_id=None: MCPToolCallResult(
             tool_name=tool_name,
             server_name=server_name,
             is_error=False,
@@ -116,6 +122,7 @@ async def test_approved_email_is_sent_exactly_as_approved() -> None:
         server_name="gmail",
         tool_name="send_message",
         arguments=DRAFT,
+        approval_id=TOKEN,
     )
 
 
@@ -133,6 +140,7 @@ async def test_approved_slack_message_is_posted() -> None:
         server_name="slack",
         tool_name="chat_postMessage",
         arguments=message,
+        approval_id=TOKEN,
     )
 
 
@@ -174,6 +182,19 @@ async def test_a_failed_send_says_what_is_known_about_it(
     marks = {NOT_SENT_KEY, REFUSED_KEY, OUTCOME_UNKNOWN_KEY} & result.execution_metadata.keys()
     assert marks == {mark}
     registry.call_tool.assert_awaited_once()
+
+
+@pytest.mark.parametrize("reason", [None, NotSentReasonEnum.APPROVAL_UNAVAILABLE])
+async def test_the_reason_it_was_held_back_is_passed_on(reason: NotSentReasonEnum | None) -> None:
+    error = MCPToolCallError("no", outcome=MCPCallOutcome.NOT_SENT, reason=reason)
+    service = _service(
+        MagicMock(call_tool=AsyncMock(side_effect=error)),
+        ExactPayloadVerifier(action="email_send", payload=DRAFT),
+    )
+
+    result = await service.execute(tool_name="email_send", parameters=DRAFT, approval_token=TOKEN)
+
+    assert result.execution_metadata.get(NOT_SENT_REASON_KEY) == (reason.value if reason else None)
 
 
 async def test_a_read_that_answers_with_an_error_is_unchanged() -> None:

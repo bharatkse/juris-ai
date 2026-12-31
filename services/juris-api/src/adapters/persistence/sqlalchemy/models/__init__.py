@@ -21,6 +21,7 @@ from .message import Message
 from .refresh_token import RefreshToken
 from .retention_record import RetentionRecord
 from .role import RoleModel, RolePermissionGrant
+from .send_slot import SendSlot
 from .system_setting import SystemSetting, SystemSettingAudit
 from .user import User
 from .user_llm_role_setting import UserLLMRoleSetting
@@ -61,4 +62,5 @@ __all__ = [
     "SystemSettingAudit",
     "RefreshToken",
     "RetentionRecord",
+    "SendSlot",
 ]

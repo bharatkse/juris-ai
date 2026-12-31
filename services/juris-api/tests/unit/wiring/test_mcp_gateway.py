@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx2
 import jwt
@@ -21,7 +22,7 @@ from adapters.clients.mcp.client import MCPClientImpl
 from adapters.clients.mcp.gateway_client import GatewayMCPClient
 from config.mcp_gateway import MCPGatewaySettings
 from core.enums import EnvironmentEnum
-from core.exceptions.mcp import MCPServerNotConfiguredError
+from core.exceptions.mcp import MCPServerNotConfiguredError, MCPToolCallError
 from wiring.factories.mcp import build_mcp_registry
 from wiring.factories.registries import create_registries
 from wiring.factories.tools import register_tools
@@ -364,3 +365,37 @@ async def test_tools_of_an_unconfirmed_server_are_not_offered() -> None:
     metadata.answer = SANDBOX
     await gateway.check()
     assert [spec.name for spec in tools.describe(names=names)] == names
+
+
+@pytest.mark.parametrize(
+    ("environment", "sends"),
+    [
+        (EnvironmentEnum.DEVELOPMENT, True),
+        (EnvironmentEnum.TESTING, True),
+        (EnvironmentEnum.STAGING, False),
+        (EnvironmentEnum.PRODUCTION, False),
+        ("an-unknown-one", False),
+    ],
+)
+async def test_direct_sends_only_to_listed_servers_in_development(
+    environment: Any, sends: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = MagicMock()
+    client.return_value.__aenter__ = AsyncMock(return_value=client)
+    client.call_tool = AsyncMock()
+    monkeypatch.setattr("adapters.clients.mcp.registry.MCPClientImpl", client)
+    settings = _settings(enabled=False, environment=environment)
+    settings.mcp_gateway = MCPGatewaySettings(MCP_DIRECT_SEND_ORIGINS="http://slack")
+    registry = build_mcp_registry(settings=settings)
+
+    async def send(server: str) -> None:
+        await registry.call_tool(
+            server_name=server, tool_name="send", arguments={}, approval_id="appr_1"
+        )
+
+    with pytest.raises(MCPToolCallError):
+        await send("gmail")
+    client.assert_not_called()
+    with nullcontext() if sends else pytest.raises(MCPToolCallError):
+        await send("slack")
+    assert client.call_tool.await_count == int(sends)

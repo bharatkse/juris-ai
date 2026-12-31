@@ -1,6 +1,6 @@
 """
 Byte-for-byte response goldens: one case per /api/v1 route, two for the
-conversation delete (50).
+conversation delete (55).
 
 Each case calls the real app (router, dependencies, middleware, exception
 handlers) with its services replaced by fixed fixtures and every volatile
@@ -59,7 +59,9 @@ from api.dependencies.hitl_resume import get_hitl_resume_service
 from api.dependencies.mcp_gateway import (
     get_gateway_jwks,
     get_mcp_audit_service,
+    get_send_switches_service,
     require_audit_reader,
+    require_sends_manager,
 )
 from api.dependencies.rate_limit import enforce_usage_limits
 from api.dependencies.system_settings import (
@@ -100,6 +102,7 @@ from config.llm_providers import default_llm_providers
 from config.settings import get_settings
 from core.credentials import ProviderKeyStatus
 from core.dto.clients.mcp_audit import AuditedCall, AuditedCallPage, AuditOpening, OpenedCall
+from core.dto.clients.send_switches import SendSwitchDTO, SendSwitchesDTO
 from core.enums import (
     ApprovalStatusEnum,
     HitlResumeStatusEnum,
@@ -1022,6 +1025,29 @@ def _mcp_audit() -> dict[Callable[..., Any], Any]:
     }
 
 
+def _send_switches() -> dict[Callable[..., Any], Any]:
+    state = SendSwitchesDTO(
+        blocked_by_setting=False,
+        switches=[
+            SendSwitchDTO(blocked=False, changed_at=FROZEN, changed_by=USER_ID),
+            SendSwitchDTO(server="sandbox-messaging", blocked=False),
+            SendSwitchDTO(
+                server="sandbox-messaging",
+                tool="send_message",
+                blocked=True,
+                changed_at=LATER,
+                changed_by="command:ops",
+            ),
+        ],
+        running=1,
+    )
+    service = MagicMock(state=AsyncMock(return_value=state), change=AsyncMock(return_value=state))
+    return {
+        require_sends_manager: lambda: _user(),
+        get_send_switches_service: lambda: service,
+    }
+
+
 def _capabilities() -> dict[Callable[..., Any], Any]:
     service = _capabilities_service()
     return _signed_in()() | {get_capabilities_service: lambda: service}
@@ -1404,6 +1430,28 @@ CASES: list[Case] = [
         {"json": {"reason": "Complaint 4711"}},
     ),
     Case(
+        "admin_send_switches_get",
+        "GET",
+        "/api/v1/admin/send-switches",
+        "/api/v1/admin/send-switches",
+        _send_switches,
+    ),
+    Case(
+        "admin_send_switches_change",
+        "POST",
+        "/api/v1/admin/send-switches",
+        "/api/v1/admin/send-switches",
+        _send_switches,
+        {
+            "json": {
+                "server": "sandbox-messaging",
+                "tool": "send_message",
+                "blocked": True,
+                "reason": "Incident 4711",
+            }
+        },
+    ),
+    Case(
         "admin_settings_get",
         "GET",
         "/api/v1/admin/settings/rag.enabled",
@@ -1480,7 +1528,7 @@ def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
     # One per route, and a second for the delete that has a body.
-    assert len(CASES) == 53
+    assert len(CASES) == 55
     assert covered == set(_api_routes())
 
 

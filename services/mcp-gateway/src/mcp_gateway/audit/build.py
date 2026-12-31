@@ -30,6 +30,8 @@ class Audit:
     eraser: Eraser
     reader: AuditReader
     operator_engine: AsyncEngine
+    # Of the call path. Closed with the recorder.
+    writer_engine: AsyncEngine
 
 
 def build_audit(settings: GatewaySettings) -> Audit:
@@ -39,13 +41,13 @@ def build_audit(settings: GatewaySettings) -> Audit:
     outbox = build_outbox(settings, keys)
     retention = timedelta(days=settings.AUDIT_RETENTION_DAYS)
     operator_engine = build_operator_engine(settings)
+    writer_engine = create_audit_engine(
+        load_secret(settings, "AUDIT_DATABASE_URL"), timeout_s=settings.AUDIT_SAVE_TIMEOUT_S
+    )
     return Audit(
         recorder=Recorder(
             store=AuditStore(
-                engine=create_audit_engine(
-                    load_secret(settings, "AUDIT_DATABASE_URL"),
-                    timeout_s=settings.AUDIT_SAVE_TIMEOUT_S,
-                ),
+                engine=writer_engine,
                 chain=keys.chain,
                 retention=retention,
                 timeout_s=settings.AUDIT_SAVE_TIMEOUT_S,
@@ -58,6 +60,7 @@ def build_audit(settings: GatewaySettings) -> Audit:
         eraser=Eraser(engine=operator_engine, chain=keys.chain, outbox=outbox, retention=retention),
         reader=AuditReader(engine=operator_engine, keys=keys, retention=retention),
         operator_engine=operator_engine,
+        writer_engine=writer_engine,
     )
 
 

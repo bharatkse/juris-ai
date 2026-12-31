@@ -14,6 +14,7 @@ from core.enums import (
     ApprovalDecisionEnum,
     ApprovalStatusEnum,
     HitlResumeStatusEnum,
+    NotSentReasonEnum,
     SendOutcomeEnum,
 )
 
@@ -103,6 +104,21 @@ class ApprovalResponse(BaseModel):
             "Whether `POST /approvals/{id}/resume` would be accepted. False with "
             "`send_outcome` `not_sent`: the approval is too old to send it."
         ),
+    )
+
+    not_sent_reason: NotSentReasonEnum | None = Field(
+        default=None,
+        description=(
+            "With `send_outcome` `not_sent`: why the message was held back. The user's or "
+            "everyone's send limit, the sends could not be counted, the MCP gateway did "
+            "not accept the approval or could not check it, sending is switched off, or the server may not be sent "
+            "to directly. Absent when it simply could not be sent."
+        ),
+    )
+
+    retry_at: datetime | None = Field(
+        default=None,
+        description="When the limit in `not_sent_reason` has room again; nothing retries by itself.",
     )
 
     # As on /chat: the resumed turn left a token quota window at 80% or

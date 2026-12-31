@@ -4,9 +4,8 @@ Agent action persistence repository.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy import ColumnElement, and_, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,14 +15,27 @@ from adapters.persistence.sqlalchemy.models.approval import Approval
 from adapters.persistence.sqlalchemy.models.conversation import Conversation
 from adapters.persistence.sqlalchemy.models.message import Message
 from adapters.persistence.sqlalchemy.repositories.base import BaseRepository
-from core.constants import SEND_OUTCOME_KEY, TOOL_RESULT_KEY
+from core.constants import (
+    NOT_SENT_REASON_KEY,
+    RETRY_AT_KEY,
+    SEND_OUTCOME_KEY,
+    TOOL_RESULT_KEY,
+)
 from core.enums import (
     ActionTypeEnum,
     AgentActionStatusEnum,
     ApprovalDecisionEnum,
+    NotSentReasonEnum,
     SendOutcomeEnum,
 )
 from core.utils.datetime import utcnow
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedAction:
+    user_id: str
+    # Whether its call was made already; its stored result is then used again.
+    has_result: bool
 
 
 class AgentActionRepository(BaseRepository[AgentAction]):
@@ -115,10 +127,10 @@ class AgentActionRepository(BaseRepository[AgentAction]):
         approval_id: str,
         decided_after: datetime,
         stale_before: datetime | None,
-    ) -> bool:
+    ) -> ClaimedAction | None:
         """
-        Atomically move a decided approval's action to EXECUTING. True when
-        this call made the change, which is what allows its caller to send.
+        Atomically move a decided approval's action to EXECUTING. Not None
+        when this call made the change, which is what allows its caller to send.
 
         - Nothing left to send (a rejection, or a stored tool result): from
           PENDING_APPROVAL or FAILED, or, when stale_before is given, from
@@ -138,7 +150,7 @@ class AgentActionRepository(BaseRepository[AgentAction]):
         """
 
         if not await self.lock_active_conversation(action_id):
-            return False
+            return None
 
         status = self._model.status
         result = self._model.result
@@ -199,31 +211,54 @@ class AgentActionRepository(BaseRepository[AgentAction]):
                 status=AgentActionStatusEnum.EXECUTING,
                 updated_at=utcnow(),
             )
-            .returning(self._model.id)
+            .returning(self._model.user_id, result[TOOL_RESULT_KEY].as_string().is_not(None))
             # The caller reads the row again (get(fresh=True)).
             .execution_options(synchronize_session=False)
         )
 
-        return (await self._session.execute(statement)).scalar_one_or_none() is not None
+        row = (await self._session.execute(statement)).one_or_none()
+        return None if row is None else ClaimedAction(user_id=row[0], has_result=row[1])
+
+    async def set_not_sent(
+        self,
+        action_id: str,
+        *,
+        approval_id: str,
+        reason: NotSentReasonEnum,
+        retry_at: datetime | None,
+    ) -> None:
+        """
+        Undo claim_resume() in its own transaction, saying why nothing was sent.
+        A retry may claim the action again.
+        """
+
+        await self._session.execute(
+            update(self._model)
+            .where(self._model.id == action_id)
+            .values(
+                status=AgentActionStatusEnum.FAILED,
+                updated_at=utcnow(),
+                result={
+                    "error": "not_sent",
+                    "approval_id": approval_id,
+                    SEND_OUTCOME_KEY: SendOutcomeEnum.NOT_SENT.value,
+                    NOT_SENT_REASON_KEY: reason.value,
+                    RETRY_AT_KEY: retry_at.isoformat() if retry_at is not None else None,
+                },
+            )
+            .execution_options(synchronize_session=False)
+        )
 
     async def list_decided_sends(
         self,
         *,
         thread_id: str,
         user_id: str,
-    ) -> list[tuple[str, Mapping[str, Any], Mapping[str, Any] | None, Mapping[str, Any] | None]]:
-        """
-        The approved or edited sends of one turn, oldest first: tool name,
-        proposed parameters, the user's edits, and the stored result.
-        """
+    ) -> list[tuple[AgentAction, Approval]]:
+        """The approved or edited sends of one turn, oldest first."""
 
         rows = await self._session.execute(
-            select(
-                self._model.tool_name,
-                self._model.parameters,
-                Approval.edited_payload,
-                self._model.result,
-            )
+            select(self._model, Approval)
             .join(Approval, Approval.agent_action_id == self._model.id)
             .where(
                 self._model.thread_id == thread_id,
@@ -237,10 +272,7 @@ class AgentActionRepository(BaseRepository[AgentAction]):
             .order_by(self._model.created_at.asc())
         )
 
-        return [
-            (tool_name or "", parameters, edited_payload, result)
-            for tool_name, parameters, edited_payload, result in rows
-        ]
+        return list(rows.tuples())
 
     async def get_by_execution(
         self,

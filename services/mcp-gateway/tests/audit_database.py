@@ -48,8 +48,8 @@ class PostgresServer:
         self.sql(f'CREATE DATABASE "{name}" TEMPLATE "{template}"')
         return name
 
-    def migrated_database(self) -> str:
-        """An empty database with the audit's roles and tables."""
+    def migrated_database(self, *, sends_allowed: bool = True) -> str:
+        """A database with the gateway's roles and tables, and sends switched on."""
 
         name = self.create_database()
         subprocess.run(
@@ -67,6 +67,11 @@ class PostgresServer:
             capture_output=True,
         )
         self.alembic(name, "upgrade", "head")
+        if sends_allowed:
+            self.sql(
+                "INSERT INTO mcp_gateway.send_switches VALUES ('', '', false, now(), 'test')",
+                database=name,
+            )
         return name
 
     def alembic(self, database: str, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -124,5 +129,5 @@ if __name__ == "__main__":
     if len(sys.argv) != 3 or sys.argv[1] != "revision" or not sys.argv[2]:
         raise SystemExit("Usage: audit_database.py revision <message>")
     with postgres_server() as running:
-        database = running.migrated_database()
+        database = running.migrated_database(sends_allowed=False)
         print(running.alembic(database, "revision", "--autogenerate", "-m", sys.argv[2]).stdout)

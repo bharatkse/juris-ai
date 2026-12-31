@@ -21,11 +21,14 @@ from uuid import UUID
 import pytest
 from sqlalchemy.exc import MissingGreenlet
 
+from adapters.persistence.sqlalchemy.repositories.agent_action import ClaimedAction
 from agentic.orchestration.schemas.response import ResponseMetadata
 from agentic.tools.result import NOT_SENT_KEY, OUTCOME_UNKNOWN_KEY, REFUSED_KEY, ToolResult
 from application.services import hitl_resume
 from application.services.hitl_resume import HitlResumeResult, HitlResumeService
 from application.services.token_quota import TokenQuotaService
+from config.settings import get_settings
+from core.dto.agent_action import ProposalAnswer
 from core.enums import (
     AgentActionStatusEnum,
     ApprovalDecisionEnum,
@@ -44,6 +47,7 @@ from core.exceptions.registry import ToolNotFoundError
 from core.quota import QuotaStatus, QuotaWindowStatus
 from core.request_context import bind_request_context, current_request_context
 from core.usage import record_llm_usage, usage_scope
+from core.utils.canonical_json import call_hash
 
 APPROVAL_ID = "appr_" + "a" * 32
 ROLES = ("member",)
@@ -84,6 +88,7 @@ class _Action:
                 "agent_id": "contract",
                 "tool_name": "email_send",
                 "parameters": dict(DRAFT),
+                "proposal_number": 2,
                 "status": AgentActionStatusEnum.PENDING_APPROVAL,
                 "result": None,
                 "executed_at": None,
@@ -140,7 +145,9 @@ def repository(loaded_action: _Action, refetched_action: SimpleNamespace) -> Mag
     repository = MagicMock()
     repository.get = AsyncMock(side_effect=chain([loaded_action], repeat(refetched_action)))
     # The atomic claim (see test_hitl_resume_concurrency.py for the real one).
-    repository.claim_resume = AsyncMock(return_value=True)
+    repository.claim_resume = AsyncMock(
+        return_value=ClaimedAction(user_id="user-1", has_result=False)
+    )
     repository.lock_active_conversation = AsyncMock(return_value=True)
     return repository
 
@@ -202,6 +209,15 @@ def token_quota() -> MagicMock:
     return quota
 
 
+def free_slots() -> MagicMock:
+    """No limit is reached (the counting: tests/e2e/test_send_limits.py)."""
+
+    slots = MagicMock()
+    slots.take = AsyncMock(return_value=None)
+    slots.give_back = AsyncMock()
+    return slots
+
+
 @pytest.fixture
 def service(
     session: MagicMock,
@@ -223,6 +239,7 @@ def service(
         action_workflow_service=MagicMock(),
         authorization_service=authorization,
         token_quota=token_quota,
+        send_slots=free_slots(),
         memory_extraction_scheduler=MagicMock(),
     )
 
@@ -425,7 +442,10 @@ async def test_a_call_that_takes_too_long_is_unknown(
         await asyncio.sleep(30)
 
     orchestrator.run_approved_tool.side_effect = hangs
-    limit = SimpleNamespace(mcp_gateway=SimpleNamespace(approved_send_limit_s=0.01))
+    limit = SimpleNamespace(
+        mcp_gateway=SimpleNamespace(approved_send_limit_s=0.01),
+        send_limits=get_settings().send_limits,
+    )
 
     with patch.object(hitl_resume, "get_settings", return_value=limit):
         result = await _resume_result(service)
@@ -594,6 +614,12 @@ async def test_edit_runs_the_edited_draft(
         **DRAFT,
         "body": "Please sign by Friday.",
     }
+    # The paused step finds its proposal by what the agent proposed.
+    assert orchestrator.resume.await_args.kwargs["proposal"] == ProposalAnswer(
+        number=2,
+        call_hash=call_hash("email_send", DRAFT),
+        edited_to={**DRAFT, "body": "Please sign by Friday."},
+    )
 
 
 @pytest.mark.asyncio
@@ -770,7 +796,7 @@ async def test_a_resume_that_loses_the_claim_runs_nothing(
 ) -> None:
     """Another request holds the action: no send, no graph resume."""
 
-    repository.claim_resume.return_value = False
+    repository.claim_resume.return_value = None
     repository.get.side_effect = [refetched_action]
 
     result = await _resume_result(service)
@@ -810,7 +836,7 @@ async def test_a_retry_that_loses_the_claim_is_refused(
     refetched_action.result = {"send_outcome": stored} if stored else None
     if status is AgentActionStatusEnum.COMPLETED:
         refetched_action.result["tool_result"] = SENT.to_dict()
-    repository.claim_resume.return_value = False
+    repository.claim_resume.return_value = None
 
     with pytest.raises(refusal):
         await service.retry(approval=_approval(), roles=ROLES)

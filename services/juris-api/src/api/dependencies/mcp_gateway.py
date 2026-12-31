@@ -1,6 +1,6 @@
 """
 Dependencies that read the MCP gateway client built at startup, and who may
-read its audit.
+read its audit and change its send switches.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from api.dependencies.auth import get_current_user
 from api.dependencies.authorization import get_authorization_service
 from application.authorization.service import AuthorizationService
 from application.services.mcp_audit import McpAuditService
+from application.services.send_switches import SendSwitchesService
 from core.enums import ActionTypeEnum
 from core.exceptions.httpx import ForbiddenError
 
@@ -55,3 +56,21 @@ async def require_audit_reader(
 def get_mcp_audit_service(request: Request) -> McpAuditService:
     gateway = _gateway(request)
     return McpAuditService(audit=gateway.audit if gateway is not None else None)
+
+
+async def require_sends_manager(
+    current_user: User = Depends(get_current_user),
+    authorization: AuthorizationService = Depends(get_authorization_service),
+) -> User:
+    """The caller, if their role may switch sends off and on; 403 otherwise."""
+
+    if not await authorization.has_permission(
+        user_id=current_user.id, permission=ActionTypeEnum.MANAGE_SENDS
+    ):
+        raise ForbiddenError(message="Only administrators can switch sending off or on.")
+    return current_user
+
+
+def get_send_switches_service(request: Request) -> SendSwitchesService:
+    gateway = _gateway(request)
+    return SendSwitchesService(switches=gateway.switches if gateway is not None else None)

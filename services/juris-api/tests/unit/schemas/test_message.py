@@ -3,6 +3,8 @@ RN-B1: the message contract. New ids are msg_, old evnt_ ids still
 validate, and the old names stay as deprecated aliases.
 """
 
+from datetime import UTC, datetime
+
 import pytest
 from pydantic import BaseModel, ValidationError
 
@@ -16,6 +18,7 @@ from core.enums import (
     HitlResumeStatusEnum,
     MessageRoleEnum,
     MessageStatusEnum,
+    NotSentReasonEnum,
     SendOutcomeEnum,
 )
 from core.types import MessageId
@@ -169,8 +172,30 @@ def test_an_approval_is_shown_with_its_current_state(stored: dict) -> None:
         "resume_status": "failed",
         "send_outcome": "sent",
         "can_retry": True,
+        "not_sent_reason": None,
+        "retry_at": None,
     }
     assert message.message_metadata == {"approval": stored}
+
+
+def test_an_approval_held_back_by_a_limit_says_why_and_until_when() -> None:
+    message = MessageFactory.build(
+        assistant_message=True, message_metadata={"approval": {"approval_id": "appr_1"}}
+    )
+    state = ApprovalStateDTO(
+        status=ApprovalStatusEnum.APPROVED,
+        resume_status=HitlResumeStatusEnum.FAILED,
+        send_outcome=SendOutcomeEnum.NOT_SENT,
+        can_retry=True,
+        not_sent_reason=NotSentReasonEnum.USER_HOUR_LIMIT,
+        retry_at=datetime(2026, 12, 31, 10, 30, tzinfo=UTC),
+    )
+
+    response = MessageResponse.from_message(message, approvals={"appr_1": state})
+
+    approval = response.model_dump(mode="json")["metadata"]["approval"]
+    assert approval["not_sent_reason"] == "user_hour_limit"
+    assert datetime.fromisoformat(approval["retry_at"]) == state.retry_at
 
 
 @pytest.mark.parametrize("metadata", [None, {}, {"approval": None}, {"approval": "appr_1"}])

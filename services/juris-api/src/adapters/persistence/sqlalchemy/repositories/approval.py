@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 
-from sqlalchemy import exists, select, update
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, load_only
 
@@ -15,7 +15,14 @@ from adapters.persistence.sqlalchemy.models.approval import Approval
 from adapters.persistence.sqlalchemy.models.conversation import Conversation
 from adapters.persistence.sqlalchemy.models.message import Message
 from adapters.persistence.sqlalchemy.repositories.base import BaseRepository
-from core.enums import ApprovalStatusEnum
+from core.constants import SEND_OUTCOME_KEY, TOOL_RESULT_KEY
+from core.enums import (
+    ActionTypeEnum,
+    AgentActionStatusEnum,
+    ApprovalDecisionEnum,
+    ApprovalStatusEnum,
+    SendOutcomeEnum,
+)
 
 
 class ApprovalRepository(
@@ -139,6 +146,53 @@ class ApprovalRepository(
             execution_options={"populate_existing": True},
         )
 
+        return [tuple(row) for row in rows]
+
+    async def list_unsent(
+        self, *, conversation_ids: Collection[str] | None = None, lock: bool = False
+    ) -> list[tuple[Approval, AgentAction]]:
+        """
+        Every send that is approved and, by its row, not made (the states in
+        which AgentActionRepository.claim_resume() would send it, however old),
+        and every one that waits for a decision. Oldest first.
+        """
+
+        result = AgentAction.result
+        never_sent = or_(
+            AgentAction.status == AgentActionStatusEnum.PENDING_APPROVAL,
+            and_(
+                AgentAction.status == AgentActionStatusEnum.FAILED,
+                result[SEND_OUTCOME_KEY].as_string() == SendOutcomeEnum.NOT_SENT.value,
+            ),
+        )
+        statement = (
+            select(self._model, AgentAction)
+            .join(AgentAction, AgentAction.id == self._model.agent_action_id)
+            .where(
+                AgentAction.action_type == ActionTypeEnum.SEND,
+                result[TOOL_RESULT_KEY].as_string().is_(None),
+                never_sent,
+                or_(
+                    self._model.decision_type.in_(
+                        (ApprovalDecisionEnum.APPROVE, ApprovalDecisionEnum.EDIT)
+                    ),
+                    and_(
+                        self._model.decision_type.is_(None),
+                        self._model.status == ApprovalStatusEnum.WAITING,
+                    ),
+                ),
+            )
+            .order_by(self._model.created_at)
+            .options(defer(AgentAction.plan_snapshot))
+        )
+        if conversation_ids is not None:
+            statement = statement.join(Message, Message.id == AgentAction.message_id).where(
+                Message.conversation_id.in_(conversation_ids)
+            )
+        if lock:
+            statement = statement.with_for_update(of=(AgentAction, self._model))
+
+        rows = await self._session.execute(statement, execution_options={"populate_existing": True})
         return [tuple(row) for row in rows]
 
     async def save(

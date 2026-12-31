@@ -134,6 +134,7 @@ class MCPClientImpl(MCPClient):
         *,
         name: str,
         arguments: dict[str, Any],
+        approval_id: str | None = None,
     ) -> MCPToolCallResult:
         session = self._require_session()
 

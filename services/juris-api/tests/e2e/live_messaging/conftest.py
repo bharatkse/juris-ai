@@ -28,6 +28,7 @@ from urllib.parse import urlparse
 import pytest
 from dotenv import dotenv_values
 
+from config.mcp_gateway import MCPGatewaySettings, origin_of
 from config.settings import get_settings
 from tests.e2e.live_messaging.verifiers import (
     DeliveryVerifier,
@@ -149,5 +150,14 @@ def channel(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> 
     """
 
     selected = _email_channel() if request.param == "email" else _slack_channel()
-    monkeypatch.setattr(get_settings().llm, selected.server_setting, selected.server_url)
+    settings = get_settings()
+    monkeypatch.setattr(settings.llm, selected.server_setting, selected.server_url)
+    # Direct sends go to listed servers only.
+    monkeypatch.setattr(
+        settings,
+        "mcp_gateway",
+        MCPGatewaySettings(
+            MCP_GATEWAY_ENABLED=False, MCP_DIRECT_SEND_ORIGINS=origin_of(selected.server_url)
+        ),
+    )
     return selected

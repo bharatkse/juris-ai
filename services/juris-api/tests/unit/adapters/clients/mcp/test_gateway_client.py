@@ -11,14 +11,18 @@ import json
 import logging
 from collections.abc import Callable, Iterator
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx2
 import pytest
+from juris_crypto import arguments_hash
 
 from adapters.clients.mcp import gateway_client
 from adapters.clients.mcp.gateway_client import GatewayMCPClient, ReadToolNames
 from adapters.clients.mcp.registry import MCPServerRegistry
+from adapters.security.gateway_token import ApprovalClaim
 from core.dto.clients.mcp import MCPCallOutcome, MCPServerConfig, MCPTransport
+from core.enums import NotSentReasonEnum
 from core.exceptions.mcp import MCPConnectionError, MCPOutcomeUnknownError, MCPToolCallError
 from core.request_context import RequestContext, acting_agent, bind_request_context
 from wiring import mcp_gateway
@@ -29,10 +33,14 @@ Handler = Callable[[httpx2.Request], httpx2.Response]
 class Tokens:
     def __init__(self) -> None:
         self.issued: list[str] = []
+        self.approvals: list[ApprovalClaim | None] = []
 
-    async def issue(self, *, user_id: str, agent: str) -> str:
+    async def issue(
+        self, *, user_id: str, agent: str, approval: ApprovalClaim | None = None
+    ) -> str:
         if user_id == "deleted-user":
             raise ValueError("no role")
+        self.approvals.append(approval)
         self.issued.append(f"secret-token-{len(self.issued) + 1}-for-{user_id}-{agent}")
         return self.issued[-1]
 
@@ -66,8 +74,11 @@ def _error(outcome: str | None, reason: str = "a_reason") -> Handler:
     return lambda request: _reply(request, error={"code": -32010, "message": "no", **data})
 
 
-def _refused(status: int) -> Handler:
-    return lambda request: httpx2.Response(status, headers={"mcp-gateway-outcome": "not_sent"})
+def _refused(status: int, reason: str | None = None) -> Handler:
+    headers = {"mcp-gateway-outcome": "not_sent"}
+    if reason is not None:
+        headers["mcp-gateway-refused"] = reason
+    return lambda request: httpx2.Response(status, headers=headers)
 
 
 def _tool_list(request: httpx2.Request, access: dict[str, str]) -> httpx2.Response:
@@ -120,6 +131,7 @@ class Gateway:
     def client(self) -> GatewayMCPClient:
         return GatewayMCPClient(
             server_name="gmail",
+            gateway_server="sandbox-messaging",
             url="http://gateway/servers/sandbox-messaging/mcp",
             tokens=self.tokens,
             timeout_s=2,
@@ -166,6 +178,58 @@ async def test_each_call_has_its_own_token_for_the_current_user_and_agent(
         "Bearer secret-token-1-for-user-1-legal",
         "Bearer secret-token-2-for-user-2-contract",
     ]
+
+
+async def test_the_token_of_a_send_names_exactly_what_was_approved() -> None:
+    gateway = Gateway(_ok, access={"send_message": "write"})
+    arguments = {"to": "a@example.org", "body": "é"}
+
+    await gateway.client().call_tool(name="send_message", arguments=arguments, approval_id="appr_1")
+
+    # Not the token that asked for the tool list.
+    assert gateway.tokens.approvals == [
+        None,
+        ApprovalClaim(
+            id="appr_1",
+            server="sandbox-messaging",
+            tool="send_message",
+            arguments_hash=arguments_hash(arguments),
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("handler", "reason"),
+    [
+        (_error("not_sent", "approval_missing"), NotSentReasonEnum.APPROVAL_MISSING),
+        (_error("not_sent", "approval_mismatch"), NotSentReasonEnum.APPROVAL_MISMATCH),
+        (_error("not_sent", "approval_unavailable"), NotSentReasonEnum.APPROVAL_UNAVAILABLE),
+        (_error("not_sent", "audit_unavailable"), NotSentReasonEnum.APPROVAL_UNAVAILABLE),
+        (_error("not_sent", "sends_blocked"), NotSentReasonEnum.SENDS_BLOCKED),
+        (_refused(401, "unauthenticated"), NotSentReasonEnum.APPROVAL_TOKEN_REFUSED),
+        # Of no use to the user, or not one of ours.
+        (_error("not_sent", "tool_quarantined"), None),
+        (_error("not_sent", "to: a@example.org"), None),
+        # Something was sent, whatever the reason says.
+        (_error("failed", "approval_missing"), None),
+    ],
+)
+async def test_why_a_message_was_held_back(
+    handler: Handler, reason: NotSentReasonEnum | None
+) -> None:
+    with pytest.raises(MCPToolCallError) as error:
+        await (
+            Gateway(handler)
+            .client()
+            .call_tool(name="send_message", arguments={}, approval_id="appr_1")
+        )
+    assert error.value.reason is reason
+
+
+async def test_a_used_approval_is_an_unknown_outcome() -> None:
+    gateway = Gateway(_error("unknown", "approval_used"))
+    with pytest.raises(MCPOutcomeUnknownError):
+        await gateway.client().call_tool(name="send_message", arguments={}, approval_id="appr_1")
 
 
 async def test_without_a_user_nothing_is_sent(signed_in: RequestContext) -> None:
@@ -392,6 +456,47 @@ async def test_registry_refuses_a_routed_server_until_it_is_ready() -> None:
     ready = True
     await registry.call_tool(server_name="gmail", tool_name="send_message", arguments={})
     assert len(gateway.requests) == 1
+
+
+@pytest.mark.parametrize("approval_id", [None, "appr_1"])
+@pytest.mark.parametrize("tool", ["send_message", "a_tool_added_later"])
+async def test_a_direct_server_is_not_sent_to(
+    monkeypatch: pytest.MonkeyPatch, approval_id: str | None, tool: str
+) -> None:
+    client = MagicMock()
+    monkeypatch.setattr("adapters.clients.mcp.registry.MCPClientImpl", client)
+    registry = MCPServerRegistry(servers={"gmail": _direct("gmail")}, direct_sends={"slack"})
+
+    with pytest.raises(MCPToolCallError) as error:
+        await registry.call_tool(
+            server_name="gmail", tool_name=tool, arguments={}, approval_id=approval_id
+        )
+
+    assert error.value.outcome is MCPCallOutcome.NOT_SENT
+    assert error.value.reason is NotSentReasonEnum.DIRECT_SEND_REFUSED
+    client.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("server", "tool", "direct_sends"),
+    [
+        ("gmail", "send_message", {"gmail"}),
+        ("gmail", "search_messages", set()),
+        ("slack", "conversations_history", set()),
+    ],
+)
+async def test_a_listed_server_and_a_read_go_directly(
+    monkeypatch: pytest.MonkeyPatch, server: str, tool: str, direct_sends: set[str]
+) -> None:
+    client = MagicMock()
+    client.return_value.__aenter__ = AsyncMock(return_value=client)
+    client.call_tool = AsyncMock()
+    monkeypatch.setattr("adapters.clients.mcp.registry.MCPClientImpl", client)
+    registry = MCPServerRegistry(servers={server: _direct(server)}, direct_sends=direct_sends)
+
+    await registry.call_tool(server_name=server, tool_name=tool, arguments={})
+
+    client.call_tool.assert_awaited_once()
 
 
 def test_a_server_is_never_both_direct_and_routed() -> None:

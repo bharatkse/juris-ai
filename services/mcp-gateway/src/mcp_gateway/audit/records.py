@@ -31,6 +31,8 @@ class Kind(StrEnum):
     # Someone opened a call's content, or searched by recipient. Not a call.
     READ = "read"
     SEARCH = "search"
+    # Sends were switched off or on, for all, a server or a tool. Not a call.
+    SWITCH = "switch"
 
 
 # The outcome of a call that ran and answered. The others are errors.Outcome.

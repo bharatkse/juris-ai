@@ -56,8 +56,10 @@ TEST_UNSET_ENV = (
 )
 
 # In every suite, whatever .env has: fixed keys, so that hashes can be compared.
+# And a limit on everyone's sends that the shared test database can't reach.
 os.environ.update(
     {
+        "SEND_LIMIT_GLOBAL_PER_DAY": "1000000",
         "COMPLIANCE_HASH_KEYS_FILE": "",
         "PURGE_CHAIN_KEYS_FILE": "",
         **{

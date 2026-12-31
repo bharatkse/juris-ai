@@ -29,9 +29,10 @@ import httpx2
 from adapters.clients.mcp.base import MCPClient
 from adapters.clients.mcp.gateway_audit import GatewayAuditClient
 from adapters.clients.mcp.gateway_client import GatewayMCPClient, ReadToolNames
+from adapters.clients.mcp.gateway_switches import GatewaySwitchesClient
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
-from adapters.security.gateway_token import GatewayTokenIssuer
+from adapters.security.gateway_token import ApprovalClaim, GatewayTokenIssuer
 from application.authorization.rbac.resolver import RBACService
 from config.mcp_gateway import MCPGatewaySettings, load_signing_key
 from core.enums import EnvironmentEnum
@@ -44,8 +45,8 @@ log = get_logger(__name__)
 _CHECK_TIMEOUT_S = 3.0
 # How soon a gateway that came up, or went down, is noticed.
 _CHECK_INTERVAL_S = 15.0
-# For an administrator who reads the audit.
-_AUDIT_TIMEOUT_S = 30.0
+# For an administrator who reads the audit, or changes a send switch.
+_ADMIN_TIMEOUT_S = 30.0
 
 
 class RouteState(StrEnum):
@@ -99,23 +100,33 @@ _LOG_LEVEL_AND_TEXT = {
 
 
 class CallTokens:
-    """Who a call to the gateway, or a request to its audit, is for, as of now."""
+    """Who a call to the gateway, or an administrator's request, is for, as of now."""
 
     def __init__(self, *, issuer: GatewayTokenIssuer, access: RBACService) -> None:
         self._issuer = issuer
         self._access = access
 
-    async def issue(self, *, user_id: str, agent: str) -> str:
+    async def issue(
+        self, *, user_id: str, agent: str, approval: ApprovalClaim | None = None
+    ) -> str:
         return self._issuer.issue(
             user_id=user_id,
             # Empty for a user who no longer exists, which issue() refuses.
             role=await self._access.role_of(user_id=user_id) or "",
             agent=agent,
             policy_version=self._access.policy_version,
+            approval=approval,
         )
 
     async def issue_for_audit(self, *, user_id: str) -> str:
         return self._issuer.issue_for_audit(
+            user_id=user_id,
+            role=await self._access.role_of(user_id=user_id) or "",
+            policy_version=self._access.policy_version,
+        )
+
+    async def issue_for_switches(self, *, user_id: str) -> str:
+        return self._issuer.issue_for_switches(
             user_id=user_id,
             role=await self._access.role_of(user_id=user_id) or "",
             policy_version=self._access.policy_version,
@@ -150,7 +161,12 @@ class McpGateway:
         self.audit = GatewayAuditClient(
             base_url=self._base_url,
             tokens=CallTokens(issuer=tokens, access=access),
-            timeout_s=_AUDIT_TIMEOUT_S,
+            timeout_s=_ADMIN_TIMEOUT_S,
+        )
+        self.switches = GatewaySwitchesClient(
+            base_url=self._base_url,
+            tokens=CallTokens(issuer=tokens, access=access),
+            timeout_s=_ADMIN_TIMEOUT_S,
         )
         self._audit_state: AuditState | None = None
         # How long the audit keeps what calls carried; None: not known.
@@ -197,6 +213,7 @@ class McpGateway:
             name: partial(
                 GatewayMCPClient,
                 server_name=name,
+                gateway_server=target,
                 url=f"{self._base_url}/servers/{target}/mcp",
                 tokens=CallTokens(issuer=self.tokens, access=self._access),
                 timeout_s=self._timeout_s,
@@ -307,14 +324,15 @@ def build_mcp_gateway(*, settings: Settings, access: RBACService) -> McpGateway 
     """None while the gateway is off."""
 
     gateway = settings.mcp_gateway
-    if not gateway.MCP_GATEWAY_ENABLED or gateway.MCP_GATEWAY_SIGNING_KEY is None:
+    signing_key = gateway.signing_key
+    if not gateway.MCP_GATEWAY_ENABLED or signing_key is None:
         return None
 
-    secondary = gateway.MCP_GATEWAY_SECONDARY_KEY
+    secondary = gateway.secondary_key
     return McpGateway(
         settings=gateway,
         tokens=GatewayTokenIssuer(
-            signing_key=load_signing_key(gateway.MCP_GATEWAY_SIGNING_KEY),
+            signing_key=load_signing_key(signing_key),
             secondary_key=load_signing_key(secondary) if secondary is not None else None,
             issuer=gateway.MCP_GATEWAY_TOKEN_ISSUER,
             ttl_s=gateway.MCP_GATEWAY_TOKEN_TTL_S,

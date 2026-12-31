@@ -4,7 +4,8 @@ not counted, because the gateway keeps working for the others. "audit" is
 "degraded" while records wait in the outbox, and "failing" while the outcome
 of a call could not be saved anywhere: writes are then refused.
 "retention_days" is null while erasing doesn't work: nobody can then say when
-content goes.
+content goes. "writes_blocked" is MCP_GATEWAY_BLOCK_WRITES, not the stored switches,
+which GET /send-switches shows.
 """
 
 from __future__ import annotations
@@ -22,7 +23,12 @@ _STATES = {True: "available", False: "unavailable", None: "unchecked"}
 
 
 def health_route(
-    *, registry: ServerRegistry, catalog: LiveToolCatalog, recorder: Recorder, eraser: Eraser
+    *,
+    registry: ServerRegistry,
+    catalog: LiveToolCatalog,
+    recorder: Recorder,
+    eraser: Eraser,
+    block_writes: bool,
 ) -> Route:
     async def health(_: Request) -> JSONResponse:
         return JSONResponse(
@@ -32,6 +38,7 @@ def health_route(
                     "state": recorder.state.value,
                     "retention_days": eraser.retention_days,
                 },
+                "writes_blocked": block_writes,
                 "servers": {
                     server.name: _STATES[catalog.is_available(server)]
                     for server in registry.servers()

@@ -180,7 +180,7 @@ async def test_rejected_draft_is_never_sent(
 
     # On reject the replayed send decision gets the rejection back and the
     # turn ends without FINAL, so only two reasoning calls happen.
-    with scripted_boundaries(approve_then_final_script()[:2], mcp_calls):
+    with scripted_boundaries(approve_then_final_script()[:1], mcp_calls):
         approval = await start_pending_send(
             e2e_client, user=registered_user, conversation_id=conversation_id
         )
