@@ -906,18 +906,6 @@ Activate the Poetry environment:
 make poetry-activate
 ```
 
-Export main dependencies:
-
-```bash
-make poetry-export
-```
-
-The exported requirements file is:
-
-```text
-src/requirements.txt
-```
-
 ---
 
 # 15. Complete Local Development Workflow
@@ -1301,7 +1289,6 @@ make infra-logs MODE=dev
 | Poetry        | `poetry-update`     | Update dependencies                    |
 | Poetry        | `poetry-lock`       | Regenerate lock                        |
 | Poetry        | `poetry-show`       | Show dependency tree                   |
-| Poetry        | `poetry-export`     | Export requirements                    |
 | Cleanup       | `clean-local`       | Remove SAM build artifacts             |
 | Cleanup       | `restart-hard`      | Clean SAM and redo post-install steps  |
 | Development   | `dev`               | Post-install steps (DB role, model, migrations, deploy) |
