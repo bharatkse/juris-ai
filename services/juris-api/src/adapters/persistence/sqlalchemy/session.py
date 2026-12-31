@@ -51,6 +51,8 @@ def _create_engine(url: str) -> AsyncEngine:
     return create_async_engine(
         url=url,
         echo=settings.app.DEBUG,
+        # No SQL values in errors or in the DEBUG echo.
+        hide_parameters=True,
         pool_pre_ping=True,
         pool_size=settings.database.DATABASE_POOL_SIZE,
         max_overflow=settings.database.DATABASE_MAX_OVERFLOW,

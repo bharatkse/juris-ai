@@ -429,7 +429,6 @@ class UserMemoryService(BaseService):
                 "user_id": str(user_id),
                 "memory_id": str(memory.id),
                 "kind": kind.value,
-                "content_hash": content_hash,
             },
         )
 
@@ -981,7 +980,6 @@ class UserMemoryService(BaseService):
                 "operation": "edit_memory",
                 "user_id": str(user_id),
                 "memory_id": str(memory_id),
-                "content_hash": updated.content_hash,
             },
         )
 

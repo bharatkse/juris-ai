@@ -282,9 +282,10 @@ class LLMSettings(BaseAppSettings):
     # bootstrap value (a value saved in system_settings still wins).
     LLM_USER_OVERRIDES_ENABLED: bool = True
 
-    # LangSmith Observability
+    # LangSmith: LANGSMITH_TRACING is the only switch. The SDK's own
+    # LANGSMITH_TRACING_V2 is overwritten from it (adapters/observability/
+    # langsmith.py). When on, prompts, answers and error text are hidden.
     LANGSMITH_TRACING: bool = False
-    LANGSMITH_TRACING_V2: bool = False
     LANGSMITH_API_KEY: SecretStr | None = None
     LANGSMITH_PROJECT: str = "juris-ai"
     LANGSMITH_ENDPOINT: str = "https://api.smith.langchain.com"
