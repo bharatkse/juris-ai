@@ -452,6 +452,8 @@ export interface paths {
          *     APPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.
          *     APPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.
          *     APPROVAL_CONVERSATION_DELETED: its conversation was deleted.
+         *
+         *     422 for any parameter: there is no way to force it.
          */
         post: operations["retry_approval_resume"];
         delete?: never;
@@ -1294,6 +1296,12 @@ export interface components {
             can_retry: boolean;
             usage_warning?: components["schemas"]["UsageWarning"] | null;
         };
+        /**
+         * ApprovalResumeRequest
+         * @description Retrying a resume takes no parameters, in the query or the body: an
+         *     unknown one, such as `force`, is refused instead of ignored.
+         */
+        ApprovalResumeRequest: Record<string, never>;
         /**
          * ApprovalStatusEnum
          * @description Lifecycle state of a persisted human approval request.
@@ -4081,7 +4089,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApprovalResumeRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

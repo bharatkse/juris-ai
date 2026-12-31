@@ -1206,7 +1206,7 @@
           "Approvals"
         ],
         "summary": "Retry resuming a decided approval",
-        "description": "Retry the resume of an approval that was decided but whose\nconversation never continued (the resume failed, or the server\nstopped before it finished).\n\nOnly the approval's requester may retry (403 otherwise, 404 for an\nunknown id). An approved message that was never sent is sent now; one\nthat was sent is not sent again, only the conversation continues.\n\n409, sending nothing:\nAPPROVAL_OUTCOME_UNKNOWN: the message may already have been sent.\nAPPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.\nAPPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.\nAPPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.\nAPPROVAL_CONVERSATION_DELETED: its conversation was deleted.",
+        "description": "Retry the resume of an approval that was decided but whose\nconversation never continued (the resume failed, or the server\nstopped before it finished).\n\nOnly the approval's requester may retry (403 otherwise, 404 for an\nunknown id). An approved message that was never sent is sent now; one\nthat was sent is not sent again, only the conversation continues.\n\n409, sending nothing:\nAPPROVAL_OUTCOME_UNKNOWN: the message may already have been sent.\nAPPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.\nAPPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.\nAPPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.\nAPPROVAL_CONVERSATION_DELETED: its conversation was deleted.\n\n422 for any parameter: there is no way to force it.",
         "operationId": "retry_approval_resume",
         "security": [
           {
@@ -1224,6 +1224,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApprovalResumeRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": " Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4392,6 +4409,13 @@
         ],
         "title": "ApprovalResponse",
         "description": "Approval request returned by the API.\n\nField names mirror ApprovalResponseDTO (core/dto/approval.py)\nexactly -- ApprovalLifecycleService.process() returns that DTO\n(via the persisted Approval entity's to_dto()), and this schema is\nbuilt from it with from_attributes=True, so a name here that\ndoesn't exist on the DTO fails validation on every call. Previously\nnamed `action_id`/`action_fingerprint`, neither a real attribute on\nthe DTO (it has `agent_action_id`, no fingerprint field at all --\nthat lives on AgentAction, not Approval) -- this endpoint 500'd on\nevery decision, after the decision itself was already durably\nrecorded. Found while building the HITL approve-flow E2E test\n(tests/e2e/test_hitl_approval_flow.py), which exercises this\nresponse shape for real."
+      },
+      "ApprovalResumeRequest": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ApprovalResumeRequest",
+        "description": "Retrying a resume takes no parameters, in the query or the body: an\nunknown one, such as `force`, is refused instead of ignored."
       },
       "ApprovalStatusEnum": {
         "type": "string",

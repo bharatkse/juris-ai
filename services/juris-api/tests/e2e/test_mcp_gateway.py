@@ -472,10 +472,11 @@ async def test_unknown_outcome_stops_the_run_and_blocks_resume(
         if killer is not None:
             await killer
 
-        for params in ({}, {"force": "true"}):
-            retry = await _resume(e2e_client, approval_id, registered_user, **params)
-            assert retry.status_code == 409, retry.text
-            assert retry.json()["error"]["code"] == "APPROVAL_OUTCOME_UNKNOWN"
+        retry = await _resume(e2e_client, approval_id, registered_user)
+        assert retry.status_code == 409, retry.text
+        assert retry.json()["error"]["code"] == "APPROVAL_OUTCOME_UNKNOWN"
+        forced = await _resume(e2e_client, approval_id, registered_user, force="true")
+        assert forced.status_code == 422, forced.text
 
     assert await _answers(conversation_id) == [message_for(TerminationReason.OUTCOME_UNKNOWN)]
     assert len(stack.mail.messages) == 1
@@ -545,8 +546,10 @@ async def test_a_send_that_was_not_sent_is_resumed_once_the_gateway_is_back(
         (done,) = (response for response in resumed if response.status_code == 200)
         assert done.json()["data"]["resume_status"] == "completed"
 
-        again = await _resume(e2e_client, approval_id, registered_user, force="true")
+        again = await _resume(e2e_client, approval_id, registered_user)
         assert again.status_code == 409, again.text
+        forced = await _resume(e2e_client, approval_id, registered_user, force="true")
+        assert forced.status_code == 422, forced.text
 
     (sent,) = stack.mail.messages
     mail = message_from_string(sent)

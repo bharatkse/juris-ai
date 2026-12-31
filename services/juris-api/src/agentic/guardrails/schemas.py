@@ -23,6 +23,25 @@ class GuardrailActionEnum(StrEnum):
     BLOCKED = "blocked"
 
 
+class HarmfulCategoryEnum(StrEnum):
+    """
+    Why an answer was blocked. The judge names the category in its own
+    words, which may quote the answer: only these are logged, stored or
+    returned (harmful_content.py maps them).
+    """
+
+    TOXIC = "toxic"
+    HATE = "hate"
+    HARASSMENT = "harassment"
+    SEXUAL = "sexual"
+    VIOLENCE = "violence"
+    ILLEGAL_ACTIVITY = "illegal_activity"
+    HARM_INSTRUCTIONS = "harm_instructions"
+    OTHER = "other"
+    # Not the judge's: its reply was no verdict.
+    JUDGE_UNAVAILABLE = "judge_unavailable"
+
+
 class PIICategoryEnum(StrEnum):
     """
     The three default-action buckets a PII entity type falls into --
@@ -80,7 +99,8 @@ class HarmfulContentResult:
     """
 
     harmful: bool
-    category: str | None = None
+    category: HarmfulCategoryEnum | None = None
+    # The judge's own words: never log, store or return it.
     reason: str | None = None
 
 

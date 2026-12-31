@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agentic.guardrails.schemas import GuardrailActionEnum
+from agentic.guardrails.schemas import GuardrailActionEnum, HarmfulCategoryEnum
 from core.dto.agent_action import AgentActionRequestDTO
 from core.enums import AnswerBasisEnum, AnswerCompletenessEnum, ApprovalStatusEnum
 from core.types import ConversationId
@@ -250,7 +250,7 @@ class GuardrailInfo(BaseModel):
         default_factory=list,
     )
     harmful: bool = False
-    harmful_category: str | None = None
+    harmful_category: HarmfulCategoryEnum | None = None
 
 
 class ApprovalResponse(BaseModel):

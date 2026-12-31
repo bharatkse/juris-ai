@@ -140,14 +140,20 @@ async def test_a_process_killed_after_the_send_never_sends_again(tmp_path: Path)
                 assert approval["status"] == "approved"
                 return approval["resume_status"], approval["send_outcome"], approval["can_retry"]
 
-            async def refused(**params: str) -> str:
+            async def refused() -> str:
                 response = await client.post(
-                    f"/api/v1/approvals/{approval_id}/resume",
-                    params=params,
-                    headers=user["headers"],
+                    f"/api/v1/approvals/{approval_id}/resume", headers=user["headers"]
                 )
                 assert response.status_code == 409, response.text
                 return str(response.json()["error"]["code"])
+
+            async def force_status() -> int:
+                response = await client.post(
+                    f"/api/v1/approvals/{approval_id}/resume",
+                    params={"force": "true"},
+                    headers=user["headers"],
+                )
+                return response.status_code
 
             async def claimed(seconds_ago: float) -> None:
                 await set_action(
@@ -159,13 +165,13 @@ async def test_a_process_killed_after_the_send_never_sends_again(tmp_path: Path)
             await claimed(limit - 30)
             assert await card() == ("in_progress", "sending", False)
             assert await refused() == "APPROVAL_RESUME_IN_PROGRESS"
-            assert await refused(force="true") == "APPROVAL_RESUME_IN_PROGRESS"
+            assert await force_status() == 422
 
             for seconds_ago in (limit + 1, 7 * 24 * 3600):
                 await claimed(seconds_ago)
                 assert await card() == ("failed", "unknown", False)
                 assert await refused() == "APPROVAL_OUTCOME_UNKNOWN"
-                assert await refused(force="true") == "APPROVAL_OUTCOME_UNKNOWN"
+                assert await force_status() == 422
 
     assert len(apis.sent) == 1
 

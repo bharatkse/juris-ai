@@ -395,6 +395,10 @@ that asked for it shows its state now, worked out when the messages are read:
 ### Chat
 
 Requires a bearer token. Both endpoints take `multipart/form-data`.
+The caller's role must be one the access policy lets generate answers
+(`reader`, `member` and `admin` are): otherwise `403` `CHAT_NOT_PERMITTED`,
+before anything is stored or counted. The same applies to deciding an
+[approval](#approvals) and retrying its resume, which carry a turn on.
 
 | Method | Endpoint       | Description                                           |
 | :----: | -------------- | ----------------------------------------------------- |
@@ -933,7 +937,7 @@ would do anything.
 | :----: | ----------- |
 | `200`  | Decision saved; `resume_status` gives the resume outcome |
 | `401`  | Missing, invalid or expired bearer token (`UNAUTHORIZED`) |
-| `403`  | The caller is not the user who requested this approval, or the caller's account is inactive (`FORBIDDEN`) |
+| `403`  | The caller is not the user who requested this approval, or the caller's account is inactive (`FORBIDDEN`); the caller's role may not use the assistant (`CHAT_NOT_PERMITTED`) |
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
 | `409`  | The approval has already been decided (error code `APPROVAL_ALREADY_DECIDED`; `details.current_status` gives its status) |
 | `409`  | Its conversation was deleted; nothing is decided or sent (error code `APPROVAL_CONVERSATION_DELETED`) |
@@ -945,7 +949,7 @@ Ownership is checked first: a caller who isn't the requester receives
 
 #### Retry a Resume
 
-`POST /approvals/{approval_id}/resume` (no body) carries on with an approval
+`POST /approvals/{approval_id}/resume` (no parameters) carries on with an approval
 that was decided but whose conversation never continued: the resume failed, the
 approved call could not be sent, or the server stopped before it finished. It is
 never retried automatically.
@@ -960,7 +964,8 @@ never retried automatically.
   (`HITL_SEND_WINDOW_HOURS`), then the retry is refused with `409`
   `APPROVAL_SEND_EXPIRED`. `expires_at` applies only to deciding.
 - After `unknown` it is always refused with `409` `APPROVAL_OUTCOME_UNKNOWN`,
-  however old it is. There is no way to force it.
+  however old it is. There is no way to force it: any query parameter or body
+  field, such as `force`, is `422` `VALIDATION_ERROR` and sends nothing.
 - Only one request resumes an approval at a time; while one does, a retry is
   refused with `409` `APPROVAL_RESUME_IN_PROGRESS`. If the server stopped after
   the call's result was stored, the conversation can be finished once
@@ -972,13 +977,14 @@ never retried automatically.
 | :----: | ----------- |
 | `200`  | Resume retried; `resume_status` gives the outcome |
 | `401`  | Missing, invalid or expired bearer token (`UNAUTHORIZED`) |
-| `403`  | The caller is not the user who requested this approval (error code `FORBIDDEN`), or the caller's account is inactive |
+| `403`  | The caller is not the user who requested this approval (error code `FORBIDDEN`), or the caller's account is inactive; the caller's role may not use the assistant (`CHAT_NOT_PERMITTED`) |
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
 | `409`  | The approval hasn't been decided yet, or its resume already finished (error code `APPROVAL_RESUME_NOT_ALLOWED`) |
 | `409`  | Another request is resuming it (error code `APPROVAL_RESUME_IN_PROGRESS`) |
 | `409`  | The call may already have run (error code `APPROVAL_OUTCOME_UNKNOWN`) |
 | `409`  | It was never sent, and was decided more than 24 hours ago (error code `APPROVAL_SEND_EXPIRED`) |
 | `409`  | Its conversation was deleted; nothing is sent (error code `APPROVAL_CONVERSATION_DELETED`) |
+| `422`  | A query parameter or body field was sent; nothing is sent (error code `VALIDATION_ERROR`) |
 
 Error responses from the application use the standard envelope:
 
@@ -1334,7 +1340,7 @@ validation, uses the standard envelope (`ErrorResponse` in OpenAPI):
 | `204`  | Resource deleted; no body |
 | `400`  | Invalid request                |
 | `401`  | Missing, invalid or expired bearer token (every endpoint that requires one) |
-| `403`  | Authenticated but not permitted (inactive account, or deciding another user's approval) |
+| `403`  | Authenticated but not permitted (inactive account, deciding another user's approval, or a role that may not use the assistant: `CHAT_NOT_PERMITTED`) |
 | `404`  | Resource not found             |
 | `409`  | Conflict with the resource's current state (e.g. an approval already decided, a stale settings `version`, a conversation deleted during the turn: `CONVERSATION_DELETED`), or a feature that needs RAG while `rag.enabled=false` (`RAG_DISABLED`) |
 | `410`  | Resource no longer available (e.g. an expired approval) |

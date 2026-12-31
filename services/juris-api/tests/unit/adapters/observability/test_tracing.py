@@ -123,7 +123,7 @@ def test_span_records_exception() -> None:
     status = span.set_status.call_args.args[0]
 
     assert status.status_code == StatusCode.ERROR
-    assert status.description == "ValueError: test error"
+    assert status.description == "ValueError"
 
 
 @pytest.mark.parametrize(
@@ -230,12 +230,12 @@ def test_record_exception() -> None:
 
     recorded = span.record_exception.call_args
     assert recorded.args == (exception,)
-    assert recorded.kwargs["attributes"]["exception.message"] == "RuntimeError: something failed"
+    assert recorded.kwargs["attributes"]["exception.message"] == "RuntimeError"
 
     status = span.set_status.call_args.args[0]
 
     assert status.status_code == StatusCode.ERROR
-    assert status.description == "RuntimeError: something failed"
+    assert status.description == "RuntimeError"
 
 
 def test_set_span_error() -> None:

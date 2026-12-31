@@ -2,7 +2,8 @@
 
 **Output**
 - Send long output (suites, builds, installs) to a log file and show only the
-  result: `make test-unit > <log> 2>&1; grep -E "^(FAILED|ERROR)| passed" <log>`.
+  result, keeping make's exit code:
+  `make test-unit > <log> 2>&1; rc=$?; grep -E "^(FAILED|ERROR)| passed" <log>; (exit $rc)`.
   On a failure read that test's part of the log, not all of it.
 - Search first, then read the lines you need. Don't read a file again that you
   just edited, or that hasn't changed.

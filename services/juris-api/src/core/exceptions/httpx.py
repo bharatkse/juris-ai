@@ -152,6 +152,19 @@ class ConversationDeletedError(ConflictError):
         )
 
 
+class ChatNotPermittedError(ForbiddenError):
+    """
+    The access policy doesn't let the user's role generate answers, e.g. a
+    role it doesn't know.
+    """
+
+    def __init__(self, message: str = "Your account isn't allowed to use the assistant.") -> None:
+        super().__init__(
+            message=message,
+            error_code="CHAT_NOT_PERMITTED",
+        )
+
+
 class ConversationInactiveError(ForbiddenError):
     """
     Raised when a conversation is inactive.

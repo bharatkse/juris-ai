@@ -36,6 +36,17 @@ class ApprovalDecisionRequest(BaseModel):
     decision_reason: str | None = None
 
 
+class ApprovalResumeRequest(BaseModel):
+    """
+    Retrying a resume takes no parameters, in the query or the body: an
+    unknown one, such as `force`, is refused instead of ignored.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+
 class ApprovalResponse(BaseModel):
     """
     Approval request returned by the API.
