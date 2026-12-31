@@ -298,6 +298,8 @@ class ActionTypeEnum(StrEnum):
     # A user permission, not an agent action: change runtime settings
     # (system_settings, the admin settings API). Granted by the admin role.
     MANAGE_SETTINGS = "manage_settings"
+    # Another one: read the MCP gateway's audit of tool calls.
+    READ_AUDIT = "read_audit"
     SUBMIT = "submit"
     EXTERNAL = "external"
     AGENT_CALL = "agent_call"
@@ -433,6 +435,13 @@ class ComplianceEventTypeEnum(StrEnum):
 # ============================================================================
 # Conversation purge
 # ============================================================================
+
+
+class RetentionRecordKindEnum(StrEnum):
+    """What a row of retention_records says was done."""
+
+    CONVERSATION_PURGED = "conversation_purged"
+    COMPLIANCE_HASHES_CONVERTED = "compliance_hashes_converted"
 
 
 class PurgeBlockerEnum(StrEnum):

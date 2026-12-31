@@ -5,6 +5,7 @@ All modules call `get_logger(__name__)` to get their own logger.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import logging.handlers
@@ -15,11 +16,44 @@ from typing import Any
 
 from opentelemetry import trace
 
+from adapters.observability.error_text import ExcInfo, error_text, exception_traceback
 
-class _JsonFormatter(logging.Formatter):
-    """Emit each log record as a single JSON line."""
+
+class _SafeErrorsFormatter(logging.Formatter):
+    """
+    Writes exceptions without the values they were raised about
+    (`error_text.py`), wherever they are: the traceback, a message argument
+    or an extra field.
+    """
 
     def format(self, record: logging.LogRecord) -> str:
+        # On a copy: another handler formats the same record.
+        record = copy.copy(record)
+        if isinstance(record.args, tuple):
+            record.args = tuple(_safe_value(arg) for arg in record.args)
+        for key, value in record.__dict__.items():
+            if isinstance(value, BaseException):
+                record.__dict__[key] = error_text(value)
+        # Text another handler's formatter may have cached on the record.
+        record.exc_text = None
+        record.__dict__.pop("message", None)
+        return self._write(record)
+
+    def _write(self, record: logging.LogRecord) -> str:
+        return super().format(record)
+
+    def formatException(self, ei: ExcInfo) -> str:  # noqa: N802
+        return exception_traceback(ei[1]) if ei[1] is not None else ""
+
+
+def _safe_value(value: Any) -> Any:
+    return error_text(value) if isinstance(value, BaseException) else value
+
+
+class _JsonFormatter(_SafeErrorsFormatter):
+    """Emit each log record as a single JSON line."""
+
+    def _write(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
             "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
             "level": record.levelname,
@@ -54,7 +88,7 @@ class _JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False)
 
 
-class _TextFormatter(logging.Formatter):
+class _TextFormatter(_SafeErrorsFormatter):
     """Human-readable formatter for development."""
 
     FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s:%(lineno)d | %(message)s"
@@ -108,9 +142,18 @@ def setup_logging(
     root.addHandler(console_handler)
     root.addHandler(file_handler)
 
+    # Uvicorn logs an unhandled exception through a handler of its own, with
+    # the whole text. Its lines go through the root's formatter instead.
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        uvicorn_logger = logging.getLogger(name)
+        uvicorn_logger.handlers.clear()
+        uvicorn_logger.propagate = True
+
     # Reduce noise
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
+    # One line per request with its URL: a search URL is the user's question.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     # One line per request, and the MCP gateway is checked every 15 s.
     logging.getLogger("httpx2").setLevel(logging.WARNING)
 

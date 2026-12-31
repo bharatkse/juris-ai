@@ -56,7 +56,11 @@ from api.dependencies.chat import get_chat_service, get_message_service
 from api.dependencies.context import get_request_context
 from api.dependencies.conversation import get_conversation_service
 from api.dependencies.hitl_resume import get_hitl_resume_service
-from api.dependencies.mcp_gateway import get_gateway_jwks
+from api.dependencies.mcp_gateway import (
+    get_gateway_jwks,
+    get_mcp_audit_service,
+    require_audit_reader,
+)
 from api.dependencies.rate_limit import enforce_usage_limits
 from api.dependencies.system_settings import (
     get_capabilities_service,
@@ -95,6 +99,7 @@ from application.services.user_llm_settings import (
 from config.llm_providers import default_llm_providers
 from config.settings import get_settings
 from core.credentials import ProviderKeyStatus
+from core.dto.clients.mcp_audit import AuditedCall, AuditedCallPage, AuditOpening, OpenedCall
 from core.enums import (
     ApprovalStatusEnum,
     HitlResumeStatusEnum,
@@ -972,6 +977,49 @@ def _admin() -> dict[Callable[..., Any], Any]:
     }
 
 
+def _mcp_audit() -> dict[Callable[..., Any], Any]:
+    call = {
+        "call_id": "8" * 32,
+        "received_at": FROZEN,
+        "finished_at": LATER,
+        "user_id": USER_ID,
+        "role": "member",
+        "agent": "legal",
+        "server": "sandbox-messaging",
+        "tool": "send_message",
+        "outcome": "completed",
+        "reason": "ok",
+        "rule": "messaging-tools",
+        "latency_ms": 120,
+        "content": "kept",
+    }
+    # Received, and nothing more is known.
+    unfinished = AuditedCall(
+        call_id="9" * 32,
+        received_at=FROZEN,
+        user_id=USER_ID,
+        outcome="unfinished",
+        content="erased",
+    )
+    page = AuditedCallPage(items=[AuditedCall(**call), unfinished], total=22)
+    service = MagicMock()
+    service.list_calls = AsyncMock(return_value=page)
+    service.search_calls = AsyncMock(return_value=page)
+    service.open_call = AsyncMock(
+        return_value=OpenedCall(
+            **call,
+            # Null arguments are left out, like every null in our answers.
+            request={"tool": "send_message", "arguments": {"to": "a@example.com", "cc": None}},
+            result={"result": {"content": [{"type": "text", "text": "sent"}]}},
+            opened=[AuditOpening(user_id=USER_ID, at=LATER)],
+        )
+    )
+    return {
+        require_audit_reader: lambda: _user(),
+        get_mcp_audit_service: lambda: service,
+    }
+
+
 def _capabilities() -> dict[Callable[..., Any], Any]:
     service = _capabilities_service()
     return _signed_in()() | {get_capabilities_service: lambda: service}
@@ -1331,6 +1379,29 @@ CASES: list[Case] = [
         _token_usage,
     ),
     Case(
+        "admin_mcp_calls_list",
+        "GET",
+        "/api/v1/admin/mcp-calls?outcome=completed&since=2026-01-01T00:00:00Z&limit=2",
+        "/api/v1/admin/mcp-calls",
+        _mcp_audit,
+    ),
+    Case(
+        "admin_mcp_calls_search",
+        "POST",
+        "/api/v1/admin/mcp-calls/search",
+        "/api/v1/admin/mcp-calls/search",
+        _mcp_audit,
+        {"json": {"recipient": "a@example.com", "reason": "Complaint 4711"}},
+    ),
+    Case(
+        "admin_mcp_calls_open",
+        "POST",
+        f"/api/v1/admin/mcp-calls/{'8' * 32}/open",
+        "/api/v1/admin/mcp-calls/{call_id}/open",
+        _mcp_audit,
+        {"json": {"reason": "Complaint 4711"}},
+    ),
+    Case(
         "admin_settings_get",
         "GET",
         "/api/v1/admin/settings/rag.enabled",
@@ -1407,7 +1478,7 @@ def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
     # One per route, and a second for the delete that has a body.
-    assert len(CASES) == 50
+    assert len(CASES) == 53
     assert covered == set(_api_routes())
 
 

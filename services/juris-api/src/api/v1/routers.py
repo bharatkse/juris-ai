@@ -20,6 +20,7 @@ from api.v1.endpoints import (
     health,
     jwks,
     llm_settings,
+    mcp_audit,
     memory,
     system_settings,
     token_usage,
@@ -41,6 +42,7 @@ api_router.include_router(memory.router)
 api_router.include_router(approval.router)
 api_router.include_router(capabilities.router)
 api_router.include_router(llm_settings.router)
+api_router.include_router(mcp_audit.router)
 api_router.include_router(system_settings.router)
 api_router.include_router(token_usage.router)
 api_router.include_router(user_llm_settings.router)

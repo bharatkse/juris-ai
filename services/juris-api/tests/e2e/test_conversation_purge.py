@@ -344,6 +344,7 @@ async def test_a_chat_waits_for_what_still_needs_it_and_is_reported_when_stuck(
         "sending": 1,
         "stored_files": 1,
         "not_blocked": 1,
+        "no_key": 0,
     }
     assert overdue == expected
 
@@ -370,7 +371,7 @@ async def test_a_chat_waits_for_what_still_needs_it_and_is_reported_when_stuck(
     for conversation in (state, old_state, record, sending, files, not_stuck_yet):
         assert (await rows_of(conversation))["conversations"] == 1
     await purge.run()
-    assert overdue == expected | {"not_blocked": 0}
+    assert overdue == expected | {"not_blocked": 0, "no_key": 0}
     # Off: nothing is late.
     await scope.purge(None).run()
     assert set(overdue.values()) == {0}

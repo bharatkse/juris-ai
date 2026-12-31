@@ -18,6 +18,11 @@
 !packages/authz/README.md
 !packages/authz/src
 
+!packages/crypto/pyproject.toml
+!packages/crypto/poetry.lock
+!packages/crypto/README.md
+!packages/crypto/src
+
 **/__pycache__
 **/*.py[cod]
 **/.mypy_cache

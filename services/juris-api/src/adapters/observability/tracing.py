@@ -11,7 +11,8 @@ from typing import Any
 from opentelemetry import trace
 from opentelemetry.trace import Span, Status, StatusCode
 
-from adapters.observability.telemetry import get_tracer
+from adapters.observability.error_text import error_text, exception_traceback
+from adapters.observability.telemetry import SAFE_EXCEPTION_ATTRIBUTE, get_tracer
 
 
 def get_application_tracer() -> trace.Tracer:
@@ -36,8 +37,11 @@ def span(
 
     tracer = get_application_tracer()
 
+    # Recorded below, without the values an exception's text can carry.
     with tracer.start_as_current_span(
         name,
+        record_exception=False,
+        set_status_on_exception=False,
     ) as current_span:
         if attributes:
             set_span_attributes(
@@ -102,17 +106,23 @@ def record_exception(
     exception: Exception,
 ) -> None:
     """
-    Record an exception and mark the span as failed.
+    Record an exception and mark the span as failed, without the values
+    the exception was raised about (`error_text.py`).
     """
 
     current_span.record_exception(
         exception,
+        attributes={
+            "exception.message": error_text(exception),
+            "exception.stacktrace": exception_traceback(exception),
+            SAFE_EXCEPTION_ATTRIBUTE: True,
+        },
     )
 
     current_span.set_status(
         Status(
             StatusCode.ERROR,
-            str(exception),
+            error_text(exception),
         ),
     )
 

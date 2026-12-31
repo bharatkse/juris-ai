@@ -27,6 +27,7 @@ from wiring.factories.executor import create_executor, turn_deadline_for
 from wiring.factories.guardrails import create_output_guardrail_service
 from wiring.factories.planner import create_planner
 from wiring.factories.registries import create_registries
+from wiring.factories.retention import create_compliance_hasher
 from wiring.factories.tools import register_tools
 
 if TYPE_CHECKING:
@@ -82,6 +83,7 @@ def create_ai_orchestrator(
     # the request session ChatService writes through.
     compliance_log = StandaloneComplianceLogWriter(
         session_factory=session_factory,
+        hasher=create_compliance_hasher(),
     )
 
     return AIOrchestrator(

@@ -28,6 +28,7 @@ from core.constants import (
     USER_MEMORY_MAX_CONTENT_CHARS,
 )
 from core.enums import MessageRoleEnum, UserMemoryKindEnum
+from wiring.factories.retention import create_compliance_hasher
 
 
 def _extractor(*, guard: MagicMock | None = None) -> UserMemoryExtractor:
@@ -41,6 +42,7 @@ def _extractor(*, guard: MagicMock | None = None) -> UserMemoryExtractor:
         embedding_provider=MagicMock(),
         llm_client_factory=MagicMock(),
         guard=guard,
+        compliance_hasher=create_compliance_hasher(),
     )
 
 

@@ -315,11 +315,45 @@ messages refused during a failure),
 `juris_ai_guardrail_input_classifier_score` and
 `juris_ai_guardrail_input_flagged_total{action}`.
 
+## McpAuditOutcomeNotSaved
+
+**What it means.** The MCP gateway made a call and could save its outcome neither
+in the database nor in its outbox. The caller got the true result. The outcome is
+only in the gateway's memory, and it refuses new writes.
+
+**Fix.** Bring back the audit database, or space for the outbox. The gateway then
+saves the outcome by itself and accepts writes again. **Don't restart it first**:
+that loses the outcome, and `make gateway-audit-verify` lists the call as
+unfinished for good.
+
+## McpAuditDegraded
+
+**What it means.** For 10 minutes the audit database couldn't be reached
+(`degraded`: records wait in the outbox, reads work, writes are refused), or the
+gateway doesn't answer the API (`unknown`).
+
+**Check.** `GET /health` of the gateway (`audit.state`), its log
+(`make gateway-logs`), the database.
+
+## Overdue purges
+
+No alert, but worth a panel: `max(juris_ai_conversation_purge_overdue) by
+(reason)`. `no_key` means a retention key is missing and nothing is purged
+([retention keys](../../services/juris-api/docs/configuration.md#retention-keys-and-records)).
+
+## What logs and traces may hold
+
+SQL parameters, memory hashes, recipients and message text stay out of logs and
+spans, also when an error is logged. PostgreSQL's own server log is not covered:
+it can hold the values of a failed statement.
+
 ---
 
 # LangSmith Configuration for Juris-AI
 
-LangSmith is specifically useful for understanding the AI execution path—LLM calls, agent/tool execution, prompts, outputs, latency, token usage, etc. LangChain/LangGraph integrations can automatically produce traces when tracing is enabled
+**Off by default; `LANGSMITH_TRACING` is the only switch.** When on, runs are sent with their names, structure and timing. Inputs, outputs, metadata and error text are hidden.
+
+LangSmith is specifically useful for understanding the AI execution path—LLM calls, agent/tool execution, latency, etc. LangChain/LangGraph integrations can automatically produce traces when tracing is enabled
 
 ```text
 ## 1.0

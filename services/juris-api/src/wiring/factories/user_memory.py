@@ -15,6 +15,7 @@ from application.services.user_memory_extraction import (
     UserMemoryExtractor,
 )
 from core.runtime_config import current_runtime_config
+from wiring.factories.retention import create_compliance_hasher
 
 if TYPE_CHECKING:
     from agentic.guardrails.schemas import PIIDetection
@@ -112,5 +113,6 @@ def create_memory_extraction_scheduler(
             llm_client_factory=clients.llm_resolver.internal,
             rag_available=rag_enabled,
             guard=guard or create_memory_content_guard(settings=settings),
+            compliance_hasher=create_compliance_hasher(),
         ),
     )

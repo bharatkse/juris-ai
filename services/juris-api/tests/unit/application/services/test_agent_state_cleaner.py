@@ -78,12 +78,13 @@ async def test_it_runs_every_interval_and_survives_a_failure(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("days", "confirmed_days", "warning"),
+    ("days", "confirmed_days", "has_keys", "warning"),
     [
-        (30, None, "not confirmed yet"),
-        (7, 30, "the period is shorter than the one confirmed"),
-        (30, 30, None),
-        (None, 30, None),
+        (30, None, True, "not confirmed yet"),
+        (7, 30, True, "the period is shorter than the one confirmed"),
+        (30, 30, True, None),
+        (30, 30, False, "a retention key is missing"),
+        (None, 30, False, None),
     ],
 )
 async def test_startup_says_when_nothing_is_purged(
@@ -92,10 +93,11 @@ async def test_startup_says_when_nothing_is_purged(
     caplog: pytest.LogCaptureFixture,
     days: int | None,
     confirmed_days: int | None,
+    has_keys: bool,
     warning: str | None,
 ) -> None:
     purge.status.return_value = PurgePlan(
-        days=days, confirmed_days=confirmed_days, state_cleanup_on=True
+        days=days, confirmed_days=confirmed_days, state_cleanup_on=True, has_keys=has_keys
     )
 
     await cleaner.start()

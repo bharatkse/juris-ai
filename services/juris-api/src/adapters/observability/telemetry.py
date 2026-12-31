@@ -4,6 +4,8 @@ OpenTelemetry configuration and lifecycle management.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from opentelemetry import metrics, trace
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
@@ -16,12 +18,80 @@ from opentelemetry.sdk.resources import (
     SERVICE_VERSION,
     Resource,
 )
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.trace import Event, ReadableSpan, TracerProvider
+from opentelemetry.sdk.trace.export import (
+    BatchSpanProcessor,
+    SpanExporter,
+    SpanExportResult,
+)
+from opentelemetry.trace import Status
 
 from config.settings import get_settings
 
 settings = get_settings()
+
+# Set by tracing.record_exception(): this event's text has no values in it.
+SAFE_EXCEPTION_ATTRIBUTE = "juris_ai.exception.safe"
+_EXCEPTION_TEXT_ATTRIBUTES = ("exception.message", "exception.stacktrace")
+
+
+class SafeExceptionExporter(SpanExporter):
+    """
+    Drops exception text that libraries record on their own spans (the
+    FastAPI instrumentation does, with every value in it). The type stays;
+    the log line of the same trace has the rest.
+    """
+
+    def __init__(self, exporter: SpanExporter) -> None:
+        self._exporter = exporter
+
+    def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+        return self._exporter.export([_without_exception_text(span) for span in spans])
+
+    def shutdown(self) -> None:
+        self._exporter.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        return self._exporter.force_flush(timeout_millis)
+
+
+def _without_exception_text(span: ReadableSpan) -> ReadableSpan:
+    unsafe = [event for event in span.events if _has_exception_text(event)]
+    if not unsafe:
+        return span
+    error_type = str((unsafe[-1].attributes or {}).get("exception.type", "error"))
+    return ReadableSpan(
+        name=span.name,
+        context=span.context,
+        parent=span.parent,
+        resource=span.resource,
+        attributes=span.attributes,
+        events=[_type_only(event) if event in unsafe else event for event in span.events],
+        links=span.links,
+        kind=span.kind,
+        status=(
+            Status(span.status.status_code, error_type) if span.status.description else span.status
+        ),
+        start_time=span.start_time,
+        end_time=span.end_time,
+        instrumentation_scope=span.instrumentation_scope,
+    )
+
+
+def _has_exception_text(event: Event) -> bool:
+    attributes = event.attributes or {}
+    return not attributes.get(SAFE_EXCEPTION_ATTRIBUTE) and any(
+        name in attributes for name in _EXCEPTION_TEXT_ATTRIBUTES
+    )
+
+
+def _type_only(event: Event) -> Event:
+    kept = {
+        name: value
+        for name, value in (event.attributes or {}).items()
+        if name not in _EXCEPTION_TEXT_ATTRIBUTES
+    }
+    return Event(name=event.name, attributes=kept, timestamp=event.timestamp)
 
 
 def _create_resource() -> Resource:
@@ -50,7 +120,7 @@ def _create_tracer_provider(
     )
 
     provider.add_span_processor(
-        BatchSpanProcessor(exporter),
+        BatchSpanProcessor(SafeExceptionExporter(exporter)),
     )
 
     return provider

@@ -39,6 +39,8 @@ _REASONS = {
 def _purging(plan: PurgePlan) -> str:
     if plan.days is None:
         return "OFF (CONVERSATION_PURGE_DAYS is empty)"
+    if not plan.has_keys:
+        return "STOPPED: a retention key is missing (make retention-keys-setup)"
     if plan.confirmed_days is None:
         return "OFF until it is confirmed"
     if not plan.on:
@@ -74,7 +76,11 @@ def describe(plan: PurgePlan, database: str) -> str:
         f"Not due yet:          {len(later)} conversations"
         f" ({sum(found.messages for found in later)} messages)"
         + (f", the next on {later[0].due_at:%Y-%m-%d}" if later else ""),
-        f"Over {OVERDUE_DAYS} days overdue:  {len(overdue)} conversations",
+        (
+            f"Over {OVERDUE_DAYS} days overdue:  {len(overdue)} conversations"
+            if plan.has_keys
+            else f"Overdue, no key:      {len(overdue)} conversations"
+        ),
         *(
             f"    {found.id}  due {found.due_at:%Y-%m-%d}: "
             + (
@@ -107,7 +113,10 @@ async def run(
     if plan.days is None:
         print("\nPurging is off, so there is nothing to confirm.")
         return 1
-    if plan.on:
+    if not plan.has_keys:
+        print("\nRefused: a retention key is missing, so nothing would be purged.")
+        return 1
+    if plan.confirmed:
         print("\nAlready confirmed on this database. Nothing to do.")
         return 0
 

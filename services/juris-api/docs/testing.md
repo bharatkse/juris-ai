@@ -19,7 +19,10 @@ their own page: [`testing/messaging-live-test.md`](testing/messaging-live-test.m
 | `REDIS_HOST`, `SEARXNG_BASE_URL` | `localhost`, `http://localhost:8080` |
 | `LANGSMITH_TRACING` | `false` |
 
-and unsets every provider key, `BRAVE_API_KEY` and
+In every suite, also the ones below, `COMPLIANCE_HASH_KEYS` and
+`PURGE_CHAIN_KEYS` are fixed test keys and the `_FILE` variables are empty.
+
+It also unsets every provider key, `BRAVE_API_KEY` and
 `LANGSMITH_API_KEY`, so no test can reach a provider with a real key. A unit
 test that needs a key or a setting passes it explicitly.
 

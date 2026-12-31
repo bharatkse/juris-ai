@@ -43,6 +43,7 @@ def _settings(
 ) -> Any:
     return SimpleNamespace(
         app=SimpleNamespace(ENVIRONMENT=environment),
+        conversations=SimpleNamespace(CONVERSATION_PURGE_DAYS=30),
         llm=SimpleNamespace(
             mcp_rag_server_url="http://rag/mcp",
             MCP_GMAIL_SERVER_URL="http://gmail/mcp",
@@ -70,13 +71,19 @@ ACCESS: Any = Access()
 
 
 class Metadata:
-    """The gateway's metadata endpoint; ``answer`` can change while running."""
+    """The gateway's metadata and health; both can change while running."""
 
     def __init__(self, answer: Any) -> None:
         self.answer = answer
+        self.audit: Any = {"state": "ok", "retention_days": 30}
 
     def transport(self) -> httpx2.MockTransport:
         def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.path == "/health":
+                assert "authorization" not in request.headers
+                if self.audit is None:
+                    raise httpx2.ConnectError("down")
+                return httpx2.Response(200, json={"status": "ok", "audit": self.audit})
             assert request.url.path == (
                 "/.well-known/oauth-protected-resource/servers/sandbox-messaging/mcp"
             )
@@ -101,7 +108,9 @@ NOT_CONFIRMED = {
 }
 
 
-def _gateway(answer: Any, *, production: bool = False) -> tuple[McpGateway, Metadata]:
+def _gateway(
+    answer: Any, *, production: bool = False, purge_days: int | None = 30
+) -> tuple[McpGateway, Metadata]:
     settings = _settings()
     metadata = Metadata(answer)
     built = build_mcp_gateway(settings=settings, access=ACCESS)
@@ -114,6 +123,7 @@ def _gateway(answer: Any, *, production: bool = False) -> tuple[McpGateway, Meta
             production=production,
             transport=metadata.transport(),
             check_interval_s=0.01,
+            purge_days=purge_days,
         ),
         metadata,
     )
@@ -267,6 +277,71 @@ async def test_active_map_is_logged_without_secrets(caplog: pytest.LogCaptureFix
     logged = " ".join(str(vars(record)) for record in caplog.records)
     assert "PRIVATE KEY" not in logged
     assert SIGNING_KEY.splitlines()[1] not in logged
+
+
+# --- The audit -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("audit", "within_30_days"),
+    [
+        ({"state": "ok", "retention_days": 30}, True),
+        ({"state": "degraded", "retention_days": 7}, True),
+        ({"state": "ok", "retention_days": 31}, False),
+        # Erasing doesn't work there.
+        ({"state": "ok", "retention_days": None}, False),
+        ({"state": "ok", "retention_days": True}, False),
+        ({"state": "ok", "retention_days": "30"}, False),
+        # An older gateway, or none.
+        ({}, False),
+        (None, False),
+    ],
+)
+async def test_erasing_in_time_must_be_known(
+    audit: Any, within_30_days: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    gateway, metadata = _gateway(SANDBOX)
+    assert not gateway.erases_within(30)
+    metadata.audit = audit
+
+    for _ in range(2):
+        await gateway.check()
+
+    assert gateway.erases_within(30) is within_30_days
+    # Once, not at every check.
+    assert caplog.text.count("Users are not told when") == (0 if within_30_days else 1)
+
+
+async def test_a_period_is_no_concern_while_purging_is_off(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    gateway, metadata = _gateway(SANDBOX, purge_days=None)
+    metadata.audit = {"state": "ok", "retention_days": 90}
+    await gateway.check()
+    assert "Users are not told when" not in caplog.text
+
+
+async def test_the_audits_state_is_a_metric_and_logged_when_it_changes(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(
+        "wiring.mcp_gateway.metrics.set_mcp_audit_state",
+        lambda state, states: seen.append(str(state)),
+    )
+    gateway, metadata = _gateway(SANDBOX)
+    with caplog.at_level(logging.INFO):
+        for audit in ("ok", "failing", "failing", None, "nonsense"):
+            metadata.audit = audit and {"state": audit, "retention_days": 30}
+            await gateway.check()
+
+    assert seen == ["ok", "failing", "failing", "unknown", "unknown"]
+    logged = [
+        (record.levelname, record.audit_state)
+        for record in caplog.records
+        if hasattr(record, "audit_state")
+    ]
+    assert logged == [("INFO", "ok"), ("ERROR", "failing"), ("WARNING", "unknown")]
 
 
 # --- What agents see ---------------------------------------------------------------

@@ -28,7 +28,7 @@ from core.enums import PurgeBlockerEnum
 # for a run from before that table through its request ID.
 _DELETED = """
 with gone as (
-  select c.id, c.deleted_at,
+  select c.id, c.user_id, c.deleted_at,
          c.deleted_at + make_interval(days => cast(:days as int)) as due_at
   from conversations c
   where c.deleted_at is not null
@@ -46,7 +46,7 @@ with gone as (
   from gone g join messages m on m.conversation_id = g.id
   join saved s on s.request_id = cast(m.request_id as text)
 )
-select g.id, g.deleted_at, g.due_at,
+select g.id, g.user_id, g.deleted_at, g.due_at,
   g.due_at <= now() as due,
   g.due_at <= now() - make_interval(days => cast(:overdue_days as int)) as overdue,
   (select count(*) from messages m where m.conversation_id = g.id) as messages,
@@ -69,6 +69,7 @@ order by g.deleted_at, g.id
 @dataclass(frozen=True, slots=True)
 class DeletedConversation:
     id: str
+    user_id: str
     deleted_at: datetime
     due_at: datetime
     due: bool
@@ -105,6 +106,7 @@ class ConversationPurgeRepository:
         return [
             DeletedConversation(
                 id=row["id"],
+                user_id=row["user_id"],
                 deleted_at=row["deleted_at"],
                 due_at=row["due_at"],
                 due=row["due"],

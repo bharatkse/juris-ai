@@ -39,6 +39,7 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
 COPY services/juris-api/pyproject.toml services/juris-api/poetry.lock* ./
 COPY packages/rag/pyproject.toml packages/rag/poetry.lock* /packages/rag/
 COPY packages/authz/pyproject.toml packages/authz/poetry.lock* /packages/authz/
+COPY packages/crypto/pyproject.toml packages/crypto/poetry.lock* /packages/crypto/
 
 # Install dependencies.
 # PyTorch is configured in pyproject.toml to use the CPU-only repository,
@@ -57,7 +58,9 @@ RUN poetry install --no-interaction --no-ansi --no-root --no-directory --without
 COPY packages/rag/README.md /packages/rag/
 COPY packages/rag/src /packages/rag/src
 COPY packages/authz/README.md /packages/authz/
+COPY packages/crypto/README.md /packages/crypto/
 COPY packages/authz/src /packages/authz/src
+COPY packages/crypto/src /packages/crypto/src
 RUN poetry install --no-interaction --no-ansi --no-root --without dev
 
 
@@ -134,7 +137,9 @@ COPY --chown=appuser:appuser services/juris-api/src ./src
 COPY --chown=appuser:appuser packages/rag/pyproject.toml packages/rag/README.md /packages/rag/
 COPY --chown=appuser:appuser packages/rag/src /packages/rag/src
 COPY --chown=appuser:appuser packages/authz/pyproject.toml packages/authz/README.md /packages/authz/
+COPY --chown=appuser:appuser packages/crypto/pyproject.toml packages/crypto/README.md /packages/crypto/
 COPY --chown=appuser:appuser packages/authz/src /packages/authz/src
+COPY --chown=appuser:appuser packages/crypto/src /packages/crypto/src
 
 # The exact build: publish-image.yaml passes X.Y.Z-rc.N (or
 # develop-<sha7>), which /health, OpenAPI and OTel report. A promoted

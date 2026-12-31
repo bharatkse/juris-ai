@@ -1031,9 +1031,10 @@ secrets.
 shows the defaults only and a pick returns `403`
 `LLM_USER_SETTINGS_DISABLED`.
 `conversation_purge_days` is after how many days a deleted conversation is
-deleted for good. It is left out when that can't be promised: purging is off, or
-it or the cleanup of saved agent state isn't confirmed on this database. Then
-don't show a date.
+deleted for good. It is left out when that can't be promised: purging is off, it
+or the cleanup of saved agent state isn't confirmed on this database, a
+retention key is missing, or the MCP gateway is on and keeps content longer or
+doesn't say how long. Then don't show a date.
 `can_manage_settings` is whether the caller passes the `manage_settings`
 check (below); clients gate every admin feature on it, never on a role
 name.
@@ -1180,6 +1181,27 @@ provider exempt from it, such as `local`). A call's `key_source` is `global` (th
 none (a local call, or a call that found no key). `role` is `routing` (planner), `query` (agents) or
 `internal` (judges, guardrails, summarization). A failed call has
 `status` `error` and no token counts.
+
+### Audit of tool calls
+
+The calls the MCP gateway recorded ([what it records](../../mcp-gateway/README.md#audit)).
+Needs the `read_audit` action, which only the role `admin` has. Tool calls the
+API makes without the gateway are not in it.
+
+| Method | Endpoint | Description |
+| :----: | -------- | ----------- |
+| `GET` | `/admin/mcp-calls?user_id&server&tool&outcome&since&until&offset&limit` | Calls, newest first, without content: `{call_id, received_at, finished_at?, user_id, role?, agent?, server?, tool?, outcome, reason?, rule?, latency_ms?, content}`, paginated |
+| `POST` | `/admin/mcp-calls/search` | Body `{recipient, reason, offset?, limit?}`: calls that named this whole address or channel, while their content is kept |
+| `POST` | `/admin/mcp-calls/{call_id}/open` | Body `{reason}`: the call plus `request`, `result` (writes only) and `opened`, who opened it and when |
+
+`outcome` is `completed`, `not_sent`, `failed`, `unknown` (a write that may have
+been made) or `unfinished` (no outcome was recorded). `content` is `kept`,
+`erased` or `none`. Arguments that were null are left out.
+
+`reason` has 10 to 500 characters. Opening and searching are recorded, with the
+reason, before anything is returned; if that fails, nothing is. Errors: `503`
+`MCP_AUDIT_UNAVAILABLE` (the gateway is off, down or can't record the access),
+`404` `MCP_CALL_NOT_FOUND`.
 
 ---
 

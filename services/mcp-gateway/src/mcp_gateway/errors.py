@@ -13,6 +13,7 @@ from enum import StrEnum
 from typing import ClassVar
 
 from mcp import MCPError
+from mcp.types import CallToolResult
 
 # The JSON-RPC range left to implementations is -32000..-32019; -32020 on is
 # the MCP specification's own (mcp_types.jsonrpc).
@@ -71,6 +72,18 @@ class PolicyVersionError(GatewayError):
     message = "The caller and the gateway use different access policies."
 
 
+class AuditUnavailableError(GatewayError):
+    """The call could not be recorded, so it was not made."""
+
+    reason = "audit_unavailable"
+    message = "The call could not be recorded, so it was not sent. Try again later."
+
+
+class ContentTooLargeError(GatewayError):
+    reason = "content_too_large"
+    message = "The arguments are too large."
+
+
 class ToolQuarantinedError(GatewayError):
     """The live definition no longer matches the pinned hash, or is gone."""
 
@@ -114,3 +127,8 @@ class OutcomeUnknownError(GatewayError):
     reason = "outcome_unknown"
     code = _OUTCOME_UNKNOWN
     message = "The call was sent, but its outcome is unknown. Do not retry it."
+
+    def __init__(self, answer: CallToolResult | None = None) -> None:
+        super().__init__()
+        # An error result, for the audit record. Never sent to the caller.
+        self.answer = answer

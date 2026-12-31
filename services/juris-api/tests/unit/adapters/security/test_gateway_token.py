@@ -84,3 +84,23 @@ def test_only_public_parts_are_published() -> None:
     issuer = _issuer(secondary_key=_key())
     for key in issuer.jwks()["keys"]:
         assert set(key) == {"kty", "crv", "x", "y", "kid", "use", "alg"}
+
+
+def test_an_audit_token_is_for_the_audit_only_and_names_no_agent() -> None:
+    issuer = _issuer()
+    token = issuer.issue_for_audit(user_id="admin-1", role="admin", policy_version="v1")
+
+    with pytest.raises(jwt.InvalidAudienceError):
+        _decode(token, issuer.jwks())
+    claims = jwt.decode(token, options={"verify_signature": False})
+    assert claims["aud"] == "mcp-gateway-audit"
+    assert "agent" not in claims
+    assert (claims["sub"], claims["role"], claims["policy_version"]) == ("admin-1", "admin", "v1")
+    assert claims["exp"] - claims["iat"] == 60
+
+
+@pytest.mark.parametrize("missing", ["user_id", "role", "policy_version"])
+def test_an_audit_token_needs_a_user_with_a_role(missing: str) -> None:
+    claims = {"user_id": "admin-1", "role": "admin", "policy_version": "v1", missing: ""}
+    with pytest.raises(ValueError):
+        _issuer().issue_for_audit(**claims)

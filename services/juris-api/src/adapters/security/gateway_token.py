@@ -24,6 +24,8 @@ from jwt.algorithms import ECAlgorithm
 
 ALGORITHM = "ES256"
 AUDIENCE = "mcp-gateway"
+# Tokens for reading the gateway's audit. Neither kind works for the other.
+AUDIT_AUDIENCE = "mcp-gateway-audit"
 MAX_TTL_S = 300
 
 
@@ -67,15 +69,23 @@ class GatewayTokenIssuer:
 
         if not (user_id and role and agent and policy_version):
             raise ValueError("A gateway token needs a user, role, agent and policy version.")
+        return self._sign(
+            aud=AUDIENCE, sub=user_id, role=role, agent=agent, policy_version=policy_version
+        )
+
+    def issue_for_audit(self, *, user_id: str, role: str, policy_version: str) -> str:
+        """For one request of a person to the gateway's audit."""
+
+        if not (user_id and role and policy_version):
+            raise ValueError("An audit token needs a user, role and policy version.")
+        return self._sign(aud=AUDIT_AUDIENCE, sub=user_id, role=role, policy_version=policy_version)
+
+    def _sign(self, **claims: str) -> str:
         now = int(time.time())
         return jwt.encode(
             {
                 "iss": self._issuer,
-                "aud": AUDIENCE,
-                "sub": user_id,
-                "role": role,
-                "agent": agent,
-                "policy_version": policy_version,
+                **claims,
                 "iat": now,
                 "exp": now + self._ttl_s,
                 "jti": str(uuid4()),

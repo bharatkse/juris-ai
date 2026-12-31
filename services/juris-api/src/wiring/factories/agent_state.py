@@ -12,6 +12,7 @@ from application.services.agent_runs import RUN_LIMIT_MARGIN_S
 from application.services.agent_state_cleanup import AgentStateCleanup
 from application.services.conversation_purge import ConversationPurge
 from config.settings import get_settings
+from wiring.factories.retention import create_retention_log
 
 
 def create_agent_state_cleanup() -> AgentStateCleanup:
@@ -30,4 +31,5 @@ def create_conversation_purge() -> ConversationPurge:
         lock=AdvisoryLock(engine=engine, prefix="cleanup"),
         days=settings.conversations.CONVERSATION_PURGE_DAYS,
         sending_s=settings.mcp_gateway.sending_shown_s,
+        records=create_retention_log(),
     )

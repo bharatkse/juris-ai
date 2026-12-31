@@ -1262,6 +1262,14 @@ the model or a tool's arguments; for an approved send, the agent stored with the
 action. A call without a user, role or agent is refused.
 The users' own access tokens are never sent to the gateway.
 
+**Audit.** The gateway records each call it gets
+([what and how](../../mcp-gateway/README.md#audit)); calls made directly are not
+recorded. The API reads its state with the routes and shows it as
+`juris_ai_mcp_audit_state{state}`. If the gateway keeps content longer than
+`CONVERSATION_PURGE_DAYS`, or doesn't say how long, the API logs a warning and
+promises no deletion date (`conversation_purge_days` in
+[`/capabilities`](api.md#capabilities) is left out).
+
 **Failed calls.** The gateway says what is known about one
 ([outcomes](../../mcp-gateway/README.md#what-a-failed-call-says)): `not_sent`,
 `failed` or `unknown`. After `failed`, or a `not_sent` call that needed no
@@ -1364,19 +1372,72 @@ make conversation-purge-confirm [BY=<name>]  # asks for the database name, then 
   checked again under the conversation's lock, so one that was brought back
   (`deleted_at` cleared by hand) stays.
 - **What stays:** the user's memories, without their link to the conversation,
-  and the compliance log and token usage, which hold no text. Backups, LangSmith
-  traces and messages already sent are out of its reach.
+  and the compliance log and token usage, which hold no text. The MCP gateway
+  erases its own encrypted copies of tool calls. Backups, LangSmith traces sent
+  by older versions and messages already sent are out of its reach.
+- **Its record:** each purge adds one row to `retention_records` in the same
+  transaction: IDs, dates and counts. See [below](#retention-keys-and-records).
 - **Failures** don't stop the others. They are logged
   (`operation=conversation_purge`, IDs only), counted in
   `juris_ai_conversation_purge_total{result="failed"}` and tried again, after the
   other conversations.
 - **Stuck conversations:** more than 7 days overdue. The dry run lists them, and
   the gauge `juris_ai_conversation_purge_overdue` counts them by `reason`:
-  `agent_state`, `run_record`, `sending`, `stored_files`, or `not_blocked` (it
-  failed, the backlog is long, or purging isn't confirmed). Every API process
+  `agent_state`, `run_record`, `sending`, `stored_files`, `not_blocked` (it
+  failed, the backlog is long, or purging isn't confirmed), or `no_key` (a
+  retention key is missing; every due conversation counts at once). Every API process
   reports the same number: use `max`, not `sum`.
 
 **There is no undo.** After a purge only a database backup has the conversation.
+
+## Retention keys and records
+
+Two keys of the API, each in a file of its own:
+
+| Variable | Used for |
+|---|---|
+| `COMPLIANCE_HASH_KEYS_FILE` | The hashes that stand for messages, answers and memories in the compliance log. Without the key nobody can confirm a guessed text from its hash |
+| `PURGE_CHAIN_KEYS_FILE` | The MACs of `retention_records`, which tie each record to the one before |
+
+```bash
+make retention-keys-setup            # creates the files in docker/server/secrets, keeps existing ones
+make retention-verify [HEAD=<sequence>:<mac>]   # checks retention_records
+```
+
+- The containers and the `make` targets use those files without a setting. In
+  development the keys can also be variables (`COMPLIANCE_HASH_KEYS`,
+  `PURGE_CHAIN_KEYS`), if the file isn't there. There are no default keys, and
+  the two must differ.
+- **If one is missing or unusable** the API starts and logs an error. Without the
+  hash key, hashes are left out of the compliance log. Without either, **nothing
+  is purged**: due conversations show as overdue (`no_key`) in the gauge and
+  `make conversation-purge`, and users are promised no date.
+- **Back them up apart from the database.** Lost keys can't be replaced: old
+  hashes can no longer be compared and old records no longer verified.
+- **Rotation:** put a new line first (`make crypto-new-key KEY_ID=<name>`) and
+  restart. Keep the old lines for as long as rows made with them exist: their
+  hashes can't be made again, since the text isn't kept, and the chain is
+  verified across the change with both keys.
+- Rows of `retention_records` are only added: the app's role may not change
+  them, a trigger refuses it for every role, and a migration that would drop them
+  stops. Rows cut off at the end are found only with a head kept elsewhere
+  (`HEAD=`, printed by `retention-verify`).
+
+### Old compliance hashes
+
+Rows from before the hash key have a plain SHA-256. Convert them once per
+database:
+
+```bash
+make compliance-hashes                                   # how many; changes nothing
+docker exec juris_ai_postgres pg_dump -Fc -U <DB_USER> <DB_NAME> > <file>
+make compliance-hashes-convert BACKUP=<file> [BY=<name>] # asks for the database name
+```
+
+It refuses a backup that is older than 24 hours, of another database, or lacks
+one of the rows. All rows change in one transaction, which also adds their counts
+to `retention_records`. The backup still has the plain hashes: delete it when you
+no longer need it.
 
 ## Tests
 

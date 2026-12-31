@@ -5,7 +5,8 @@ name: MCP Gateway
 # own venv, without the backend. Ruff, the import contracts, mypy and the
 # tests -- what `make gateway-lint gateway-lint-imports gateway-type-check
 # gateway-test` runs locally. The flow from the API through the gateway to the
-# sandbox server is an e2e test (integration-tests.yaml).
+# sandbox server is an e2e test (integration-tests.yaml). The audit tests start
+# a Postgres container of their own (tests/audit_database.py).
 
 on:
   workflow_call:

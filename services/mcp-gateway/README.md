@@ -11,9 +11,10 @@ two together when the policy changes**: until their versions agree, this service
 refuses the API's calls and the API stops offering the tools (`policy_mismatch`
 in its health).
 
-**Status: Phase 2.** Only `sandbox-messaging` (`services/mcp-sandbox-messaging`)
+**Status: Phase 3.** Only `sandbox-messaging` (`services/mcp-sandbox-messaging`)
 is registered. Real Gmail and Slack servers are still called directly by the
-API.
+API, so **their calls are not in the audit below** until they move here
+(Phase 4b).
 
 ## What happens to a request
 
@@ -68,14 +69,95 @@ body.
 client that loses its connection to the gateway during a call needs it: only a
 write may have changed something.
 
+## Audit
+
+Every call, also one to a server or tool we don't know, is recorded twice in the
+database schema `mcp_gateway`: `received` before anything is decided, and its outcome
+(`finished`, or `refused`). A call that can't be recorded first is not made:
+
+| What fails | Reads | Writes |
+|---|---|---|
+| The database | Recorded in the outbox, an encrypted queue on disk, and made | Refused |
+| The outbox too | Refused | Refused |
+| Only when the outcome is saved, neither works | The caller gets the true result, the health state is `failing`, and new writes are refused until the outcome is saved | same |
+
+The outbox is replayed every few seconds, also after a crash and by several
+gateway processes at once; nothing is recorded twice. A record keeps both the
+time of the event and the time it was recorded.
+
+**What is stored.** User, role, agent, server, tool, rule, outcome, reason and
+latency in the clear. Arguments, and the results of writes, encrypted with a key
+of their own per record (`packages/crypto`). What a read returned is not kept.
+Recipients can be searched through a keyed hash.
+
+**The chain.** Each record's MAC covers the record and the one before it, so a
+changed, removed or moved record shows. The writer's role can only add records;
+erasing uses a second role.
+
+```bash
+make gateway-audit-verify [HEAD=<sequence>:<mac>]  # the chain; lists calls without an outcome
+make gateway-audit-check-keys                      # do the loaded keys open every record
+```
+
+`verify` prints the head. Keep it apart from the database and pass it next time:
+records cut off at the end are found only that way. A call without an outcome
+is listed but is no error: the gateway stopped during it, or its outcome was
+lost. A write among them may have been made.
+
+**Erasing.** `AUDIT_RETENTION_DAYS` (30) after a call was received, its content,
+index entries and outbox copies are erased, for both of its records together.
+The metadata and the chain stay, and a copy replayed late doesn't bring content
+back. **Backups keep it until they expire.** `GET /health` reports `audit.state`
+(`ok`, `degraded`, `failing`) and `audit.retention_days`, which is null when
+erasing hasn't completed for a day. The API promises no deletion date for a chat
+if this is longer than `CONVERSATION_PURGE_DAYS`, or unknown.
+
+**Reading.** Only through the API, by an admin (`read_audit` in the access
+policy): [`/admin/mcp-calls`](../juris-api/docs/api.md#audit-of-tool-calls).
+Opening a call or searching by recipient needs a reason and is itself recorded,
+before anything opens. The gateway's own routes for it (`/audit/calls`) accept
+only the API's tokens with the audience `mcp-gateway-audit`.
+
+**What the chain doesn't show**
+
+- Records cut off at the end, without a head kept elsewhere.
+- Changes to the search index and the wrapped data keys: they must be erasable,
+  so they are not part of the chain.
+- Forgery by someone with both the chain key and write access to the database.
+
+### Set it up
+
+```bash
+make gateway-audit-setup    # keys, two database roles, tables; keeps what exists
+```
+
+Run it before the first `gateway-run` and after an update with a new revision.
+It writes five files to `docker/mcp-gateway/secrets/` (ignored by git). The
+gateway doesn't start without them, or if two of the keys are equal. There are
+no default keys.
+
+**Back up the key files apart from the database.** Without them its records
+can't be read; next to it they protect nothing. After restoring either, run
+`make gateway-audit-check-keys`.
+
+### Rotate an audit key
+
+A key file has one key per line, the first one active. `make crypto-new-key
+KEY_ID=<name>` prints a line.
+
+| Key | Steps |
+|---|---|
+| `audit_content_keys`, `audit_index_keys` | Put the new key first, restart, run `make gateway-audit-rotate`. Remove the old key once that reports it is no longer used, and once no backup you may restore needs it |
+| `audit_chain_keys` | Put the new key first and restart. **Keep the old one for as long as its records exist**: the chain is verified across the change with both |
+
 ## What is never passed on
 
 The caller's token, headers and `_meta` are never sent on. Redirects from an
 upstream server are not followed, and every outgoing request is checked against
 `MCP_GATEWAY_EGRESS_ALLOWLIST`.
 
-Other routes: `GET /health` (shows which servers are available; one being down
-does not make the gateway unhealthy) and
+Other routes: `GET /health` (shows which servers are available and the state of
+the audit; neither makes the gateway unhealthy) and
 `GET /.well-known/oauth-protected-resource/servers/{server}/mcp` (RFC 9728).
 
 **There is no OAuth login yet.** The metadata document names no authorization
@@ -99,11 +181,21 @@ a missing required value.
 | `UPSTREAM_CONNECT_TIMEOUT_S`, `UPSTREAM_CALL_TIMEOUT_S` | 5, 20 | |
 | `UPSTREAM_READ_RETRIES` | 1 | Reads only |
 | `TOOL_CACHE_TTL_S`, `TOOL_CACHE_FAILURE_TTL_S` | 30, 5 | How long a live tool list, or a failure to get one, is trusted |
+| `AUDIT_DATABASE_URL_FILE`, `AUDIT_OPERATOR_DATABASE_URL_FILE` | required | Files with the two roles' URLs |
+| `AUDIT_CONTENT_KEYS_FILE`, `AUDIT_INDEX_KEYS_FILE`, `AUDIT_CHAIN_KEYS_FILE` | required | Key files. All three must differ |
+| `AUDIT_OUTBOX_DIR`, `AUDIT_OUTBOX_MAX_MB` | required, 64 | On a volume: losing it loses the records in it |
+| `AUDIT_RETENTION_DAYS`, `AUDIT_ERASE_INTERVAL_S` | 30, 3600 | |
+| `AUDIT_SAVE_TIMEOUT_S`, `AUDIT_REPLAY_INTERVAL_S` | 2, 5 | |
+| `AUDIT_MAX_CONTENT_KB` | 1024 | Larger content is not stored, and the record says so |
 | `LOG_LEVEL` | `INFO` | The SDK and HTTP loggers stay at WARNING: at DEBUG they print messages |
+
+The five audit files can also be given as variables without `_FILE`, in
+development and testing only.
 
 ## Run it
 
 ```bash
+make gateway-audit-setup                     # once: keys, database roles, tables
 docker compose -f docker/development/docker-compose-messaging-test.yml \
   --profile messaging-test up -d --build     # the sandbox server and Mailpit
 make gateway-run                             # http://localhost:8010/health
@@ -153,7 +245,9 @@ Two keys can be active at once.
 ## Develop
 
 `make gateway-lint gateway-lint-imports gateway-type-check gateway-test` (also
-part of `make lint`, `type-check`, `test-unit` and `test`). They use the shared
+part of `make lint`, `type-check`, `test-unit` and `test`). The tests need Docker:
+the audit's run on a Postgres container of their own. After a change of
+`audit/tables.py`: `make gateway-alembic-revision msg="..."`. They use the shared
 root `.venv`. CI installs this project from its own lock
 (`.github/workflows/mcp-gateway.yaml`). The flow from the API through the
 gateway to the sandbox is `services/juris-api/tests/e2e/test_mcp_gateway.py`.

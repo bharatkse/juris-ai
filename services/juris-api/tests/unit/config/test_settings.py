@@ -30,7 +30,6 @@ def test_settings_allows_testing_without_required_fields() -> None:
         llm=LLMSettings(
             SEARXNG_BASE_URL="http://localhost:8080",
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
         security=SecuritySettings(JWT_SECRET_KEY=SecretStr("test-secret")),
     )
@@ -47,7 +46,6 @@ def test_settings_accepts_valid_port() -> None:
         llm=LLMSettings(
             SEARXNG_BASE_URL="http://localhost:8080",
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
         security=SecuritySettings(JWT_SECRET_KEY=SecretStr("test-secret")),
     )
@@ -115,7 +113,6 @@ def test_database_url_returns_test_database_url() -> None:
         llm=LLMSettings(
             SEARXNG_BASE_URL="http://localhost:8080",
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
         security=SecuritySettings(JWT_SECRET_KEY=SecretStr("test-secret")),
     )
@@ -148,7 +145,6 @@ def test_database_url_returns_postgres_url() -> None:
             SEARXNG_BASE_URL="http://localhost:8080",
             GROQ_API_KEY=SecretStr("api-key"),
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
     )
 
@@ -182,7 +178,6 @@ def test_admin_database_url_returns_postgres_url_for_the_admin_role() -> None:
             SEARXNG_BASE_URL="http://localhost:8080",
             GROQ_API_KEY=SecretStr("api-key"),
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
     )
 
@@ -206,7 +201,6 @@ def test_admin_database_url_raises_for_production() -> None:
         llm=LLMSettings(
             SEARXNG_BASE_URL="http://localhost:8080",
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
     )
 
@@ -227,7 +221,6 @@ def test_database_url_raises_for_production() -> None:
         llm=LLMSettings(
             SEARXNG_BASE_URL="http://localhost:8080",
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
     )
 
@@ -258,7 +251,6 @@ def test_alembic_database_url() -> None:
             SEARXNG_BASE_URL="http://localhost:8080",
             GROQ_API_KEY=SecretStr("api-key"),
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
     )
 
@@ -276,7 +268,6 @@ def test_is_testing() -> None:
         llm=LLMSettings(
             SEARXNG_BASE_URL="http://localhost:8080",
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
         security=SecuritySettings(JWT_SECRET_KEY=SecretStr("test-secret")),
     )
@@ -307,7 +298,6 @@ def test_is_development() -> None:
             SEARXNG_BASE_URL="http://localhost:8080",
             GROQ_API_KEY=SecretStr("api-key"),
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
     )
 
@@ -328,7 +318,6 @@ def test_redis_enabled_when_using_redis() -> None:
         llm=LLMSettings(
             SEARXNG_BASE_URL="http://localhost:8080",
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
     )
 
@@ -348,7 +337,6 @@ def test_redis_disabled_when_using_memory_cache() -> None:
         llm=LLMSettings(
             SEARXNG_BASE_URL="http://localhost:8080",
             LANGSMITH_TRACING=False,
-            LANGSMITH_TRACING_V2=False,
         ),
     )
 

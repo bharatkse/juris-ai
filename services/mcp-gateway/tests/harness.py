@@ -11,7 +11,8 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +20,18 @@ import httpx2
 import jwt
 import uvicorn
 import yaml
+from audit_database import PostgresServer
 from cryptography.hazmat.primitives.asymmetric import ec
 from juris_authz import Policy
+from juris_crypto import (
+    GENESIS,
+    Sealed,
+    WrappedKey,
+    chain_mac,
+    new_key_line,
+    parse_keyring,
+    unseal,
+)
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.lowlevel import Server
@@ -34,6 +45,7 @@ from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
 from mcp_gateway.api.app import create_app
+from mcp_gateway.audit.records import Event, Kind, chained_fields
 from mcp_gateway.config import GatewaySettings
 from mcp_gateway.registry.schema_hash import tool_schema_hash
 
@@ -47,9 +59,9 @@ AUDIENCE = "mcp-gateway"
 POLICY = Policy.model_validate(
     {
         "schema_version": 1,
-        "roles": ["reader", "member"],
+        "roles": ["reader", "member", "admin"],
         "agents": ["legal", "contract"],
-        "actions": ["read", "send"],
+        "actions": ["read", "send", "read_audit"],
         "attributes": {"messaging_tools": {"api_only": True}},
         "tools": {
             "lookup": {"action": "read", "mcp": [{"server": "test-server", "tool": "lookup"}]},
@@ -58,6 +70,7 @@ POLICY = Policy.model_validate(
         "rules": [
             {"id": "read", "effect": "allow", "roles": ["reader", "member"], "actions": ["read"]},
             {"id": "send", "effect": "allow", "roles": ["member"], "actions": ["send"]},
+            {"id": "audit", "effect": "allow", "roles": ["admin"], "actions": ["read_audit"]},
             {"id": "legal-lookup", "effect": "allow", "agents": ["legal"], "tools": ["lookup"]},
             {
                 "id": "legal-send",
@@ -69,6 +82,122 @@ POLICY = Policy.model_validate(
         ],
     }
 )
+
+
+# --- The audit --------------------------------------------------------------
+
+
+@dataclass
+class AuditDatabase:
+    """A database of one test's own, and the keys to go with it."""
+
+    server: PostgresServer
+    name: str
+    content_keys: str = field(default_factory=lambda: new_key_line("content-1"))
+    index_keys: str = field(default_factory=lambda: new_key_line("index-1"))
+    chain_keys: str = field(default_factory=lambda: new_key_line("chain-1"))
+
+    def url(self, role: str = "mcp_gateway_writer") -> str:
+        return self.server.url(self.name, role)
+
+    def settings(self, directory: Path) -> dict[str, Any]:
+        """The gateway's settings, with every secret in a file as in production."""
+
+        secrets = {
+            "AUDIT_DATABASE_URL": self.url(),
+            "AUDIT_OPERATOR_DATABASE_URL": self.url("mcp_gateway_operator"),
+            "AUDIT_CONTENT_KEYS": self.content_keys,
+            "AUDIT_INDEX_KEYS": self.index_keys,
+            "AUDIT_CHAIN_KEYS": self.chain_keys,
+        }
+        folder = directory / "secrets"
+        folder.mkdir(exist_ok=True)
+        for name, text in secrets.items():
+            (folder / name).write_text(f"{text}\n")
+        return {
+            **{f"{name}_FILE": folder / name for name in secrets},
+            "AUDIT_OUTBOX_DIR": directory / "outbox",
+            "AUDIT_REPLAY_INTERVAL_S": 0.1,
+        }
+
+    def rows(self, query: str) -> list[dict[str, Any]]:
+        """As the server's superuser. ``{s}`` is the schema."""
+
+        wrapped = f"SELECT json_agg(row_to_json(q)) FROM ({query}) q"
+        text = self.server.sql(wrapped.replace("{s}", "mcp_gateway"), database=self.name)
+        found: list[dict[str, Any]] = json.loads(text) if text else []
+        return found
+
+    def records(self) -> list[dict[str, Any]]:
+        return self.rows("SELECT * FROM {s}.audit_records ORDER BY sequence")
+
+    def open(self, row: dict[str, Any]) -> dict[str, Any]:
+        """A record's content, decrypted with this database's keys."""
+
+        (key,) = self.rows(f"SELECT * FROM {{s}}.audit_record_keys WHERE record_id = '{row['id']}'")
+        content: dict[str, Any] = json.loads(
+            unseal(
+                Sealed(
+                    ciphertext=_bytes(row["ciphertext"]),
+                    version=row["content_version"],
+                    key=WrappedKey(key["key_id"], _bytes(key["wrapped_key"])),
+                ),
+                record_id=row["id"],
+                context=_event(row).context(),
+                kek=parse_keyring(self.content_keys, purpose="content"),
+            )
+        )
+        return content
+
+    def broken_at(self) -> int | None:
+        """The first record that doesn't fit the chain."""
+
+        ring = parse_keyring(self.chain_keys, purpose="chain")
+        previous = GENESIS
+        for position, row in enumerate(self.records(), start=1):
+            ciphertext = row["ciphertext"]
+            mac = chain_mac(
+                ring,
+                key_id=row["chain_key_id"],
+                sequence=position,
+                previous=previous,
+                fields=chained_fields(
+                    event=_event(row),
+                    recorded_at=datetime.fromisoformat(row["recorded_at"]),
+                    content_dropped=row["content_dropped"],
+                    content_version=row["content_version"],
+                    ciphertext=_bytes(ciphertext) if ciphertext is not None else None,
+                ),
+            )
+            if mac != _bytes(row["mac"]):
+                return position
+            previous = mac
+        return None
+
+
+def _bytes(text: str) -> bytes:
+    return bytes.fromhex(text.removeprefix("\\x"))
+
+
+def _event(row: dict[str, Any]) -> Event:
+    values = {item.name: row[item.name] for item in fields(Event)}
+    for name in ("occurred_at", "received_at"):
+        values[name] = datetime.fromisoformat(values[name])
+    return Event(**{**values, "kind": Kind(row["kind"])})
+
+
+# The current test's (conftest.py).
+_audit: AuditDatabase | None = None
+
+
+def use_audit_database(database: AuditDatabase | None) -> None:
+    global _audit
+    _audit = database
+
+
+def audit_settings(directory: Path) -> dict[str, Any]:
+    assert _audit is not None
+    return _audit.settings(directory)
 
 
 @asynccontextmanager
@@ -339,6 +468,7 @@ def write_registry(path: Path, upstream: Upstream, url: str, *, sandbox: bool = 
                                 "name": name,
                                 "access": access,
                                 "sha256": tool_schema_hash(upstream.tools[name]),
+                                "recipients": ["text"] if name == "send" else [],
                             }
                             for name, access in (("lookup", "read"), ("send", "write"))
                         ],
@@ -376,6 +506,7 @@ async def running_gateway(
                     "PUBLIC_URL": "https://gateway.example",
                     "UPSTREAM_CONNECT_TIMEOUT_S": 2,
                     "UPSTREAM_CALL_TIMEOUT_S": 2,
+                    **audit_settings(tmp_path),
                     **settings,
                 }
             ),
