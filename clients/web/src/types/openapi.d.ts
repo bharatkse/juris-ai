@@ -667,6 +667,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/send-switches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which sends are switched off, and how many still run */
+        get: operations["get_send_switches"];
+        put?: never;
+        /** Switch all sends, a server's or a tool's off or on; recorded with its reason */
+        post: operations["change_send_switch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/settings": {
         parameters: {
             query?: never;
@@ -1154,6 +1172,16 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[SendSwitchesResponse] */
+        ApiResponseModel_SendSwitchesResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["SendSwitchesResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[SystemSettingResponse] */
         ApiResponseModel_SystemSettingResponse_: {
             /** Success */
@@ -1294,7 +1322,7 @@ export interface components {
              * @default false
              */
             can_retry: boolean;
-            /** @description With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, the sends could not be counted, the MCP gateway did not accept the approval or could not check it, or the server may not be sent to directly. Absent when it simply could not be sent. */
+            /** @description With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, the sends could not be counted, the MCP gateway did not accept the approval or could not check it, sending is switched off, or the server may not be sent to directly. Absent when it simply could not be sent. */
             not_sent_reason?: components["schemas"]["NotSentReasonEnum"] | null;
             /**
              * Retry At
@@ -1399,6 +1427,29 @@ export interface components {
              * @description Days after which a deleted conversation is deleted for good; left out when that isn't promised (purging is off or not confirmed on this database).
              */
             conversation_purge_days?: number | null;
+        };
+        /** ChangeSendSwitchRequest */
+        ChangeSendSwitchRequest: {
+            /**
+             * Server
+             * @description Null: every server.
+             */
+            server?: string | null;
+            /**
+             * Tool
+             * @description Null: every tool of the server.
+             */
+            tool?: string | null;
+            /**
+             * Blocked
+             * @description True stops these sends, false allows them again.
+             */
+            blocked: boolean;
+            /**
+             * Reason
+             * @description Why. Recorded with who and when.
+             */
+            reason: string;
         };
         /**
          * ChatResponse
@@ -2331,7 +2382,7 @@ export interface components {
          * @description Why an approved message was held back. Absent when it simply failed to go out.
          * @enum {string}
          */
-        NotSentReasonEnum: "user_hour_limit" | "user_day_limit" | "global_day_limit" | "send_count_unavailable" | "approval_missing" | "approval_mismatch" | "approval_token_refused" | "approval_unavailable" | "direct_send_refused";
+        NotSentReasonEnum: "user_hour_limit" | "user_day_limit" | "global_day_limit" | "send_count_unavailable" | "approval_missing" | "approval_mismatch" | "approval_token_refused" | "approval_unavailable" | "sends_blocked" | "direct_send_refused";
         /** OpenMcpCallRequest */
         OpenMcpCallRequest: {
             /**
@@ -2747,6 +2798,52 @@ export interface components {
          * @enum {string}
          */
         SendOutcomeEnum: "sending" | "sent" | "not_sent" | "refused" | "unknown";
+        /** SendSwitchResponse */
+        SendSwitchResponse: {
+            /**
+             * Server
+             * @description Null: every server.
+             */
+            server?: string | null;
+            /**
+             * Tool
+             * @description Null: every tool of the server.
+             */
+            tool?: string | null;
+            /** Blocked */
+            blocked: boolean;
+            /**
+             * Changed At
+             * @description Null: never changed.
+             */
+            changed_at?: string | null;
+            /**
+             * Changed By
+             * @description A user's id, or `command:<name>` for the operator's command.
+             */
+            changed_by?: string | null;
+        };
+        /**
+         * SendSwitchesResponse
+         * @description A message is sent only if nothing here blocks it.
+         */
+        SendSwitchesResponse: {
+            /**
+             * Blocked By Setting
+             * @description The gateway runs with MCP_GATEWAY_BLOCK_WRITES: nothing is sent, whatever the switches say.
+             */
+            blocked_by_setting: boolean;
+            /**
+             * Switches
+             * @description The one for all sends first, then each server and its sending tools.
+             */
+            switches: components["schemas"]["SendSwitchResponse"][];
+            /**
+             * Running
+             * @description Sends that had started and may not have ended yet. They are not stopped.
+             */
+            running: number;
+        };
         /** SetLLMDefaultRequest */
         SetLLMDefaultRequest: {
             /**
@@ -4497,6 +4594,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseModel_OpenedMcpCallResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_send_switches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_SendSwitchesResponse_"];
+                };
+            };
+        };
+    };
+    change_send_switch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeSendSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_SendSwitchesResponse_"];
                 };
             };
             /** @description Validation error */

@@ -1950,6 +1950,76 @@
         }
       }
     },
+    "/admin/send-switches": {
+      "get": {
+        "tags": [
+          "Send switches"
+        ],
+        "summary": "Which sends are switched off, and how many still run",
+        "operationId": "get_send_switches",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_SendSwitchesResponse_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Send switches"
+        ],
+        "summary": "Switch all sends, a server's or a tool's off or on; recorded with its reason",
+        "operationId": "change_send_switch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSendSwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_SendSwitchesResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/admin/settings": {
       "get": {
         "tags": [
@@ -3932,6 +4002,55 @@
         ],
         "title": "ApiResponseModel[QuotaSettingsResponse]"
       },
+      "ApiResponseModel_SendSwitchesResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SendSwitchesResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[SendSwitchesResponse]"
+      },
       "ApiResponseModel_SystemSettingResponse_": {
         "properties": {
           "success": {
@@ -4395,7 +4514,7 @@
                 "type": "null"
               }
             ],
-            "description": "With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, the sends could not be counted, the MCP gateway did not accept the approval or could not check it, or the server may not be sent to directly. Absent when it simply could not be sent."
+            "description": "With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, the sends could not be counted, the MCP gateway did not accept the approval or could not check it, sending is switched off, or the server may not be sent to directly. Absent when it simply could not be sent."
           },
           "retry_at": {
             "anyOf": [
@@ -4629,6 +4748,57 @@
           "llm_user_overrides"
         ],
         "title": "CapabilitiesResponse"
+      },
+      "ChangeSendSwitchRequest": {
+        "properties": {
+          "server": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server",
+            "description": "Null: every server."
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool",
+            "description": "Null: every tool of the server."
+          },
+          "blocked": {
+            "type": "boolean",
+            "title": "Blocked",
+            "description": "True stops these sends, false allows them again."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 10,
+            "title": "Reason",
+            "description": "Why. Recorded with who and when."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "blocked",
+          "reason"
+        ],
+        "title": "ChangeSendSwitchRequest"
       },
       "ChatResponse": {
         "properties": {
@@ -6562,6 +6732,7 @@
           "approval_mismatch",
           "approval_token_refused",
           "approval_unavailable",
+          "sends_blocked",
           "direct_send_refused"
         ],
         "title": "NotSentReasonEnum",
@@ -7553,6 +7724,98 @@
         ],
         "title": "SendOutcomeEnum",
         "description": "What happened to the message a user approved, apart from whether the\nconversation went on afterwards (HitlResumeStatusEnum)."
+      },
+      "SendSwitchResponse": {
+        "properties": {
+          "server": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server",
+            "description": "Null: every server."
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool",
+            "description": "Null: every tool of the server."
+          },
+          "blocked": {
+            "type": "boolean",
+            "title": "Blocked"
+          },
+          "changed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed At",
+            "description": "Null: never changed."
+          },
+          "changed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed By",
+            "description": "A user's id, or `command:<name>` for the operator's command."
+          }
+        },
+        "type": "object",
+        "required": [
+          "blocked"
+        ],
+        "title": "SendSwitchResponse"
+      },
+      "SendSwitchesResponse": {
+        "properties": {
+          "blocked_by_setting": {
+            "type": "boolean",
+            "title": "Blocked By Setting",
+            "description": "The gateway runs with MCP_GATEWAY_BLOCK_WRITES: nothing is sent, whatever the switches say."
+          },
+          "switches": {
+            "items": {
+              "$ref": "#/components/schemas/SendSwitchResponse"
+            },
+            "type": "array",
+            "title": "Switches",
+            "description": "The one for all sends first, then each server and its sending tools."
+          },
+          "running": {
+            "type": "integer",
+            "title": "Running",
+            "description": "Sends that had started and may not have ended yet. They are not stopped."
+          }
+        },
+        "type": "object",
+        "required": [
+          "blocked_by_setting",
+          "switches",
+          "running"
+        ],
+        "title": "SendSwitchesResponse",
+        "description": "A message is sent only if nothing here blocks it."
       },
       "SetLLMDefaultRequest": {
         "properties": {
