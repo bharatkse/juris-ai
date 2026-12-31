@@ -2826,6 +2826,23 @@ type = "directory"
 url = "../../packages/authz"
 
 [[package]]
+name = "juris-crypto"
+version = "0.1.0"
+description = "Envelope encryption, key rings, keyed hashes and hash chains for the Juris-AI services."
+optional = false
+python-versions = ">=3.11,<4.0"
+groups = ["main"]
+files = []
+develop = true
+
+[package.dependencies]
+cryptography = ">=50.0.1,<52"
+
+[package.source]
+type = "directory"
+url = "../../packages/crypto"
+
+[[package]]
 name = "juris-rag"
 version = "0.1.0"
 description = "Retrieval-augmented generation pipeline for Juris-AI (ingestion, hybrid retrieval, evaluation)."
@@ -9128,4 +9145,4 @@ cffi = ["cffi (>=1.17,<2.0) ; platform_python_implementation != \"PyPy\" and pyt
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11.5,<4.0"
-content-hash = "7bb0d8a6a0b8a2735551f7fd42b8a2ff8e05869b30a19a7092bcd3b025b798f8"
+content-hash = "a8521b86e2e32aade568ae433a55f4cb8671303a3e78fe5af123b1a1aeb1365d"

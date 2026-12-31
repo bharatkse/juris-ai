@@ -97,6 +97,10 @@ juris-rag = { path = "../../packages/rag", develop = true }
 # (packages/authz).
 juris-authz = { path = "../../packages/authz", develop = true }
 
+# Encryption, keyed hashes and hash chains of the audit records, shared with
+# services/mcp-gateway (packages/crypto).
+juris-crypto = { path = "../../packages/crypto", develop = true }
+
 # pgvector's SQLAlchemy type for the knowledge_embedding and user_memory
 # models (adapters/persistence/sqlalchemy/models/).
 pgvector = ">=0.3,<1.0"

@@ -1,0 +1,101 @@
+# -------------------------------------------------
+# juris-crypto: envelope encryption, keyed hashes and the hash chain of the
+# audit records. Used by the MCP gateway (services/mcp-gateway) and the backend
+# (services/juris-api). Imports neither. See README.md.
+# -------------------------------------------------
+[project]
+name = "juris-crypto"
+version = "0.1.0"
+description = "Envelope encryption, key rings, keyed hashes and hash chains for the Juris-AI services."
+authors = [{ name = "Bharat Kumar" }]
+readme = "README.md"
+license = "AGPL-3.0-only"
+requires-python = ">=3.11,<4.0"
+dynamic = ["dependencies"]
+
+
+[tool.poetry]
+packages = [{ include = "juris_crypto", from = "src" }]
+
+
+[tool.poetry.dependencies]
+python = ">=3.11,<4.0"
+# The API pins ^50, the gateway's lock has 51.
+cryptography = ">=50.0.1,<52"
+
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.4.0"
+pytest-cov = "^6.0.0"
+ruff = "^0.8.0"
+mypy = "^1.13.0"
+import-linter = "^2.15"
+
+
+# -------------------------------------------------
+# Ruff (same conventions as services/juris-api)
+# -------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = [".git", ".mypy_cache", ".ruff_cache", ".venv", "build", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "C4", "B", "UP"]
+ignore = ["E501", "B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["juris_crypto"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+
+# -------------------------------------------------
+# MyPy
+# -------------------------------------------------
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+check_untyped_defs = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_no_return = true
+strict_equality = true
+explicit_package_bases = true
+namespace_packages = true
+mypy_path = ["src", "tests"]
+
+
+# -------------------------------------------------
+# Pytest
+# -------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "--strict-markers --tb=short -v -p no:langsmith_plugin"
+
+
+# -------------------------------------------------
+# Import Linter
+# -------------------------------------------------
+[tool.importlinter]
+root_packages = ["juris_crypto"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "juris_crypto imports no service"
+type = "forbidden"
+source_modules = ["juris_crypto"]
+forbidden_modules = ["core", "config", "adapters", "application", "agentic", "api", "wiring", "main", "juris_rag", "juris_authz", "mcp_gateway"]
+
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

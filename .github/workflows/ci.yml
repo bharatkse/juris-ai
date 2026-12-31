@@ -175,6 +175,14 @@ jobs:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
       working-directory: packages/authz
 
+  juris-crypto:
+    needs: ci-setup
+    name: Crypto Package
+    uses: ./.github/workflows/juris-crypto.yaml
+    with:
+      python-version: ${{ needs.ci-setup.outputs.python-version }}
+      working-directory: packages/crypto
+
   # ============================================================================
   # Backend Tests
   # ===========================================================================
@@ -393,6 +401,7 @@ jobs:
       - juris-rag
       - mcp-gateway
       - juris-authz
+      - juris-crypto
       - backend-tests
       - codecov-validation
       - integration-tests
@@ -412,6 +421,7 @@ jobs:
       needs.juris-rag.result == 'success' &&
       needs.mcp-gateway.result == 'success' &&
       needs.juris-authz.result == 'success' &&
+      needs.juris-crypto.result == 'success' &&
       needs.backend-tests.result == 'success' &&
       needs.codecov-validation.result == 'success' &&
       (needs.publish-plan.outputs.push != 'true' ||
@@ -515,6 +525,7 @@ jobs:
       - juris-rag
       - mcp-gateway
       - juris-authz
+      - juris-crypto
       - backend-tests
       - codecov-validation
     if: >-
@@ -528,6 +539,7 @@ jobs:
       needs.juris-rag.result == 'success' &&
       needs.mcp-gateway.result == 'success' &&
       needs.juris-authz.result == 'success' &&
+      needs.juris-crypto.result == 'success' &&
       needs.backend-tests.result == 'success' &&
       needs.codecov-validation.result == 'success'
     runs-on: ubuntu-24.04
