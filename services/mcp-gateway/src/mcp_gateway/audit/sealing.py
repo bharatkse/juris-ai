@@ -7,7 +7,16 @@ from collections.abc import Iterable, Mapping
 from email.utils import getaddresses
 from typing import Any
 
-from juris_crypto import KeyedHash, KeyRing, keyed_hash, keyed_hashes, seal
+from juris_crypto import (
+    KeyedHash,
+    KeyRing,
+    Sealed,
+    WrappedKey,
+    keyed_hash,
+    keyed_hashes,
+    seal,
+    unseal,
+)
 
 from mcp_gateway.audit.records import Event, IndexEntry, Record
 
@@ -75,3 +84,21 @@ def _recipients(argument: Any) -> set[str]:
         if not addresses and text.strip():
             found.add(text.strip().casefold())
     return found
+
+
+def open_content(row: Mapping[Any, Any], content_keys: KeyRing) -> dict[str, Any]:
+    """
+    A stored record's content, from its row joined with its key's. Raises
+    CryptoError if the record was changed or its key isn't loaded.
+    """
+
+    sealed = Sealed(
+        ciphertext=row["ciphertext"],
+        version=row["content_version"],
+        key=WrappedKey(row["key_id"], row["wrapped_key"]),
+    )
+    context = Event.from_row(row).context()
+    content: dict[str, Any] = json.loads(
+        unseal(sealed, record_id=row["id"], context=context, kek=content_keys)
+    )
+    return content

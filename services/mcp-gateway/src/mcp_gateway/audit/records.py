@@ -10,7 +10,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from dataclasses import asdict, dataclass, fields
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
@@ -25,6 +26,8 @@ class Kind(StrEnum):
     FINISHED = "finished"
     # A signed-in caller's request that never became a call.
     REFUSED = "refused"
+    # The content of a call's records was erased.
+    ERASED = "erased"
 
 
 # The outcome of a call that ran and answered. The others are errors.Outcome.
@@ -52,6 +55,11 @@ class Event:
     reason: str | None = None
     rule: str | None = None
     latency_ms: int | None = None
+
+    @classmethod
+    def from_row(cls, row: Mapping[Any, Any]) -> Event:
+        values = {item.name: row[item.name] for item in fields(cls)}
+        return cls(**{**values, "kind": Kind(values["kind"])})
 
     def context(self) -> dict[str, Value]:
         """What the content belongs to: it doesn't open for any other values."""
@@ -98,6 +106,13 @@ class Record:
             content_version=self.content.version if self.content else None,
             ciphertext=self.content.ciphertext if self.content else None,
         )
+
+    def without_content(self) -> Record:
+        """Its time was up before it could be stored."""
+
+        if self.content is None and not self.index:
+            return self
+        return replace(self, content=None, index=(), content_dropped=True)
 
     def to_json(self) -> bytes:
         event = asdict(self.event)
@@ -150,6 +165,12 @@ def chained_fields(
         "content_version": content_version,
         "content_sha256": (hashlib.sha256(ciphertext).digest() if ciphertext is not None else None),
     }
+
+
+def erased_id(call_id: str) -> str:
+    """The ID of the record that says a call's content was erased."""
+
+    return f"{call_id}.{Kind.ERASED}"
 
 
 def _content_json(content: Sealed | None) -> dict[str, Any] | None:

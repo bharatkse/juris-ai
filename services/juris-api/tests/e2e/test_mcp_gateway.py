@@ -166,6 +166,9 @@ def audit_env(audit_server: PostgresServer, tmp_path: Path) -> dict[str, str]:
     database = audit_server.migrated_database()
     return {
         "MCP_GATEWAY_AUDIT_DATABASE_URL": audit_server.url(database, "mcp_gateway_writer"),
+        "MCP_GATEWAY_AUDIT_OPERATOR_DATABASE_URL": audit_server.url(
+            database, "mcp_gateway_operator"
+        ),
         "MCP_GATEWAY_AUDIT_CONTENT_KEYS": new_key_line("content-1"),
         "MCP_GATEWAY_AUDIT_INDEX_KEYS": new_key_line("index-1"),
         "MCP_GATEWAY_AUDIT_CHAIN_KEYS": new_key_line("chain-1"),

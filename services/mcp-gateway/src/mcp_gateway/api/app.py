@@ -44,10 +44,8 @@ from starlette.types import Message, Receive, Scope, Send
 
 from mcp_gateway.api.health import health_route
 from mcp_gateway.api.metadata import metadata_route, metadata_url
-from mcp_gateway.audit.keys import AuditConfigurationError, load_audit_keys, load_secret
-from mcp_gateway.audit.outbox import Outbox
+from mcp_gateway.audit.build import build_audit
 from mcp_gateway.audit.recorder import Recorder
-from mcp_gateway.audit.store import AuditStore, create_audit_engine
 from mcp_gateway.config import GatewaySettings
 from mcp_gateway.errors import (
     GatewayError,
@@ -295,41 +293,6 @@ def _mcp_server(runner: PipelineRunner) -> Server[Any]:
     return Server("juris-mcp-gateway", on_list_tools=list_tools, on_call_tool=call_tool)
 
 
-def _create_recorder(settings: GatewaySettings) -> Recorder:
-    """AuditConfigurationError unless every key, the database and the outbox are there."""
-
-    keys = load_audit_keys(settings)
-    if settings.AUDIT_OUTBOX_DIR is None:
-        raise AuditConfigurationError(
-            "MCP_GATEWAY_AUDIT_OUTBOX_DIR is not set: a directory that outlives the container."
-        )
-    outbox = Outbox(
-        directory=settings.AUDIT_OUTBOX_DIR,
-        kek=keys.content,
-        max_bytes=settings.AUDIT_OUTBOX_MAX_MB * 1024 * 1024,
-    )
-    try:
-        outbox.prepare()
-    except OSError as exc:
-        raise AuditConfigurationError(
-            f"MCP_GATEWAY_AUDIT_OUTBOX_DIR can't be used ({type(exc).__name__})."
-        ) from None
-    return Recorder(
-        store=AuditStore(
-            engine=create_audit_engine(
-                load_secret(settings, "AUDIT_DATABASE_URL"),
-                timeout_s=settings.AUDIT_SAVE_TIMEOUT_S,
-            ),
-            chain=keys.chain,
-            timeout_s=settings.AUDIT_SAVE_TIMEOUT_S,
-        ),
-        outbox=outbox,
-        keys=keys,
-        save_timeout_s=settings.AUDIT_SAVE_TIMEOUT_S,
-        max_content_bytes=settings.AUDIT_MAX_CONTENT_KB * 1024,
-    )
-
-
 def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> Starlette:
     """
     Composition root: builds every part from the settings. ``policy`` is for
@@ -343,7 +306,8 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
         # A server that could never be called is a configuration mistake.
         assert_egress_allowed(server.url, allowed=settings.EGRESS_ALLOWLIST)
 
-    recorder = _create_recorder(settings)
+    audit = build_audit(settings)
+    recorder = audit.recorder
     upstream = UpstreamClient(
         allowed_origins=settings.EGRESS_ALLOWLIST,
         connect_timeout_s=settings.UPSTREAM_CONNECT_TIMEOUT_S,
@@ -406,19 +370,26 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
                 "mcp_server_registered",
                 extra={"fields": {"server": server.name, "sandbox": server.sandbox, **fields}},
             )
-        replaying = asyncio.create_task(recorder.run(interval_s=settings.AUDIT_REPLAY_INTERVAL_S))
+        loops = [
+            asyncio.create_task(recorder.run(interval_s=settings.AUDIT_REPLAY_INTERVAL_S)),
+            asyncio.create_task(audit.eraser.run(interval_s=settings.AUDIT_ERASE_INTERVAL_S)),
+        ]
         try:
             async with jwks_client, sessions.run():
                 yield
         finally:
-            replaying.cancel()
-            with suppress(asyncio.CancelledError):
-                await replaying
+            for loop in loops:
+                loop.cancel()
+                with suppress(asyncio.CancelledError):
+                    await loop
             await recorder.close()
+            await audit.operator_engine.dispose()
 
     return Starlette(
         routes=[
-            health_route(registry=registry, catalog=catalog, recorder=recorder),
+            health_route(
+                registry=registry, catalog=catalog, recorder=recorder, eraser=audit.eraser
+            ),
             metadata_route(
                 registry=registry,
                 public_url=settings.PUBLIC_URL,

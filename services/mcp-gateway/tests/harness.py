@@ -104,6 +104,7 @@ class AuditDatabase:
 
         secrets = {
             "AUDIT_DATABASE_URL": self.url(),
+            "AUDIT_OPERATOR_DATABASE_URL": self.url("mcp_gateway_operator"),
             "AUDIT_CONTENT_KEYS": self.content_keys,
             "AUDIT_INDEX_KEYS": self.index_keys,
             "AUDIT_CHAIN_KEYS": self.chain_keys,

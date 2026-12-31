@@ -66,6 +66,9 @@ class GatewaySettings(BaseSettings):
     # _FILE is for development and testing only.
     AUDIT_DATABASE_URL_FILE: Path | None = None
     AUDIT_DATABASE_URL: SecretStr | None = None
+    # For erasing and reading: another role, which the call path never uses.
+    AUDIT_OPERATOR_DATABASE_URL_FILE: Path | None = None
+    AUDIT_OPERATOR_DATABASE_URL: SecretStr | None = None
     # Encrypts arguments and results.
     AUDIT_CONTENT_KEYS_FILE: Path | None = None
     AUDIT_CONTENT_KEYS: SecretStr | None = None
@@ -82,6 +85,11 @@ class GatewaySettings(BaseSettings):
     # Longest wait for one record to be saved.
     AUDIT_SAVE_TIMEOUT_S: float = Field(default=2, gt=0, le=10)
     AUDIT_REPLAY_INTERVAL_S: float = Field(default=5, gt=0)
+    # Arguments, results and recipients are erased this long after the call
+    # was received. Who called which tool, when and with what outcome stays.
+    # Not above the API's CONVERSATION_PURGE_DAYS.
+    AUDIT_RETENTION_DAYS: int = Field(default=30, ge=1, le=3650)
+    AUDIT_ERASE_INTERVAL_S: float = Field(default=3600, gt=0)
     # Largest arguments or result of one call.
     AUDIT_MAX_CONTENT_KB: int = Field(default=1024, ge=1)
 

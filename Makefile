@@ -367,7 +367,8 @@ PROFILE_DIR := services/juris-api/profiles
 
 # The MCP gateway container (services/mcp-gateway/README.md).
 .PHONY: gateway-run gateway-stop gateway-logs gateway-key \
-        gateway-audit-setup gateway-alembic-revision
+        gateway-audit-setup gateway-audit-verify gateway-audit-check-keys \
+        gateway-audit-rotate gateway-alembic-revision
 
 # The database is DB_NAME in services/juris-api/.env unless AUDIT_DB_NAME says
 # another one. Needed once before the first gateway-run, and after an update
@@ -377,6 +378,19 @@ gateway-audit-setup: ## Create the gateway audit's keys, database roles and tabl
 
 gateway-alembic-revision: ## Generate an audit revision from tables.py, against a throwaway Postgres [msg="..."]
 	@$(IN_GATEWAY) $(RAG_VENV_BIN)/python tests/audit_database.py revision "$(msg)"
+
+# The audit's commands, in a container of their own with the gateway's settings
+# and outbox, whether the gateway runs or not.
+GATEWAY_AUDIT := $(GATEWAY_COMPOSE) run --rm --no-deps mcp-gateway python -m mcp_gateway.audit
+
+gateway-audit-verify: ## Check the gateway audit's chain; lists calls without an outcome [HEAD=<sequence>:<mac>]
+	@$(GATEWAY_AUDIT) verify $(if $(HEAD),--expect-head $(HEAD))
+
+gateway-audit-check-keys: ## Check that the loaded audit keys open every stored record (after a restore)
+	@$(GATEWAY_AUDIT) check-keys
+
+gateway-audit-rotate: ## Move stored audit records to the first content and index key; run after changing one and restarting
+	@$(GATEWAY_AUDIT) rotate
 
 gateway-run: ## Build and start the MCP gateway (127.0.0.1:8010)
 	@$(GATEWAY_COMPOSE) up -d --build

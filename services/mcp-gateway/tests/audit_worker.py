@@ -11,7 +11,7 @@ import os
 import signal
 import sys
 
-from mcp_gateway.api.app import _create_recorder
+from mcp_gateway.audit.build import build_audit
 from mcp_gateway.audit.recorder import Call, Caller, Recorder
 from mcp_gateway.config import GatewaySettings
 
@@ -28,7 +28,8 @@ async def record_call(recorder: Recorder, name: str) -> None:
 
 
 async def main(mode: str, name: str, count: int) -> None:
-    recorder = _create_recorder(GatewaySettings())  # type: ignore[call-arg]
+    audit = build_audit(GatewaySettings())  # type: ignore[call-arg]
+    recorder = audit.recorder
     if mode == "record-together":
         # Ready; the test starts all of them at once.
         print("ready", flush=True)

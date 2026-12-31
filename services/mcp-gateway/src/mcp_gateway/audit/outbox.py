@@ -17,6 +17,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -47,6 +48,10 @@ class Entry:
     path: Path
     received_at: datetime
     size: int
+
+    @property
+    def record_id(self) -> str:
+        return self.path.name.split("-", 2)[2].removesuffix(_SUFFIX)
 
 
 class Outbox:
@@ -110,6 +115,60 @@ class Outbox:
             )
         except (CryptoError, ValueError, KeyError, TypeError) as exc:
             raise UnreadableEntryError(type(exc).__name__) from None
+
+    def drop_content(self, *, before: datetime) -> int:
+        """
+        Rewrite what belongs to calls received earlier than that without its
+        content. Waits for a replay to end. Returns how many entries could
+        not be rewritten.
+        """
+
+        failed = 0
+        with self._locked("replay.lock"):
+            for entry in self.entries():
+                if entry.received_at >= before:
+                    continue
+                try:
+                    record = self.read(entry)
+                    stripped = record.without_content()
+                    if stripped is not record:
+                        self._replace(entry, stripped)
+                except (UnreadableEntryError, OSError):
+                    failed += 1
+        return failed
+
+    def key_ids(self) -> tuple[Counter[str], Counter[str], int]:
+        """
+        How many entries need each content key and each index key, and how
+        many can't be read.
+        """
+
+        content: Counter[str] = Counter()
+        index: Counter[str] = Counter()
+        unreadable = 0
+        for entry in self.entries():
+            try:
+                outer = json.loads(entry.path.read_bytes())["key_id"]
+                record = self.read(entry)
+            except FileNotFoundError:
+                continue
+            except (UnreadableEntryError, ValueError, KeyError, TypeError):
+                unreadable += 1
+                continue
+            content.update({outer} | ({record.content.key.key_id} if record.content else set()))
+            index.update({item.hash.key_id for item in record.index})
+        return content, index, unreadable
+
+    def _replace(self, entry: Entry, record: Record) -> None:
+        data = _seal_entry(record, name=entry.path.name, kek=self._kek)
+        temporary = self._directory / f"{entry.path.name}.{os.getpid()}.tmp"
+        with self._locked("write.lock"):
+            try:
+                self._write(temporary, data)
+                temporary.rename(entry.path)
+                self._sync_directory()
+            finally:
+                temporary.unlink(missing_ok=True)
 
     def remove(self, entry: Entry) -> None:
         entry.path.unlink(missing_ok=True)

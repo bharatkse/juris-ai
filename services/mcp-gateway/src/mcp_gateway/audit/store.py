@@ -12,14 +12,14 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, fields
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from juris_crypto import GENESIS, KeyRing, chain_mac
 from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
-from mcp_gateway.audit.records import Event, Record
+from mcp_gateway.audit.records import Event, Record, erased_id
 from mcp_gateway.audit.tables import audit_record_index, audit_record_keys, audit_records
 
 logger = logging.getLogger(__name__)
@@ -68,16 +68,26 @@ async def append(
     record: Record,
     *,
     chain: KeyRing,
+    retention: timedelta,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Head | None:
     """
     Insert a record at the end of the chain, in the caller's transaction,
     which must commit at once. None if it is already there.
+
+    A record that arrives after its content was due to be erased is stored
+    without it, and so is one whose call was erased under a shorter period.
     """
 
     await connection.execute(select(func.pg_advisory_xact_lock(_CHAIN_LOCK)))
     columns = audit_records.c
-    if await connection.scalar(select(columns.id).where(columns.id == record.event.id)):
+    erased = erased_id(record.event.call_id)
+    present: set[str] = set(
+        await connection.scalars(
+            select(columns.id).where(columns.id.in_([record.event.id, erased]))
+        )
+    )
+    if record.event.id in present:
         return None
 
     last = (
@@ -88,6 +98,8 @@ async def append(
     sequence = last.sequence + 1 if last else 1
     previous = last.mac if last else GENESIS
     recorded_at = clock()
+    if erased in present or record.event.received_at < recorded_at - retention:
+        record = record.without_content()
     mac = chain_mac(
         chain,
         key_id=chain.active_id,
@@ -138,9 +150,12 @@ async def append(
 
 
 class AuditStore:
-    def __init__(self, *, engine: AsyncEngine, chain: KeyRing, timeout_s: float) -> None:
+    def __init__(
+        self, *, engine: AsyncEngine, chain: KeyRing, retention: timedelta, timeout_s: float
+    ) -> None:
         self._engine = engine
         self._chain = chain
+        self._retention = retention
         self._timeout_s = timeout_s
 
     async def save(self, record: Record) -> Head | None:
@@ -149,7 +164,9 @@ class AuditStore:
         try:
             async with asyncio.timeout(self._timeout_s):
                 async with self._engine.begin() as connection:
-                    return await append(connection, record, chain=self._chain)
+                    return await append(
+                        connection, record, chain=self._chain, retention=self._retention
+                    )
         # Whatever it is: a server that is starting up or full raises the
         # driver's own errors, and none of them may hide a call's outcome.
         except Exception as exc:
