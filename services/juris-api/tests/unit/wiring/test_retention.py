@@ -10,6 +10,7 @@ import hashlib
 import logging
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -121,7 +122,7 @@ def test_the_setup_script_keeps_the_keys_that_exist(tmp_path: Path) -> None:
     def setup() -> dict[str, str]:
         subprocess.run(
             ["bash", str(BACKEND / "scripts/bash/setup_retention_keys.sh")],
-            env={**os.environ, "SECRETS_DIR": str(tmp_path)},
+            env={**os.environ, "SECRETS_DIR": str(tmp_path), "PYTHON": sys.executable},
             check=True,
             capture_output=True,
         )
