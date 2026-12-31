@@ -13,7 +13,10 @@ from agentic.decisions.schemas import AgentDecision
 class AgentDecisionValidationError(ValueError):
     """
     Raised when an agent decision does not match its declared type.
+    Its messages name only decision types and payload fields.
     """
+
+    log_safe = True
 
 
 @final

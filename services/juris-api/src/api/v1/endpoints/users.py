@@ -72,7 +72,6 @@ async def user_registration(
         "Registering  a new user.",
         extra={
             "operation": "user_registration",
-            "email": request.email,
         },
     )
 

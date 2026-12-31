@@ -18,7 +18,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
@@ -26,6 +26,8 @@ from adapters.observability import tracing
 from adapters.observability.error_text import error_text, exception_traceback
 from adapters.observability.logger import _build_formatter
 from adapters.observability.telemetry import SafeExceptionExporter
+from core.exceptions.base import AppError
+from core.exceptions.client import ClientProviderError, ClientRateLimitError, ProviderErrorDetail
 
 SECRET = "someone@example.com"
 
@@ -83,7 +85,53 @@ def _http() -> None:
     httpx.Response(500, request=request).raise_for_status()
 
 
-RAISERS = [_sql, _sql_driver_text, _sql_conversion, _wrapped, _group, _validation, _http]
+def _plain() -> None:
+    raise RuntimeError(f"No case for {SECRET}")
+
+
+def _provider() -> None:
+    raise ClientProviderError(message=f"The provider said: {SECRET}")
+
+
+def _http_connection() -> None:
+    raise httpx.ConnectError(f"All attempts for {SECRET} failed")
+
+
+def _chained() -> None:
+    try:
+        try:
+            _http()
+        except httpx.HTTPStatusError as exc:
+            raise ValueError(f"bad answer for {SECRET}") from exc
+    except ValueError:
+        # The implicit chain ("During handling of ...") too.
+        raise RuntimeError(f"giving up on {SECRET}")  # noqa: B904
+
+
+def _validation_key() -> None:
+    """The rejected input's own keys are in the error's location."""
+
+    class Model(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        counts: dict[str, int]
+
+    Model.model_validate({"counts": {SECRET: "x"}, SECRET: 1})
+
+
+RAISERS = [
+    _sql,
+    _sql_driver_text,
+    _sql_conversion,
+    _wrapped,
+    _group,
+    _validation,
+    _validation_key,
+    _http,
+    _http_connection,
+    _plain,
+    _provider,
+    _chained,
+]
 
 
 def _raised(raiser: Callable[[], None]) -> Exception:
@@ -129,12 +177,49 @@ def test_a_database_error_still_says_what_failed() -> None:
     )
 
 
-def test_other_errors_keep_their_text_and_their_chain() -> None:
-    written = exception_traceback(_raised(_wrapped))
+def test_the_chain_stays_with_each_type() -> None:
+    written = exception_traceback(_raised(_chained))
 
-    assert "RuntimeError: Could not save the user." in written
+    assert "HTTPStatusError: HTTP 500 from searxng" in written
     assert "direct cause" in written
-    assert error_text(ValueError("bad value")) == "ValueError: bad value"
+    assert "During handling" in written
+    assert "\nValueError\n" in written
+    assert written.endswith("\nRuntimeError")
+
+
+class _Fixed(ValueError):
+    log_safe = True
+
+
+class _FixedChild(_Fixed):
+    """Not marked itself."""
+
+
+@pytest.mark.parametrize(
+    ("exc", "text_"),
+    [
+        (ValueError("bad value"), "ValueError"),
+        (
+            FileNotFoundError(2, "No such file", "/home/someone/will.pdf"),
+            "FileNotFoundError: errno=2",
+        ),
+        (AppError("Case 7", error_code="CASE"), "AppError: error_code=CASE"),
+        (
+            ClientRateLimitError(),
+            "ClientRateLimitError: The external service rate limit has been exceeded.",
+        ),
+        (
+            ClientProviderError(message="body").with_detail(
+                ProviderErrorDetail("acme", "m", "BadRequest", 400, "req-1")
+            ),
+            "ClientProviderError: acme call failed: HTTP 400 (BadRequest, request id req-1)",
+        ),
+        (_Fixed("one of ours"), "_Fixed: one of ours"),
+        (_FixedChild("anything"), "_FixedChild"),
+    ],
+)
+def test_only_a_type_marked_as_safe_keeps_its_message(exc: Exception, text_: str) -> None:
+    assert error_text(exc) == text_
 
 
 def test_spans_carry_no_values(monkeypatch: pytest.MonkeyPatch) -> None:

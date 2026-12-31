@@ -47,10 +47,8 @@ async def login(
     Authenticate a user and return an access token.
     """
 
-    logger.debug(
-        "Authentication attempt for user=%s",
-        form_data.username,
-    )
+    # Never the submitted address: the service logs the user id once known.
+    logger.debug("Authentication attempt.")
 
     try:
         user = await service.authenticate(
@@ -64,9 +62,7 @@ async def login(
 
     except ValueError as exc:
         logger.warning(
-            "Authentication failed for user=%s: %s",
-            form_data.username,
-            exc,
+            "Authentication failed.",
         )
 
         raise HTTPException(
@@ -79,8 +75,7 @@ async def login(
 
     except PermissionError as exc:
         logger.warning(
-            "Authentication denied for inactive user=%s",
-            form_data.username,
+            "Authentication denied for an inactive user.",
         )
 
         raise HTTPException(
@@ -90,8 +85,7 @@ async def login(
 
     except Exception:
         logger.exception(
-            "Unexpected authentication error for user=%s",
-            form_data.username,
+            "Unexpected authentication error.",
         )
 
         raise HTTPException(

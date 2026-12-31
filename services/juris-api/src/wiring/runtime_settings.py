@@ -23,6 +23,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
+from adapters.observability.error_text import error_text
 from adapters.observability.logger import get_logger
 from adapters.persistence.sqlalchemy.repositories.system_setting import (
     SETTINGS_CHANNEL,
@@ -183,7 +184,11 @@ class RuntimeSettingsService:
                 # keep what we had rather than run a broken mode.
                 log.error(
                     "Stored runtime settings are inconsistent; keeping the previous values.",
-                    extra={"operation": "runtime_settings_refresh", "reason": exc.message},
+                    extra={
+                        "operation": "runtime_settings_refresh",
+                        "reason": error_text(exc),
+                        "key": exc.key,
+                    },
                 )
                 self._loaded_at = self._clock()
                 self._stale = False

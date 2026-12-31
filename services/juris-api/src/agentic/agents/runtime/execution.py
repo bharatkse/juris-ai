@@ -37,6 +37,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
+from adapters.observability.error_text import error_text
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from agentic.agents.base import AnswerStyle, BaseAgent, UnfinishedAnswer
@@ -458,7 +459,7 @@ class AgentExecutionHandle:
             return AgentExecutionResult(
                 status=ExecutionStatusEnum.FAILED,
                 termination_reason=TerminationReason.FAILED_LLM.value,
-                error=str(exc),
+                error=error_text(exc),
                 partial_response=self.state.partial_response,
                 decision=self._last_decision,
                 action=None,
@@ -495,7 +496,7 @@ class AgentExecutionHandle:
             return AgentExecutionResult(
                 status=ExecutionStatusEnum.FAILED,
                 termination_reason=TerminationReason.FAILED_LLM.value,
-                error=str(exc),
+                error=error_text(exc),
                 partial_response=self.state.partial_response,
                 decision=self._last_decision,
                 action=None,
@@ -746,7 +747,7 @@ class AgentExecutionHandle:
             return AgentExecutionResult(
                 status=ExecutionStatusEnum.FAILED,
                 termination_reason=TerminationReason.FAILED_VALIDATION.value,
-                error=str(exc),
+                error=error_text(exc),
                 partial_response=self.state.partial_response,
                 decision=decision,
                 action=None,
