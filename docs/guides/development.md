@@ -121,7 +121,7 @@ Describes what the code actually does — not a legal privacy policy. If you dep
 | ------------------------- | ------ |
 | LLM inference             | The local Ollama model by default. Chat messages + retrieved context go to **Groq**, **xAI**, **Anthropic** or **Google (Gemini)** when a role or user picks one (Google may use free-tier content to improve its products: use a paid-tier key); judges, summaries and memory extraction go to **Groq** whenever it has a key |
 | Web search                | **SearXNG** (self-hosted, `docker/development/`), which forwards queries to Google/Bing/Yahoo — only when the web-research tool runs. A Brave client exists but isn't wired in |
-| Tracing                   | **LangSmith** — off by default; can include conversation content if enabled |
+| Tracing                   | **LangSmith** — off by default; inputs, outputs and error text are hidden when enabled |
 | PII redaction             | Presidio-based, on generated output only; custom `IN_PAN`/`IN_AADHAAR` recognizers |
 | Local data                | Legal corpus is local public-domain PDFs (`packages/rag/tests/datasets/rag/raw_datasets/`); local Ollama model runs on your own infra |
 | Retention                 | No automatic deletion — conversations/messages persist in Postgres until you remove them |
