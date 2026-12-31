@@ -27,6 +27,12 @@ class PurgePort(Protocol):
     async def promised_days(self) -> int | None: ...
 
 
+class McpAuditRetentionPort(Protocol):
+    def erases_within(self, days: int) -> bool:
+        """Whether the audit of MCP calls is known to erase content by then."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class Capabilities:
     # enabled | initializing | unavailable | disabled
@@ -44,7 +50,8 @@ class Capabilities:
     # the web client shows Settings, Models only then.
     llm_user_overrides: bool
     # Days after which a deleted conversation is deleted for good. None: not
-    # promised (off, or not confirmed on this database).
+    # promised (off, not confirmed on this database, or the MCP gateway keeps
+    # what was sent for longer, or doesn't say).
     conversation_purge_days: int | None
 
 
@@ -56,11 +63,15 @@ class CapabilitiesService:
         rag: RagStatusPort,
         authorization: AuthorizationService,
         purge: PurgePort,
+        mcp_audit: McpAuditRetentionPort | None = None,
     ) -> None:
+        """``mcp_audit``: None while the MCP gateway is off."""
+
         self._runtime = runtime
         self._rag = rag
         self._authorization = authorization
         self._purge = purge
+        self._mcp_audit = mcp_audit
 
     async def for_user(self, *, user_id: str) -> Capabilities:
         config = self._runtime.current()
@@ -73,5 +84,16 @@ class CapabilitiesService:
                 user_id=user_id, permission=ActionTypeEnum.MANAGE_SETTINGS
             ),
             llm_user_overrides=config.llm_user_overrides_enabled,
-            conversation_purge_days=await self._purge.promised_days(),
+            conversation_purge_days=await self._purge_days(),
         )
+
+    async def _purge_days(self) -> int | None:
+        """
+        What a sent message said is in the audit too, so a date is promised
+        only if it is erased there by then.
+        """
+
+        days = await self._purge.promised_days()
+        if days is None or self._mcp_audit is None or self._mcp_audit.erases_within(days):
+            return days
+        return None

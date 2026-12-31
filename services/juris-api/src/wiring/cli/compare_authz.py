@@ -29,6 +29,8 @@ from wiring.factories.access_policy import feature_flags, get_policy_engine
 # The agents RBACPolicy.default() let send.
 _OLD_SENDING_AGENTS = frozenset({"legal", "contract"})
 _SETTINGS = ActionTypeEnum.MANAGE_SETTINGS.value
+# Didn't exist then, so there is nothing to compare.
+_NEW_ACTIONS = frozenset({ActionTypeEnum.READ_AUDIT})
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +75,7 @@ def compare(
 
     for role in sorted(roles):
         actions = new.allowed_actions(role=role, attributes=flags)
-        for permission in (action.value for action in ActionTypeEnum):
+        for permission in (a.value for a in ActionTypeEnum if a not in _NEW_ACTIONS):
             compared += 1
             now = permission in actions
             if old.may(role, permission) is not now:

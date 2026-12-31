@@ -42,6 +42,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import Message, Receive, Scope, Send
 
+from mcp_gateway.api.audit import AUDIT_AUDIENCE_SUFFIX, audit_routes
 from mcp_gateway.api.health import health_route
 from mcp_gateway.api.metadata import metadata_route, metadata_url
 from mcp_gateway.audit.build import build_audit
@@ -339,15 +340,16 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
     jwks_client = httpx2.AsyncClient(
         timeout=settings.JWKS_TIMEOUT_S, follow_redirects=False, trust_env=False
     )
+    signing_keys = JwksCache(
+        url=str(settings.JWKS_URL),
+        http_client=jwks_client,
+        ttl_s=settings.JWKS_TTL_S,
+        max_stale_s=settings.JWKS_MAX_STALE_S,
+        min_refetch_s=settings.JWKS_MIN_REFETCH_S,
+    )
     endpoint = McpEndpoint(
         authenticator=JwtAuthenticator(
-            keys=JwksCache(
-                url=str(settings.JWKS_URL),
-                http_client=jwks_client,
-                ttl_s=settings.JWKS_TTL_S,
-                max_stale_s=settings.JWKS_MAX_STALE_S,
-                min_refetch_s=settings.JWKS_MIN_REFETCH_S,
-            ),
+            keys=signing_keys,
             issuer=settings.ISSUER,
             audience=settings.AUDIENCE,
         ),
@@ -394,6 +396,16 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
                 registry=registry,
                 public_url=settings.PUBLIC_URL,
                 policy_version=engine.policy.version,
+            ),
+            *audit_routes(
+                reader=audit.reader,
+                engine=engine,
+                authenticator=JwtAuthenticator(
+                    keys=signing_keys,
+                    issuer=settings.ISSUER,
+                    audience=f"{settings.AUDIENCE}{AUDIT_AUDIENCE_SUFFIX}",
+                    names_agent=False,
+                ),
             ),
             Route("/servers/{server}/mcp", endpoint),
         ],

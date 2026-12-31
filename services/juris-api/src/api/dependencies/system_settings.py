@@ -114,4 +114,5 @@ def get_capabilities_service(
         rag=request.app.state.rag_runtime,
         authorization=authorization,
         purge=request.app.state.conversation_purge,
+        mcp_audit=getattr(request.app.state, "mcp_gateway", None),
     )

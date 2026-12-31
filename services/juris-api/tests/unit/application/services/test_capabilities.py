@@ -15,7 +15,11 @@ from core.runtime_config import RuntimeConfig
 
 
 def _service(
-    config: RuntimeConfig, *, can_manage: bool = False, purge_days: int | None = None
+    config: RuntimeConfig,
+    *,
+    can_manage: bool = False,
+    purge_days: int | None = None,
+    mcp_audit: MagicMock | None = None,
 ) -> CapabilitiesService:
     runtime = MagicMock()
     runtime.current.return_value = config
@@ -24,7 +28,9 @@ def _service(
     authorization = MagicMock()
     authorization.has_permission = AsyncMock(return_value=can_manage)
     purge = MagicMock(promised_days=AsyncMock(return_value=purge_days))
-    return CapabilitiesService(runtime=runtime, rag=rag, authorization=authorization, purge=purge)
+    return CapabilitiesService(
+        runtime=runtime, rag=rag, authorization=authorization, purge=purge, mcp_audit=mcp_audit
+    )
 
 
 @pytest.mark.asyncio
@@ -60,3 +66,17 @@ async def test_the_purge_period_is_what_can_be_promised(days: int | None) -> Non
     capabilities = await _service(RuntimeConfig(), purge_days=days).for_user(user_id="user-1")
 
     assert capabilities.conversation_purge_days == days
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("erased_in_time", [True, False])
+async def test_no_period_is_promised_that_the_mcp_audit_doesnt_keep(erased_in_time: bool) -> None:
+    mcp_audit = MagicMock()
+    mcp_audit.erases_within.return_value = erased_in_time
+
+    capabilities = await _service(RuntimeConfig(), purge_days=30, mcp_audit=mcp_audit).for_user(
+        user_id="user-1"
+    )
+
+    assert capabilities.conversation_purge_days == (30 if erased_in_time else None)
+    mcp_audit.erases_within.assert_called_once_with(30)

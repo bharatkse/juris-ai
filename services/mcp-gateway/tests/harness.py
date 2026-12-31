@@ -59,9 +59,9 @@ AUDIENCE = "mcp-gateway"
 POLICY = Policy.model_validate(
     {
         "schema_version": 1,
-        "roles": ["reader", "member"],
+        "roles": ["reader", "member", "admin"],
         "agents": ["legal", "contract"],
-        "actions": ["read", "send"],
+        "actions": ["read", "send", "read_audit"],
         "attributes": {"messaging_tools": {"api_only": True}},
         "tools": {
             "lookup": {"action": "read", "mcp": [{"server": "test-server", "tool": "lookup"}]},
@@ -70,6 +70,7 @@ POLICY = Policy.model_validate(
         "rules": [
             {"id": "read", "effect": "allow", "roles": ["reader", "member"], "actions": ["read"]},
             {"id": "send", "effect": "allow", "roles": ["member"], "actions": ["send"]},
+            {"id": "audit", "effect": "allow", "roles": ["admin"], "actions": ["read_audit"]},
             {"id": "legal-lookup", "effect": "allow", "agents": ["legal"], "tools": ["lookup"]},
             {
                 "id": "legal-send",
@@ -467,6 +468,7 @@ def write_registry(path: Path, upstream: Upstream, url: str, *, sandbox: bool = 
                                 "name": name,
                                 "access": access,
                                 "sha256": tool_schema_hash(upstream.tools[name]),
+                                "recipients": ["text"] if name == "send" else [],
                             }
                             for name, access in (("lookup", "read"), ("send", "write"))
                         ],

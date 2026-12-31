@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "content_type": "application/json",
+  "body": "{\"success\":true,\"data\":{\"items\":[{\"call_id\":\"88888888888888888888888888888888\",\"received_at\":\"2026-01-02T03:04:05.678901Z\",\"finished_at\":\"2026-01-03T04:05:06Z\",\"user_id\":\"user_11111111111111111111111111111111\",\"role\":\"member\",\"agent\":\"legal\",\"server\":\"sandbox-messaging\",\"tool\":\"send_message\",\"outcome\":\"completed\",\"reason\":\"ok\",\"rule\":\"messaging-tools\",\"latency_ms\":120,\"content\":\"kept\"},{\"call_id\":\"99999999999999999999999999999999\",\"received_at\":\"2026-01-02T03:04:05.678901Z\",\"user_id\":\"user_11111111111111111111111111111111\",\"outcome\":\"unfinished\",\"content\":\"erased\"}],\"pagination\":{\"total\":22,\"offset\":0,\"limit\":20,\"has_more\":true}},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
+}

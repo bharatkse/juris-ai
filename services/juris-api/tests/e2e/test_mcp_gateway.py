@@ -31,7 +31,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from httpx import AsyncClient, Response
 from juris_crypto import new_key_line
 from pydantic import SecretStr
+from sqlalchemy import update
 
+from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.repositories.message import MessageRepository
 from adapters.persistence.sqlalchemy.session import session_factory
 from adapters.security.gateway_token import GatewayTokenIssuer
@@ -326,6 +328,55 @@ async def test_lists_and_calls_a_sandbox_tool(
     assert not result.is_error, result.as_text()
     assert len(stack.mail.messages) == 1
     assert len(issued) == 2
+
+
+@pytest.mark.asyncio
+async def test_an_admin_opens_what_a_call_carried_and_it_shows(
+    stack: Stack, e2e_client: AsyncClient, registered_user: dict, second_registered_user: dict
+) -> None:
+    registry = build_mcp_registry(
+        settings=get_settings(), mcp_gateway=fastapi_app.state.mcp_gateway
+    )
+    with bind_request_context() as context, acting_agent("legal"):
+        context.user_id = registered_user["user_id"]
+        await registry.call_tool(
+            server_name="gmail", tool_name="send_message", arguments=dict(DRAFT)
+        )
+    calls = "/api/v1/admin/mcp-calls"
+    admin, reason = second_registered_user, {"reason": "Complaint 4711"}
+    refused = await e2e_client.get(calls, headers=admin["headers"])
+    assert refused.status_code == 403
+    async with session_factory() as session:
+        await session.execute(update(User).where(User.id == admin["user_id"]).values(role="admin"))
+        await session.commit()
+
+    listed = await e2e_client.get(calls, headers=admin["headers"])
+    found = await e2e_client.post(
+        f"{calls}/search", json={"recipient": DRAFT["to"], **reason}, headers=admin["headers"]
+    )
+    (call,) = listed.json()["data"]["items"]
+    assert found.json()["data"]["items"] == [call]
+    assert (call["user_id"], call["tool"], call["outcome"], call["content"]) == (
+        registered_user["user_id"],
+        "send_message",
+        "completed",
+        "kept",
+    )
+    assert DRAFT["to"] not in listed.text
+
+    opened = await e2e_client.post(
+        f"{calls}/{call['call_id']}/open", json=reason, headers=admin["headers"]
+    )
+    body = opened.json()["data"]
+    assert body["request"]["arguments"] == DRAFT
+    assert body["result"]
+    assert [entry["user_id"] for entry in body["opened"]] == [admin["user_id"]]
+    # The gateway erases in time, so a purge date may be promised.
+    assert fastapi_app.state.mcp_gateway.erases_within(30)
+
+    stack.kill_gateway()
+    gone = await e2e_client.get(calls, headers=admin["headers"])
+    assert (gone.status_code, gone.json()["error"]["code"]) == (503, "MCP_AUDIT_UNAVAILABLE")
 
 
 @pytest.mark.asyncio

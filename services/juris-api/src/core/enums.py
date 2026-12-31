@@ -298,6 +298,8 @@ class ActionTypeEnum(StrEnum):
     # A user permission, not an agent action: change runtime settings
     # (system_settings, the admin settings API). Granted by the admin role.
     MANAGE_SETTINGS = "manage_settings"
+    # Another one: read the MCP gateway's audit of tool calls.
+    READ_AUDIT = "read_audit"
     SUBMIT = "submit"
     EXTERNAL = "external"
     AGENT_CALL = "agent_call"

@@ -4,6 +4,7 @@ Application metrics.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any, Literal
 
 from opentelemetry.metrics import Counter, Histogram
@@ -282,6 +283,17 @@ class ApplicationMetrics:
             unit="1",
         )
 
+        self.mcp_audit_state: Gauge = meter.create_gauge(
+            name="juris_ai_mcp_audit_state",
+            description=(
+                "1 for the state of the MCP gateway's audit, labeled by state (ok; "
+                "degraded: records wait for the database; failing: the outcome of a "
+                "call is saved nowhere yet and writes are refused; unknown: the "
+                "gateway doesn't answer). Absent while the gateway is off."
+            ),
+            unit="1",
+        )
+
         self.overdue_conversations: Gauge = meter.create_gauge(
             name="juris_ai_conversation_purge_overdue",
             description=(
@@ -292,6 +304,12 @@ class ApplicationMetrics:
             ),
             unit="1",
         )
+
+    def set_mcp_audit_state(self, state: str, *, states: Iterable[str]) -> None:
+        """1 for ``state``, 0 for the others."""
+
+        for name in states:
+            self.mcp_audit_state.set(int(name == state), attributes={"state": name})
 
     def record_agent_state_cleanup(self, *, result: str) -> None:
         """One run handled by AgentStateCleanup."""

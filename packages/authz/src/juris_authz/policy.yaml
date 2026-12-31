@@ -14,7 +14,9 @@ roles: [reader, member, admin]
 
 agents: [legal, contract]
 
-actions: [read, analyze, generate, send, manage_settings]
+# read_audit: see every user's MCP calls in the gateway's audit, and open what
+# they carried. Each opening is recorded with its reason.
+actions: [read, analyze, generate, send, manage_settings, read_audit]
 
 # Facts a rule may ask for, all true or false. api_only: only the API knows
 # it. The gateway doesn't evaluate these conditions, and logs that.
@@ -64,6 +66,11 @@ rules:
     effect: allow
     roles: [admin]
     actions: [manage_settings]
+
+  - id: read-audit
+    effect: allow
+    roles: [admin]
+    actions: [read_audit]
 
   - id: legal-tools
     effect: allow

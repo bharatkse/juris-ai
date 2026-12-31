@@ -15,6 +15,7 @@ from mcp_gateway.audit.keys import (
     load_secret,
 )
 from mcp_gateway.audit.outbox import Outbox
+from mcp_gateway.audit.reader import AuditReader
 from mcp_gateway.audit.recorder import Recorder
 from mcp_gateway.audit.store import AuditStore, create_audit_engine
 from mcp_gateway.config import GatewaySettings
@@ -27,6 +28,7 @@ _OPERATOR_TIMEOUT_S = 30.0
 class Audit:
     recorder: Recorder
     eraser: Eraser
+    reader: AuditReader
     operator_engine: AsyncEngine
 
 
@@ -54,6 +56,7 @@ def build_audit(settings: GatewaySettings) -> Audit:
             max_content_bytes=settings.AUDIT_MAX_CONTENT_KB * 1024,
         ),
         eraser=Eraser(engine=operator_engine, chain=keys.chain, outbox=outbox, retention=retention),
+        reader=AuditReader(engine=operator_engine, keys=keys, retention=retention),
         operator_engine=operator_engine,
     )
 

@@ -132,7 +132,14 @@ def _signing_keys(document: Any) -> dict[str, ec.EllipticCurvePublicKey]:
 class JwtAuthenticator:
     """Implements the SDK's TokenVerifier."""
 
-    def __init__(self, *, keys: JwksCache, issuer: str, audience: str) -> None:
+    def __init__(
+        self, *, keys: JwksCache, issuer: str, audience: str, names_agent: bool = True
+    ) -> None:
+        """``names_agent``: False for tokens of a person, not of a tool call."""
+
+        unneeded = () if names_agent else ("agent",)
+        self._required = [name for name in _REQUIRED_CLAIMS if name not in unneeded]
+        self._naming = [name for name in _NAMING_CLAIMS if name not in unneeded]
         self._keys = keys
         self._issuer = issuer
         self._audience = audience
@@ -162,14 +169,14 @@ class JwtAuthenticator:
                 issuer=self._issuer,
                 audience=self._audience,
                 leeway=_LEEWAY_S,
-                options={"require": _REQUIRED_CLAIMS},
+                options={"require": self._required},
             )
         except (jwt.InvalidTokenError, ValueError):
             return None
 
         if claims["exp"] - claims["iat"] > MAX_TOKEN_LIFETIME_S:
             return None
-        if any(not isinstance(claims[name], str) or not claims[name] for name in _NAMING_CLAIMS):
+        if any(not isinstance(claims[name], str) or not claims[name] for name in self._naming):
             return None
 
         return AccessToken(
@@ -178,7 +185,7 @@ class JwtAuthenticator:
             client_id=claims["iss"],
             scopes=[],
             subject=claims["sub"],
-            claims={name: claims[name] for name in ("iss", *_NAMING_CLAIMS)},
+            claims={name: claims[name] for name in ("iss", *self._naming)},
         )
 
 

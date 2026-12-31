@@ -28,6 +28,9 @@ class Kind(StrEnum):
     REFUSED = "refused"
     # The content of a call's records was erased.
     ERASED = "erased"
+    # Someone opened a call's content, or searched by recipient. Not a call.
+    READ = "read"
+    SEARCH = "search"
 
 
 # The outcome of a call that ran and answered. The others are errors.Outcome.
@@ -171,6 +174,12 @@ def erased_id(call_id: str) -> str:
     """The ID of the record that says a call's content was erased."""
 
     return f"{call_id}.{Kind.ERASED}"
+
+
+def read_id(call_id: str, own_id: str) -> str:
+    """The ID of the record that says a call was opened: it names the call."""
+
+    return f"{call_id}.{Kind.READ}.{own_id}"
 
 
 def _content_json(content: Sealed | None) -> dict[str, Any] | None:
