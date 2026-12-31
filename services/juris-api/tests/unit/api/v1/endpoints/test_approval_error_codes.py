@@ -18,6 +18,7 @@ from adapters.persistence.sqlalchemy.models.approval import Approval
 from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
 from api.dependencies.approval import get_approval_lifecycle_service
 from api.dependencies.auth import get_current_user
+from api.dependencies.authorization import require_generate
 from api.dependencies.hitl_resume import get_hitl_resume_service
 from application.services.approval_lifecycle import ApprovalLifecycleService
 from core.enums import ApprovalStatusEnum
@@ -72,6 +73,7 @@ async def client(repository: MagicMock) -> AsyncIterator[tuple[AsyncClient, dict
         compliance_log_service=compliance_log,
     )
     app.dependency_overrides[get_hitl_resume_service] = lambda: resume
+    app.dependency_overrides[require_generate] = lambda: None
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
             yield c, state

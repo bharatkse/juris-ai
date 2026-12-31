@@ -51,7 +51,7 @@ from agentic.orchestration.schemas.response import (
 )
 from api.dependencies.approval import get_approval_lifecycle_service
 from api.dependencies.auth import get_authentication_service, get_current_user
-from api.dependencies.authorization import bind_library_acl
+from api.dependencies.authorization import bind_library_acl, require_generate
 from api.dependencies.chat import get_chat_service, get_message_service
 from api.dependencies.context import get_request_context
 from api.dependencies.conversation import get_conversation_service
@@ -945,6 +945,7 @@ def _chat() -> dict[Callable[..., Any], Any]:
     service = _chat_service()
     return _signed_in()() | {
         get_chat_service: lambda: service,
+        require_generate: lambda: None,
         enforce_usage_limits: lambda: None,
         bind_library_acl: lambda: None,
     }
@@ -964,6 +965,7 @@ def _approvals() -> dict[Callable[..., Any], Any]:
     lifecycle, resume = _approval_services()
     return {
         get_current_user: lambda: _user(role="member"),
+        require_generate: lambda: None,
         get_approval_lifecycle_service: lambda: lifecycle,
         get_hitl_resume_service: lambda: resume,
     }

@@ -37,6 +37,8 @@ from fastapi import Depends
 from adapters.persistence.sqlalchemy.models.user import User
 from api.dependencies.auth import get_current_user
 from application.authorization.service import AuthorizationService
+from core.enums import ActionTypeEnum
+from core.exceptions.httpx import ChatNotPermittedError
 from core.request_context import get_request_context
 from wiring.factories.authorization import create_authorization
 
@@ -50,6 +52,22 @@ def get_authorization_service() -> AuthorizationService:
     """
 
     return create_authorization()
+
+
+async def require_generate(
+    current_user: User = Depends(get_current_user),
+    authorization_service: AuthorizationService = Depends(get_authorization_service),
+) -> None:
+    """
+    403 CHAT_NOT_PERMITTED unless the user's role may generate answers. On
+    every route that can start a turn or carry one on (chat, approvals),
+    ahead of the usage limits, so a refused request doesn't count.
+    """
+
+    if not await authorization_service.has_permission(
+        user_id=current_user.id, permission=ActionTypeEnum.GENERATE
+    ):
+        raise ChatNotPermittedError()
 
 
 async def bind_library_acl(

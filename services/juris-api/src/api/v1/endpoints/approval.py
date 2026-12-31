@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, status
 from adapters.observability.logger import get_logger
 from api.dependencies.approval import get_approval_lifecycle_service
 from api.dependencies.auth import get_current_user
+from api.dependencies.authorization import require_generate
 from api.dependencies.hitl_resume import get_hitl_resume_service
 from api.schemas.approval import ApprovalDecisionRequest, ApprovalResponse
 from api.schemas.chat import UsageWarning
@@ -53,6 +54,7 @@ async def process_approval(
     approval_id: str,
     request: ApprovalDecisionRequest,
     current_user=Depends(get_current_user),
+    _permitted: None = Depends(require_generate),
     service: ApprovalLifecycleService = Depends(
         get_approval_lifecycle_service,
     ),
@@ -142,6 +144,7 @@ async def process_approval(
 async def retry_approval_resume(
     approval_id: str,
     current_user=Depends(get_current_user),
+    _permitted: None = Depends(require_generate),
     service: ApprovalLifecycleService = Depends(
         get_approval_lifecycle_service,
     ),
