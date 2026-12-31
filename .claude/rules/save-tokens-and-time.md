@@ -10,8 +10,16 @@
 
 **Runs**
 - While working, run only what the change touches (`TARGET=...`). Full suites
-  once, at the end of the phase, one at a time; `make test-timing` last, on an
-  idle machine. Never two database suites at once: each migrates the test database.
+  once, at the end of the phase, in three lanes side by side. Within a lane, one
+  after another:
+  - **Database**: smoke, e2e, RAG-off. Each migrates the same test database.
+  - **Web**: `web-ci`, web e2e (`--workers=1`), layout. They share the build
+    folder and `next-env.d.ts`.
+  - **The rest**: backend unit, packages, gateway, repo root.
+- `make test-timing` runs last and alone, on an idle machine. Image builds may run
+  beside the lanes, never beside timing.
+- A test that fails while lanes overlap is run again alone before it counts as a
+  failure or as flaky. Report both runs.
 - Don't repeat a check that passed on the same code.
 - Put calls that don't depend on each other in one message.
 - Start anything over 10 minutes with `run_in_background`, and don't poll it: the
