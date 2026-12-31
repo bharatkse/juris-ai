@@ -13,6 +13,7 @@ Claude Code here gets these hooks and permissions automatically.
 | `rules/save-tokens-and-time.md` | yes | Loaded in every session: short output, targeted runs, no polling |
 | `rules/hooks-and-permissions.md` | yes | Loaded in every session: what is refused and what to do instead |
 | `rules/database-tests.md` | yes | Loaded only with e2e and smoke test files (`paths:`) |
+| `rules/new-backend-features.md` | yes | Loaded only with files under `services/juris-api/src/` (`paths:`) |
 | `agents/docs-sync.md` | yes | Read-only subagent: doc claims a diff made stale |
 | `agents/screen-recorder.md` | yes | Subagent: screenshots/videos of a UI change, only on request (`agents/README.md`) |
 | `agents/README.md` | yes | Subagent index and `screen-recorder` request format |
