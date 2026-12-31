@@ -479,7 +479,7 @@ llm-ps: ## Show Ollama LLM infrastructure container
 # ============================================================================
 
 .PHONY: venv poetry-install poetry-update poetry-lock \
-        poetry-check poetry-show poetry-activate poetry-export
+        poetry-check poetry-show poetry-activate
 
 # The venv lives at the repo root; services/juris-api/.venv is a symlink so Poetry
 # (in-project = true) installs into it. Created from services/juris-api/ so pyenv's
@@ -511,12 +511,6 @@ poetry-activate: ## Activate Poetry virtual environment
 	@$(IN_SERVER) VENV="$$(poetry env info --path)"; \
 	echo "Activating $$VENV"; \
 	exec bash --rcfile <(echo "source $$VENV/bin/activate")
-
-poetry-export: ## Export main dependencies to requirements.txt
-	@$(IN_SERVER) $(POETRY) export \
-	  --only main \
-	  -f requirements.txt \
-	  -o src/requirements.txt
 
 # ============================================================================
 # Code Quality
@@ -835,7 +829,7 @@ ls-s3-objects: _require-dev ## List objects in S3_BUCKET [S3_BUCKET=<name>]
 
 .PHONY: cf-build cf-deploy cf-status cf-logs cf-delete
 
-cf-build: poetry-export ## Build SAM application
+cf-build: ## Build SAM application
 	@$(IN_SERVER) $(SAM) build \
 	  --template-file $(PROJECT_ROOT)/$(TEMPLATE)
 

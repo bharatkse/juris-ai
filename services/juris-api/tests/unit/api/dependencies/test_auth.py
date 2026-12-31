@@ -99,11 +99,11 @@ async def test_get_current_user_raises_unauthorized_for_invalid_token() -> None:
 
     repository.get = AsyncMock()
 
-    from jose import JWTError
+    from jwt import InvalidTokenError
 
     with patch(
         "api.dependencies.auth.decode_token",
-        side_effect=JWTError(),
+        side_effect=InvalidTokenError(),
     ):
         with pytest.raises(HTTPException) as exc_info:
             await get_current_user(

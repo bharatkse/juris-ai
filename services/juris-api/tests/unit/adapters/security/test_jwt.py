@@ -7,8 +7,9 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
+import jwt
 import pytest
-from jose import JWTError, jwt
+from jwt import InvalidTokenError
 
 from adapters.security.jwt import (
     create_access_token,
@@ -24,7 +25,7 @@ def _build_mock_settings() -> MagicMock:
     """Helper to construct mock settings conforming to the modular structure."""
     settings = MagicMock()
     settings.security.access_token_expire_minutes = 60
-    settings.security.jwt_secret_key = "test-secret"
+    settings.security.jwt_secret_key = "test-secret-of-at-least-32-bytes"
     settings.security.JWT_ALGORITHM = "HS256"
     return settings
 
@@ -194,7 +195,7 @@ def test_decode_token_returns_payload() -> None:
 
 def test_decode_token_raises_for_invalid_token() -> None:
     """
-    It should raise JWTError for an invalid token.
+    It should raise InvalidTokenError for an invalid token.
     """
 
     settings = _build_mock_settings()
@@ -203,7 +204,7 @@ def test_decode_token_raises_for_invalid_token() -> None:
         "adapters.security.jwt.get_settings",
         return_value=settings,
     ):
-        with pytest.raises(JWTError):
+        with pytest.raises(InvalidTokenError):
             decode_token(
                 "invalid-token",
             )
@@ -221,7 +222,7 @@ def test_decode_token_raises_for_token_signed_with_wrong_secret() -> None:
             "sub": "user_123",
             "type": "access",
         },
-        "different-secret",
+        "different-secret-of-at-least-32-bytes",
         algorithm="HS256",
     )
 
@@ -229,7 +230,7 @@ def test_decode_token_raises_for_token_signed_with_wrong_secret() -> None:
         "adapters.security.jwt.get_settings",
         return_value=settings,
     ):
-        with pytest.raises(JWTError):
+        with pytest.raises(InvalidTokenError):
             decode_token(
                 token,
             )
@@ -256,7 +257,7 @@ def test_decode_token_raises_for_expired_token() -> None:
         "adapters.security.jwt.get_settings",
         return_value=settings,
     ):
-        with pytest.raises(JWTError):
+        with pytest.raises(InvalidTokenError):
             decode_token(
                 token,
             )
@@ -460,8 +461,8 @@ def test_create_access_token_carries_a_unique_jti() -> None:
         first, _ = create_access_token(user)
         second, _ = create_access_token(user)
 
-    first_jti = jwt.get_unverified_claims(first)["jti"]
-    second_jti = jwt.get_unverified_claims(second)["jti"]
+    first_jti = jwt.decode(first, options={"verify_signature": False})["jti"]
+    second_jti = jwt.decode(second, options={"verify_signature": False})["jti"]
     assert first_jti and second_jti and first_jti != second_jti
 
 
@@ -497,3 +498,37 @@ def test_get_claim_returns_none_for_missing_or_empty() -> None:
     assert get_claim({"jti": "abc"}, "jti") == "abc"
     assert get_claim({"jti": ""}, "jti") is None
     assert get_claim({}, "jti") is None
+
+
+def test_decode_token_accepts_a_token_issued_by_a_host_with_a_faster_clock() -> None:
+    """
+    An issue time slightly ahead of this host's clock is not an error.
+    """
+
+    now = datetime.now(UTC)
+
+    with patch("adapters.security.jwt.get_settings", return_value=_build_mock_settings()):
+        token = create_refresh_token(
+            user_id="user_123",
+            jti="rtok_abc",
+            family_id="fam_1",
+            issued_at=now + timedelta(seconds=30),
+            expires_at=now + timedelta(days=7),
+        )
+
+        assert decode_token(token)["jti"] == "rtok_abc"
+
+
+@pytest.mark.parametrize("algorithm", ["none", "HS512"])
+def test_decode_token_rejects_any_other_algorithm(algorithm: str) -> None:
+    """
+    Only the configured algorithm is accepted, whatever the token's header says.
+    """
+
+    settings = _build_mock_settings()
+    key = None if algorithm == "none" else settings.security.jwt_secret_key
+    token = jwt.encode({"sub": "user_123", "type": "access"}, key, algorithm=algorithm)
+
+    with patch("adapters.security.jwt.get_settings", return_value=settings):
+        with pytest.raises(InvalidTokenError):
+            decode_token(token)

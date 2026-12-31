@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from jose import JWTError
+from jwt import InvalidTokenError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adapters.persistence.sqlalchemy.models.refresh_token import RefreshToken
@@ -282,7 +282,7 @@ class AuthenticationService(BaseService):
     ) -> _RefreshClaims:
         try:
             payload = decode_token(refresh_token)
-        except JWTError:
+        except InvalidTokenError:
             logger.warning(
                 "Refresh failed: invalid or expired refresh token",
             )
