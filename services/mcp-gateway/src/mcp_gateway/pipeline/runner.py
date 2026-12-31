@@ -1,8 +1,9 @@
 """
 Runs the steps in order and logs one line per call, refused ones included.
 
-Order: authenticate (HTTP layer) -> record -> authorize -> proxy -> record the
-outcome.
+Order: authenticate (HTTP layer) -> record -> authorize -> match a write's
+approval -> check the tool's definition -> claim the approval -> call the server
+-> release the approval if nothing was sent -> record the outcome.
 """
 
 from __future__ import annotations
@@ -24,11 +25,13 @@ from mcp_gateway.errors import (
     UnknownServerError,
     UnknownToolError,
 )
+from mcp_gateway.pipeline.approve import approval_for
 from mcp_gateway.pipeline.authorize import Authorizer
 from mcp_gateway.pipeline.context import Principal
 from mcp_gateway.pipeline.proxy import Proxy
 from mcp_gateway.registry.loader import ServerRegistry
 from mcp_gateway.registry.models import ServerEntry, ToolAccess, ToolEntry
+from mcp_gateway.sends.store import ApprovalStore
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +47,9 @@ class PipelineRunner:
         authorizer: Authorizer,
         proxy: Proxy,
         recorder: Recorder,
+        approvals: ApprovalStore,
     ) -> None:
+        self._approvals = approvals
         self._recorder = recorder
         self._registry = registry
         self._authorizer = authorizer
@@ -96,6 +101,7 @@ class PipelineRunner:
             "role": principal.role,
             "agent": principal.agent,
             "token_id": principal.token_id,
+            "approval_id": principal.approval.id if principal.approval else None,
             "server": call.server,
             "tool": call.tool,
             "verdict": "error",
@@ -111,6 +117,7 @@ class PipelineRunner:
         # server may have seen a write until its answer, "unknown".
         outcome = Outcome.NOT_SENT.value
         answer: CallToolResult | None = None
+        claimed = False
 
         try:
             await self._recorder.received(
@@ -132,6 +139,20 @@ class PipelineRunner:
             if not decision.allowed:
                 fields.update(verdict="denied", reason=decision.reason)
                 raise NotAuthorizedError
+
+            approval = (
+                approval_for(
+                    principal=principal, server=server_entry, tool=tool_entry, arguments=arguments
+                )
+                if write
+                else None
+            )
+            await self._proxy.check(server=server_entry, tool=tool_entry)
+            if approval is not None:
+                await self._approvals.claim(
+                    approval_id=approval.id, token_id=principal.token_id, call_id=call.id
+                )
+                claimed = True
 
             outcome = (Outcome.UNKNOWN if write else Outcome.FAILED).value
             result = await self._proxy.call(
@@ -155,6 +176,11 @@ class PipelineRunner:
             fields.update(outcome=outcome, reason="caller_gone")
             raise
         finally:
+            if claimed:
+                # Only "not sent" is certain enough for the approval to be used again.
+                await self._approvals.finish(
+                    token_id=principal.token_id, sent=outcome != Outcome.NOT_SENT.value
+                )
             fields["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
             try:
                 head = await self._recorder.finished(
@@ -199,5 +225,8 @@ _VERDICTS = {
     "unknown_tool": "denied",
     "tool_quarantined": "denied",
     "content_too_large": "denied",
+    "approval_missing": "denied",
+    "approval_mismatch": "denied",
+    "approval_used": "denied",
     "outcome_unknown": "outcome_unknown",
 }

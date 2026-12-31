@@ -1294,7 +1294,7 @@ export interface components {
              * @default false
              */
             can_retry: boolean;
-            /** @description With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, or the sends could not be counted. Absent when it simply could not be sent. */
+            /** @description With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, the sends could not be counted, the MCP gateway did not accept the approval or could not check it, or the server may not be sent to directly. Absent when it simply could not be sent. */
             not_sent_reason?: components["schemas"]["NotSentReasonEnum"] | null;
             /**
              * Retry At
@@ -2331,7 +2331,7 @@ export interface components {
          * @description Why an approved message was held back. Absent when it simply failed to go out.
          * @enum {string}
          */
-        NotSentReasonEnum: "user_hour_limit" | "user_day_limit" | "global_day_limit" | "send_count_unavailable";
+        NotSentReasonEnum: "user_hour_limit" | "user_day_limit" | "global_day_limit" | "send_count_unavailable" | "approval_missing" | "approval_mismatch" | "approval_token_refused" | "approval_unavailable" | "direct_send_refused";
         /** OpenMcpCallRequest */
         OpenMcpCallRequest: {
             /**

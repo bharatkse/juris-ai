@@ -49,6 +49,7 @@ from agentic.tools.result import (
     ToolEvidence,
     ToolResult,
 )
+from core.constants import NOT_SENT_REASON_KEY
 from core.dto.clients.mcp import MCPCallOutcome
 from core.exceptions.mcp import MCPOutcomeUnknownError, MCPToolCallError
 
@@ -186,6 +187,8 @@ class ToolExecutionService:
             )
             if not_sent:
                 failed.execution_metadata[NOT_SENT_KEY] = True
+                if exc.reason is not None:
+                    failed.execution_metadata[NOT_SENT_REASON_KEY] = exc.reason.value
             elif exc.outcome is MCPCallOutcome.FAILED:
                 failed.execution_metadata[REFUSED_KEY] = True
             return failed

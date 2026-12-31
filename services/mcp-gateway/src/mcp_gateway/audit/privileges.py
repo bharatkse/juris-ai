@@ -37,6 +37,16 @@ UPGRADE = (
     f" EXECUTE FUNCTION {SCHEMA}.refuse_record_change()",
 )
 
+# Of approval_uses (sends/tables.py), in the revision that creates it. The
+# writer claims and releases; it can't remove a use, so it can't free one that
+# may have sent. The operator removes old ones.
+SENDS_UPGRADE = (
+    f"GRANT INSERT ON {SCHEMA}.approval_uses TO {WRITER_ROLE}",
+    f"GRANT SELECT (token_id, state) ON {SCHEMA}.approval_uses TO {WRITER_ROLE}",
+    f"GRANT UPDATE (state, finished_at) ON {SCHEMA}.approval_uses TO {WRITER_ROLE}",
+    f"GRANT SELECT, DELETE ON {SCHEMA}.approval_uses TO {OPERATOR_ROLE}",
+)
+
 DOWNGRADE = (
     f"DROP TRIGGER audit_records_append_only ON {SCHEMA}.audit_records",
     f"DROP FUNCTION {SCHEMA}.refuse_record_change()",

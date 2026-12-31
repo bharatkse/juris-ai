@@ -27,6 +27,7 @@ from juris_crypto import (
     GENESIS,
     Sealed,
     WrappedKey,
+    arguments_hash,
     chain_mac,
     new_key_line,
     parse_keyring,
@@ -225,6 +226,18 @@ async def serve(app: Any) -> AsyncIterator[str]:
 # --- Tokens -----------------------------------------------------------------
 
 
+def approval_of(arguments: dict[str, Any], **changes: str) -> dict[str, str]:
+    """A new approval of ``send`` with these arguments, as juris-api signs it."""
+
+    return {
+        "id": f"appr_{uuid.uuid4().hex}",
+        "server": "test-server",
+        "tool": "send",
+        "arguments_hash": arguments_hash(arguments),
+        **changes,
+    }
+
+
 @dataclass
 class Signer:
     kid: str = field(default_factory=lambda: uuid.uuid4().hex)
@@ -245,6 +258,8 @@ class Signer:
             "role": "member",
             "agent": "legal",
             "policy_version": POLICY.version,
+            # For the call most tests make.
+            "approval": approval_of({"text": "hello"}),
             "jti": uuid.uuid4().hex,
             "iat": now,
             "exp": now + 60,

@@ -91,6 +91,39 @@ class ToolQuarantinedError(GatewayError):
     message = "This tool changed since it was registered and is quarantined."
 
 
+class ApprovalMissingError(GatewayError):
+    """A write whose token carries no approval."""
+
+    reason = "approval_missing"
+    message = "This call needs a person's approval."
+
+
+class ApprovalMismatchError(GatewayError):
+    """The approval is for another server, tool or other arguments."""
+
+    reason = "approval_mismatch"
+    message = "The approval is for another call."
+
+
+class ApprovalUnavailableError(GatewayError):
+    """Whether the approval was used can't be read or saved, so nothing is sent."""
+
+    reason = "approval_unavailable"
+    message = "The approval could not be checked, so the call was not sent. Try again later."
+
+
+class ApprovalUsedError(GatewayError):
+    """
+    The approval was claimed before. This request sent nothing, but the one
+    that claimed it may have.
+    """
+
+    outcome = Outcome.UNKNOWN
+    reason = "approval_used"
+    code = _OUTCOME_UNKNOWN
+    message = "This approval was used already. Do not retry it."
+
+
 class UpstreamUnavailableError(GatewayError):
     """The server could not be reached, so the call was never sent."""
 

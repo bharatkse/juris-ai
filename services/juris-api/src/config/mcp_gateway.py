@@ -8,10 +8,13 @@ edited in the UI, and this decides whether tool calls are checked at all.
 from __future__ import annotations
 
 import re
+from pathlib import Path
+from typing import Annotated, Any
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, TypeAdapter, field_validator, model_validator
+from pydantic_settings import NoDecode
 
 from config.base import BaseAppSettings
 
@@ -50,6 +53,28 @@ def load_signing_key(pem: SecretStr) -> ec.EllipticCurvePrivateKey:
     return key
 
 
+def _key_from(file: Path | None, value: SecretStr | None) -> SecretStr | None:
+    """The file wins. ValueError if it can't be read; never its text."""
+
+    if file is None:
+        return value
+    try:
+        return SecretStr(file.read_text())
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"not a readable file ({type(exc).__name__})") from None
+
+
+def origin_of(url: str, *, exact: bool = False) -> str:
+    """Scheme, host and port. ``exact``: ValueError if there is more to it."""
+
+    parsed = TypeAdapter(AnyHttpUrl).validate_python(url)
+    if exact and (parsed.path not in (None, "/") or parsed.query or parsed.fragment):
+        raise ValueError(f"{url!r} is not an origin such as http://localhost:8020")
+    if parsed.username or parsed.password:
+        raise ValueError("an origin has no user or password")
+    return f"{parsed.scheme}://{parsed.host}:{parsed.port}"
+
+
 class MCPGatewaySettings(BaseAppSettings):
     """Routing to the gateway, and the tokens it is called with."""
 
@@ -64,13 +89,47 @@ class MCPGatewaySettings(BaseAppSettings):
     # its answer ("failed" or "outcome unknown") arrives first.
     MCP_GATEWAY_TIMEOUT_S: float = Field(default=60, gt=0)
 
-    # P-256 private key (PEM) that signs the tokens, and only those: not
-    # JWT_SECRET_KEY, which signs the users' own tokens.
+    # P-256 private key (PEM) that signs the tokens, and with them the users'
+    # approvals; nothing else: not JWT_SECRET_KEY, which signs the users' own
+    # tokens. In a file (a Docker secret); the variable without _FILE is for
+    # development and testing only.
+    MCP_GATEWAY_SIGNING_KEY_FILE: Path | None = None
     MCP_GATEWAY_SIGNING_KEY: SecretStr | None = None
     # A second key that is published but not used to sign, for rotation.
+    MCP_GATEWAY_SECONDARY_KEY_FILE: Path | None = None
     MCP_GATEWAY_SECONDARY_KEY: SecretStr | None = None
     MCP_GATEWAY_TOKEN_ISSUER: str = Field(default="juris-api", min_length=1)
     MCP_GATEWAY_TOKEN_TTL_S: int = Field(default=60, ge=10, le=300)
+
+    # MCP servers that may be sent to without the gateway: origins of local test
+    # servers, comma separated, e.g. http://localhost:8020. For development
+    # and testing; refused elsewhere (config/settings.py). Empty: none.
+    MCP_DIRECT_SEND_ORIGINS: Annotated[frozenset[str], NoDecode] = frozenset()
+
+    @field_validator(
+        "MCP_GATEWAY_SIGNING_KEY_FILE",
+        "MCP_GATEWAY_SIGNING_KEY",
+        "MCP_GATEWAY_SECONDARY_KEY_FILE",
+        "MCP_GATEWAY_SECONDARY_KEY",
+        mode="before",
+    )
+    @classmethod
+    def empty_is_unset(cls, value: Any) -> Any:
+        return None if value == "" else value
+
+    @field_validator("MCP_DIRECT_SEND_ORIGINS", mode="before")
+    @classmethod
+    def split_origins(cls, value: Any) -> Any:
+        items = value.split(",") if isinstance(value, str) else value
+        return frozenset(origin_of(item.strip(), exact=True) for item in items if item.strip())
+
+    @property
+    def signing_key(self) -> SecretStr | None:
+        return _key_from(self.MCP_GATEWAY_SIGNING_KEY_FILE, self.MCP_GATEWAY_SIGNING_KEY)
+
+    @property
+    def secondary_key(self) -> SecretStr | None:
+        return _key_from(self.MCP_GATEWAY_SECONDARY_KEY_FILE, self.MCP_GATEWAY_SECONDARY_KEY)
 
     @property
     def approved_send_limit_s(self) -> float:
@@ -110,13 +169,20 @@ class MCPGatewaySettings(BaseAppSettings):
             if not _GATEWAY_SERVER_NAME.fullmatch(target):
                 raise ValueError(f"MCP_GATEWAY_ROUTES has an invalid gateway server: {target!r}.")
 
-        if self.MCP_GATEWAY_SIGNING_KEY is None:
-            raise ValueError("MCP_GATEWAY_ENABLED=true needs MCP_GATEWAY_SIGNING_KEY.")
-        for name in ("MCP_GATEWAY_SIGNING_KEY", "MCP_GATEWAY_SECONDARY_KEY"):
-            pem = getattr(self, name)
-            if pem is not None:
-                try:
-                    load_signing_key(pem)
-                except ValueError as exc:
-                    raise ValueError(f"{name} is {exc}.") from None
+        keys = {}
+        for name in ("signing_key", "secondary_key"):
+            variable = f"MCP_GATEWAY_{name.upper()}"
+            if getattr(self, f"{variable}_FILE") is not None:
+                variable = f"{variable}_FILE"
+            try:
+                keys[name] = getattr(self, name)
+                if keys[name] is not None:
+                    load_signing_key(keys[name])
+            except ValueError as exc:
+                raise ValueError(f"{variable} is {exc}.") from None
+        if keys["signing_key"] is None:
+            raise ValueError(
+                "MCP_GATEWAY_ENABLED=true needs MCP_GATEWAY_SIGNING_KEY_FILE "
+                "(or MCP_GATEWAY_SIGNING_KEY in development)."
+            )
         return self

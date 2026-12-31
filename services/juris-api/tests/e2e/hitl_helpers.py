@@ -135,7 +135,7 @@ def scripted_boundaries(
     async def fake_gate_final(self, *, handle, result):
         return None, AnswerEvaluationSummary(groundedness=0.95, relevance=0.90)
 
-    async def fake_call_tool(self, *, server_name, tool_name, arguments):
+    async def fake_call_tool(self, *, server_name, tool_name, arguments, approval_id=None):
         assert mcp_calls is not None
         mcp_calls.append(
             {"server_name": server_name, "tool_name": tool_name, "arguments": arguments}

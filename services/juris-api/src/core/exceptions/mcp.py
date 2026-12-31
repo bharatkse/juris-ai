@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from core.constants import HTTP_404_NOT_FOUND, HTTP_503_SERVICE_UNAVAILABLE
 from core.dto.clients.mcp import MCPCallOutcome
+from core.enums import NotSentReasonEnum
 from core.exceptions.base import AppError
 
 
@@ -36,11 +37,21 @@ class MCPToolCallError(MCPError):
     outcome is set when the server is behind the MCP gateway: NOT_SENT or
     FAILED. UNKNOWN is a class of its own, MCPOutcomeUnknownError, so
     nothing can handle it as an ordinary failure by mistake.
+
+    reason is what the user is told about a send that was held back; None when
+    it simply could not be sent.
     """
 
-    def __init__(self, message: str | None = None, *, outcome: MCPCallOutcome | None = None):
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        outcome: MCPCallOutcome | None = None,
+        reason: NotSentReasonEnum | None = None,
+    ):
         super().__init__(message)
         self.outcome = outcome
+        self.reason = reason
 
 
 class MCPOutcomeUnknownError(MCPError):

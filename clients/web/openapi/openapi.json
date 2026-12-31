@@ -4395,7 +4395,7 @@
                 "type": "null"
               }
             ],
-            "description": "With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, or the sends could not be counted. Absent when it simply could not be sent."
+            "description": "With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, the sends could not be counted, the MCP gateway did not accept the approval or could not check it, or the server may not be sent to directly. Absent when it simply could not be sent."
           },
           "retry_at": {
             "anyOf": [
@@ -6557,7 +6557,12 @@
           "user_hour_limit",
           "user_day_limit",
           "global_day_limit",
-          "send_count_unavailable"
+          "send_count_unavailable",
+          "approval_missing",
+          "approval_mismatch",
+          "approval_token_refused",
+          "approval_unavailable",
+          "direct_send_refused"
         ],
         "title": "NotSentReasonEnum",
         "description": "Why an approved message was held back. Absent when it simply failed to go out."

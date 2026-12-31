@@ -6,10 +6,20 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True, slots=True)
+class Approval:
+    """What the user approved: one call, with exactly these arguments."""
+
+    id: str
+    server: str
+    tool: str
+    arguments_hash: str
+
+
+@dataclass(frozen=True, slots=True)
 class Principal:
     """
     Who is calling, from a verified token: the user, their role when it was
-    issued, and the agent that acts for them.
+    issued, the agent that acts for them, and for a write the user's approval.
     """
 
     user_id: str
@@ -17,6 +27,7 @@ class Principal:
     agent: str
     issuer: str
     token_id: str
+    approval: Approval | None = None
 
 
 @dataclass(frozen=True, slots=True)

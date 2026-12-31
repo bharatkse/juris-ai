@@ -5,6 +5,7 @@ approval's action and payload, once.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -17,6 +18,7 @@ from application.authorization.approval_lifecycle.verifier import (
     approved_parameters,
 )
 from core.enums import AgentActionStatusEnum, ApprovalStatusEnum
+from core.request_context import RequestContext, bind_request_context
 
 TOKEN = "appr_" + "a" * 32
 DRAFT = {"to": "client@example.org", "subject": "Notice", "body": "Please sign."}
@@ -35,12 +37,20 @@ def _approval(**overrides) -> SimpleNamespace:
 def _action(**overrides) -> SimpleNamespace:
     values = {
         "id": "actn_1",
+        "user_id": "user-1",
         "tool_name": "email_send",
         "parameters": dict(DRAFT),
         "status": AgentActionStatusEnum.PENDING_APPROVAL,
         "result": None,
     }
     return SimpleNamespace(**{**values, **overrides})
+
+
+@pytest.fixture(autouse=True)
+def signed_in() -> Iterator[RequestContext]:
+    with bind_request_context() as context:
+        context.user_id = "user-1"
+        yield context
 
 
 @pytest.fixture
@@ -104,6 +114,14 @@ async def test_an_unknown_or_empty_token_is_refused(verifier, records: dict) -> 
     assert await _check(verifier, token="") is False
 
     records["approval"] = None
+    assert await _check(verifier) is False
+
+
+@pytest.mark.parametrize("user_id", ["user-2", None])
+async def test_another_users_approval_is_refused(
+    verifier, signed_in: RequestContext, user_id: str | None
+) -> None:
+    signed_in.user_id = user_id
     assert await _check(verifier) is False
 
 

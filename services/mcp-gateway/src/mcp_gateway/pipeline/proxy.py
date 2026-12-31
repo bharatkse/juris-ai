@@ -1,4 +1,7 @@
-"""Step 3: check the tool is still the reviewed one, then call its server."""
+"""
+Steps 4 and 6: check the tool is still the reviewed one, and call its server.
+Between them the approval of a write is claimed.
+"""
 
 from __future__ import annotations
 
@@ -36,6 +39,12 @@ class Proxy:
     async def tools(self, server: ServerEntry) -> dict[str, Tool]:
         return await self._catalog.verified_tools(server)
 
+    async def check(self, *, server: ServerEntry, tool: ToolEntry) -> None:
+        """Always before call(). ToolQuarantinedError if the tool has changed."""
+
+        if tool.name not in await self._catalog.verified_tools(server):
+            raise ToolQuarantinedError
+
     async def call(
         self, *, server: ServerEntry, tool: ToolEntry, arguments: dict[str, Any]
     ) -> CallToolResult:
@@ -44,9 +53,6 @@ class Proxy:
         sent once, whatever happens: a lost answer is OutcomeUnknownError,
         and so is an error result, which a tool can return after it acted.
         """
-
-        if tool.name not in await self._catalog.verified_tools(server):
-            raise ToolQuarantinedError
 
         if tool.access is not ToolAccess.READ:
             result = await self._call_once(server, tool, arguments)

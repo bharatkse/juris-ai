@@ -162,6 +162,11 @@ def _answered_proposal(
 class _ApprovedCallNotSentError(Exception):
     """The approved call never reached its tool; the approval is still unused."""
 
+    def __init__(self, reason: str | None = None) -> None:
+        super().__init__()
+        # A NotSentReasonEnum value, when it was held back on purpose.
+        self.reason = reason
+
 
 class _ApprovedCallNotRecordedError(Exception):
     """The approved call was made, but its result could not be stored."""
@@ -550,7 +555,7 @@ class HitlResumeService(BaseService):
                 agent_action_id=agent_action_id, approved=approved, shown=shown
             ) or unrecorded(send_outcome)
 
-        except _ApprovedCallNotSentError:
+        except _ApprovedCallNotSentError as exc:
             await self.rollback()
 
             logger.warning(
@@ -567,6 +572,7 @@ class HitlResumeService(BaseService):
                 agent_action_id=agent_action_id,
                 approved=approved,
                 error="not_sent",
+                not_sent_reason=exc.reason,
                 shown=shown,
             ) or unrecorded(SendOutcomeEnum.UNKNOWN)
 
@@ -877,7 +883,7 @@ class HitlResumeService(BaseService):
         outcome = _outcome_of(tool_result)
 
         if outcome is SendOutcomeEnum.NOT_SENT:
-            raise _ApprovedCallNotSentError
+            raise _ApprovedCallNotSentError(tool_result.execution_metadata.get(NOT_SENT_REASON_KEY))
 
         if outcome is SendOutcomeEnum.UNKNOWN:
             # Marked for the runtime too: the agent stops instead of trying
@@ -1014,6 +1020,7 @@ class HitlResumeService(BaseService):
         agent_action_id: str,
         approved: bool,
         error: str,
+        not_sent_reason: str | None = None,
         shown: Callable[[AgentAction], ApprovalStateDTO],
     ) -> HitlResumeResult | None:
         """
@@ -1049,6 +1056,8 @@ class HitlResumeService(BaseService):
                 # Proof for claim_resume(): once a call is made, this method
                 # is only reached with its result stored.
                 result[SEND_OUTCOME_KEY] = SendOutcomeEnum.NOT_SENT.value
+                if not_sent_reason is not None:
+                    result[NOT_SENT_REASON_KEY] = not_sent_reason
                 await self._send_slots.give_back(agent_action_id)
             agent_action.result = result
 

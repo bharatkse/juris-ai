@@ -8,17 +8,24 @@ from __future__ import annotations
 
 import asyncio
 import os
+from datetime import timedelta
 from typing import Any, cast
 
 from alembic import context
 from alembic.operations import ops
 from alembic.runtime.migration import MigrationInfo
-from sqlalchemy import Connection, func, select, text
+from sqlalchemy import ColumnElement, Connection, Table, func, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from mcp_gateway.audit import privileges
 from mcp_gateway.audit.tables import SCHEMA, audit_records, metadata
+from mcp_gateway.sends.tables import approval_uses
+
+# The revision that creates each table, and with it goes what the table holds.
+_AUDIT_REVISION = "c0c6a91e61e2"
+# How long an approval may be retried by default (HITL_SEND_WINDOW_HOURS).
+_RETRY_WINDOW = timedelta(hours=24)
 
 URL_VARIABLE = "MCP_GATEWAY_AUDIT_ADMIN_DATABASE_URL"
 
@@ -33,30 +40,43 @@ def _add_privileges(_: Any, __: Any, directives: list[Any]) -> None:
     """Puts privileges.py into the revision that creates the tables."""
 
     for script in directives:
-        if any(
-            isinstance(op, ops.CreateTableOp) and op.table_name == audit_records.name
-            for op in script.upgrade_ops.ops
-        ):
+        created = {
+            op.table_name for op in script.upgrade_ops.ops if isinstance(op, ops.CreateTableOp)
+        }
+        if audit_records.name in created:
             script.upgrade_ops.ops += [ops.ExecuteSQLOp(sql) for sql in privileges.UPGRADE]
             script.downgrade_ops.ops[:0] = [ops.ExecuteSQLOp(sql) for sql in privileges.DOWNGRADE]
+        if approval_uses.name in created:
+            script.upgrade_ops.ops += [ops.ExecuteSQLOp(sql) for sql in privileges.SENDS_UPGRADE]
 
 
-def _record_count(connection: Connection) -> int:
-    if connection.scalar(select(func.to_regclass(f"{SCHEMA}.{audit_records.name}"))) is None:
+def _count(connection: Connection, table: Table, *where: ColumnElement[bool]) -> int:
+    if connection.scalar(select(func.to_regclass(f"{SCHEMA}.{table.name}"))) is None:
         return 0
-    return connection.scalar(select(func.count()).select_from(audit_records)) or 0
+    return connection.scalar(select(func.count()).select_from(table).where(*where)) or 0
 
 
 def _run(connection: Connection) -> None:
     # Not created by a revision: the version table is in it.
     connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
-    records = _record_count(connection)
+    records = _count(connection, audit_records)
+    uses = _count(
+        connection, approval_uses, approval_uses.c.claimed_at > func.now() - _RETRY_WINDOW
+    )
     connection.commit()
 
-    def refuse_to_lose_records(*, step: MigrationInfo, **_: Any) -> None:
+    def refuse_to_lose_data(*, step: MigrationInfo, **_: Any) -> None:
         # Raised inside the transaction, so the downgrade is undone.
-        if not step.is_upgrade and records:
-            raise RuntimeError(f"Refused: a downgrade would lose {records} audit record(s).")
+        if step.is_upgrade:
+            return
+        if step.up_revision_id == _AUDIT_REVISION:
+            if records:
+                raise RuntimeError(f"Refused: a downgrade would lose {records} audit record(s).")
+        elif uses:
+            raise RuntimeError(
+                f"Refused: {uses} approval(s) used in the last 24 hours would be forgotten,"
+                " and could send again."
+            )
 
     context.configure(
         connection=connection,
@@ -66,7 +86,7 @@ def _run(connection: Connection) -> None:
         version_table_schema=SCHEMA,
         compare_type=True,
         # Called with keywords, whatever its type says.
-        on_version_apply=cast(Any, refuse_to_lose_records),
+        on_version_apply=cast(Any, refuse_to_lose_data),
         process_revision_directives=_add_privileges,
     )
     with context.begin_transaction():

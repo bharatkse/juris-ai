@@ -396,6 +396,15 @@ class NotSentReasonEnum(StrEnum):
     GLOBAL_DAY_LIMIT = "global_day_limit"
     # The sends could not be counted, so none is allowed.
     SEND_COUNT_UNAVAILABLE = "send_count_unavailable"
+    # The MCP gateway (mcp_gateway/errors.py): the call had no approval, or one
+    # for something else; its token was not accepted, mostly because it
+    # expired; or the gateway could not check whether the approval was used.
+    APPROVAL_MISSING = "approval_missing"
+    APPROVAL_MISMATCH = "approval_mismatch"
+    APPROVAL_TOKEN_REFUSED = "approval_token_refused"
+    APPROVAL_UNAVAILABLE = "approval_unavailable"
+    # The server is called directly, which is for local test servers only.
+    DIRECT_SEND_REFUSED = "direct_send_refused"
 
 
 # ============================================================================

@@ -67,6 +67,7 @@ from mcp_gateway.pipeline.context import CallContext
 from mcp_gateway.pipeline.proxy import Proxy
 from mcp_gateway.pipeline.runner import PipelineRunner, caller_of
 from mcp_gateway.registry.loader import ServerRegistry, load_registry
+from mcp_gateway.sends.store import ApprovalStore, keep_uses_short
 from mcp_gateway.upstream.client import LiveToolCatalog, UpstreamClient
 from mcp_gateway.upstream.egress import assert_egress_allowed
 
@@ -309,6 +310,7 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
 
     audit = build_audit(settings)
     recorder = audit.recorder
+    approvals = ApprovalStore(engine=audit.writer_engine, timeout_s=settings.AUDIT_SAVE_TIMEOUT_S)
     upstream = UpstreamClient(
         allowed_origins=settings.EGRESS_ALLOWLIST,
         connect_timeout_s=settings.UPSTREAM_CONNECT_TIMEOUT_S,
@@ -328,6 +330,7 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
             read_retries=settings.UPSTREAM_READ_RETRIES,
         ),
         recorder=recorder,
+        approvals=approvals,
     )
     sessions = StreamableHTTPSessionManager(
         _mcp_server(runner),
@@ -375,6 +378,9 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
         loops = [
             asyncio.create_task(recorder.run(interval_s=settings.AUDIT_REPLAY_INTERVAL_S)),
             asyncio.create_task(audit.eraser.run(interval_s=settings.AUDIT_ERASE_INTERVAL_S)),
+            asyncio.create_task(
+                keep_uses_short(audit.operator_engine, interval_s=settings.AUDIT_ERASE_INTERVAL_S)
+            ),
         ]
         try:
             async with jwks_client, sessions.run():
@@ -384,6 +390,7 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
                 loop.cancel()
                 with suppress(asyncio.CancelledError):
                     await loop
+            await approvals.close()
             await recorder.close()
             await audit.operator_engine.dispose()
 

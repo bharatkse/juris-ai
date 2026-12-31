@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from harness import AUDIENCE, AuditDatabase, Gateway, running_gateway
+from harness import AUDIENCE, AuditDatabase, Gateway, approval_of, running_gateway
 from mcp import MCPError
 from test_audit_failures import _no_database, _until
 
@@ -35,7 +35,7 @@ async def _ask(
 
 
 async def _call(gateway: Gateway, tool: str = "send", text: str = "hello") -> None:
-    async with gateway.client() as client:
+    async with gateway.client(approval=approval_of({"text": text})) as client:
         try:
             await client.call_tool(tool, {"text": text})
         except MCPError:

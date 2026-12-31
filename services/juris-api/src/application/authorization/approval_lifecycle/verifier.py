@@ -23,6 +23,7 @@ from adapters.persistence.sqlalchemy.repositories.agent_action import (
 from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
 from core.constants import TOOL_RESULT_KEY
 from core.enums import AgentActionStatusEnum, ApprovalStatusEnum
+from core.request_context import current_request_context
 
 logger = get_logger(__name__)
 
@@ -57,7 +58,8 @@ class ApprovalRecordVerifier:
 
     A token is accepted only when all of these hold:
     - it is the id of an approval that was approved or edited,
-    - that approval's action is a call to this tool,
+    - that approval's action is a call to this tool, proposed to the
+      signed-in user, who is also who the send is made for,
     - the payload equals the approved parameters exactly,
     - the action hasn't already run (no stored tool result, not
       completed/rejected/expired) -- a token is single-use.
@@ -100,6 +102,10 @@ class ApprovalRecordVerifier:
                 return self._deny(
                     token=token, action=action, reason="approval is for another action"
                 )
+
+            context = current_request_context()
+            if context is None or str(agent_action.user_id) != context.user_id:
+                return self._deny(token=token, action=action, reason="approval is for another user")
 
             if agent_action.status in _SPENT_ACTION_STATUSES or TOOL_RESULT_KEY in (
                 agent_action.result or {}

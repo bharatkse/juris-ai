@@ -6,7 +6,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from adapters.security.gateway_token import GatewayTokenIssuer
+from adapters.security.gateway_token import ApprovalClaim, GatewayTokenIssuer
 
 
 def _key() -> ec.EllipticCurvePrivateKey:
@@ -49,6 +49,19 @@ def test_token_verifies_against_the_published_key() -> None:
         "v1",
     )
     assert claims["exp"] - claims["iat"] == 60
+
+
+def test_an_approval_is_signed_into_the_token() -> None:
+    issuer = _issuer()
+    parts = {"id": "appr_1", "server": "mail", "tool": "send", "arguments_hash": "abc"}
+
+    token = issuer.issue(**CLAIMS, approval=ApprovalClaim(**parts))
+
+    assert _decode(token, issuer.jwks())["approval"] == parts
+    assert "approval" not in _decode(issuer.issue(**CLAIMS), issuer.jwks())
+    for name in parts:
+        with pytest.raises(ValueError, match="approval"):
+            issuer.issue(**CLAIMS, approval=ApprovalClaim(**{**parts, name: ""}))
 
 
 def test_every_token_has_its_own_id() -> None:

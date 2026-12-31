@@ -19,7 +19,7 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric import ec
 from mcp.server.auth.provider import AccessToken
 
-from mcp_gateway.pipeline.context import Principal
+from mcp_gateway.pipeline.context import Approval, Principal
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,10 @@ _LEEWAY_S = 5
 _REQUIRED_CLAIMS = ["iss", "aud", "exp", "iat", "sub", "jti", "role", "agent", "policy_version"]
 # Must be text, and not empty.
 _NAMING_CLAIMS = ("sub", "jti", "role", "agent", "policy_version")
+# In a token for a write: the approval it is for. Its parts, all of them text.
+_APPROVAL_CLAIM = "approval"
+_APPROVAL_FIELDS = {"id", "server", "tool", "arguments_hash"}
+_MAX_APPROVAL_ID = 80
 # After a failed fetch, wait this long before asking again.
 _FAILURE_BACKOFF_S = 2.0
 
@@ -178,6 +182,9 @@ class JwtAuthenticator:
             return None
         if any(not isinstance(claims[name], str) or not claims[name] for name in self._naming):
             return None
+        approval = claims.get(_APPROVAL_CLAIM)
+        if approval is not None and not _is_approval(approval):
+            return None
 
         return AccessToken(
             # The id, not the token: nothing after this step can leak it.
@@ -185,18 +192,32 @@ class JwtAuthenticator:
             client_id=claims["iss"],
             scopes=[],
             subject=claims["sub"],
-            claims={name: claims[name] for name in ("iss", *self._naming)},
+            claims={
+                **{name: claims[name] for name in ("iss", *self._naming)},
+                _APPROVAL_CLAIM: approval,
+            },
         )
+
+
+def _is_approval(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and value.keys() == _APPROVAL_FIELDS
+        and all(isinstance(part, str) and part for part in value.values())
+        and len(value["id"]) <= _MAX_APPROVAL_ID
+    )
 
 
 def principal_from(token: AccessToken) -> Principal:
     claims = token.claims or {}
+    approval = claims.get(_APPROVAL_CLAIM)
     return Principal(
         user_id=claims["sub"],
         role=claims["role"],
         agent=claims["agent"],
         issuer=claims["iss"],
         token_id=claims["jti"],
+        approval=Approval(**approval) if approval is not None else None,
     )
 
 

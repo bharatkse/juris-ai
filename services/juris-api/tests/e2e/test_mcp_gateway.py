@@ -16,9 +16,10 @@ import shutil
 import subprocess
 from collections.abc import AsyncIterator, Iterator
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from email import message_from_string
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import httpx2
@@ -29,19 +30,21 @@ import uvicorn
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from httpx import AsyncClient, Response
-from juris_crypto import new_key_line
+from juris_crypto import arguments_hash, new_key_line
 from pydantic import SecretStr
 from sqlalchemy import update
 
 from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.repositories.message import MessageRepository
 from adapters.persistence.sqlalchemy.session import session_factory
-from adapters.security.gateway_token import GatewayTokenIssuer
+from adapters.security.gateway_token import ApprovalClaim, GatewayTokenIssuer
 from agentic.agents.runtime.lifecycle.termination import TerminationReason, message_for
 from agentic.orchestration.orchestrator import AIOrchestrator
 from application.services.message import MessageService
 from config.mcp_gateway import MCPGatewaySettings
 from config.settings import get_settings
+from core.dto.clients.mcp import MCPCallOutcome
+from core.exceptions.mcp import MCPOutcomeUnknownError, MCPToolCallError
 from core.request_context import acting_agent, bind_request_context
 from main import app as fastapi_app
 from tests.e2e.gateway_audit import PostgresServer, postgres_server
@@ -262,13 +265,31 @@ async def stack(stack_without_gateway: Stack) -> Stack:
 
 
 @pytest.fixture
+def sandbox_directly(
+    stack_without_gateway: Stack, listed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The API calls the sandbox server itself. Before e2e_client, like the stack."""
+
+    origin = stack_without_gateway.gateway_env["MCP_GATEWAY_EGRESS_ALLOWLIST"]
+    settings = get_settings()
+    monkeypatch.setattr(settings.llm, "MCP_GMAIL_SERVER_URL", f"{origin}/mcp")
+    monkeypatch.setattr(
+        settings,
+        "mcp_gateway",
+        MCPGatewaySettings(
+            MCP_GATEWAY_ENABLED=False, MCP_DIRECT_SEND_ORIGINS=origin if listed else ""
+        ),
+    )
+
+
+@pytest.fixture
 def issued(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Every token the API signs."""
 
     tokens: list[str] = []
     original = GatewayTokenIssuer.issue
 
-    def issue(self: GatewayTokenIssuer, **claims: str) -> str:
+    def issue(self: GatewayTokenIssuer, **claims: Any) -> str:
         tokens.append(original(self, **claims))
         return tokens[-1]
 
@@ -310,7 +331,7 @@ async def _card(client: AsyncClient, conversation_id: str, user: dict) -> tuple[
 
 
 @pytest.mark.asyncio
-async def test_lists_and_calls_a_sandbox_tool(
+async def test_a_sandbox_tool_sends_once_per_approval(
     stack: Stack, e2e_client: AsyncClient, registered_user: dict, issued: list[str]
 ) -> None:
     registry = build_mcp_registry(
@@ -320,14 +341,28 @@ async def test_lists_and_calls_a_sandbox_tool(
     with bind_request_context() as context, acting_agent("legal"):
         context.user_id = registered_user["user_id"]
         tools = await registry.client_for(server_name="gmail").list_tools()
-        result = await registry.call_tool(
-            server_name="gmail", tool_name="send_message", arguments=dict(DRAFT)
-        )
+        with pytest.raises(MCPToolCallError) as refused:
+            await registry.call_tool(
+                server_name="gmail", tool_name="send_message", arguments=dict(DRAFT)
+            )
+        assert refused.value.outcome is MCPCallOutcome.NOT_SENT
+        assert stack.mail.messages == [], "sent without an approval"
+
+        approved: dict[str, Any] = {
+            "server_name": "gmail",
+            "tool_name": "send_message",
+            "arguments": dict(DRAFT),
+            "approval_id": f"appr_{registered_user['user_id']}",
+        }
+        result = await registry.call_tool(**approved)
+        # A new token for the same approval.
+        with pytest.raises(MCPOutcomeUnknownError):
+            await registry.call_tool(**approved)
 
     assert [tool.name for tool in tools] == ["send_message", "chat_postMessage"]
     assert not result.is_error, result.as_text()
     assert len(stack.mail.messages) == 1
-    assert len(issued) == 2
+    assert len(set(issued)) == len(issued) == 4
 
 
 @pytest.mark.asyncio
@@ -340,7 +375,10 @@ async def test_an_admin_opens_what_a_call_carried_and_it_shows(
     with bind_request_context() as context, acting_agent("legal"):
         context.user_id = registered_user["user_id"]
         await registry.call_tool(
-            server_name="gmail", tool_name="send_message", arguments=dict(DRAFT)
+            server_name="gmail",
+            tool_name="send_message",
+            arguments=dict(DRAFT),
+            approval_id=f"appr_{registered_user['user_id']}",
         )
     calls = "/api/v1/admin/mcp-calls"
     admin, reason = second_registered_user, {"reason": "Complaint 4711"}
@@ -409,6 +447,14 @@ async def test_approved_draft_is_sent_through_the_gateway(
     assert registered_user["user_id"] in log
     assert '"verdict": "allowed"' in log
     assert len(issued) == 2  # the tool list, then the send
+    listing, send = (jwt.decode(token, options={"verify_signature": False}) for token in issued)
+    assert "approval" not in listing
+    assert send["approval"] == {
+        "id": approval["approval_id"],
+        "server": "sandbox-messaging",
+        "tool": "send_message",
+        "arguments_hash": arguments_hash(DRAFT),
+    }
     for token in issued:
         claims = jwt.decode(token, options={"verify_signature": False})
         assert (claims["sub"], claims["role"], claims["agent"], claims["policy_version"]) == (
@@ -417,7 +463,13 @@ async def test_approved_draft_is_sent_through_the_gateway(
             "legal",
             get_policy_engine().policy.version,
         )
-        for secret in (token, token.split(".")[2], DRAFT["to"], DRAFT["body"]):
+        for secret in (
+            token,
+            token.split(".")[2],
+            DRAFT["to"],
+            DRAFT["body"],
+            arguments_hash(DRAFT),
+        ):
             assert secret not in log
 
 
@@ -432,6 +484,129 @@ async def _approve(client: AsyncClient, approval_id: str, user: dict) -> str:
 async def _resume(client: AsyncClient, approval_id: str, user: dict, **params: str) -> Response:
     return await client.post(
         f"/api/v1/approvals/{approval_id}/resume", params=params, headers=user["headers"]
+    )
+
+
+async def _reason_on_the_card(client: AsyncClient, conversation_id: str, user: dict) -> str | None:
+    response = await client.get(
+        f"/api/v1/conversations/{conversation_id}/messages", headers=user["headers"]
+    )
+    (approval,) = (
+        message["metadata"]["approval"]
+        for message in response.json()["data"]["items"]
+        if message["metadata"].get("approval")
+    )
+    return approval.get("not_sent_reason")  # left out when there is none
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "approval_missing",
+        "approval_mismatch",
+        "approval_token_refused",
+        "approval_unavailable",
+    ],
+)
+async def test_why_the_gateway_held_a_send_back_stays_on_the_card(
+    stack: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+    audit_server: PostgresServer,
+    monkeypatch: pytest.MonkeyPatch,
+    reason: str,
+) -> None:
+    """Nothing is sent and the approval stays unused, so it sends once all is well."""
+
+    issue = GatewayTokenIssuer.issue
+    other_key = ec.generate_private_key(ec.SECP256R1()).private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+
+    def broken(self: GatewayTokenIssuer, **claims: Any) -> str:
+        approval: ApprovalClaim | None = claims["approval"]
+        if approval is None:
+            return issue(self, **claims)
+        if reason == "approval_missing":
+            claims["approval"] = None
+        elif reason == "approval_mismatch":
+            claims["approval"] = replace(approval, arguments_hash=arguments_hash({}))
+        elif reason == "approval_token_refused":
+            token = issue(self, **claims)
+            return jwt.encode(
+                jwt.decode(token, options={"verify_signature": False}),
+                other_key,
+                algorithm="ES256",
+                headers={
+                    name: value
+                    for name, value in jwt.get_unverified_header(token).items()
+                    if name != "alg"
+                },
+            )
+        return issue(self, **claims)
+
+    with scripted_boundaries(approve_then_final_script(), None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        approval_id = approval["approval_id"]
+        with monkeypatch.context() as patched:
+            patched.setattr(GatewayTokenIssuer, "issue", broken)
+            if reason == "approval_unavailable":
+                audit_server.pause()
+            try:
+                response = await e2e_client.post(
+                    f"/api/v1/approvals/{approval_id}",
+                    json={"decision": "approve"},
+                    headers=registered_user["headers"],
+                )
+            finally:
+                if reason == "approval_unavailable":
+                    audit_server.resume()
+
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert (data["send_outcome"], data["not_sent_reason"]) == ("not_sent", reason)
+        assert stack.mail.messages == []
+        card = await _card(e2e_client, conversation_id, registered_user)
+        assert card == ("failed", "not_sent", True)
+        assert await _reason_on_the_card(e2e_client, conversation_id, registered_user) == reason
+
+        resumed = await _resume(e2e_client, approval_id, registered_user)
+        assert resumed.json()["data"]["send_outcome"] == "sent", resumed.text
+
+    assert len(stack.mail.messages) == 1
+    assert await _reason_on_the_card(e2e_client, conversation_id, registered_user) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("listed", [False, True])
+async def test_a_direct_send_only_goes_to_a_listed_server(
+    stack_without_gateway: Stack,
+    sandbox_directly: None,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+    listed: bool,
+) -> None:
+    """The server is there and would send; the list alone decides."""
+
+    with scripted_boundaries(approve_then_final_script(), None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        outcome = await _approve(e2e_client, approval["approval_id"], registered_user)
+
+    assert outcome == ("sent" if listed else "not_sent")
+    assert len(stack_without_gateway.mail.messages) == int(listed)
+    assert await _reason_on_the_card(e2e_client, conversation_id, registered_user) == (
+        None if listed else "direct_send_refused"
     )
 
 

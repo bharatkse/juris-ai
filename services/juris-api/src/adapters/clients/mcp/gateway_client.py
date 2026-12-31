@@ -6,6 +6,9 @@ user in the current RequestContext and the agent whose tool call is running
 (core.request_context.acting_agent). There is no fallback to an older protocol
 version, and no retry.
 
+The token of a call that sends something also names the user's approval and
+what it covers, so the gateway sends exactly that, and once.
+
 A failed call has one of three outcomes (MCPCallOutcome). The gateway knows
 which tools only read, so it says which one; if the connection to it is lost
 instead, a write may have run and is MCPOutcomeUnknownError, while a read has
@@ -22,14 +25,17 @@ from contextlib import asynccontextmanager
 from typing import Any, Protocol
 
 import httpx2
+from juris_crypto import arguments_hash
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolRequest, CallToolRequestParams, CallToolResult
 
 from adapters.clients.mcp.base import MCPClient
 from adapters.observability.logger import get_logger
+from adapters.security.gateway_token import ApprovalClaim
 from config.mcp_gateway import TOOL_LIST_TIMEOUT_S
 from core.dto.clients.mcp import MCPCallOutcome, MCPToolCallResult, MCPToolDescriptor
+from core.enums import NotSentReasonEnum
 from core.exceptions.mcp import MCPConnectionError, MCPOutcomeUnknownError, MCPToolCallError
 from core.request_context import current_acting_agent, current_request_context
 
@@ -51,8 +57,21 @@ _ACCESS_META_KEY = "juris-ai/access"
 _CLASSES_TTL_S = 300.0
 
 
+# The gateway's reasons that the user is told, as ours.
+_REASONS = {
+    "approval_missing": NotSentReasonEnum.APPROVAL_MISSING,
+    "approval_mismatch": NotSentReasonEnum.APPROVAL_MISMATCH,
+    "approval_unavailable": NotSentReasonEnum.APPROVAL_UNAVAILABLE,
+    # The same database, noticed one step earlier.
+    "audit_unavailable": NotSentReasonEnum.APPROVAL_UNAVAILABLE,
+    "unauthenticated": NotSentReasonEnum.APPROVAL_TOKEN_REFUSED,
+}
+
+
 class GatewayTokens(Protocol):
-    async def issue(self, *, user_id: str, agent: str) -> str:
+    async def issue(
+        self, *, user_id: str, agent: str, approval: ApprovalClaim | None = None
+    ) -> str:
         """A token for one call. Raises if the user has no role."""
         ...
 
@@ -122,6 +141,7 @@ class GatewayMCPClient(MCPClient):
         self,
         *,
         server_name: str,
+        gateway_server: str,
         url: str,
         tokens: GatewayTokens,
         timeout_s: float,
@@ -129,6 +149,8 @@ class GatewayMCPClient(MCPClient):
         transport_factory: Callable[[], httpx2.AsyncBaseTransport] = httpx2.AsyncHTTPTransport,
     ) -> None:
         self._server_name = server_name
+        # The gateway's own name for it, which an approval is for.
+        self._gateway_server = gateway_server
         self._url = url
         self._tokens = tokens
         self._timeout_s = timeout_s
@@ -175,7 +197,19 @@ class GatewayMCPClient(MCPClient):
             for tool in tools
         ]
 
-    async def call_tool(self, *, name: str, arguments: dict[str, Any]) -> MCPToolCallResult:
+    async def call_tool(
+        self, *, name: str, arguments: dict[str, Any], approval_id: str | None = None
+    ) -> MCPToolCallResult:
+        approval = (
+            ApprovalClaim(
+                id=approval_id,
+                server=self._gateway_server,
+                tool=name,
+                arguments_hash=arguments_hash(arguments),
+            )
+            if approval_id is not None
+            else None
+        )
         await self._learn_read_tools()
 
         exchange = _Exchange(self._transport_factory())
@@ -185,7 +219,7 @@ class GatewayMCPClient(MCPClient):
         answer: MCPError | None = None
         try:
             async with asyncio.timeout(self._timeout_s):
-                async with self._session(exchange) as client:
+                async with self._session(exchange, approval) as client:
                     # Not client.call_tool(): that lists the tools again
                     # after a successful call, and a failure there would
                     # look like a failed call.
@@ -229,8 +263,10 @@ class GatewayMCPClient(MCPClient):
             pass
 
     @asynccontextmanager
-    async def _session(self, exchange: _Exchange) -> AsyncIterator[Client]:
-        token = await self._token()
+    async def _session(
+        self, exchange: _Exchange, approval: ApprovalClaim | None = None
+    ) -> AsyncIterator[Client]:
+        token = await self._token(approval)
 
         async with (
             httpx2.AsyncClient(
@@ -252,7 +288,7 @@ class GatewayMCPClient(MCPClient):
         ):
             yield client
 
-    async def _token(self) -> str:
+    async def _token(self, approval: ApprovalClaim | None) -> str:
         context = current_request_context()
         agent = current_acting_agent()
         if context is None or not context.user_id or not agent:
@@ -265,7 +301,7 @@ class GatewayMCPClient(MCPClient):
                 outcome=MCPCallOutcome.NOT_SENT,
             )
         try:
-            return await self._tokens.issue(user_id=context.user_id, agent=agent)
+            return await self._tokens.issue(user_id=context.user_id, agent=agent, approval=approval)
         except Exception as exc:
             log.warning(
                 "No token for an MCP gateway call.",
@@ -304,7 +340,9 @@ class GatewayMCPClient(MCPClient):
                 "but its outcome is unknown."
             )
         return MCPToolCallError(
-            f"Tool call '{tool}' on server '{self._server_name}' failed.", outcome=outcome
+            f"Tool call '{tool}' on server '{self._server_name}' failed.",
+            outcome=outcome,
+            reason=_REASONS.get(reason or "") if outcome is MCPCallOutcome.NOT_SENT else None,
         )
 
     def _log_failure(

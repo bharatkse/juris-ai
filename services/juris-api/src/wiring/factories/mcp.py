@@ -11,7 +11,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from adapters.clients.mcp.registry import MCPServerRegistry
+from config.mcp_gateway import origin_of
 from core.dto.clients.mcp import MCPServerConfig, MCPTransport
+from core.enums import EnvironmentEnum
 
 if TYPE_CHECKING:
     from config.settings import Settings
@@ -30,7 +32,14 @@ def build_mcp_registry(
     }
     # Names in MCP_GATEWAY_ROUTES go through the MCP gateway, and their
     # direct URL above is not used; none while the gateway is off.
+    direct_origins = (
+        settings.mcp_gateway.MCP_DIRECT_SEND_ORIGINS
+        if settings.app.ENVIRONMENT in (EnvironmentEnum.DEVELOPMENT, EnvironmentEnum.TESTING)
+        else frozenset()
+    )
     routed = mcp_gateway.client_factories() if mcp_gateway is not None else {}
+
+    direct = {name: url for name, url in urls.items() if url and name not in routed}
 
     return MCPServerRegistry(
         servers={
@@ -39,9 +48,9 @@ def build_mcp_registry(
                 transport=MCPTransport.STREAMABLE_HTTP,
                 url=url,
             )
-            for name, url in urls.items()
-            if url and name not in routed
+            for name, url in direct.items()
         },
+        direct_sends={name for name, url in direct.items() if origin_of(url) in direct_origins},
         gateway_clients=routed,
         gateway_ready=mcp_gateway.is_ready if mcp_gateway is not None else (lambda _name: False),
     )

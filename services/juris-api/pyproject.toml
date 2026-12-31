@@ -464,11 +464,12 @@ allow_indirect_imports = true
 
 # Keys are loaded in wiring and used by the services that hash and chain.
 [[tool.importlinter.contracts]]
-name = "Only wiring and the retention services import juris_crypto"
+name = "Only wiring, the retention services and the MCP gateway client import juris_crypto"
 type = "forbidden"
 source_modules = ["core", "config", "adapters", "agentic", "api", "application"]
 forbidden_modules = ["juris_crypto"]
 ignore_imports = [
+  "adapters.clients.mcp.gateway_client -> juris_crypto",
   "application.services.compliance_hash -> juris_crypto",
   "application.services.retention_log -> juris_crypto",
 ]
