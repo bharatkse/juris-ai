@@ -4,6 +4,7 @@ Agent action persistence repository.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -257,11 +258,37 @@ class AgentActionRepository(BaseRepository[AgentAction]):
     ) -> list[tuple[AgentAction, Approval]]:
         """The approved or edited sends of one turn, oldest first."""
 
+        return await self._list_decided_sends(self._model.thread_id == thread_id, user_id=user_id)
+
+    async def list_decided_sends_of_messages(
+        self,
+        *,
+        conversation_id: str,
+        message_ids: Collection[str],
+        user_id: str,
+    ) -> list[tuple[AgentAction, Approval]]:
+        """
+        The approved or edited sends of the turns these user messages started,
+        in this conversation only, oldest first.
+        """
+
+        return await self._list_decided_sends(
+            self._model.message_id.in_(message_ids),
+            exists().where(
+                Message.id == self._model.message_id,
+                Message.conversation_id == conversation_id,
+            ),
+            user_id=user_id,
+        )
+
+    async def _list_decided_sends(
+        self, *conditions: ColumnElement[bool], user_id: str
+    ) -> list[tuple[AgentAction, Approval]]:
         rows = await self._session.execute(
             select(self._model, Approval)
             .join(Approval, Approval.agent_action_id == self._model.id)
             .where(
-                self._model.thread_id == thread_id,
+                *conditions,
                 self._model.user_id == user_id,
                 self._model.action_type == ActionTypeEnum.SEND,
                 self._model.tool_name.is_not(None),

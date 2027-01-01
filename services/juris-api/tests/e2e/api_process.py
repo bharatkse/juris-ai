@@ -9,6 +9,7 @@ message "sent" is a line in SENT_FILE, which outlives a killed process.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
@@ -20,6 +21,7 @@ import uvicorn
 
 from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.persistence.sqlalchemy.session import admin_engine, engine
+from agentic.agents.base import BaseAgent
 from agentic.orchestration.orchestrator import AIOrchestrator
 from api.schemas.chat import AIResponse
 from core.dto.clients.mcp import MCPToolCallResult
@@ -68,6 +70,17 @@ async def _slow_resume(self: AIOrchestrator, **kwargs: Any) -> AIResponse:
     return response
 
 
+def _recorded(reason: Any) -> Any:
+    """The agent's reasoning, with the conversation it is given appended to SEEN_FILE."""
+
+    async def fake(self: BaseAgent, *, request: Any, context: Any = ()) -> Any:
+        with Path(os.environ["SEEN_FILE"]).open("a") as seen:
+            seen.write(json.dumps([m.content for m in request.conversation.messages]) + "\n")
+        return await reason(self, request=request, context=context)
+
+    return fake
+
+
 def main() -> None:
     for database_engine in (engine, admin_engine):
         require_test_postgres(database_engine, purpose="the e2e API process")
@@ -84,6 +97,7 @@ def main() -> None:
         scripted_boundaries(decisions, None),
         patch.object(MCPServerRegistry, "call_tool", _send),
         patch.object(AIOrchestrator, "resume", _slow_resume),
+        patch.object(BaseAgent, "_reason", _recorded(BaseAgent._reason)),
     ):
         uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), log_config=None)
 

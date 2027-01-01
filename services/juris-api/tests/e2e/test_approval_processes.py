@@ -7,6 +7,7 @@ approval at once.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import subprocess
 from contextlib import ExitStack
@@ -23,7 +24,7 @@ from config.settings import get_settings
 from core.constants import TOOL_RESULT_KEY
 from core.enums import AgentActionStatusEnum
 from tests.e2e.conftest import register_and_login
-from tests.e2e.hitl_helpers import FINAL_ANSWER, start_pending_send
+from tests.e2e.hitl_helpers import DRAFT, FINAL_ANSWER, start_pending_send
 from tests.e2e.processes import free_port, python_process, wait_for_port
 from tests.e2e.test_hitl_resume_concurrency import (
     commit_decision_only,
@@ -42,10 +43,17 @@ class ApiProcesses:
         self.sent_file = tmp_path / "sent.txt"
         self.sent_file.touch()
         self.resumed_file = tmp_path / "resumed.txt"
+        self.seen_file = tmp_path / "seen.txt"
 
     @property
     def sent(self) -> list[str]:
         return self.sent_file.read_text().splitlines()
+
+    @property
+    def seen(self) -> list[str]:
+        """The conversation as the model was last given it."""
+
+        return list(json.loads(self.seen_file.read_text().splitlines()[-1]))
 
     def launch(
         self,
@@ -73,6 +81,7 @@ class ApiProcesses:
                     "RESUME_DELAY_S": str(resume_delay_s),
                     "SAVE_DELAY_S": str(save_delay_s),
                     "RESUMED_FILE": str(self.resumed_file),
+                    "SEEN_FILE": str(self.seen_file),
                     "SEND_TOOL": tool,
                 },
                 log=log,
@@ -316,3 +325,56 @@ async def test_a_process_killed_after_the_second_pause_leaves_the_second_message
             assert messages[-1]["content"] == FINAL_ANSWER
 
     assert len(apis.sent) == 2
+
+
+@pytest.mark.parametrize(
+    ("killed", "note"),
+    [
+        ({"resume_delay_s": 600}, "sent"),
+        ({"answer_delay_s": 600}, "may have been sent; there was no confirmation"),
+    ],
+    ids=["sent", "unknown"],
+)
+@pytest.mark.asyncio
+async def test_after_a_kill_the_next_turn_knows_of_the_send(
+    tmp_path: Path, killed: dict[str, float], note: str
+) -> None:
+    """
+    Nobody was left to save an answer. The user asks for the same email again:
+    the agent is told what became of the first before it proposes another.
+    """
+
+    async with ApiProcesses(tmp_path) as apis:
+        process, client = await apis.start(decisions="send", **killed)
+        async with client:
+            user, conversation_id, first = await _pending(client)
+            approving = asyncio.create_task(
+                client.post(
+                    f"/api/v1/approvals/{first}",
+                    json={"decision": "approve"},
+                    headers=user["headers"],
+                )
+            )
+            async with asyncio.timeout(30):
+                while not apis.sent or (
+                    note == "sent"
+                    and TOOL_RESULT_KEY not in ((await fetch_action(first)).result or {})
+                ):
+                    await asyncio.sleep(0.05)
+            process.kill()
+            process.wait(timeout=10)
+            with pytest.raises(HTTPError):
+                await approving
+
+        _, client = await apis.start(decisions="send")
+        async with client:
+            second = await start_pending_send(client, user=user, conversation_id=conversation_id)
+            line = f'- email "{DRAFT["subject"]}": {note}'
+            assert [line in message for message in apis.seen].count(True) == 1
+
+            # A card of its own, and nothing out without its approval.
+            assert second["approval_id"] != first
+            assert len(apis.sent) == 1
+            # Not shown to the user.
+            shown = await _messages(client, user, conversation_id)
+            assert not any("sent_messages" in message["content"] for message in shown)

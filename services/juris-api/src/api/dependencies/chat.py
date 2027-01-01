@@ -8,6 +8,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adapters.clients.llm.base import LLMClient
+from adapters.persistence.sqlalchemy.repositories.agent_action import AgentActionRepository
 from adapters.persistence.sqlalchemy.repositories.conversation import (
     ConversationRepository,
 )
@@ -32,6 +33,7 @@ from application.services.conversation_summarization import (
     ConversationSummarizationService,
 )
 from application.services.message import MessageService
+from application.services.send_notes import SendNotes
 from application.services.token_quota import TokenQuotaService
 from application.services.user_memory import UserMemoryService
 from application.services.user_memory_extraction import MemoryExtractionScheduler
@@ -220,4 +222,8 @@ def get_chat_service(
         user_memory_service=user_memory_service,
         memory_extraction_scheduler=memory_extraction_scheduler,
         input_screener=input_screener,
+        send_notes=SendNotes(
+            repository=AgentActionRepository(session=session),
+            describe_message=orchestrator.describe_message,
+        ),
     )
