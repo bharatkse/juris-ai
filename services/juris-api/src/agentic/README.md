@@ -291,7 +291,12 @@ result the first time it runs, before the approval card can appear; a replay
 returns that result instead of calling the tool or the model again. A saved
 decision is not a permission: role, agent, flag, approval, limits and switches
 are checked when the message is sent. It holds recipients and text, so it is
-deleted with the chat and never logged. Verified live against the real
+deleted with the chat and never logged. Also saved is what else decides which
+way the step goes: whether there is a library, the runtime's own searches, the
+coverage verdict, the rewrite of a cut-off answer and the quality scores. An
+answer rejected before the pause therefore stays rejected, and the resume gets to
+the approved message. The turn's state says which steps it saves
+(`SAVED_STEPS`): a turn paused by an older release goes on with the ones it has. Verified live against the real
 Postgres checkpointer: an ungated tool (`retriever`) called before a
 gated one in the same turn executes exactly once across a full
 pause/resume cycle, not twice.
@@ -305,6 +310,18 @@ was not sent stores no result and leaves the graph paused, so the retry
 sends it); and a
 thread whose graph already finished returns its final state unchanged
 on resume.
+
+The answer may still leave the message out: the gate or a guardrail can replace
+it, or the step can end early. The steps therefore return the calls their answer
+reports (`reported_calls`: the agent answered knowing the outcome, or a fixed
+text says it), and `HitlResumeService` puts a fixed sentence before the answer for
+an approved call that isn't among them, from its stored outcome (`sent` or
+`unknown` only). If the resume fails, the sentence is a message of its own; the
+action is marked, so a retry doesn't repeat it. The subject in it is untrusted:
+`tools/messaging/describe.py` makes it one plain line and redacts it like an
+answer. In later turns the model also gets a note of each such send, read from the
+stored actions (`application/services/send_notes.py`), unless the history has the
+sentence. The user doesn't see the note.
 
 An answer reaches only the proposal it was given for: the action's ID, its
 number in the step (`agent_actions.proposal_number`) and a hash of its tool and

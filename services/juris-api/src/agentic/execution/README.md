@@ -54,7 +54,7 @@ graph node) — this file is the layer in between.
   run twice. See `AgentContinuationService._execute_gated_tool()`'s
   docstring (`agents/runtime/continuation.py`) for the full hazard and
   `saved_step()`'s (`replay.py`) checkpointing fix for ordinary (ungated)
-  tool calls in the same turn.
+  tool calls, the agent's decisions and the quality verdicts in the same turn.
 
 Every run and resume goes through `RunTracker.track()` (`runs.py`; implemented
 by `application/services/agent_runs.py`): it commits an `agent_runs` row naming
