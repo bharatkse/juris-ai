@@ -40,6 +40,7 @@ from agentic.agents.runtime.lifecycle.termination import (
     AgentExecutionStatus,
     TerminationReason,
 )
+from agentic.agents.runtime.replay import SAVED_STEPS
 from agentic.collaboration.bus import CollaborationBus
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import (
@@ -172,6 +173,8 @@ class SmokeHandle:
         self.request = _request()
         self.agent_id = "legal"
         self.completion = Completion()
+        self.saved_steps = SAVED_STEPS
+        self.library_available: bool | None = None
 
         self._last_decision = decision
         self._next_result = next_result

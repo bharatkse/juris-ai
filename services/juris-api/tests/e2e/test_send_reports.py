@@ -36,6 +36,7 @@ from tests.e2e.test_resume_answers import (  # noqa: F401 -- fixtures
     SECOND,
     Turn,
     _fails_once,
+    before_verdicts_were_saved,
     leaked,
     turn,
 )
@@ -87,10 +88,13 @@ def _times_said(contents: list[str], sentence: str) -> int:
 
 @pytest.mark.requires_rag
 @pytest.mark.parametrize("judge", ["passes", "down", "rejects"])
-async def test_a_send_is_in_the_answer_whatever_the_judge_says_on_the_resume(
+async def test_a_turn_paused_before_verdicts_were_saved_still_tells_of_the_send(
     gated: Turn, hermetic_llm: Any, judge: str
 ) -> None:
-    approval_id = await _paused_after_a_rejected_answer(gated, hermetic_llm)
+    """Its first answer is judged again, and the step can end with it."""
+
+    with before_verdicts_were_saved():
+        approval_id = await _paused_after_a_rejected_answer(gated, hermetic_llm)
     if judge == "passes":
         hermetic_llm.groundedness = 1.0
     hermetic_llm.groundedness_provider_down = judge == "down"
@@ -104,6 +108,100 @@ async def test_a_send_is_in_the_answer_whatever_the_judge_says_on_the_resume(
     assert len(gated.sent) == 1
     answer = (await gated.last())["content"]
     assert SENT in answer or answer == FINAL_ANSWER, answer
+
+
+@pytest.mark.requires_rag
+@pytest.mark.parametrize("judge", ["passes", "down"])
+async def test_a_resume_takes_the_same_path_as_before_the_pause(
+    gated: Turn, hermetic_llm: Any, statute_evidence: list[str], judge: str
+) -> None:
+    """
+    The rejected answer is not judged again and nothing is searched again, so the
+    agent gets to the message that was sent and answers with it.
+    """
+
+    approval_id = await _paused_after_a_rejected_answer(gated, hermetic_llm)
+    judged, covered = hermetic_llm.groundedness_calls, hermetic_llm.coverage_calls
+    searched = list(statute_evidence)
+    assert (judged, len(searched)) == (1, 2)
+
+    hermetic_llm.groundedness = 1.0
+    asked_before = len(gated.seen)
+
+    async def judged_once(self: Any, *, handle: Any, result: Any) -> Any:
+        # Only the new answer meets the judge as it is now.
+        if result.decision.final_response == FINAL_ANSWER:
+            return None, None
+        hermetic_llm.groundedness_provider_down = judge == "down"
+        return await _REAL_GATE(self, handle=handle, result=result)
+
+    gated.will_decide(None)
+    with patch.object(AgentContinuationService, "_gate_final", judged_once):
+        done = await gated.approve(approval_id)
+
+    assert (done["resume_status"], done["send_outcome"]) == ("completed", "sent")
+    assert (await gated.last())["content"] == FINAL_ANSWER
+    assert len(gated.seen) == asked_before + 1
+    assert hermetic_llm.groundedness_calls == judged
+    assert hermetic_llm.coverage_calls == covered
+    assert statute_evidence == searched
+    assert len(gated.sent) == 1
+
+
+@pytest.mark.requires_rag
+async def test_a_cut_off_answer_is_not_rewritten_again_on_the_resume(
+    gated: Turn, hermetic_llm: Any
+) -> None:
+    """A second rewrite could differ from the one that was judged."""
+
+    rewrites = 0
+
+    async def rewrite(self: Any, **_: Any) -> str:
+        nonlocal rewrites
+        rewrites += 1
+        return EARLY_ANSWER
+
+    cut_off = early_answer()
+    cut_off.final_response = "The signature reminder for case 84021 (to the client"
+    hermetic_llm.groundedness = 0.0
+    gated.decisions[:] = [cut_off, send_decision(DRAFT)]
+    with patch.object(BaseAgent, "write_answer", rewrite):
+        approval_id = await gated.ask()
+        assert rewrites == 1
+
+        hermetic_llm.groundedness = 1.0
+        gated.will_decide(None)
+        await gated.approve(approval_id)
+
+    assert rewrites == 1
+    assert FINAL_ANSWER in (await gated.last())["content"]
+
+
+@pytest.mark.requires_rag
+async def test_a_library_switched_off_meanwhile_does_not_change_the_path(
+    gated: Turn, hermetic_llm: Any
+) -> None:
+    approval_id = await _paused_after_a_rejected_answer(gated, hermetic_llm)
+    hermetic_llm.groundedness = 1.0
+    searched = AgentContinuationService._has_library
+
+    def only_as_started(self: Any, handle: Any) -> bool:
+        assert handle.library_available is True
+        return searched(self, handle)
+
+    init = AgentContinuationService.__init__
+
+    def switched_off(self: Any, **kwargs: Any) -> None:
+        init(self, **{**kwargs, "library_available": False})
+
+    gated.will_decide(None)
+    with (
+        patch.object(AgentContinuationService, "__init__", switched_off),
+        patch.object(AgentContinuationService, "_has_library", only_as_started),
+    ):
+        await gated.approve(approval_id)
+
+    assert FINAL_ANSWER in (await gated.last())["content"]
 
 
 @pytest.mark.requires_rag

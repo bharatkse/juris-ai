@@ -15,6 +15,7 @@ from uuid import UUID
 from langgraph.types import Command, Interrupt
 
 from adapters.observability.logger import get_logger
+from agentic.agents.runtime.replay import SAVED_STEPS
 from agentic.decisions.decision import AgentDecisionType
 from agentic.execution.graph.state import ExecutionGraphState
 from agentic.execution.schemas.result import ExecutionResultSchema
@@ -518,6 +519,7 @@ class ExecutionSession:
             "execution_state_updates": [],
             "memory_updates": [],
             "agent_decision_updates": [],
+            "saved_steps": SAVED_STEPS,
             "reported_calls": [],
             "action": None,
             "termination_reason": None,

@@ -122,6 +122,10 @@ class ExecutionGraphState(TypedDict):
         add,
     ]
 
+    # Which steps this turn saves for a resume (agents/runtime/replay.py). Not in
+    # a turn paused before it existed, which is version 1: read it with get().
+    saved_steps: int
+
     # The gated calls (call_hash) whose outcome the steps' answers report. Not
     # in a turn paused before it existed: read it with get().
     reported_calls: Annotated[

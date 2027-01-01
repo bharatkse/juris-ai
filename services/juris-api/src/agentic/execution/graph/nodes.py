@@ -111,6 +111,8 @@ class AgentExecutionNode:
             ),
         )
 
+        handle.saved_steps = state.get("saved_steps") or 1
+
         if self._continuation_service.drafts_directly(handle):
             # A drafted document: one plain-text call, gated as general
             # knowledge (JA-125), not the decision loop.
