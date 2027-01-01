@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from agentic.tools.constants import GATED_TOOLS
-from agentic.tools.messaging.recipients import _TARGETS, describe_message, recipients_of
+from agentic.tools.messaging.recipients import _TARGETS, recipients_of
 
 
 @pytest.mark.parametrize(
@@ -50,13 +50,6 @@ def test_different_people_share_nothing() -> None:
 def test_slack_channels() -> None:
     assert recipients_of("slack_post", {"channel": " #Case-1 "}) == {"case-1"}
     assert recipients_of("slack_post", {"channel": "case-1"}) == {"case-1"}
-
-
-def test_how_a_message_is_named() -> None:
-    assert describe_message("email_send", {"to": "a@x.com", "subject": "S {x}"}) == 'email "S {x}"'
-    assert describe_message("slack_post", {"channel": "#c", "text": "T"}) == (
-        "Slack message on the approval card above"
-    )
 
 
 def test_every_gated_tool_is_known() -> None:

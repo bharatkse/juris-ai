@@ -22,6 +22,7 @@ from core.enums import HitlResumeStatusEnum
 from core.runtime_config import RuntimeConfig, runtime_config_scope
 from core.usage import record_llm_usage, usage_scope
 from tests.unit.application.services.test_hitl_resume import (  # noqa: F401 -- fixtures
+    EVERY_CALL,
     _plan,
     _resume,
     authorization,
@@ -49,6 +50,7 @@ def _answer(**overrides):
         "sources": [SOURCE],
         "usage": SimpleNamespace(prompt_tokens=10, completion_tokens=5),
         "metadata": ResponseMetadata(),
+        "reported_calls": EVERY_CALL,
     }
     values.update(overrides)
     answer = SimpleNamespace(**values)

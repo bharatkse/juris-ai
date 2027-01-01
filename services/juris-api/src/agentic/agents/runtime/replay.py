@@ -8,10 +8,11 @@ before the paused run returns, so it is stored before the user can see an
 approval card; a save that fails fails the run. Deleting the conversation
 deletes it (repositories/agent_run.py).
 
-LangGraph finds a saved result by the step's name and its position among the
-node's saved steps. Rename every step when a release adds, removes or reorders
-one: a turn paused before the release then does the work again, instead of
-getting the result of another step.
+LangGraph finds a saved result by the step's name and its position among all of
+the node's saved steps. So a release that adds, removes or reorders one raises
+SAVED_STEPS, which is kept in the turn's state: a turn paused before it goes on
+with the steps it has (``version`` below), and the steps' names differ, so that
+neither release can take the result of another step for its own.
 """
 
 from __future__ import annotations
@@ -23,6 +24,16 @@ from langgraph.config import var_child_runnable_config
 from langgraph.func import task as langgraph_task
 
 T = TypeVar("T")
+
+# 1: the agent's decisions, its tool calls, and what was already sent.
+# 2: also whether there is a library, the searches the runtime makes itself, the
+#    coverage verdict, the rewrite of a cut-off answer and the quality scores:
+#    everything that decides which way the step goes.
+SAVED_STEPS = 2
+
+
+def step_name(name: str, version: int) -> str:
+    return name if version == 1 else f"{name}_v{version}"
 
 
 async def saved_step(name: str, work: Callable[[], Awaitable[T]]) -> T:
@@ -46,3 +57,27 @@ async def saved_step(name: str, work: Callable[[], Awaitable[T]]) -> T:
 
     result: T = await step()
     return result
+
+
+async def saved_since_2(
+    name: str,
+    version: int,
+    work: Callable[[], Awaitable[T]],
+    *,
+    dump: Callable[[T], Any] | None = None,
+    load: Callable[[Any], T] | None = None,
+) -> T:
+    """
+    A step that a turn paused under version 1 doesn't have: its work is done
+    again. ``dump`` and ``load`` turn a result into plain JSON types and back.
+    """
+
+    if version == 1 or var_child_runnable_config.get() is None:
+        return await work()
+
+    async def plain() -> Any:
+        result = await work()
+        return dump(result) if dump else result
+
+    saved = await saved_step(step_name(name, version), plain)
+    return load(saved) if load else saved

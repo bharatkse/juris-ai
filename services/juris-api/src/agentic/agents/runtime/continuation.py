@@ -17,7 +17,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
@@ -42,7 +42,7 @@ from agentic.agents.runtime.lifecycle.termination import (
     TerminationReason,
     message_for,
 )
-from agentic.agents.runtime.replay import saved_step
+from agentic.agents.runtime.replay import saved_since_2, saved_step, step_name
 from agentic.agents.runtime.statutes import StatuteProblem, check_statutes, retry_reference
 from agentic.collaboration.bus import CollaborationBus
 from agentic.decisions.decision import AgentDecisionType
@@ -52,11 +52,13 @@ from agentic.evaluation.answer import (
     AnswerEvaluationSummary,
     AnswerEvaluator,
     AnswerQualityPolicy,
+    GroundednessResult,
 )
 from agentic.evaluation.cut_off import CutOffSignal, find_cut_off, find_short_list
 from agentic.evaluation.evidence_coverage import EvidenceCoverageJudge
 from agentic.policy.guard import AgentPolicyGuard
-from agentic.tools.messaging.recipients import describe_message, recipients_of
+from agentic.tools.messaging.describe import MessageDescriber
+from agentic.tools.messaging.recipients import recipients_of
 from agentic.tools.result import ALREADY_SENT_KEY, OUTCOME_UNKNOWN_KEY, ToolResult
 from agentic.tools.retrieval import NON_EVIDENCE_CONTENT
 from agentic.tools.runtime.invocation import ToolExecutionService
@@ -122,11 +124,17 @@ MAY_BE_SENT_MESSAGE = (
 
 # ToolResult.execution_metadata: end the step with this answer.
 _END_WITH_KEY = "end_with"
+# Next to it: the call (call_hash) that answer is about.
+_ENDS_ABOUT_KEY = "ends_about"
 
-# The saved steps of this module (replay.py: rename them when their order changes).
+# The saved steps of this module (replay.py: raise SAVED_STEPS when they change).
 _RUN_TOOL_STEP = "run_tool"
 _READ_SENT_STEP = "read_sent_calls"
 _READ_CONFLICT_STEP = "read_sent_to_recipient"
+_LIBRARY_STEP = "library_available"
+_SEARCH_STEP = "search_library"
+_COVERAGE_STEP = "judge_coverage"
+_JUDGE_STEP = "judge_answer"
 
 
 class SentCalls(Protocol):
@@ -299,6 +307,9 @@ class AgentContinuationResult:
     # (verified=True) or rejected and replaced (verified=False) -- see
     # AnswerEvaluationSummary's docstring.
     evaluation_summary: AnswerEvaluationSummary | None = None
+    # The gated calls (call_hash) whose outcome the user learns from this
+    # result: the agent answered knowing it, or the fixed text says it.
+    reported_calls: tuple[str, ...] = ()
 
 
 class AgentContinuationService:
@@ -335,12 +346,15 @@ class AgentContinuationService:
         evidence_coverage_judge: EvidenceCoverageJudge | None = None,
         library_available: bool | Callable[[], bool] = True,
         sent_calls: SentCalls | None = None,
+        describe_message: MessageDescriber | None = None,
     ) -> None:
         if no_evidence_tool_steps < 1:
             raise ValueError("no_evidence_tool_steps must be at least 1.")
         self._tool_execution_service = tool_execution_service
         # None (tests): a repeated send is proposed like any other.
         self._sent_calls = sent_calls
+        # None (tests): messages are named without their subject.
+        self._describe_message = describe_message or MessageDescriber()
         self._collaboration_bus = collaboration_bus
         self._answer_evaluator = answer_evaluator
         self._answer_quality_policy = answer_quality_policy
@@ -453,6 +467,7 @@ class AgentContinuationService:
                     return AgentContinuationResult(
                         result=handle.terminal_result(),
                         tool_results=(*tool_results, tool_result),
+                        reported_calls=self._ends_about(action, tool_result),
                     )
 
                 if _END_WITH_KEY in tool_result.execution_metadata:
@@ -464,6 +479,7 @@ class AgentContinuationService:
                     return AgentContinuationResult(
                         result=handle.terminal_result(),
                         tool_results=(*tool_results, tool_result),
+                        reported_calls=self._ends_about(action, tool_result),
                     )
 
                 # Retain the tool result only after the lifecycle confirms
@@ -641,13 +657,23 @@ class AgentContinuationService:
                     action=result.action,
                     tool_results=tuple(tool_results),
                     evaluation_summary=evaluation_summary,
+                    reported_calls=tuple(sorted(proposals.answered)),
                 )
 
             return AgentContinuationResult(
                 result=result,
                 action=result.action,
                 tool_results=tuple(tool_results),
+                # NEED_INPUT: the agent's own question to the user.
+                reported_calls=tuple(sorted(proposals.answered)),
             )
+
+    @staticmethod
+    def _ends_about(action: AgentActionRequestDTO, tool_result: ToolResult) -> tuple[str, ...]:
+        """The call that the fixed text ending the step is about."""
+
+        about = tool_result.execution_metadata.get(_ENDS_ABOUT_KEY)
+        return (about or call_hash(action.tool_name or "", action.parameters),)
 
     @staticmethod
     def _answer_if_timed_out(handle: AgentExecutionHandle) -> None:
@@ -910,11 +936,12 @@ class AgentContinuationService:
             # One that may have arrived matters more: the user has to check it.
             call = next((call for call in calls if not call.confirmed), calls[0])
             return {
-                "message": describe_message(tool_name, call.sent),
+                "message": await self._describe_message(tool_name, call.sent),
                 "confirmed": call.confirmed,
+                "call_hash": call_hash(tool_name, call.proposed),
             }
 
-        found = await saved_step(_READ_CONFLICT_STEP, find)
+        found = await saved_step(step_name(_READ_CONFLICT_STEP, handle.saved_steps), find)
 
         if found is None:
             return None
@@ -935,6 +962,7 @@ class AgentContinuationService:
             content="",
             execution_metadata={
                 _END_WITH_KEY: text.format(message=found["message"]),
+                _ENDS_ABOUT_KEY: found.get("call_hash"),
                 **({} if found["confirmed"] else {OUTCOME_UNKNOWN_KEY: True}),
             },
         )
@@ -971,7 +999,7 @@ class AgentContinuationService:
             ]
 
         return [action.tool_name, canonical_json(action.parameters)] in await saved_step(
-            _READ_SENT_STEP, read_calls
+            step_name(_READ_SENT_STEP, handle.saved_steps), read_calls
         )
 
     async def _execute_tool(
@@ -1021,7 +1049,9 @@ class AgentContinuationService:
 
             return result.to_dict()
 
-        return ToolResult.from_dict(await saved_step(_RUN_TOOL_STEP, run_tool))
+        return ToolResult.from_dict(
+            await saved_step(step_name(_RUN_TOOL_STEP, handle.saved_steps), run_tool)
+        )
 
     async def _record_tool_call_compliance(
         self,
@@ -1255,7 +1285,7 @@ class AgentContinuationService:
                 completeness=completeness,
             )
 
-        if not self._library_available_fn():
+        if not self._has_library(handle):
             # RAG_ENABLED=false: the evidence-scoring checks (embedding
             # similarity, groundedness, corrective retrieval) are skipped
             # by design -- there is no library or embedding model. With no
@@ -1272,11 +1302,7 @@ class AgentContinuationService:
                 completeness=completeness,
             )
 
-        evaluation = await self._answer_evaluator.evaluate(
-            question=self._request_question(handle.request),
-            answer=answer,
-            evidence=evidence,
-        )
+        evaluation = await self._evaluate(handle=handle, answer=answer, evidence=evidence)
 
         if evaluation.relevance_unavailable is True:
             # The embedding model is down, so relevance (and the other
@@ -1375,6 +1401,32 @@ class AgentContinuationService:
             )
 
         return next_result, None
+
+    async def _evaluate(
+        self,
+        *,
+        handle: AgentExecutionHandle,
+        answer: str,
+        evidence: tuple[str, ...],
+    ) -> AnswerEvaluationResult:
+        """
+        The answer's scores. Saved: if a resume judged an answer again that was
+        rejected before the pause, and it passed, or the judge was down, the step
+        would end there and never reach the message the user approved (MCP-15).
+        """
+
+        async def judge() -> AnswerEvaluationResult:
+            return await self._answer_evaluator.evaluate(
+                question=self._request_question(handle.request),
+                answer=answer,
+                evidence=evidence,
+            )
+
+        def load(scores: dict[str, Any]) -> AnswerEvaluationResult:
+            detail = GroundednessResult(**scores["groundedness_detail"])
+            return AnswerEvaluationResult(**{**scores, "groundedness_detail": detail})
+
+        return await saved_since_2(_JUDGE_STEP, handle.saved_steps, judge, dump=asdict, load=load)
 
     async def _rewrite_if_cut_off(
         self,
@@ -1649,6 +1701,12 @@ class AgentContinuationService:
         content = (tool_result.content or "").strip()
         return not content or content in NON_EVIDENCE_CONTENT
 
+    def _has_library(self, handle: AgentExecutionHandle) -> bool:
+        """As the turn found it when it started (seed_evidence)."""
+
+        known = handle.library_available
+        return self._library_available_fn() if known is None else known
+
     def library_miss(self, handle: AgentExecutionHandle) -> bool:
         """Whether seed_evidence found nothing that addresses the question."""
 
@@ -1671,7 +1729,7 @@ class AgentContinuationService:
         handle.evidence_coverage = "miss"
         if not self._general_knowledge_allowed(handle):
             return
-        note = LIBRARY_MISS_NOTE if self._library_available_fn() else LIBRARY_DISABLED_NOTE
+        note = LIBRARY_MISS_NOTE if self._has_library(handle) else LIBRARY_DISABLED_NOTE
         if _is_drafting(handle):
             note = f"{note} {DRAFTING_NOTE}"
         handle.extend_reasoning_context(
@@ -2008,7 +2066,12 @@ class AgentContinuationService:
         of a corrective retrieval that would find nothing again.
         """
 
-        if not self._library_available_fn():
+        async def library() -> bool:
+            return self._library_available_fn()
+
+        handle.library_available = await saved_since_2(_LIBRARY_STEP, handle.saved_steps, library)
+
+        if not handle.library_available:
             # RAG_ENABLED=false: nothing to search, so the question is a
             # library miss before any tool call or budget is spent.
             self._mark_library_miss(handle)
@@ -2040,11 +2103,15 @@ class AgentContinuationService:
             return
 
         covered: bool | None = None
-        if self._evidence_coverage_judge is not None:
-            covered = await self._evidence_coverage_judge.covers(
-                question=self._request_question(handle.request),
-                passages=[item.content for item in context],
-            )
+        if (judge := self._evidence_coverage_judge) is not None:
+
+            async def judge_coverage() -> bool | None:
+                return await judge.covers(
+                    question=self._request_question(handle.request),
+                    passages=[item.content for item in context],
+                )
+
+            covered = await saved_since_2(_COVERAGE_STEP, handle.saved_steps, judge_coverage)
 
         if covered is False:
             self._mark_library_miss(handle)
@@ -2088,19 +2155,25 @@ class AgentContinuationService:
         if not tool_budget.allowed:
             return None
 
-        try:
-            with acting_agent(handle.agent_id):
-                tool_result = await self._tool_execution_service.execute(
-                    tool_name="retriever",
-                    parameters={
-                        "query": self._request_question(handle.request),
-                        "top_k": top_k,
-                    },
-                )
+        async def search() -> dict[str, Any] | None:
+            try:
+                with acting_agent(handle.agent_id):
+                    result = await self._tool_execution_service.execute(
+                        tool_name="retriever",
+                        parameters={
+                            "query": self._request_question(handle.request),
+                            "top_k": top_k,
+                        },
+                    )
+            except ToolNotFoundError:
+                # No "retriever" tool registered for this deployment/agent.
+                return None
+            return result.to_dict()
 
-        except ToolNotFoundError:
-            # No "retriever" tool registered for this deployment/agent.
+        found = await saved_since_2(_SEARCH_STEP, handle.saved_steps, search)
+        if found is None:
             return None
+        tool_result = ToolResult.from_dict(found)
 
         if not tool_result.success:
             return None

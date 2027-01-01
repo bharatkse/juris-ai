@@ -311,7 +311,7 @@ Each item:
 | `status`          | `complete` for every user message and every finished answer. `incomplete` for an answer whose text stopped before it was finished, also after one rewrite: its `content` is what there is, and clients should say so. With `chat.turn_lifecycle` on, an answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved |
 | `error_code`      | Why a `failed` or `cancelled` answer has no content: the error code the request ended with (for example `PLANNING_TIMEOUT`), or `CLIENT_DISCONNECTED`. Absent otherwise |
 | `content`         | The message text |
-| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library`, `general_knowledge` or `tool_evidence`) and `answered` (`false` for a turn that produced no answer), and `intent` (`drafting` for a drafted document: show "Review with a lawyer before use"), `completeness` (`incomplete`, or `list_may_be_short` when the answer may miss items of a list in its sources; absent otherwise) and `generations` (per agent answer: `agent`, `provider`, `model`, `finish_reason` and `cut_off_signals`), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `completeness`, `generations`, and `approval` if it asked for another one |
+| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library`, `general_knowledge` or `tool_evidence`) and `answered` (`false` for a turn that produced no answer), and `intent` (`drafting` for a drafted document: show "Review with a lawyer before use"), `completeness` (`incomplete`, or `list_may_be_short` when the answer may miss items of a list in its sources; absent otherwise) and `generations` (per agent answer: `agent`, `provider`, `model`, `finish_reason` and `cut_off_signals`), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `completeness`, `generations`, `approval` if it asked for another one, and `send_reported: true` if it starts with the [fixed sentence](#approvals) about the message sent |
 | `answer_basis`    | For an answer: `metadata.answer_basis` as a typed field (`library`, `general_knowledge` or `tool_evidence`). `general_knowledge` means nothing in the library covered the question (or document search is off), so the answer has no citations; its `content` carries no label for it, and clients show one. Absent for a user message and for an answer that was not gated |
 | `citations`       | Citations stored with an answer (same shape as in the chat response); `[]` when none |
 | `sources`         | Sources stored with an answer (same shape as in the chat response); `[]` when none |
@@ -859,6 +859,14 @@ approve, edit or reject it."
   conversation still break. The response is `200` with the decision's
   status either way, and the approval can't be decided again. When
   `can_retry` is true, `POST /approvals/{approval_id}/resume` carries on.
+- The user is always told that a message went out. When the answer doesn't
+  report it, its `content` starts with a fixed sentence:
+  `Your email "<subject>" was sent.` or `Your email "<subject>" may have been
+  sent. Please check before trying again.` (a Slack post is "Slack message on
+  the approval card above"). If the conversation broke after the send, a
+  message with only that sentence is saved. Each send is said once, and its
+  message carries `metadata.send_reported: true`. The subject is one short line
+  without Markdown or links, with personal data redacted as in an answer.
 - An approval can be decided only while its status is `waiting` and
   before `expires_at` (15 minutes after creation). Otherwise the request
   fails with `410` (expired) or `409` (already decided).

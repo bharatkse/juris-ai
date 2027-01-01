@@ -24,6 +24,7 @@ from agentic.execution.graph.nodes import AgentExecutionNode
 from agentic.policy.agent_policy import AgentPolicyProvider
 from agentic.policy.guard import AgentPolicyGuard
 from agentic.registry.protocols import AgentRegistryProtocol, ToolRegistryProtocol
+from agentic.tools.messaging.describe import MessageDescriber
 from agentic.tools.runtime.invocation import ToolExecutionService
 from core.dto.planning import ExecutionPlanDTO
 
@@ -66,6 +67,7 @@ class ExecutionGraphFactory:
         library_available: bool | Callable[[], bool] = True,
         agent_budget: Callable[[], AgentExecutionBudget] | None = None,
         sent_calls: SentCalls | None = None,
+        describe_message: MessageDescriber | None = None,
     ) -> None:
         self._builder = builder
         self._agent_registry = agent_registry
@@ -85,6 +87,7 @@ class ExecutionGraphFactory:
         self._evidence_coverage_judge = evidence_coverage_judge
         self._library_available = library_available
         self._sent_calls = sent_calls
+        self._describe_message = describe_message
         # Read per graph, so per turn: the agents' time budget follows the
         # provider the turn's answer role resolved to (wiring). None: the
         # AgentExecutionBudget defaults.
@@ -150,4 +153,5 @@ class ExecutionGraphFactory:
             evidence_coverage_judge=self._evidence_coverage_judge,
             library_available=self._library_available,
             sent_calls=self._sent_calls,
+            describe_message=self._describe_message,
         )

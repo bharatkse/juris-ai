@@ -213,6 +213,21 @@ def _decisions_not_saved() -> Iterator[None]:
 
 
 @contextmanager
+def before_verdicts_were_saved() -> Iterator[None]:
+    """Turns start as in the release before MCP-15: without a saved_steps version."""
+
+    initial = ExecutionSession._build_initial_state
+
+    def without_version(self: ExecutionSession) -> Any:
+        state = dict(initial(self))
+        del state["saved_steps"]
+        return state
+
+    with patch.object(ExecutionSession, "_build_initial_state", without_version):
+        yield
+
+
+@contextmanager
 def _older_release() -> Iterator[None]:
     """
     Pauses as before decisions were saved: other saved steps, and no number in
@@ -231,6 +246,7 @@ def _older_release() -> Iterator[None]:
         return action and replace(action, proposal_number=None)
 
     with (
+        before_verdicts_were_saved(),
         _decisions_not_saved(),
         patch.object(continuation, "saved_step", old_name),
         patch.object(ExecutionSession, "_extract_interrupted_action", staticmethod(without_number)),

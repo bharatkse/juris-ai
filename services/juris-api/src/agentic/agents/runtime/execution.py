@@ -37,7 +37,7 @@ import json
 import re
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from adapters.observability.error_text import error_text
 from adapters.observability.logger import get_logger
@@ -60,7 +60,7 @@ from agentic.agents.runtime.lifecycle.termination import (
     AgentTerminator,
     TerminationReason,
 )
-from agentic.agents.runtime.replay import saved_step
+from agentic.agents.runtime.replay import SAVED_STEPS, saved_since_2, saved_step, step_name
 from agentic.agents.runtime.retry import RetryClassifier
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision
@@ -96,6 +96,7 @@ logger = get_logger(__name__)
 
 # The saved step a decision is kept in (replay.py).
 DECIDE_STEP = "agent_decision"
+REWRITE_STEP = "rewrite_answer"
 
 # Kept back from a rewrite for the answer checks that follow it.
 _ANSWER_CHECKS_SECONDS = 10.0
@@ -221,6 +222,11 @@ class AgentExecutionHandle:
         # decides, then "covered" or "miss" (no evidence, or the coverage
         # judge said the passages don't address it).
         self.evidence_coverage: str = "unknown"
+        # Whether the turn has a library to search, once seed_evidence looked:
+        # a resume keeps to it if an admin has switched it since.
+        self.library_available: bool | None = None
+        # Which steps the turn saves (replay.py); set from the graph's state.
+        self.saved_steps = SAVED_STEPS
         # The call that wrote the current answer.
         self.completion = Completion()
         # Why the answer looked cut off (evaluation/cut_off.py): when it was
@@ -590,45 +596,70 @@ class AgentExecutionHandle:
         caller still has the answer that was cut off.
         """
 
-        time_left = self._retry_time_left() - _ANSWER_CHECKS_SECONDS
         if (
             self.answer_rewritten
             or self._closed
             or self._lifecycle.state.status is not AgentExecutionStatus.RUNNING
-            or not self._lifecycle.has_room_for_a_call()
-            or time_left < self._retry_policy.min_attempt_seconds
         ):
             return None
 
-        self.answer_rewritten = True
-        self._lifecycle.begin_step()
-        self._lifecycle.begin_iteration()
-        self._reasoning_calls += 1
-        try:
-            with deadline_within(time_left), completion_scope() as completion:
-                text = await self._agent.write_answer(
-                    question=question,
-                    style=style,
-                    reference=reference,
-                    unfinished=unfinished,
+        def count() -> None:
+            self.answer_rewritten = True
+            self._lifecycle.begin_step()
+            self._lifecycle.begin_iteration()
+
+        async def write() -> dict[str, Any] | None:
+            time_left = self._retry_time_left() - _ANSWER_CHECKS_SECONDS
+            if (
+                not self._lifecycle.has_room_for_a_call()
+                or time_left < self._retry_policy.min_attempt_seconds
+            ):
+                return None
+            # Before the call: the clock must not run out on its counting.
+            count()
+            self._reasoning_calls += 1
+            text: str | None = None
+            try:
+                with deadline_within(time_left), completion_scope() as completion:
+                    text = await self._agent.write_answer(
+                        question=question,
+                        style=style,
+                        reference=reference,
+                        unfinished=unfinished,
+                    )
+            except asyncio.CancelledError:
+                self._lifecycle.cancel()
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "Rewriting a cut-off answer failed; keeping the answer.",
+                    extra={
+                        "operation": "agent_rewrite_answer",
+                        "execution_id": self._request.context.execution_id,
+                        "agent_id": self._agent_id,
+                        "error_type": type(exc).__name__,
+                    },
                 )
-        except asyncio.CancelledError:
-            self._lifecycle.cancel()
-            raise
-        except Exception as exc:
-            logger.warning(
-                "Rewriting a cut-off answer failed; keeping the answer.",
-                extra={
-                    "operation": "agent_rewrite_answer",
-                    "execution_id": self._request.context.execution_id,
-                    "agent_id": self._agent_id,
-                    "error_type": type(exc).__name__,
-                },
-            )
+            return {
+                "text": text or None,
+                "provider": completion.provider,
+                "model": completion.model,
+                "finish_reason": completion.finish_reason,
+            }
+
+        written = await saved_since_2(REWRITE_STEP, self.saved_steps, write)
+        if written is None:
             return None
-        if text:
-            self.completion = completion
-        return text or None
+        if not self.answer_rewritten:
+            # Written before the pause; this run has yet to count it.
+            count()
+        if written["text"]:
+            self.completion = Completion(
+                provider=written["provider"],
+                model=written["model"],
+                finish_reason=written["finish_reason"],
+            )
+        return cast("str | None", written["text"])
 
     def accept_final(self, *, answer: str, reason: str) -> AgentExecutionResult:
         """
@@ -856,7 +887,7 @@ class AgentExecutionHandle:
             }
 
         while True:
-            saved = await saved_step(DECIDE_STEP, ask)
+            saved = await saved_step(step_name(DECIDE_STEP, self.saved_steps), ask)
 
             if errors:
                 raise errors[0]

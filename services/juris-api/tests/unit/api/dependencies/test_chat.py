@@ -4,7 +4,7 @@ Unit tests for chat dependencies.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 from adapters.persistence.sqlalchemy.repositories.conversation import (
     ConversationRepository,
@@ -109,4 +109,5 @@ def test_get_chat_service(
         user_memory_service=user_memory_service,
         memory_extraction_scheduler=memory_extraction_scheduler,
         input_screener=input_screener,
+        send_notes=ANY,
     )

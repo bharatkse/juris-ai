@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, aclosing, nullcontext
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from adapters.observability.logger import get_logger
@@ -47,6 +47,7 @@ from agentic.orchestration.schemas.response import (
     Source,
 )
 from agentic.orchestration.timing import RuntimeMode, TurnTimer
+from agentic.tools.messaging.describe import MessageDescriber
 from core.deadline import deadline_within
 from core.dto.agent import AgentContextDTO, AgentResponseDTO
 from core.dto.agent_action import (
@@ -428,6 +429,7 @@ class AIOrchestrator:
         self._aggregator = aggregator
         self._authorization = authorization
         self._guardrails = guardrails
+        self._describe_message = MessageDescriber(guardrails.redact_pii)
         self._compliance_log = compliance_log
         self._guardrail_max_regenerate_attempts = guardrail_max_regenerate_attempts
         # The request's deadline (core.deadline), started before planning
@@ -506,6 +508,11 @@ class AIOrchestrator:
             parameters=parameters,
             approval_token=approval_token,
         )
+
+    async def describe_message(self, tool_name: str, arguments: Mapping[str, Any]) -> str:
+        """An approved message in words for its user (tools/messaging/describe.py)."""
+
+        return await self._describe_message(tool_name, arguments)
 
     async def resume(
         self,
@@ -726,6 +733,9 @@ class AIOrchestrator:
                 fallback_content = (
                     "I wasn't able to complete this because the request was not approved."
                 )
+            elif tool_result is not None and tool_result.success:
+                # The approved call worked; something after it didn't.
+                fallback_content = "I wasn't able to complete the rest of this request."
             else:
                 fallback_content = (
                     "I wasn't able to complete this action -- it failed "
@@ -801,6 +811,7 @@ class AIOrchestrator:
             action=_to_action_request(execution_result.action),
             approval=_to_approval_response(execution_result.approval),
             guardrail=_build_guardrail_info(guardrail_result),
+            reported_calls=execution_result.reported_calls,
         )
 
     async def _handle(

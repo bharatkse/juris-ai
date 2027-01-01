@@ -1,4 +1,4 @@
-"""Who a gated message goes to, and how to name the message to its user."""
+"""Who a gated message goes to. How it is named to its user: describe.py."""
 
 from __future__ import annotations
 
@@ -16,18 +16,12 @@ class _Target:
     # The parameters that name recipients. email_send has no cc or bcc today;
     # they are here so that adding them can't be forgotten.
     fields: tuple[str, ...]
-    # The message in words for its user. An email by its subject: the output
-    # guardrail takes addresses out of answers, and channel names too when they
-    # look like a person's. A Slack post has no subject, so it is its card.
-    described: str
 
 
 # For each tool in GATED_TOOLS.
 _TARGETS = {
-    "email_send": _Target(fields=("to", "cc", "bcc"), described='email "{subject}"'),
-    "slack_post": _Target(
-        fields=("channel",), described="Slack message on the approval card above"
-    ),
+    "email_send": _Target(fields=("to", "cc", "bcc")),
+    "slack_post": _Target(fields=("channel",)),
 }
 
 
@@ -45,9 +39,3 @@ def recipients_of(tool_name: str, arguments: Mapping[str, Any]) -> frozenset[str
             addresses = _ADDRESS.findall(text)
             found.update(addresses or ["".join(text.split()).lstrip("#")])
     return frozenset(found - {""})
-
-
-def describe_message(tool_name: str, arguments: Mapping[str, Any]) -> str:
-    """For the user's own chat only: it can quote the subject."""
-
-    return _TARGETS[tool_name].described.format_map(arguments)
