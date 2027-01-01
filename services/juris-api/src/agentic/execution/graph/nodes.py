@@ -137,6 +137,7 @@ class AgentExecutionNode:
             result=continuation_result.result,
             action=continuation_result.action,
             evaluation_summary=continuation_result.evaluation_summary,
+            reported_calls=continuation_result.reported_calls,
             step=step,
         )
 
@@ -172,6 +173,7 @@ class AgentExecutionNode:
         action: Any | None,
         evaluation_summary: AnswerEvaluationSummary | None,
         step: ExecutionStepDTO,
+        reported_calls: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         """
         Convert an AgentExecutionResult into LangGraph state updates.
@@ -261,6 +263,9 @@ class AgentExecutionNode:
                     ),
                 ),
             ]
+
+        if reported_calls:
+            update["reported_calls"] = list(reported_calls)
 
         if action is not None:
             update["action"] = action

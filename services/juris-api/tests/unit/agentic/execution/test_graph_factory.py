@@ -36,6 +36,7 @@ def test_create_builds_agent_node_and_compiles_graph() -> None:
     answer_evaluator = MagicMock()
     answer_quality_policy = MagicMock()
     sent_calls = MagicMock()
+    describe_message = MagicMock()
 
     factory = ExecutionGraphFactory(
         builder=builder,
@@ -52,6 +53,7 @@ def test_create_builds_agent_node_and_compiles_graph() -> None:
         answer_quality_policy=answer_quality_policy,
         compliance_log=MagicMock(),
         sent_calls=sent_calls,
+        describe_message=describe_message,
     )
 
     with (
@@ -94,6 +96,7 @@ def test_create_builds_agent_node_and_compiles_graph() -> None:
         evidence_coverage_judge=None,
         library_available=True,
         sent_calls=sent_calls,
+        describe_message=describe_message,
     )
 
     node_cls.assert_called_once_with(

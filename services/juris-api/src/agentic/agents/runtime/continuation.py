@@ -56,7 +56,8 @@ from agentic.evaluation.answer import (
 from agentic.evaluation.cut_off import CutOffSignal, find_cut_off, find_short_list
 from agentic.evaluation.evidence_coverage import EvidenceCoverageJudge
 from agentic.policy.guard import AgentPolicyGuard
-from agentic.tools.messaging.recipients import describe_message, recipients_of
+from agentic.tools.messaging.describe import MessageDescriber
+from agentic.tools.messaging.recipients import recipients_of
 from agentic.tools.result import ALREADY_SENT_KEY, OUTCOME_UNKNOWN_KEY, ToolResult
 from agentic.tools.retrieval import NON_EVIDENCE_CONTENT
 from agentic.tools.runtime.invocation import ToolExecutionService
@@ -122,6 +123,8 @@ MAY_BE_SENT_MESSAGE = (
 
 # ToolResult.execution_metadata: end the step with this answer.
 _END_WITH_KEY = "end_with"
+# Next to it: the call (call_hash) that answer is about.
+_ENDS_ABOUT_KEY = "ends_about"
 
 # The saved steps of this module (replay.py: rename them when their order changes).
 _RUN_TOOL_STEP = "run_tool"
@@ -299,6 +302,9 @@ class AgentContinuationResult:
     # (verified=True) or rejected and replaced (verified=False) -- see
     # AnswerEvaluationSummary's docstring.
     evaluation_summary: AnswerEvaluationSummary | None = None
+    # The gated calls (call_hash) whose outcome the user learns from this
+    # result: the agent answered knowing it, or the fixed text says it.
+    reported_calls: tuple[str, ...] = ()
 
 
 class AgentContinuationService:
@@ -335,12 +341,15 @@ class AgentContinuationService:
         evidence_coverage_judge: EvidenceCoverageJudge | None = None,
         library_available: bool | Callable[[], bool] = True,
         sent_calls: SentCalls | None = None,
+        describe_message: MessageDescriber | None = None,
     ) -> None:
         if no_evidence_tool_steps < 1:
             raise ValueError("no_evidence_tool_steps must be at least 1.")
         self._tool_execution_service = tool_execution_service
         # None (tests): a repeated send is proposed like any other.
         self._sent_calls = sent_calls
+        # None (tests): messages are named without their subject.
+        self._describe_message = describe_message or MessageDescriber()
         self._collaboration_bus = collaboration_bus
         self._answer_evaluator = answer_evaluator
         self._answer_quality_policy = answer_quality_policy
@@ -453,6 +462,7 @@ class AgentContinuationService:
                     return AgentContinuationResult(
                         result=handle.terminal_result(),
                         tool_results=(*tool_results, tool_result),
+                        reported_calls=self._ends_about(action, tool_result),
                     )
 
                 if _END_WITH_KEY in tool_result.execution_metadata:
@@ -464,6 +474,7 @@ class AgentContinuationService:
                     return AgentContinuationResult(
                         result=handle.terminal_result(),
                         tool_results=(*tool_results, tool_result),
+                        reported_calls=self._ends_about(action, tool_result),
                     )
 
                 # Retain the tool result only after the lifecycle confirms
@@ -641,13 +652,23 @@ class AgentContinuationService:
                     action=result.action,
                     tool_results=tuple(tool_results),
                     evaluation_summary=evaluation_summary,
+                    reported_calls=tuple(sorted(proposals.answered)),
                 )
 
             return AgentContinuationResult(
                 result=result,
                 action=result.action,
                 tool_results=tuple(tool_results),
+                # NEED_INPUT: the agent's own question to the user.
+                reported_calls=tuple(sorted(proposals.answered)),
             )
+
+    @staticmethod
+    def _ends_about(action: AgentActionRequestDTO, tool_result: ToolResult) -> tuple[str, ...]:
+        """The call that the fixed text ending the step is about."""
+
+        about = tool_result.execution_metadata.get(_ENDS_ABOUT_KEY)
+        return (about or call_hash(action.tool_name or "", action.parameters),)
 
     @staticmethod
     def _answer_if_timed_out(handle: AgentExecutionHandle) -> None:
@@ -910,8 +931,9 @@ class AgentContinuationService:
             # One that may have arrived matters more: the user has to check it.
             call = next((call for call in calls if not call.confirmed), calls[0])
             return {
-                "message": describe_message(tool_name, call.sent),
+                "message": await self._describe_message(tool_name, call.sent),
                 "confirmed": call.confirmed,
+                "call_hash": call_hash(tool_name, call.proposed),
             }
 
         found = await saved_step(_READ_CONFLICT_STEP, find)
@@ -935,6 +957,7 @@ class AgentContinuationService:
             content="",
             execution_metadata={
                 _END_WITH_KEY: text.format(message=found["message"]),
+                _ENDS_ABOUT_KEY: found.get("call_hash"),
                 **({} if found["confirmed"] else {OUTCOME_UNKNOWN_KEY: True}),
             },
         )

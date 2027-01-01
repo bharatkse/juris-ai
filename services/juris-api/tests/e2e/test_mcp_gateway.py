@@ -943,7 +943,7 @@ async def test_resume_that_broke_after_an_unknown_send_never_sends_again(
 ) -> None:
     """
     The call's outcome is stored, then resuming the graph fails. /resume is
-    refused, although the conversation didn't continue.
+    refused, although the conversation didn't continue. The user is told once.
     """
 
     stack.mail.answer_delay_s = 5
@@ -960,7 +960,10 @@ async def test_resume_that_broke_after_an_unknown_send_never_sends_again(
         assert retry.status_code == 409, retry.text
         assert retry.json()["error"]["code"] == "APPROVAL_OUTCOME_UNKNOWN"
 
-    assert await _answers(conversation_id) == []
+    assert await _answers(conversation_id) == [
+        'Your email "Case 84021: signature needed" may have been sent. '
+        "Please check before trying again."
+    ]
     assert len(stack.mail.messages) == 1
     card = await _card(e2e_client, conversation_id, registered_user)
     assert card == ("failed", "unknown", False)

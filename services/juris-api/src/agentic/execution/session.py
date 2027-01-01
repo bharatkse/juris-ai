@@ -333,6 +333,7 @@ class ExecutionSession:
             artifacts=dict(memory.artifacts),
             action=action,
             approval=approval,
+            reported_calls=tuple(graph_state.get("reported_calls") or ()),
         )
 
     async def _prepare_action(
@@ -517,6 +518,7 @@ class ExecutionSession:
             "execution_state_updates": [],
             "memory_updates": [],
             "agent_decision_updates": [],
+            "reported_calls": [],
             "action": None,
             "termination_reason": None,
         }

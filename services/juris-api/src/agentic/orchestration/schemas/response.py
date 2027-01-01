@@ -277,6 +277,9 @@ class OrchestratorResponse(ResponsePayload):
     approval: ApprovalResponse | None = None
     action: AgentActionRequestDTO | None = None
     guardrail: GuardrailInfo | None = None
+    # Internal, never sent to a client: the gated calls (call_hash) whose outcome
+    # ``content`` reports. HitlResumeService says it for any other.
+    reported_calls: tuple[str, ...] = Field(default=(), exclude=True)
 
 
 class OrchestratorStreamChunk(BaseModel):

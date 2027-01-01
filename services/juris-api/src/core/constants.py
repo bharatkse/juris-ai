@@ -263,6 +263,11 @@ SEND_OUTCOME_KEY: str = "send_outcome"
 # With "not_sent": a NotSentReasonEnum value, and when a retry can work (ISO).
 NOT_SENT_REASON_KEY: str = "not_sent_reason"
 RETRY_AT_KEY: str = "retry_at"
+# True once a message told the user what became of the send, so that a retry doesn't
+# say it again. Also in that message's metadata, next to RESUMED_ACTION_KEY.
+SEND_REPORTED_KEY: str = "send_reported"
+# Metadata of a message that follows an approval: the id of its action.
+RESUMED_ACTION_KEY: str = "resumed_agent_action_id"
 
 # RBAC role given to every user unless changed in the database (the
 # users.role column default). What a role grants is data, in the roles

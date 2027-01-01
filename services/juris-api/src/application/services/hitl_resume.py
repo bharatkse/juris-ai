@@ -30,6 +30,7 @@ from adapters.persistence.sqlalchemy.repositories.send_slot import (
     SendLimits,
     SendSlotRepository,
 )
+from agentic.tools.messaging.describe import MAY_BE_SENT_SENTENCE, SENT_SENTENCE
 from agentic.tools.result import NOT_SENT_KEY, OUTCOME_UNKNOWN_KEY, REFUSED_KEY, ToolResult
 from application.authorization.approval_lifecycle.verifier import approved_parameters
 from application.services.approval_state import ApprovalTimeLimits, approval_state
@@ -38,8 +39,10 @@ from application.services.message import answer_status, citations_payload
 from config.settings import get_settings
 from core.constants import (
     NOT_SENT_REASON_KEY,
+    RESUMED_ACTION_KEY,
     RETRY_AT_KEY,
     SEND_OUTCOME_KEY,
+    SEND_REPORTED_KEY,
     TOOL_RESULT_KEY,
 )
 from core.dto.agent_action import ProposalAnswer
@@ -185,7 +188,8 @@ class HitlResumeService(BaseService):
       parameters, and store its result on the AgentAction before the
       graph resumes, so a retry reuses it instead of sending twice,
     - resume the graph via AIOrchestrator.resume(),
-    - persist the resulting answer as a new ASSISTANT message,
+    - persist the resulting answer as a new ASSISTANT message, with a fixed
+      sentence when it doesn't say that the message was, or may have been, sent,
     - record the outcome on the AgentAction row, including a failed
       resume (status FAILED), from which approval_state() works out what
       the user is shown,
@@ -445,6 +449,7 @@ class HitlResumeService(BaseService):
                 turn_id=str(originating_message.request_id),
                 conversation_id=str(originating_message.conversation_id),
             )
+            proposal = _answered_proposal(agent_action, edited_payload)
             with usage_tally() as tally:
                 response = await self._orchestrator.resume(
                     thread_id=agent_action.thread_id,
@@ -453,13 +458,13 @@ class HitlResumeService(BaseService):
                     plan=plan,
                     approved=approved,
                     tool_result=tool_result,
-                    proposal=_answered_proposal(agent_action, edited_payload),
+                    proposal=proposal,
                     action_workflow_service=self._action_workflow_service,
                     **run_ids,
                 )
 
             metadata: dict[str, Any] = {
-                "resumed_agent_action_id": agent_action.id,
+                RESUMED_ACTION_KEY: agent_action.id,
                 **response.metadata.model_dump(
                     mode="json", include={"completeness", "generations"}
                 ),
@@ -481,6 +486,16 @@ class HitlResumeService(BaseService):
                 if turn_lifecycle
                 else {}
             )
+
+            content = response.content
+            sentence = (
+                await self._send_sentence(agent_action, send_outcome, edited_payload)
+                if approved and proposal.call_hash not in response.reported_calls
+                else None
+            )
+            if sentence is not None:
+                content = f"{sentence}\n\n{content}"
+                metadata[SEND_REPORTED_KEY] = True
 
             # Locked until the commit below, which nothing slow comes before.
             if not await self._agent_action_repository.lock_active_conversation(agent_action_id):
@@ -508,7 +523,7 @@ class HitlResumeService(BaseService):
                 request_id=resume_request_id,
                 parent_message_id=originating_message.id,
                 role=MessageRoleEnum.ASSISTANT,
-                content=response.content,
+                content=content,
                 metadata=metadata,
                 status=answer_status(response),
                 **parity,
@@ -521,7 +536,7 @@ class HitlResumeService(BaseService):
                     tenant_id=str(user_id),
                     conversation_id=str(originating_message.conversation_id),
                     message_id=str(resumed_message.id),
-                    content=response.content,
+                    content=content,
                     citation_count=len(response.citations),
                     action_required=response.action is not None,
                 )
@@ -531,7 +546,8 @@ class HitlResumeService(BaseService):
             )
             agent_action.result = {
                 **(agent_action.result or {}),
-                "content": response.content,
+                "content": content,
+                **({SEND_REPORTED_KEY: True} if sentence is not None else {}),
             }
             agent_action.executed_at = datetime.now(UTC)
 
@@ -589,6 +605,9 @@ class HitlResumeService(BaseService):
                     "agent_action_id": agent_action_id,
                 },
             )
+            await self._report_without_answer(
+                agent_action_id, SendOutcomeEnum.UNKNOWN, edited_payload
+            )
 
             return unrecorded(SendOutcomeEnum.UNKNOWN)
 
@@ -611,13 +630,18 @@ class HitlResumeService(BaseService):
                 },
             )
 
-            return await self._record_failure(
+            failed = await self._record_failure(
                 approval_id=approval_id,
                 agent_action_id=agent_action_id,
                 approved=approved,
                 error=type(exc).__name__,
                 shown=shown,
-            ) or unrecorded(send_outcome)
+            )
+            if failed is not None and failed.send_outcome is not None:
+                await self._report_without_answer(
+                    agent_action_id, failed.send_outcome, edited_payload
+                )
+            return failed or unrecorded(send_outcome)
 
         else:
             # After the commit, like ChatService: the extractor only ever
@@ -982,6 +1006,78 @@ class HitlResumeService(BaseService):
                 await self._message_service.get_by_id(message_id=message_id)
             except Exception as exc:
                 raise _ApprovedCallNotRecordedError from exc
+
+    async def _send_sentence(
+        self,
+        agent_action: AgentAction,
+        send_outcome: SendOutcomeEnum,
+        edited_payload: Mapping[str, Any] | None,
+    ) -> str | None:
+        """
+        What to tell the user about the approved message, from its stored
+        outcome. None when it didn't go out, and when an earlier try said it.
+        """
+
+        text = {
+            SendOutcomeEnum.SENT: SENT_SENTENCE,
+            SendOutcomeEnum.UNKNOWN: MAY_BE_SENT_SENTENCE,
+        }.get(send_outcome)
+        if text is None or (agent_action.result or {}).get(SEND_REPORTED_KEY):
+            return None
+
+        message = await self._orchestrator.describe_message(
+            agent_action.tool_name or "",
+            approved_parameters(proposed=agent_action.parameters, edited_payload=edited_payload),
+        )
+        return text.format(message=message)
+
+    async def _report_without_answer(
+        self,
+        agent_action_id: str,
+        send_outcome: SendOutcomeEnum,
+        edited_payload: Mapping[str, Any] | None,
+    ) -> None:
+        """
+        A failed resume leaves no answer to say that the message went out, so
+        it gets a message of its own. In its own transaction, after the failure
+        is recorded; if it can't be written, the next turn's history still has
+        the outcome (SendNotes), and the card shows it.
+        """
+
+        try:
+            agent_action = await self._agent_action_repository.get(agent_action_id, fresh=True)
+            sentence = (
+                await self._send_sentence(agent_action, send_outcome, edited_payload)
+                if agent_action is not None
+                else None
+            )
+            if agent_action is None or sentence is None:
+                return
+            originating = await self._message_service.get_by_id(message_id=agent_action.message_id)
+            if originating is None or not (
+                await self._agent_action_repository.lock_active_conversation(agent_action_id)
+            ):
+                await self.rollback()
+                return
+
+            await self._message_service.create(
+                conversation_id=originating.conversation_id,
+                request_id=uuid4(),
+                parent_message_id=originating.id,
+                role=MessageRoleEnum.ASSISTANT,
+                content=sentence,
+                metadata={RESUMED_ACTION_KEY: agent_action.id, SEND_REPORTED_KEY: True},
+            )
+            if TOOL_RESULT_KEY in (agent_action.result or {}):
+                # Without a stored result there is no retry that could repeat it.
+                agent_action.result = {**(agent_action.result or {}), SEND_REPORTED_KEY: True}
+            await self.commit()
+        except Exception:
+            await self.rollback()
+            logger.exception(
+                "Could not tell the user about a send whose resume failed.",
+                extra={"agent_action_id": agent_action_id},
+            )
 
     async def _record_conversation_deleted(
         self,
