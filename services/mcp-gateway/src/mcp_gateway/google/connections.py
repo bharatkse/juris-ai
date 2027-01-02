@@ -11,7 +11,7 @@ import json
 import logging
 import secrets
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -357,7 +357,7 @@ async def _forget(connection: AsyncConnection, user_id: str) -> dict[str, Any] |
 async def _withdraw(connection: AsyncConnection, user_id: str) -> None:
     """Google's open questions and answers. What waited for one was never sent."""
 
-    tokens = (
+    tokens: Sequence[str] = (
         await connection.scalars(
             delete(open_questions)
             .where(open_questions.c.user_id == user_id)

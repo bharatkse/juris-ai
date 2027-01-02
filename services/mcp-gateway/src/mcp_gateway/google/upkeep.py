@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -39,7 +40,7 @@ _TABLES = (vendor_connections, connection_flows, open_questions, vendor_details)
 async def clean_up(engine: AsyncEngine) -> None:
     now = datetime.now(UTC)
     async with engine.begin() as connection:
-        tokens = (
+        tokens: Sequence[str] = (
             await connection.scalars(
                 delete(open_questions)
                 .where(open_questions.c.expires_at <= now)
@@ -100,7 +101,8 @@ async def forget_everything(engine: AsyncEngine, *, dry_run: bool) -> dict[str, 
                 await connection.scalar(select(func.count()).select_from(table)) or 0
             )
         if not dry_run:
-            tokens = (await connection.scalars(select(open_questions.c.token_id))).all()
+            stmt = select(open_questions.c.token_id)
+            tokens: Sequence[str] = (await connection.scalars(stmt)).all()
             for table in _TABLES:
                 await connection.execute(delete(table))
             # Not released: the user may have allowed them after the backup.

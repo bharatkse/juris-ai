@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from datetime import timedelta
 from typing import Any
 
@@ -118,7 +118,7 @@ class ApprovalStore:
 
         try:
             async with asyncio.timeout(self._timeout_s), self._engine.connect() as connection:
-                states = (
+                states: Sequence[str] = (
                     await connection.scalars(
                         select(approval_uses.c.state).where(
                             approval_uses.c.approval_id == approval_id
