@@ -2,7 +2,7 @@
 E2E: deleting a conversation in every state a run or an approval can be in,
 through the real API and database. Only the LLM and the MCP hop are scripted
 (hitl_helpers.py). The app's own background cleanup runs, limited to this
-test's conversations and off until the test confirms it.
+test's conversations and off until the test confirms it (Scope.confirm_app).
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ from tests.e2e.test_hitl_resume_concurrency import (
 @pytest_asyncio.fixture
 async def scope(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Scope]:
     async with scoped() as scope:
-        monkeypatch.setattr(main, "create_agent_state_cleanup", scope.cleanup)
+        monkeypatch.setattr(main, "create_agent_state_cleanup", scope.app_cleanup)
         yield scope
 
 
@@ -186,7 +186,7 @@ async def test_a_waiting_approval_is_cancelled_for_good_and_the_state_goes(
     (run,) = await runs_of(chat)
     assert run.ended_at is not None  # paused, so nothing is writing
     assert await has_state(run.thread_id)
-    await scope.confirm()
+    await scope.confirm_app()
 
     response = await delete_conversation(e2e_client, chat, registered_user)
 
@@ -224,7 +224,7 @@ async def test_the_saved_decision_goes_with_the_chat(
     (run,) = await runs_of(chat)
     saved = await saved_state(run.thread_id)
     assert all(value.encode() in saved for value in DRAFT.values())
-    await scope.confirm()
+    await scope.confirm_app()
 
     await delete_conversation(e2e_client, chat, registered_user)
 
@@ -271,7 +271,7 @@ async def test_a_running_turn_is_stopped_and_saves_nothing(
     await asyncio.wait_for(held_agent.reached.wait(), 30)
     (run,) = await runs_of(chat)
     assert run.ended_at is None and run.active_until > datetime.now(UTC)
-    await scope.confirm()
+    await scope.confirm_app()
 
     # Not blocked by the turn, whose LLM call never returns.
     response = await asyncio.wait_for(delete_conversation(e2e_client, chat, registered_user), 5)
