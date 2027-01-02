@@ -6,8 +6,35 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
+from typing import Any
 
 from core.dto.agent_action import AgentActionRequestDTO
+
+# Part of the hash: a changed format never matches an older fingerprint.
+_DRAFT_FORMAT = "draft-1"
+
+
+def create_draft_fingerprint(
+    *,
+    approval_id: str,
+    action_id: str,
+    tool_name: str,
+    server: str | None,
+    fields: Mapping[str, Any],
+    account: Mapping[str, str] | None = None,
+) -> str:
+    """
+    Of one message as the user is shown it. ``server``: where it goes, None when
+    sending isn't set up. ``account``: who it is sent as, once there is one.
+    """
+
+    serialized = json.dumps(
+        [_DRAFT_FORMAT, approval_id, action_id, tool_name, server, dict(fields), account],
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(serialized.encode()).hexdigest()
 
 
 def create_action_fingerprint(

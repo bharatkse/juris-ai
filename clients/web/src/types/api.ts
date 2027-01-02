@@ -96,11 +96,13 @@ export type NotSentReason = Schemas["NotSentReasonEnum"];
 /** POST /approvals/{id} and /approvals/{id}/resume. */
 export type ApprovalDecisionResponse = Schemas["ApprovalResponse"];
 
+/** GET /approvals/{id}/draft: the message, as it will be sent. */
+export type ApprovalDraft = Schemas["ApprovalDraftResponse"];
+
 /**
  * Client-side: what the web knows about one approval, merged from the
  * message metadata / `complete` event (`ChatStreamApproval`) and later
- * decisions. `payload`/`action` (the tool draft) are not sent by the API
- * yet; the card falls back to an empty draft without them.
+ * decisions. The message itself is loaded separately (`ApprovalDraft`).
  */
 export type ApprovalMetadata = Schemas["ChatStreamApproval"] &
   Partial<
@@ -115,10 +117,7 @@ export type ApprovalMetadata = Schemas["ChatStreamApproval"] &
       | "not_sent_reason"
       | "retry_at"
     >
-  > & {
-    payload?: Record<string, unknown> | null;
-    action?: Record<string, unknown> | null;
-  };
+  >;
 
 // --- Chat ------------------------------------------------------------------
 

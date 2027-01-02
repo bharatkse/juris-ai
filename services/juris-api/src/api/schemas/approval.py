@@ -5,9 +5,9 @@ Approval API schemas.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from api.schemas.chat import UsageWarning
 from core.enums import (
@@ -35,6 +35,62 @@ class ApprovalDecisionRequest(BaseModel):
     edited_payload: dict[str, Any] | None = None
 
     decision_reason: str | None = None
+
+    draft_fingerprint: str | None = Field(
+        default=None,
+        max_length=64,
+        description=(
+            "Required to approve or edit: the `fingerprint` of `GET /approvals/{id}/draft`, "
+            "so the decision is about the message the user was shown."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _a_send_needs_its_fingerprint(self) -> Self:
+        if self.decision is not ApprovalDecisionEnum.REJECT and not self.draft_fingerprint:
+            raise ValueError("draft_fingerprint is required to approve or edit.")
+        return self
+
+
+class SendRoute(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    server: str
+
+    sandbox: bool | None = Field(
+        default=None,
+        description="Whether it is a test server that delivers nothing. Absent: not known right now.",
+    )
+
+
+class ApprovalDraftResponse(BaseModel):
+    """The message an approval is for, exactly as it would be sent."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    approval_id: str
+
+    tool_name: str
+
+    route: SendRoute | None = Field(
+        default=None,
+        description="Where the message goes. Absent: sending isn't set up.",
+    )
+
+    fields: dict[str, Any] = Field(
+        description=(
+            "Every field of the message, as stored. Untrusted text: show it as plain text, "
+            "and a field you don't know as well."
+        ),
+    )
+
+    invalid_fields: list[str] = Field(
+        description="Names of fields that can't be sent like this. Reject or edit it.",
+    )
+
+    fingerprint: str = Field(
+        description="Send it back as `draft_fingerprint` to approve or edit this message.",
+    )
 
 
 class ApprovalResumeRequest(BaseModel):

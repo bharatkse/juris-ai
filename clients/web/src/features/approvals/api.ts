@@ -3,13 +3,15 @@ import { AGENT_REQUEST_TIMEOUT_MS } from "@/lib/api/timeouts";
 import type {
   ApprovalDecision,
   ApprovalDecisionResponse,
-  ApprovalMetadata,
+  ApprovalDraft,
 } from "@/types/api";
 
 export interface ApprovalDecisionInput {
   approvalId: string;
   decision: ApprovalDecision;
   decisionReason?: string;
+  /** Of the message that was shown; approving or editing needs it. */
+  draftFingerprint?: string;
   editedPayload?: Record<string, unknown>;
 }
 
@@ -26,6 +28,9 @@ export async function decideApproval(
           ...(input.decisionReason
             ? { decision_reason: input.decisionReason }
             : {}),
+          ...(input.draftFingerprint
+            ? { draft_fingerprint: input.draftFingerprint }
+            : {}),
           ...(input.editedPayload
             ? { edited_payload: input.editedPayload }
             : {}),
@@ -36,6 +41,16 @@ export async function decideApproval(
   );
 }
 
+export function getApprovalDraft(
+  approvalId: string,
+  signal?: AbortSignal,
+): Promise<ApprovalDraft> {
+  return apiFetch<ApprovalDraft>(
+    `/api/backend/approvals/${encodeURIComponent(approvalId)}/draft`,
+    { signal, cache: "no-store" },
+  );
+}
+
 export async function retryApprovalResume(
   approvalId: string,
 ): Promise<ApprovalDecisionResponse> {
@@ -43,10 +58,4 @@ export async function retryApprovalResume(
     `/api/backend/approvals/${encodeURIComponent(approvalId)}/resume`,
     { method: "POST", timeoutMs: AGENT_REQUEST_TIMEOUT_MS },
   );
-}
-
-export function approvalToolPayload(approval: ApprovalMetadata): unknown {
-  if (approval.payload != null) return approval.payload;
-  if (approval.action != null) return approval.action;
-  return null;
 }

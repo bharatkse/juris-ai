@@ -400,6 +400,32 @@ export interface paths {
         patch: operations["update_memory"];
         trace?: never;
     };
+    "/approvals/{approval_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the message an approval is for
+         * @description The message as it would be sent, for the user who asked for it: while the
+         *     approval waits for a decision, and while an approved message can still be
+         *     sent (then with the user's edits).
+         *
+         *     403 for anyone else, 404 for an unknown id, 410 when the approval has
+         *     expired, 409 APPROVAL_ALREADY_DECIDED when there is nothing left to send,
+         *     409 APPROVAL_CONVERSATION_DELETED when the conversation was deleted.
+         */
+        get: operations["get_approval_draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/approvals/{approval_id}": {
         parameters: {
             query?: never;
@@ -419,6 +445,11 @@ export interface paths {
          *     committed decision. The response reports how the conversation went on
          *     in ``resume_status``, and what happened to an approved message in
          *     ``send_outcome``.
+         *
+         *     APPROVE and EDIT need the ``draft_fingerprint`` of the message the user was
+         *     shown (422 without it). 409 APPROVAL_DRAFT_CHANGED if the message is another
+         *     one by now, 422 APPROVAL_DRAFT_INVALID if an edit can't be sent: nothing is
+         *     decided then.
          */
         post: operations["process_approval"];
         delete?: never;
@@ -942,6 +973,16 @@ export interface components {
              */
             cut_off_signals: string[];
         };
+        /** ApiResponseModel[ApprovalDraftResponse] */
+        ApiResponseModel_ApprovalDraftResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ApprovalDraftResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[ApprovalResponse] */
         ApiResponseModel_ApprovalResponse_: {
             /** Success */
@@ -1276,6 +1317,40 @@ export interface components {
             } | null;
             /** Decision Reason */
             decision_reason?: string | null;
+            /**
+             * Draft Fingerprint
+             * @description Required to approve or edit: the `fingerprint` of `GET /approvals/{id}/draft`, so the decision is about the message the user was shown.
+             */
+            draft_fingerprint?: string | null;
+        };
+        /**
+         * ApprovalDraftResponse
+         * @description The message an approval is for, exactly as it would be sent.
+         */
+        ApprovalDraftResponse: {
+            /** Approval Id */
+            approval_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /** @description Where the message goes. Absent: sending isn't set up. */
+            route?: components["schemas"]["SendRoute"] | null;
+            /**
+             * Fields
+             * @description Every field of the message, as stored. Untrusted text: show it as plain text, and a field you don't know as well.
+             */
+            fields: {
+                [key: string]: unknown;
+            };
+            /**
+             * Invalid Fields
+             * @description Names of fields that can't be sent like this. Reject or edit it.
+             */
+            invalid_fields: string[];
+            /**
+             * Fingerprint
+             * @description Send it back as `draft_fingerprint` to approve or edit this message.
+             */
+            fingerprint: string;
         };
         /**
          * ApprovalResponse
@@ -2798,6 +2873,16 @@ export interface components {
          * @enum {string}
          */
         SendOutcomeEnum: "sending" | "sent" | "not_sent" | "refused" | "unknown";
+        /** SendRoute */
+        SendRoute: {
+            /** Server */
+            server: string;
+            /**
+             * Sandbox
+             * @description Whether it is a test server that delivers nothing. Absent: not known right now.
+             */
+            sandbox?: boolean | null;
+        };
         /** SendSwitchResponse */
         SendSwitchResponse: {
             /**
@@ -4142,6 +4227,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseModel_MemoryItemResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_approval_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ApprovalDraftResponse_"];
                 };
             };
             /** @description Validation error */

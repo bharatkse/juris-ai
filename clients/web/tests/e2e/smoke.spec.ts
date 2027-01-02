@@ -333,6 +333,8 @@ test("approves an inline action and appends the resumed message", async ({
   } satisfies MessageResponse;
 
   let decided = false;
+  let draftDown = true;
+  let decision: unknown;
   await page.route("**/api/backend/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -373,8 +375,28 @@ test("approves an inline action and appends the resumed message", async ({
       );
       return;
     }
+    if (path === "/approvals/approval_e2e/draft") {
+      if (draftDown) {
+        await route.fulfill({ status: 503, body: "" });
+        return;
+      }
+      await fulfillJson(route, {
+        approval_id: "approval_e2e",
+        tool_name: "email_send",
+        route: { server: "sandbox-messaging", sandbox: true },
+        fields: {
+          to: "client@example.org",
+          subject: "Case 84021",
+          body: "Please sign.",
+        },
+        invalid_fields: [],
+        fingerprint: "f".repeat(64),
+      });
+      return;
+    }
     if (path === "/approvals/approval_e2e" && request.method() === "POST") {
       decided = true;
+      decision = request.postDataJSON();
       await fulfillJson(route, {
         approval_id: "approval_e2e",
         agent_action_id: "action_e2e",
@@ -396,11 +418,24 @@ test("approves an inline action and appends the resumed message", async ({
   await expect(
     page.getByRole("heading", { name: "Approval required" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Approve" }).click();
+  // Not before the message itself is shown.
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  const loadAgain = page.getByRole("button", { name: "Load again" });
+  await expect(loadAgain).toBeVisible({ timeout: 15_000 });
+  await expect(approve).toBeDisabled();
+  draftDown = false;
+  await loadAgain.click();
+  await expect(page.getByText("client@example.org")).toBeVisible();
+  await expect(page.getByText("Please sign.")).toBeVisible();
+  await approve.click();
 
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
   await expect(page.getByText("Sent.", { exact: true })).toBeVisible();
   await expect(page.getByText("The approved action completed.")).toBeVisible();
+  expect(decision).toEqual({
+    decision: "approve",
+    draft_fingerprint: "f".repeat(64),
+  });
 });
 
 test("a retry says when it failed, when its answer was lost, and when it was sent", async ({

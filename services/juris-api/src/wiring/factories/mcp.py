@@ -8,16 +8,37 @@ corresponding settings fields — no other runtime wiring changes.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from adapters.clients.mcp.registry import MCPServerRegistry
 from config.mcp_gateway import origin_of
+from core.dto.approval import SendRouteDTO
 from core.dto.clients.mcp import MCPServerConfig, MCPTransport
 from core.enums import EnvironmentEnum
 
 if TYPE_CHECKING:
     from config.settings import Settings
     from wiring.mcp_gateway import McpGateway
+
+
+def build_send_routes(
+    *, registry: MCPServerRegistry, mcp_gateway: McpGateway | None
+) -> Callable[[str], SendRouteDTO | None]:
+    """
+    Where a message to one of our servers goes, for the user who approves it.
+    None when it can't go anywhere: no gateway route, and not a local test
+    server either.
+    """
+
+    def route(server_name: str) -> SendRouteDTO | None:
+        if mcp_gateway is not None and (found := mcp_gateway.route(server_name)) is not None:
+            return found
+        if registry.allows_direct_sends(server_name=server_name):
+            return SendRouteDTO(server=server_name, sandbox=True)
+        return None
+
+    return route
 
 
 def build_mcp_registry(

@@ -49,8 +49,8 @@ describe("the approval a card shows", () => {
 
   it("is the decision made here while the stored message still says waiting", () => {
     expect(
-      currentApproval({ ...waiting, payload: { to: "a@b.c" } }, decidedHere),
-    ).toMatchObject({ send_outcome: "unknown", payload: { to: "a@b.c" } });
+      currentApproval({ ...waiting, requested_by: "user_1" }, decidedHere),
+    ).toMatchObject({ send_outcome: "unknown", requested_by: "user_1" });
   });
 
   it("is the stored one as soon as that is decided: a late result reaches the card", () => {
@@ -86,6 +86,16 @@ describe("what a failed decision or retry says", () => {
     [
       error(409, "APPROVAL_SEND_EXPIRED"),
       "This approval has expired. Ask again to send it.",
+    ],
+    [error(409, "APPROVAL_DRAFT_CHANGED"), COPY.approvalDraftChanged],
+    [
+      new ApiError({
+        code: "APPROVAL_DRAFT_INVALID",
+        httpStatus: 422,
+        message: "no",
+        fields: { to: ["Invalid value."] },
+      }),
+      "This can't be sent as it is. Check: To.",
     ],
     [error(403, "FORBIDDEN"), "You are not authorized to decide this approval."],
     [

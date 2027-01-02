@@ -88,6 +88,19 @@ class ApprovalRepository(
 
         return result.scalar_one_or_none()
 
+    async def get_with_action(self, approval_id: str) -> tuple[Approval, AgentAction] | None:
+        """An approval and the action it covers, as they are now."""
+
+        rows = await self._session.execute(
+            select(self._model, AgentAction)
+            .join(AgentAction, AgentAction.id == self._model.agent_action_id)
+            .where(self._model.id == approval_id)
+            .options(defer(AgentAction.plan_snapshot)),
+            execution_options={"populate_existing": True},
+        )
+        row = rows.one_or_none()
+        return tuple(row) if row is not None else None
+
     async def lock_active_conversation(self, approval_id: str) -> bool:
         """
         Whether the approval's conversation isn't deleted, and keep it that way

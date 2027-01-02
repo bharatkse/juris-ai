@@ -212,6 +212,21 @@ async function installMocks(page: Page, scenario: { current: Scenario }) {
       await fulfillEnvelope(route, longConversation);
       return;
     }
+    if (backendPath === "/approvals/design-approval/draft") {
+      await fulfillEnvelope(route, {
+        approval_id: "design-approval",
+        tool_name: "email_send",
+        route: { server: "sandbox-messaging", sandbox: true },
+        fields: {
+          to: "client@example.org",
+          subject: "Case 84021: signature needed",
+          body: "Dear client,\n\nplease sign the agreement.",
+        },
+        invalid_fields: [],
+        fingerprint: "f".repeat(64),
+      });
+      return;
+    }
     if (backendPath === `/conversations/${longConversation.id}/messages`) {
       await fulfillEnvelope(route, eventPage([]));
       return;

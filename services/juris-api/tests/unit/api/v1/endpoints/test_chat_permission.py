@@ -32,7 +32,7 @@ APPROVAL = "/api/v1/approvals/appr_" + "0" * 32
 REQUESTS: list[tuple[str, dict[str, Any]]] = [
     ("/api/v1/chat", FORM),
     ("/api/v1/chat/stream", FORM),
-    (APPROVAL, {"json": {"decision": "approve"}}),
+    (APPROVAL, {"json": {"decision": "approve", "draft_fingerprint": "f" * 64}}),
     (f"{APPROVAL}/resume", {}),
 ]
 

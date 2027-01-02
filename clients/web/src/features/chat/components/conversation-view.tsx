@@ -327,6 +327,7 @@ export function ConversationView({
     options?: {
       reason?: string;
       editedPayload?: Record<string, unknown>;
+      draftFingerprint?: string;
     },
   ) {
     try {
@@ -335,6 +336,7 @@ export function ConversationView({
         decision,
         decisionReason: options?.reason,
         editedPayload: options?.editedPayload,
+        draftFingerprint: options?.draftFingerprint,
       });
       void history.refetch();
     } catch {

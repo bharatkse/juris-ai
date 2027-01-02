@@ -352,6 +352,14 @@ produced it (`Approval.requested_by`, set by `ActionWorkflowService` via
 approval's expiry or status, and any other authenticated user receives
 HTTP 403 (`ApprovalForbiddenError`) with the approval left unchanged.
 
+What they decide on is the message itself, which `ApprovalDraftService`
+(`application/services/approval_draft.py`) gives to its owner only. Approve and
+edit carry the draft's fingerprint (`create_draft_fingerprint`): approval,
+action, tool, server and every field. It is worked out again in the transaction
+that records the decision, and another or none is refused
+(`APPROVAL_DRAFT_CHANGED`, or 422) with the approval still waiting. An edit is
+checked by the tool's own rules before it is saved (`APPROVAL_DRAFT_INVALID`).
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -368,7 +376,7 @@ sequenceDiagram
         ALSO-->>API: ApprovalForbiddenError
         API-->>C: 403
     else requester
-        ALSO->>ALSO: expired? (commit EXPIRED, 410) still WAITING? (else 409)<br/>then save the decision only if still WAITING (conditional UPDATE; lost: 409)<br/>+ compliance log and commit
+        ALSO->>ALSO: expired? (commit EXPIRED, 410) still WAITING? (else 409)<br/>approve/edit: the draft's fingerprint matches? (else 409)<br/>then save the decision only if still WAITING (conditional UPDATE; lost: 409)<br/>+ compliance log and commit
         ALSO-->>API: ApprovalResponseDTO
         API->>HR: resume_after_decision(approval_id, agent_action_id, decision_type, roles, edited_payload)
         HR->>X: approve/edit: run_approved_tool(approved draft, token=approval_id),<br/>result committed on the AgentAction; reject: nothing runs

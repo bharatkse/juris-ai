@@ -64,8 +64,23 @@ export const COPY = {
     "Turning memory off permanently deletes every saved fact. This cannot be undone.",
   matterStorage:
     "Matters are stored in this browser for now and won't sync to other devices.",
-  approvalPayloadMissing:
-    "This approval's details couldn't be loaded. Refresh the page.",
+  approvalReview:
+    "Check the message below. Approve sends it exactly as shown.",
+  approvalDraftLoading: "Loading the message…",
+  approvalDraftFailed:
+    "The message couldn't be loaded, so it can't be approved yet.",
+  approvalDraftChanged:
+    "Nothing was sent: this is no longer the message you were shown. Check it again.",
+  approvalDraftInvalid: "This can't be sent as it is. Check:",
+  approvalNoRoute: "Sending isn't set up, so this can't be approved.",
+  approvalHiddenCharacters:
+    "Contains characters that don't show in the message. They are marked here, such as [U+200B].",
+  approvalMixedAlphabets:
+    "Mixes letters from different alphabets, which can imitate another address. Check every letter.",
+  approvalForeignLetters:
+    "Contains letters or signs that can look like plain ones. Check that this is the right address.",
+  approvalEncodedDomain:
+    "Has a domain name written in code (xn--), which can imitate another one. Check that it is right.",
   approvalSending: "Sending…",
   approvalSent: "Sent.",
   approvalSentRetry:

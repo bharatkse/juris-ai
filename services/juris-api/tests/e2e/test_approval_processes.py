@@ -23,6 +23,7 @@ from adapters.persistence.sqlalchemy.session import dispose_engine, session_fact
 from config.settings import get_settings
 from core.constants import TOOL_RESULT_KEY
 from core.enums import AgentActionStatusEnum
+from tests.e2e.approving_client import ApprovingClient
 from tests.e2e.conftest import register_and_login
 from tests.e2e.hitl_helpers import DRAFT, FINAL_ANSWER, start_pending_send
 from tests.e2e.processes import free_port, python_process, wait_for_port
@@ -96,7 +97,7 @@ class ApiProcesses:
 
     @staticmethod
     def _client(port: int) -> AsyncClient:
-        return AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=60)
+        return ApprovingClient(base_url=f"http://127.0.0.1:{port}", timeout=60)
 
     async def __aenter__(self) -> ApiProcesses:
         await dispose_engine()  # connections of another test's event loop

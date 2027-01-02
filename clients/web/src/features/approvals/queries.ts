@@ -2,12 +2,14 @@
 
 import {
   useMutation,
+  useQuery,
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
 
 import {
   decideApproval,
+  getApprovalDraft,
   retryApprovalResume,
   type ApprovalDecisionInput,
 } from "@/features/approvals/api";
@@ -21,6 +23,26 @@ import type {
   Message,
   Paginated,
 } from "@/types/api";
+
+export const approvalDraftKey = (approvalId: string) =>
+  ["approval-draft", approvalId] as const;
+
+/**
+ * The message of an approval. Kept only while its card is on the page, and
+ * loaded again only on request: it must not change under the reader's eyes.
+ */
+export function useApprovalDraft(approvalId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: approvalDraftKey(approvalId),
+    queryFn: ({ signal }) => getApprovalDraft(approvalId, signal),
+    enabled,
+    gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
 
 function approvalMetadata(approval: ApprovalDecisionResponse): ApprovalMetadata {
   return {
@@ -114,6 +136,12 @@ export function useApprovalDecision(conversationId: string) {
             },
           }),
         );
+      }
+      // Not the message that was shown, or none was: show the current one.
+      if (error instanceof ApiError && [409, 422].includes(error.httpStatus)) {
+        void queryClient.invalidateQueries({
+          queryKey: approvalDraftKey(input.approvalId),
+        });
       }
       // The decision may have been recorded although its answer got lost.
       refreshHistory(queryClient, conversationId);

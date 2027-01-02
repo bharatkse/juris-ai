@@ -9,17 +9,19 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, Query, status
 
 from adapters.observability.logger import get_logger
-from api.dependencies.approval import get_approval_lifecycle_service
+from api.dependencies.approval import get_approval_draft_service, get_approval_lifecycle_service
 from api.dependencies.auth import get_current_user
 from api.dependencies.authorization import require_generate
 from api.dependencies.hitl_resume import get_hitl_resume_service
 from api.schemas.approval import (
     ApprovalDecisionRequest,
+    ApprovalDraftResponse,
     ApprovalResponse,
     ApprovalResumeRequest,
 )
 from api.schemas.chat import UsageWarning
 from api.utilities.api_response import ApiResponse
+from application.services.approval_draft import ApprovalDraftService
 from application.services.approval_lifecycle import ApprovalLifecycleService
 from application.services.hitl_resume import HitlResumeResult, HitlResumeService
 from core.dto.approval import ApprovalDecisionRequestDTO, ApprovalResponseDTO
@@ -52,6 +54,38 @@ router = APIRouter(
 )
 
 
+@router.get(
+    "/{approval_id}/draft",
+    response_model=ApiResponseModel[ApprovalDraftResponse],
+    summary="Show the message an approval is for",
+    status_code=status.HTTP_200_OK,
+)
+async def get_approval_draft(
+    approval_id: str,
+    current_user=Depends(get_current_user),
+    _permitted: None = Depends(require_generate),
+    service: ApprovalDraftService = Depends(get_approval_draft_service),
+) -> ApiResponse:
+    """
+    The message as it would be sent, for the user who asked for it: while the
+    approval waits for a decision, and while an approved message can still be
+    sent (then with the user's edits).
+
+    403 for anyone else, 404 for an unknown id, 410 when the approval has
+    expired, 409 APPROVAL_ALREADY_DECIDED when there is nothing left to send,
+    409 APPROVAL_CONVERSATION_DELETED when the conversation was deleted.
+    """
+
+    draft = await service.for_user(approval_id=approval_id, user_id=current_user.id)
+    return ApiResponse(
+        success=True,
+        status_code=status.HTTP_200_OK,
+        data=ApprovalDraftResponse.model_validate(draft, from_attributes=True),
+        # Message text: neither the browser nor a proxy keeps it.
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.post(
     "/{approval_id}",
     response_model=ApiResponseModel[ApprovalResponse],
@@ -79,6 +113,11 @@ async def process_approval(
     committed decision. The response reports how the conversation went on
     in ``resume_status``, and what happened to an approved message in
     ``send_outcome``.
+
+    APPROVE and EDIT need the ``draft_fingerprint`` of the message the user was
+    shown (422 without it). 409 APPROVAL_DRAFT_CHANGED if the message is another
+    one by now, 422 APPROVAL_DRAFT_INVALID if an edit can't be sent: nothing is
+    decided then.
     """
 
     logger.info(
@@ -98,6 +137,7 @@ async def process_approval(
                 decision=request.decision,
                 edited_payload=request.edited_payload,
                 decision_reason=request.decision_reason,
+                draft_fingerprint=request.draft_fingerprint,
             ),
             user_id=current_user.id,
         )

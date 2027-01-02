@@ -63,6 +63,7 @@ from wiring.factories.llm_resolver import (
     build_transport_key,
     hosted_providers_in_use,
 )
+from wiring.factories.mcp import build_send_routes
 from wiring.factories.user_memory import (
     create_memory_content_guard,
     create_memory_extraction_scheduler,
@@ -361,6 +362,9 @@ async def lifespan(
                 runtime_config=runtime_settings.current(),
                 credentials=credential_store,
                 mcp_gateway=mcp_gateway,
+            )
+            app.state.send_routes = build_send_routes(
+                registry=clients.mcp_registry, mcp_gateway=mcp_gateway
             )
             # Provider keys and user models: the store keys are written
             # through, the P-256 key the browser encrypts a key to (derived

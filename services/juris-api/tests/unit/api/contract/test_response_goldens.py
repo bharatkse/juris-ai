@@ -1,6 +1,6 @@
 """
 Byte-for-byte response goldens: one case per /api/v1 route, two for the
-conversation delete (55).
+conversation delete (56).
 
 Each case calls the real app (router, dependencies, middleware, exception
 handlers) with its services replaced by fixed fixtures and every volatile
@@ -49,7 +49,7 @@ from agentic.orchestration.schemas.response import (
     ResponseTokenUsage,
     Source,
 )
-from api.dependencies.approval import get_approval_lifecycle_service
+from api.dependencies.approval import get_approval_draft_service, get_approval_lifecycle_service
 from api.dependencies.auth import get_authentication_service, get_current_user
 from api.dependencies.authorization import bind_library_acl, require_generate
 from api.dependencies.chat import get_chat_service, get_message_service
@@ -101,6 +101,7 @@ from application.services.user_llm_settings import (
 from config.llm_providers import default_llm_providers
 from config.settings import get_settings
 from core.credentials import ProviderKeyStatus
+from core.dto.approval import ApprovalDraftDTO, SendRouteDTO
 from core.dto.clients.mcp_audit import AuditedCall, AuditedCallPage, AuditOpening, OpenedCall
 from core.dto.clients.send_switches import SendSwitchDTO, SendSwitchesDTO
 from core.enums import (
@@ -974,6 +975,20 @@ def _approvals() -> dict[Callable[..., Any], Any]:
     }
 
 
+def _approval_draft() -> dict[Callable[..., Any], Any]:
+    draft = ApprovalDraftDTO(
+        approval_id=APPROVAL_ID,
+        tool_name="email_send",
+        route=SendRouteDTO(server="sandbox-messaging", sandbox=True),
+        fields={"to": "client@example.org", "subject": "Hello", "body": "One\nTwo"},
+        invalid_fields=(),
+        fingerprint="f" * 64,
+    )
+    service = MagicMock()
+    service.for_user = AsyncMock(return_value=draft)
+    return _approvals() | {get_approval_draft_service: lambda: service}
+
+
 def _admin() -> dict[Callable[..., Any], Any]:
     service = _settings_service()
     return {
@@ -1251,12 +1266,19 @@ CASES: list[Case] = [
         _memory_routes,
     ),
     Case(
+        "approvals_draft",
+        "GET",
+        f"/api/v1/approvals/{APPROVAL_ID}/draft",
+        "/api/v1/approvals/{approval_id}/draft",
+        _approval_draft,
+    ),
+    Case(
         "approvals_decide",
         "POST",
         f"/api/v1/approvals/{APPROVAL_ID}",
         "/api/v1/approvals/{approval_id}",
         _approvals,
-        {"json": {"decision": "approve"}},
+        {"json": {"decision": "approve", "draft_fingerprint": "f" * 64}},
     ),
     Case(
         "approvals_resume",
@@ -1528,7 +1550,7 @@ def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
     # One per route, and a second for the delete that has a body.
-    assert len(CASES) == 55
+    assert len(CASES) == 56
     assert covered == set(_api_routes())
 
 

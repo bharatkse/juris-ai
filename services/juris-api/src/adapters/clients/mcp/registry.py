@@ -143,5 +143,8 @@ class MCPServerRegistry:
 
         return server_name not in self._gateway_clients or self._gateway_ready(server_name)
 
+    def allows_direct_sends(self, *, server_name: str) -> bool:
+        return server_name in self._direct_sends
+
     def supports(self, *, server_name: str) -> bool:
         return server_name in self._servers or server_name in self._gateway_clients

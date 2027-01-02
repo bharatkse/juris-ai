@@ -35,6 +35,7 @@ from adapters.observability.metrics import metrics
 from adapters.security.gateway_token import ApprovalClaim, GatewayTokenIssuer
 from application.authorization.rbac.resolver import RBACService
 from config.mcp_gateway import MCPGatewaySettings, load_signing_key
+from core.dto.approval import SendRouteDTO
 from core.enums import EnvironmentEnum
 
 if TYPE_CHECKING:
@@ -154,6 +155,8 @@ class McpGateway:
         # Our name for a server -> the gateway's.
         self._routes = dict(settings.MCP_GATEWAY_ROUTES)
         self._states = dict.fromkeys(self._routes, RouteState.UNAVAILABLE)
+        # By the gateway's name; only those it has told us about.
+        self._sandbox: dict[str, bool] = {}
         self._production = production
         self._transport = transport
         self._check_interval_s = check_interval_s
@@ -205,6 +208,14 @@ class McpGateway:
 
     def status(self) -> dict[str, str]:
         return {name: state.value for name, state in sorted(self._states.items())}
+
+    def route(self, name: str) -> SendRouteDTO | None:
+        """Where a server name leads, also while the gateway can't be asked."""
+
+        target = self._routes.get(name)
+        if target is None:
+            return None
+        return SendRouteDTO(server=target, sandbox=self._sandbox.get(target))
 
     def client_factories(self) -> dict[str, Callable[[], MCPClient]]:
         """A client factory per routed server name."""
@@ -264,6 +275,7 @@ class McpGateway:
 
         if not isinstance(sandbox, bool):
             return RouteState.UNAVAILABLE
+        self._sandbox[target] = sandbox
         if sandbox and self._production:
             return RouteState.REFUSED
         if policy_version != self._access.policy_version:

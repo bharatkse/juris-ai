@@ -47,6 +47,7 @@ from tests.db_guard import (
     NotPostgresError,
     require_test_postgres,
 )
+from tests.e2e.approving_client import ApprovingClient
 from tests.e2e.shared_models import (  # noqa: F401 -- fixtures; shared_models is autouse
     _shared_models_for_the_run,
     shared_models,
@@ -342,7 +343,7 @@ async def e2e_client() -> AsyncIterator[AsyncClient]:
     async with fastapi_app.router.lifespan_context(fastapi_app):
         transport = ASGITransport(app=fastapi_app)
 
-        async with AsyncClient(
+        async with ApprovingClient(
             transport=transport,
             base_url="http://e2e.testserver",
         ) as client:

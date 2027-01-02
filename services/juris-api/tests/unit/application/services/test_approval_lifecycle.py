@@ -11,11 +11,13 @@ import pytest
 
 from adapters.persistence.sqlalchemy.models.approval import Approval
 from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
+from application.services.approval_draft import ApprovalDraftService
 from application.services.approval_lifecycle import ApprovalLifecycleService
 from core.dto.agent_action import AgentActionResponseDTO
 from core.dto.approval import ApprovalDecisionRequestDTO
 from core.enums import ApprovalDecisionEnum, ApprovalStatusEnum
 from core.exceptions.approval import (
+    ApprovalDraftChangedError,
     ApprovalError,
     ApprovalExpiredError,
     ApprovalForbiddenError,
@@ -118,10 +120,23 @@ def compliance_log_service() -> MagicMock:
 
 
 @pytest.fixture
+def drafts() -> MagicMock:
+    """
+    ApprovalDraftService, which accepts every fingerprint here; its own tests
+    are in test_approval_draft.py.
+    """
+
+    drafts = MagicMock(spec=ApprovalDraftService)
+    drafts.check = AsyncMock()
+    return drafts
+
+
+@pytest.fixture
 def service(
     session: MagicMock,
     repository: MagicMock,
     compliance_log_service: MagicMock,
+    drafts: MagicMock,
 ) -> ApprovalLifecycleService:
     """
     Create an ApprovalLifecycleService with mocked dependencies.
@@ -131,6 +146,7 @@ def service(
         session=session,
         repository=repository,
         compliance_log_service=compliance_log_service,
+        drafts=drafts,
     )
 
 
@@ -156,6 +172,7 @@ def test_init_rejects_non_positive_ttl(
             session=session,
             repository=repository,
             compliance_log_service=compliance_log_service,
+            drafts=MagicMock(),
             approval_ttl_seconds=0,
         )
 
@@ -182,6 +199,7 @@ def test_init_rejects_negative_ttl(
             session=session,
             repository=repository,
             compliance_log_service=compliance_log_service,
+            drafts=MagicMock(),
             approval_ttl_seconds=ttl,
         )
 
@@ -255,6 +273,7 @@ async def test_create_uses_configured_ttl(
         session=session,
         repository=repository,
         compliance_log_service=compliance_log_service,
+        drafts=MagicMock(),
         approval_ttl_seconds=60,
     )
 
@@ -572,6 +591,7 @@ async def test_process_routes_approve_decision(
     service.approve.assert_awaited_once_with(
         approval_id="approval-123",
         user_id=OWNER_ID,
+        draft_fingerprint=None,
         decision_reason="Looks good.",
     )
 
@@ -645,6 +665,7 @@ async def test_process_routes_edit_decision(
     service.edit.assert_awaited_once_with(
         approval_id="approval-123",
         user_id=OWNER_ID,
+        draft_fingerprint=None,
         edited_payload=payload,
         decision_reason="Change recipient.",
     )
@@ -1312,3 +1333,56 @@ async def test_a_decision_that_loses_the_race_is_refused_and_changes_nothing(
     assert exc_info.value.details == {"current_status": ApprovalStatusEnum.REJECTED.value}
     compliance_log_service.record_hitl_approval_decision.assert_not_awaited()
     session.commit.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# the message the user was shown (application/services/approval_draft.py)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision", [ApprovalDecisionEnum.APPROVE, ApprovalDecisionEnum.EDIT])
+async def test_a_send_is_decided_only_for_the_message_that_was_shown(
+    service: ApprovalLifecycleService,
+    repository: MagicMock,
+    drafts: MagicMock,
+    session: MagicMock,
+    decision: ApprovalDecisionEnum,
+) -> None:
+    entity = build_approval_entity()
+    repository.get.return_value = entity
+    drafts.check.side_effect = ApprovalDraftChangedError("another message")
+    edit = {"body": "new"} if decision is ApprovalDecisionEnum.EDIT else None
+
+    with pytest.raises(ApprovalDraftChangedError):
+        await service.process(
+            approval_id="approval-123",
+            request=ApprovalDecisionRequestDTO(
+                decision=decision, edited_payload=edit, draft_fingerprint="seen"
+            ),
+            user_id=OWNER_ID,
+        )
+
+    checked = drafts.check.await_args.kwargs
+    assert checked["approval_id"] == "approval-123"
+    assert checked["fingerprint"] == "seen"
+    assert checked.get("edited_payload") == edit
+    assert entity.status is ApprovalStatusEnum.WAITING
+    repository.save_decision.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_rejection_needs_no_fingerprint(
+    service: ApprovalLifecycleService, repository: MagicMock, drafts: MagicMock
+) -> None:
+    repository.get.return_value = build_approval_entity()
+
+    await service.process(
+        approval_id="approval-123",
+        request=ApprovalDecisionRequestDTO(decision=ApprovalDecisionEnum.REJECT),
+        user_id=OWNER_ID,
+    )
+
+    drafts.check.assert_not_awaited()
+    repository.save_decision.assert_awaited_once()

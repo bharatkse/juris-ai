@@ -34,6 +34,7 @@ from core.exceptions.approval import (
 )
 
 if TYPE_CHECKING:
+    from application.services.approval_draft import ApprovalDraftService
     from application.services.compliance_log import ComplianceLogService
 
 logger = get_logger(__name__)
@@ -67,6 +68,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
         session: AsyncSession,
         repository: ApprovalRepository,
         compliance_log_service: ComplianceLogService,
+        drafts: ApprovalDraftService,
         approval_ttl_seconds: int = 900,
     ) -> None:
         super().__init__(session)
@@ -77,6 +79,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
 
         self._repository = repository
         self._compliance_log_service = compliance_log_service
+        self._drafts = drafts
         self._approval_ttl_seconds = approval_ttl_seconds
 
     async def create(
@@ -293,6 +296,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
                 return await self.approve(
                     approval_id=approval_id,
                     user_id=user_id,
+                    draft_fingerprint=request.draft_fingerprint,
                     decision_reason=request.decision_reason,
                 )
 
@@ -307,6 +311,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
                 return await self.edit(
                     approval_id=approval_id,
                     user_id=user_id,
+                    draft_fingerprint=request.draft_fingerprint,
                     edited_payload=request.edited_payload,
                     decision_reason=request.decision_reason,
                 )
@@ -345,10 +350,12 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
         *,
         approval_id: str,
         user_id: str,
+        draft_fingerprint: str | None = None,
         decision_reason: str | None = None,
     ) -> ApprovalResponseDTO:
         """
-        Approve a waiting approval request.
+        Approve a waiting approval request, for the message with this
+        fingerprint (ApprovalDraftService).
         """
 
         try:
@@ -356,6 +363,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
                 approval_id,
                 user_id=user_id,
             )
+            await self._drafts.check(approval_id=approval_id, fingerprint=draft_fingerprint)
 
             entity.status = ApprovalStatusEnum.APPROVED
             entity.approved_by = user_id
@@ -447,6 +455,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
         *,
         approval_id: str,
         user_id: str,
+        draft_fingerprint: str | None = None,
         edited_payload: dict[str, Any] | None = None,
         decision_reason: str | None = None,
     ) -> ApprovalResponseDTO:
@@ -455,12 +464,19 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
 
         The current approval cycle becomes invalid.
         A new approval cycle is required for the changed action.
+
+        The edit is checked first: one the tool would refuse decides nothing.
         """
 
         try:
             entity = await self._get_waiting_entity(
                 approval_id,
                 user_id=user_id,
+            )
+            await self._drafts.check(
+                approval_id=approval_id,
+                fingerprint=draft_fingerprint,
+                edited_payload=edited_payload,
             )
 
             entity.status = ApprovalStatusEnum.EDITED

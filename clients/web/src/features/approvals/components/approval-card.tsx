@@ -15,15 +15,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { approvalToolPayload } from "@/features/approvals/api";
+import { ApprovalDraftView } from "@/features/approvals/components/approval-draft";
+import { draftFields, editedPayload } from "@/features/approvals/draft";
 import {
+  approvalDraftErrorText,
   approvalOutcome,
   approvalRetryWait,
   effectiveApprovalStatus,
   formatApprovalCountdown,
   secondsUntilApprovalExpiry,
 } from "@/features/approvals/logic";
+import { useApprovalDraft } from "@/features/approvals/queries";
 import { COPY } from "@/constants/copy";
 import type {
   ApprovalDecision,
@@ -64,14 +66,6 @@ const statusConfig: Record<
   },
 };
 
-function prettyPayload(value: unknown): string {
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
-}
-
 export function ApprovalCard({
   approval,
   pending = false,
@@ -87,22 +81,32 @@ export function ApprovalCard({
     options?: {
       reason?: string;
       editedPayload?: Record<string, unknown>;
+      draftFingerprint?: string;
     },
   ) => Promise<void>;
   onResume?: () => Promise<void>;
 }) {
-  const payload = approvalToolPayload(approval);
   const [reason, setReason] = useState("");
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(() =>
-    payload != null ? prettyPayload(payload) : "{\n  \n}",
-  );
-  const [parseError, setParseError] = useState<string | null>(null);
+  // The edited texts, and the message they started from: a newer one drops them.
+  const [edit, setEdit] = useState<{
+    fingerprint: string;
+    values: Record<string, string>;
+  } | null>(null);
   const [now, setNow] = useState(Date.now());
   const status = effectiveApprovalStatus(approval, now);
   const seconds = secondsUntilApprovalExpiry(approval.expires_at, now);
   const countdown = formatApprovalCountdown(seconds);
   const retryWait = approvalRetryWait(approval, now);
+  // A retry of a message that wasn't sent sends it, so it is shown as well.
+  const retrySends = approval.send_outcome === "not_sent" && approval.can_retry;
+  const message = useApprovalDraft(
+    approval.approval_id,
+    status === "waiting" || Boolean(retrySends),
+  );
+  const draft = message.isFetching || message.isError ? undefined : message.data;
+  const editing = draft && edit?.fingerprint === draft.fingerprint ? edit : null;
+  const changes =
+    draft && editing ? editedPayload(draftFields(draft), editing.values) : {};
 
   // Offers the retry as soon as the send limit has room again.
   useEffect(() => {
@@ -185,6 +189,11 @@ export function ApprovalCard({
             {error}
           </p>
         ) : null}
+        {retrySends && draft ? (
+          <div className="basis-full">
+            <ApprovalDraftView id={`approval-${approval.approval_id}`} draft={draft} />
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -222,41 +231,52 @@ export function ApprovalCard({
             ) : null}
           </div>
           <p className="mt-1 text-caption leading-5 text-muted-foreground">
-            Review the exact payload below. Approve runs that payload; Edit
-            sends a replacement JSON as <code>edited_payload</code>.
+            {COPY.approvalReview}
           </p>
         </div>
       </div>
 
       <div className="mt-4">
-        <p className="mb-1 text-label font-semibold uppercase text-muted-foreground">
-          Tool payload
-        </p>
-        {payload == null && !editing ? (
-          <p className="text-caption leading-5 text-muted-foreground" role="note">
-            {COPY.approvalPayloadMissing}
-          </p>
-        ) : editing ? (
-          <Textarea
-            aria-label="Edited tool payload"
-            value={draft}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setParseError(null);
-            }}
+        {draft ? (
+          <ApprovalDraftView
+            key={draft.fingerprint}
+            id={`approval-${approval.approval_id}`}
+            draft={draft}
+            values={editing?.values}
             disabled={pending}
-            className="min-h-32 font-mono text-caption"
+            onChange={(name, value) =>
+              setEdit((current) =>
+                current && {
+                  ...current,
+                  values: { ...current.values, [name]: value },
+                },
+              )
+            }
           />
-        ) : (
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-surface p-3 font-mono text-caption leading-5">
-            {prettyPayload(payload)}
-          </pre>
-        )}
-        {parseError ? (
-          <p className="mt-2 text-caption text-danger" role="alert">
-            {parseError}
+        ) : message.isFetching ? (
+          <p className="text-caption leading-5 text-muted-foreground" role="status">
+            {COPY.approvalDraftLoading}
           </p>
-        ) : null}
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-caption leading-5 text-danger" role="alert">
+              {approvalDraftErrorText(message.error)}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void message.refetch()}
+            >
+              <RefreshCw
+                className={ICON_SIZES.chip}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+              Load again
+            </Button>
+          </div>
+        )}
       </div>
 
       <div className="mt-4 space-y-2">
@@ -285,19 +305,41 @@ export function ApprovalCard({
       ) : null}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="primary"
-          size="sm"
-          loading={pending}
-          onClick={() =>
-            void onDecision("approve", {
-              reason: reason.trim() || undefined,
-            })
-          }
-        >
-          Approve
-        </Button>
+        {editing ? null : (
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            loading={pending}
+            disabled={!draft?.route || draft.invalid_fields.length > 0}
+            onClick={() =>
+              void onDecision("approve", {
+                reason: reason.trim() || undefined,
+                draftFingerprint: draft?.fingerprint,
+              })
+            }
+          >
+            Approve
+          </Button>
+        )}
+        {editing ? (
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            loading={pending}
+            disabled={!draft?.route || Object.keys(changes).length === 0}
+            onClick={() =>
+              void onDecision("edit", {
+                reason: reason.trim() || undefined,
+                editedPayload: changes,
+                draftFingerprint: draft?.fingerprint,
+              })
+            }
+          >
+            Approve with changes
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="destructive"
@@ -317,35 +359,19 @@ export function ApprovalCard({
             variant="outline"
             size="sm"
             disabled={pending}
-            onClick={() => {
-              try {
-                const parsed = JSON.parse(draft) as unknown;
-                if (
-                  typeof parsed !== "object" ||
-                  parsed === null ||
-                  Array.isArray(parsed)
-                ) {
-                  setParseError("edited_payload must be a JSON object.");
-                  return;
-                }
-                void onDecision("edit", {
-                  reason: reason.trim() || undefined,
-                  editedPayload: parsed as Record<string, unknown>,
-                });
-              } catch {
-                setParseError("Payload must be valid JSON.");
-              }
-            }}
+            onClick={() => setEdit(null)}
           >
-            Submit edit
+            Discard changes
           </Button>
         ) : (
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={pending}
-            onClick={() => setEditing(true)}
+            disabled={pending || !draft?.route}
+            onClick={() =>
+              draft && setEdit({ fingerprint: draft.fingerprint, values: {} })
+            }
           >
             <Pencil
               className={ICON_SIZES.chip}

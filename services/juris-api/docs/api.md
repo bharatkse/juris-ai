@@ -818,6 +818,7 @@ the request that produced an approval can decide it or retry its resume.
 
 | Method | Endpoint                          | Description                                          |
 | :----: | --------------------------------- | ---------------------------------------------------- |
+| `GET`  | `/approvals/{approval_id}/draft`  | The message an approval is for, as it will be sent   |
 | `POST` | `/approvals/{approval_id}`        | Approve, reject or edit a pending approval           |
 | `POST` | `/approvals/{approval_id}/resume` | Retry resuming a decided approval that didn't finish |
 
@@ -835,6 +836,52 @@ of the chat response that paused. That response's text is: "This needs
 your approval before I can continue. Review the pending request to
 approve, edit or reject it."
 
+#### The Message to Approve
+
+Load the message, show it, and send its `fingerprint` back with the decision.
+
+`GET /approvals/{approval_id}/draft` (`200`, `Cache-Control: no-store`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "approval_id": "appr_474554ac1f5d410aaf7ca7da84a9f9a5",
+    "tool_name": "email_send",
+    "route": { "server": "sandbox-messaging", "sandbox": true },
+    "fields": {
+      "to": "client@example.org",
+      "subject": "Case 84021: signature needed",
+      "body": "Please sign the agreement."
+    },
+    "invalid_fields": [],
+    "fingerprint": "7f7c71ad435a14426aed96d1e8757b2367650b819e7d0fcbe3ecc43b424d8940"
+  }
+}
+```
+
+- `fields` holds every field that would be sent. It is untrusted text: show it
+  as plain text, and list a field you don't know as well.
+- `route` is the server the message goes to; `null` means that sending isn't set
+  up.
+- `invalid_fields` names the fields the tool would refuse. Such a message can be
+  edited or rejected, not approved.
+- It answers while the approval waits, and after a decision for as long as a
+  retry would still send the message (then with the user's edits). Otherwise the
+  errors are those of a decision, listed below.
+
+#### Deciding
+
+```json
+{ "decision": "approve", "draft_fingerprint": "7f7c71ad..." }
+```
+
+`draft_fingerprint` is required for `approve` and `edit`; `reject` needs none.
+The server works it out again in the transaction that records the decision. If
+the message, its tool or its route is no longer the one that was loaded, the
+answer is `409` `APPROVAL_DRAFT_CHANGED`. Nothing is decided or sent then, and the
+approval still waits: load the message again.
+
 #### Behaviour
 
 - The decision is saved before anything acts on it, and it stands
@@ -844,7 +891,9 @@ approve, edit or reject it."
     parameters.
   - `edit`: the call runs once, with `edited_payload` merged over the
     proposed parameters (fields you leave out keep their proposed
-    values). The status becomes `edited`.
+    values). The status becomes `edited`. An edit that breaks the tool's rules
+    is refused with `422` `APPROVAL_DRAFT_INVALID`, whose `details.fields` names
+    the fields; the approval still waits.
   - `reject`: nothing runs; the agent is told the request was refused.
 - Before an approved or edited call runs, the user's current role is
   checked again. If the role no longer allows the action, for example
@@ -962,8 +1011,10 @@ would do anything.
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
 | `409`  | The approval has already been decided (error code `APPROVAL_ALREADY_DECIDED`; `details.current_status` gives its status) |
 | `409`  | Its conversation was deleted; nothing is decided or sent (error code `APPROVAL_CONVERSATION_DELETED`) |
+| `409`  | This is not the message that was loaded; nothing is decided or sent (error code `APPROVAL_DRAFT_CHANGED`) |
 | `410`  | The approval has expired (error code `APPROVAL_EXPIRED`) |
-| `422`  | Invalid body: unknown `decision` value or an unrecognized field |
+| `422`  | The message can't be sent like this; nothing is decided or sent (error code `APPROVAL_DRAFT_INVALID`, `details.fields`) |
+| `422`  | Invalid body: unknown `decision` value, an unrecognized field, or `approve` or `edit` without `draft_fingerprint` |
 
 Ownership is checked first: a caller who isn't the requester receives
 `403` whatever the approval's state.

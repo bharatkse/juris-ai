@@ -1,4 +1,5 @@
 import { COPY } from "@/constants/copy";
+import { fieldLabel } from "@/features/approvals/draft";
 import { chatErrorMessage } from "@/features/chat/error-copy";
 import { formatResetTime } from "@/features/usage/format";
 import { ApiError } from "@/lib/api/errors";
@@ -123,6 +124,11 @@ export function approvalErrorText(error: unknown): string {
   if (error.httpStatus === 403 && error.code === "FORBIDDEN") {
     return "You are not authorized to decide this approval.";
   }
+  if (error.code === "APPROVAL_DRAFT_CHANGED") return COPY.approvalDraftChanged;
+  if (error.code === "APPROVAL_DRAFT_INVALID") {
+    const names = Object.keys(error.fields ?? {}).map(fieldLabel);
+    return `${COPY.approvalDraftInvalid} ${names.join(", ")}.`;
+  }
   if (error.httpStatus === 422) {
     return "This approval can no longer be processed. Refresh the conversation.";
   }
@@ -130,6 +136,14 @@ export function approvalErrorText(error: unknown): string {
   return error.httpStatus >= 500 && error.requestId
     ? `${text} Request ID ${error.requestId}.`
     : text;
+}
+
+/** Why the message of an approval isn't shown. */
+export function approvalDraftErrorText(error: unknown): string {
+  return error instanceof ApiError &&
+    (error.code.startsWith("APPROVAL_") || error.code === "UNAUTHORIZED")
+    ? chatErrorMessage(error.code)
+    : COPY.approvalDraftFailed;
 }
 
 const SETTLING_REFRESH_MS = 3_000;

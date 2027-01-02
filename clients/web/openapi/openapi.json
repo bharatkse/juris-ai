@@ -1142,13 +1142,61 @@
         }
       }
     },
+    "/approvals/{approval_id}/draft": {
+      "get": {
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Show the message an approval is for",
+        "description": "The message as it would be sent, for the user who asked for it: while the\napproval waits for a decision, and while an approved message can still be\nsent (then with the user's edits).\n\n403 for anyone else, 404 for an unknown id, 410 when the approval has\nexpired, 409 APPROVAL_ALREADY_DECIDED when there is nothing left to send,\n409 APPROVAL_CONVERSATION_DELETED when the conversation was deleted.",
+        "operationId": "get_approval_draft",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Approval Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_ApprovalDraftResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/approvals/{approval_id}": {
       "post": {
         "tags": [
           "Approvals"
         ],
         "summary": "Process approval request",
-        "description": "Process a human decision for an approval request.\n\nThe decision is committed first (ApprovalLifecycleService). An\nAPPROVE/REJECT decision then resumes the paused execution\n(HitlResumeService); a resume failure never rolls back or hides the\ncommitted decision. The response reports how the conversation went on\nin ``resume_status``, and what happened to an approved message in\n``send_outcome``.",
+        "description": "Process a human decision for an approval request.\n\nThe decision is committed first (ApprovalLifecycleService). An\nAPPROVE/REJECT decision then resumes the paused execution\n(HitlResumeService); a resume failure never rolls back or hides the\ncommitted decision. The response reports how the conversation went on\nin ``resume_status``, and what happened to an approved message in\n``send_outcome``.\n\nAPPROVE and EDIT need the ``draft_fingerprint`` of the message the user was\nshown (422 without it). 409 APPROVAL_DRAFT_CHANGED if the message is another\none by now, 422 APPROVAL_DRAFT_INVALID if an edit can't be sent: nothing is\ndecided then.",
         "operationId": "process_approval",
         "security": [
           {
@@ -2875,6 +2923,55 @@
         "title": "AnswerGeneration",
         "description": "The model call that wrote one agent's part of the answer."
       },
+      "ApiResponseModel_ApprovalDraftResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalDraftResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ApprovalDraftResponse]"
+      },
       "ApiResponseModel_ApprovalResponse_": {
         "properties": {
           "success": {
@@ -4440,6 +4537,19 @@
               }
             ],
             "title": "Decision Reason"
+          },
+          "draft_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Fingerprint",
+            "description": "Required to approve or edit: the `fingerprint` of `GET /approvals/{id}/draft`, so the decision is about the message the user was shown."
           }
         },
         "additionalProperties": false,
@@ -4449,6 +4559,58 @@
         ],
         "title": "ApprovalDecisionRequest",
         "description": "Request to apply a decision to an approval request."
+      },
+      "ApprovalDraftResponse": {
+        "properties": {
+          "approval_id": {
+            "type": "string",
+            "title": "Approval Id"
+          },
+          "tool_name": {
+            "type": "string",
+            "title": "Tool Name"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SendRoute"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the message goes. Absent: sending isn't set up."
+          },
+          "fields": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Fields",
+            "description": "Every field of the message, as stored. Untrusted text: show it as plain text, and a field you don't know as well."
+          },
+          "invalid_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Invalid Fields",
+            "description": "Names of fields that can't be sent like this. Reject or edit it."
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint",
+            "description": "Send it back as `draft_fingerprint` to approve or edit this message."
+          }
+        },
+        "type": "object",
+        "required": [
+          "approval_id",
+          "tool_name",
+          "fields",
+          "invalid_fields",
+          "fingerprint"
+        ],
+        "title": "ApprovalDraftResponse",
+        "description": "The message an approval is for, exactly as it would be sent."
       },
       "ApprovalResponse": {
         "properties": {
@@ -7724,6 +7886,31 @@
         ],
         "title": "SendOutcomeEnum",
         "description": "What happened to the message a user approved, apart from whether the\nconversation went on afterwards (HitlResumeStatusEnum)."
+      },
+      "SendRoute": {
+        "properties": {
+          "server": {
+            "type": "string",
+            "title": "Server"
+          },
+          "sandbox": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox",
+            "description": "Whether it is a test server that delivers nothing. Absent: not known right now."
+          }
+        },
+        "type": "object",
+        "required": [
+          "server"
+        ],
+        "title": "SendRoute"
       },
       "SendSwitchResponse": {
         "properties": {

@@ -15,11 +15,11 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from httpx import AsyncClient
 
 from adapters.persistence.sqlalchemy.models.cleanup_confirmation import CleanupConfirmation
 from adapters.persistence.sqlalchemy.session import dispose_engine, session_factory
 from application.services.agent_state_cleanup import BUSY_RETRY_S, CLEANUP_NAME
+from tests.e2e.approving_client import ApprovingClient
 from tests.e2e.conftest import register_and_login
 from tests.e2e.deletion_helpers import (
     delete_conversation,
@@ -71,7 +71,7 @@ class Api:
             "CLEANUPS_FILE": str(self._cleanups),
             "HOLD_FILE": str(hold or ""),
         }
-        self.client = AsyncClient(base_url=f"http://127.0.0.1:{self.port}", timeout=60)
+        self.client = ApprovingClient(base_url=f"http://127.0.0.1:{self.port}", timeout=60)
 
     def cleanups(self) -> list[tuple[float, dict[str, int] | None]]:
         """When each cleanup ended and what it did; None: the lock was taken."""
