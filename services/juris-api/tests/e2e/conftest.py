@@ -47,6 +47,10 @@ from tests.db_guard import (
     NotPostgresError,
     require_test_postgres,
 )
+from tests.e2e.shared_models import (  # noqa: F401 -- fixtures; shared_models is autouse
+    _shared_models_for_the_run,
+    shared_models,
+)
 
 # The stubbed harmful-content judge's verdict: "not harmful", so a test's
 # (scripted) answer reaches the client exactly as the agent produced it.
@@ -322,7 +326,7 @@ async def e2e_client() -> AsyncIterator[AsyncClient]:
     httpx's ASGITransport does not drive the app's lifespan on its
     own, so it's driven explicitly here via
     app.router.lifespan_context() -- this is what actually runs
-    main.py's lifespan(): seeds default agent policies, opens the
+    main.py's lifespan(): opens the
     real AsyncPostgresSaver checkpointer, and builds the real
     AIOrchestrator stored on app.state, all against the real
     Postgres/Redis this test run points at.

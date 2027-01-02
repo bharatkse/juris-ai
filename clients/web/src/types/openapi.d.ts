@@ -192,8 +192,13 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Archive a conversation
-         * @description Archive a conversation.
+         * Delete a conversation
+         * @description Delete a conversation. It is hidden at once, its running turns are stopped,
+         *     and approvals that sent nothing are cancelled for good. Its saved agent state
+         *     is deleted once its runs have ended; its messages are deleted after CONVERSATION_PURGE_DAYS.
+         *
+         *     204, or 200 with ``unconfirmed_sends`` when an approved message is still
+         *     being sent or its outcome is unknown. Such a message is never sent again.
          */
         delete: operations["archive_conversation"];
         options?: never;
@@ -446,6 +451,7 @@ export interface paths {
          *     APPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.
          *     APPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.
          *     APPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.
+         *     APPROVAL_CONVERSATION_DELETED: its conversation was deleted.
          */
         post: operations["retry_approval_resume"];
         delete?: never;
@@ -602,6 +608,57 @@ export interface paths {
         put?: never;
         /** Test a provider's key with the provider (no tokens used) */
         post: operations["test_provider_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mcp-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tool calls through the MCP gateway, newest first, without their content */
+        get: operations["list_mcp_calls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mcp-calls/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Calls that named a recipient, while their content is kept; recorded with its reason */
+        post: operations["search_mcp_calls"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mcp-calls/{call_id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One call with its arguments and result; recorded with its reason */
+        post: operations["open_mcp_call"];
         delete?: never;
         options?: never;
         head?: never;
@@ -895,6 +952,16 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[ConversationDeletedResponse] */
+        ApiResponseModel_ConversationDeletedResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ConversationDeletedResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[ConversationListResponse] */
         ApiResponseModel_ConversationListResponse_: {
             /** Success */
@@ -995,6 +1062,16 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[McpCallListResponse] */
+        ApiResponseModel_McpCallListResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["McpCallListResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[MemoryItemResponse] */
         ApiResponseModel_MemoryItemResponse_: {
             /** Success */
@@ -1030,6 +1107,16 @@ export interface components {
             /** Success */
             success: boolean;
             data?: components["schemas"]["MyTokenUsageResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[OpenedMcpCallResponse] */
+        ApiResponseModel_OpenedMcpCallResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["OpenedMcpCallResponse"] | null;
             error?: components["schemas"]["ErrorDetailModel"] | null;
             metadata: components["schemas"]["MetadataModel"];
             /** Message */
@@ -1214,7 +1301,7 @@ export interface components {
          *     An Approval record exists only when human approval is required.
          * @enum {string}
          */
-        ApprovalStatusEnum: "waiting" | "approved" | "rejected" | "edited" | "expired";
+        ApprovalStatusEnum: "waiting" | "approved" | "rejected" | "edited" | "expired" | "cancelled";
         /** Body_chat */
         Body_chat: {
             /** Conversation Id */
@@ -1284,7 +1371,7 @@ export interface components {
             memory: boolean;
             /**
              * Can Manage Settings
-             * @description The user may manage settings, keys and usage: the one field the web client gates every admin section on. Temporarily true for every signed-in user (SETTINGS_OPEN_TO_ALL_USERS).
+             * @description The user may manage settings, keys and usage: the one field the web client gates every admin section on.
              */
             can_manage_settings: boolean;
             /**
@@ -1292,6 +1379,11 @@ export interface components {
              * @description Users may add their own models and pick them per LLM role (GET /me/settings/llm).
              */
             llm_user_overrides: boolean;
+            /**
+             * Conversation Purge Days
+             * @description Days after which a deleted conversation is deleted for good; left out when that isn't promised (purging is off or not confirmed on this database).
+             */
+            conversation_purge_days?: number | null;
         };
         /**
          * ChatResponse
@@ -1515,6 +1607,14 @@ export interface components {
             page?: number | null;
             /** Snippet */
             snippet?: string | null;
+        };
+        /**
+         * ConversationDeletedResponse
+         * @description What the user should check after deleting a conversation.
+         */
+        ConversationDeletedResponse: {
+            /** Unconfirmed Sends */
+            unconfirmed_sends: components["schemas"]["UnconfirmedSendResponse"][];
         };
         /**
          * ConversationEventResponse
@@ -1976,6 +2076,79 @@ export interface components {
             message: string;
         };
         /**
+         * McpCallListResponse
+         * @description Calls, newest first.
+         */
+        McpCallListResponse: {
+            /** Items */
+            items: components["schemas"]["McpCallResponse"][];
+            pagination: components["schemas"]["PaginationModel"];
+        };
+        /** McpCallOpeningResponse */
+        McpCallOpeningResponse: {
+            /** User Id */
+            user_id: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /**
+         * McpCallResponse
+         * @description One call through the MCP gateway, without what it carried.
+         */
+        McpCallResponse: {
+            /** Call Id */
+            call_id: string;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /**
+             * Finished At
+             * @description Null: no outcome recorded.
+             */
+            finished_at?: string | null;
+            /** User Id */
+            user_id: string;
+            /** Role */
+            role?: string | null;
+            /** Agent */
+            agent?: string | null;
+            /**
+             * Server
+             * @description Null: not a registered server.
+             */
+            server?: string | null;
+            /**
+             * Tool
+             * @description Null: not a registered tool.
+             */
+            tool?: string | null;
+            /**
+             * Outcome
+             * @description completed, not_sent, failed, unknown (a write that may have been made), or unfinished (no outcome was recorded; it may have been made, or still runs).
+             */
+            outcome: string;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Rule
+             * @description The access policy rule that decided.
+             */
+            rule?: string | null;
+            /** Latency Ms */
+            latency_ms?: number | null;
+            /**
+             * Content
+             * @description Whether arguments and result can still be opened.
+             * @enum {string}
+             */
+            content: "kept" | "erased" | "none";
+        };
+        /**
          * MemoryItemResponse
          * @description One saved memory, as shown to the user who owns it.
          */
@@ -2137,6 +2310,84 @@ export interface components {
             today_queries: components["schemas"]["QueryTokenUsageResponse"][];
             /** Today Query Count */
             today_query_count: number;
+        };
+        /** OpenMcpCallRequest */
+        OpenMcpCallRequest: {
+            /**
+             * Reason
+             * @description Why. Recorded with who and when, before anything opens.
+             */
+            reason: string;
+        };
+        /** OpenedMcpCallResponse */
+        OpenedMcpCallResponse: {
+            /** Call Id */
+            call_id: string;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /**
+             * Finished At
+             * @description Null: no outcome recorded.
+             */
+            finished_at?: string | null;
+            /** User Id */
+            user_id: string;
+            /** Role */
+            role?: string | null;
+            /** Agent */
+            agent?: string | null;
+            /**
+             * Server
+             * @description Null: not a registered server.
+             */
+            server?: string | null;
+            /**
+             * Tool
+             * @description Null: not a registered tool.
+             */
+            tool?: string | null;
+            /**
+             * Outcome
+             * @description completed, not_sent, failed, unknown (a write that may have been made), or unfinished (no outcome was recorded; it may have been made, or still runs).
+             */
+            outcome: string;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Rule
+             * @description The access policy rule that decided.
+             */
+            rule?: string | null;
+            /** Latency Ms */
+            latency_ms?: number | null;
+            /**
+             * Content
+             * @description Whether arguments and result can still be opened.
+             * @enum {string}
+             */
+            content: "kept" | "erased" | "none";
+            /**
+             * Request
+             * @description What was asked for: server, tool and arguments as sent, without those that were null.
+             */
+            request?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Result
+             * @description A write's result. What a read returned is not kept.
+             */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Opened
+             * @description Who opened this call and when, this time included.
+             */
+            opened: components["schemas"]["McpCallOpeningResponse"][];
         };
         /**
          * PaginationModel
@@ -2445,6 +2696,29 @@ export interface components {
              */
             weekly_tokens?: number | null;
         };
+        /** SearchMcpCallsRequest */
+        SearchMcpCallsRequest: {
+            /**
+             * Reason
+             * @description Why. Recorded with who and when, before anything opens.
+             */
+            reason: string;
+            /**
+             * Recipient
+             * @description An email address or a channel, whole: parts of one find nothing.
+             */
+            recipient: string;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            /**
+             * Limit
+             * @default 20
+             */
+            limit: number;
+        };
         /**
          * SendOutcomeEnum
          * @description What happened to the message a user approved, apart from whether the
@@ -2597,6 +2871,19 @@ export interface components {
             status: "needs_check" | "failed";
             /** Status Detail */
             status_detail?: ("model_not_found" | "structured_output_unsupported" | "auth_failed" | "rate_limited" | "timeout" | "provider_error") | null;
+        };
+        /**
+         * UnconfirmedSendResponse
+         * @description An approved message of a deleted conversation that may have gone out. No
+         *     recipient or text.
+         */
+        UnconfirmedSendResponse: {
+            /** Approval Id */
+            approval_id: string;
+            /** Tool Name */
+            tool_name?: string | null;
+            /** @description sending: on its way out now. unknown: it may have been sent. */
+            send_outcome: components["schemas"]["SendOutcomeEnum"];
         };
         /**
          * UpdateConversationMemoryRequest
@@ -3348,6 +3635,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Deleted, and an approved message may have gone out */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ConversationDeletedResponse_"];
+                };
+            };
             /** @description Successful Response */
             204: {
                 headers: {
@@ -4068,6 +4364,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseModel_ProviderKeyTestResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_mcp_calls: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+                server?: string | null;
+                tool?: string | null;
+                outcome?: ("completed" | "not_sent" | "failed" | "unknown" | "unfinished") | null;
+                /** @description Received then or later. */
+                since?: string | null;
+                /** @description Received before then. */
+                until?: string | null;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_McpCallListResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    search_mcp_calls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchMcpCallsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_McpCallListResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    open_mcp_call: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenMcpCallRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_OpenedMcpCallResponse_"];
                 };
             };
             /** @description Validation error */

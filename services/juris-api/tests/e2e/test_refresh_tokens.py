@@ -19,8 +19,8 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+import jwt
 from httpx import AsyncClient, Response
-from jose import jwt
 from sqlalchemy import select, update
 
 from adapters.persistence.sqlalchemy.models.refresh_token import RefreshToken
@@ -32,7 +32,7 @@ REFRESH = "/api/v1/auth/access-token"
 
 
 def _claims(token: str) -> dict:
-    return jwt.get_unverified_claims(token)
+    return jwt.decode(token, options={"verify_signature": False})
 
 
 async def _refresh(client: AsyncClient, refresh_token: str) -> Response:

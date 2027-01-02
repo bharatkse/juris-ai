@@ -48,6 +48,7 @@ from application.services.compliance_log import ComplianceLogService
 from application.services.user_memory import UserMemoryService, expiry_from
 from core.embeddings import EmbeddingMetadata
 from core.enums import UserMemoryKindEnum, UserMemoryStatusEnum
+from wiring.factories.retention import create_compliance_hasher
 
 MODEL = "isolation-test-model"
 DIMENSION = 384
@@ -173,6 +174,7 @@ def _service(session: AsyncSession, vector: list[float] | None = None) -> UserMe
         compliance_log=ComplianceLogService(
             session=session,
             repository=ComplianceLogRepository(session=session),
+            hasher=create_compliance_hasher(),
         ),
     )
 

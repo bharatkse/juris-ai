@@ -24,7 +24,7 @@ There is no named circuit breaker. Use `LoopBreaker` + `BudgetGuard` (`max_repea
 - Gated send: verifier + `claim()` + decision row `waiting` → 409.
 - Tool replay: `@task` around `_execute_tool()`.
 - Usage: `UsageService.record()` idempotent on request id.
-- Policy seed: agent_policies upsert every startup; **roles** are create-if-missing.
+- Policy: `packages/authz` `policy.yaml`, for roles and agents; no database rows.
 
 ## Prompt-injection boundary
 

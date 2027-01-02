@@ -89,7 +89,7 @@ async def pending_approval(
     # decision again, then FINAL.
     script = [send, send, final_decision()]
 
-    async with legal_agent_may_send(channel.tool_name):
+    async with legal_agent_may_send():
         with scripted_boundaries(script, None):
             approval = await start_pending_send(
                 e2e_client, user=registered_user, conversation_id=conversation_id

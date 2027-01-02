@@ -27,7 +27,9 @@ ALGORITHM = "ES256"
 MAX_TOKEN_LIFETIME_S = 300
 # Clock difference tolerated between the two services.
 _LEEWAY_S = 5
-_REQUIRED_CLAIMS = ["iss", "aud", "exp", "iat", "sub", "jti"]
+_REQUIRED_CLAIMS = ["iss", "aud", "exp", "iat", "sub", "jti", "role", "agent", "policy_version"]
+# Must be text, and not empty.
+_NAMING_CLAIMS = ("sub", "jti", "role", "agent", "policy_version")
 # After a failed fetch, wait this long before asking again.
 _FAILURE_BACKOFF_S = 2.0
 
@@ -130,7 +132,14 @@ def _signing_keys(document: Any) -> dict[str, ec.EllipticCurvePublicKey]:
 class JwtAuthenticator:
     """Implements the SDK's TokenVerifier."""
 
-    def __init__(self, *, keys: JwksCache, issuer: str, audience: str) -> None:
+    def __init__(
+        self, *, keys: JwksCache, issuer: str, audience: str, names_agent: bool = True
+    ) -> None:
+        """``names_agent``: False for tokens of a person, not of a tool call."""
+
+        unneeded = () if names_agent else ("agent",)
+        self._required = [name for name in _REQUIRED_CLAIMS if name not in unneeded]
+        self._naming = [name for name in _NAMING_CLAIMS if name not in unneeded]
         self._keys = keys
         self._issuer = issuer
         self._audience = audience
@@ -160,14 +169,14 @@ class JwtAuthenticator:
                 issuer=self._issuer,
                 audience=self._audience,
                 leeway=_LEEWAY_S,
-                options={"require": _REQUIRED_CLAIMS},
+                options={"require": self._required},
             )
         except (jwt.InvalidTokenError, ValueError):
             return None
 
         if claims["exp"] - claims["iat"] > MAX_TOKEN_LIFETIME_S:
             return None
-        if not claims["sub"] or not claims["jti"]:
+        if any(not isinstance(claims[name], str) or not claims[name] for name in self._naming):
             return None
 
         return AccessToken(
@@ -176,10 +185,24 @@ class JwtAuthenticator:
             client_id=claims["iss"],
             scopes=[],
             subject=claims["sub"],
-            claims={"iss": claims["iss"], "jti": claims["jti"]},
+            claims={name: claims[name] for name in ("iss", *self._naming)},
         )
 
 
 def principal_from(token: AccessToken) -> Principal:
     claims = token.claims or {}
-    return Principal(user_id=token.subject or "", issuer=claims["iss"], token_id=claims["jti"])
+    return Principal(
+        user_id=claims["sub"],
+        role=claims["role"],
+        agent=claims["agent"],
+        issuer=claims["iss"],
+        token_id=claims["jti"],
+    )
+
+
+def policy_version_of(token: AccessToken) -> str:
+    """The version of the access policy the caller decided with."""
+
+    version = (token.claims or {})["policy_version"]
+    assert isinstance(version, str)  # checked in verify_token()
+    return version

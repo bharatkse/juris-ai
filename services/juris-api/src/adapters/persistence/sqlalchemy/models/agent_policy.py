@@ -1,14 +1,9 @@
 """
 Agent policy persistence model.
 
-Replaces the previously-empty AGENT_POLICIES static dict
-(agentic/policy/config.py) as the source of truth for which tools an
-agent may use. See application/services -- there is no application
-service for this; DatabaseAgentPolicyProvider
-(agentic/policy/agent_policy.py) reads this table directly through
-AgentPolicyRepository, since policy resolution is a pure read used
-inside the agent execution runtime, not an application-layer
-orchestration concern.
+NOT USED any more: packages/authz/src/juris_authz/policy.yaml replaced it. The
+rows are kept as they were for `make authz-compare`; a later migration drops
+the table, and this file with it.
 """
 
 from __future__ import annotations

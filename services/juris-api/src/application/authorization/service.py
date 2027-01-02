@@ -67,8 +67,7 @@ class AuthorizationService:
         # a process-lifetime singleton (wiring/factories/authorization.py),
         # reused across every concurrent request, so it cannot hold one
         # AsyncSession for its whole lifetime -- same reasoning, same
-        # pattern as DatabaseAgentPolicyProvider (agentic/policy/
-        # agent_policy.py) and the library/case-law tools.
+        # pattern as the library/case-law tools.
         self._session_factory = session_factory
 
     async def has_permission(
@@ -77,7 +76,7 @@ class AuthorizationService:
         user_id: str,
         permission: ActionTypeEnum,
     ) -> bool:
-        """Whether the user's DB role grants ``permission`` (e.g. manage_settings)."""
+        """Whether the user's role allows ``permission`` (e.g. manage_settings)."""
 
         return await self._rbac.has_permission(user_id=user_id, permission=permission)
 

@@ -78,7 +78,10 @@ def test_only_outcome_unknown_is_unknown() -> None:
     assert kinds == {
         "unknown_server": Outcome.NOT_SENT,
         "unknown_tool": Outcome.NOT_SENT,
+        "audit_unavailable": Outcome.NOT_SENT,
+        "content_too_large": Outcome.NOT_SENT,
         "not_authorized": Outcome.NOT_SENT,
+        "policy_version_mismatch": Outcome.NOT_SENT,
         "tool_quarantined": Outcome.NOT_SENT,
         "upstream_unavailable": Outcome.NOT_SENT,
         "upstream_rejected": Outcome.FAILED,

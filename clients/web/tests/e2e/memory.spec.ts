@@ -144,6 +144,7 @@ async function mockMemoryApi(page: Page, initial: MemoryItem[] = []) {
         memory: true,
         can_manage_settings: false,
         llm_user_overrides: false,
+        conversation_purge_days: 30,
       });
     }
     if (path === "/conversations") {

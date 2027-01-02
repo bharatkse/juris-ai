@@ -237,3 +237,17 @@ def test_record_llm_call_without_usage() -> None:
     )
 
     metrics.llm_tokens.add.assert_not_called()
+
+
+def test_conversation_purge_metrics() -> None:
+    metrics = ApplicationMetrics()
+    metrics.conversation_purge = MagicMock()
+    metrics.overdue_conversations = MagicMock()
+
+    metrics.record_conversation_purge(result="failed")
+    metrics.set_overdue_conversations(2, reason="agent_state")
+
+    metrics.conversation_purge.add.assert_called_once_with(1, attributes={"result": "failed"})
+    metrics.overdue_conversations.set.assert_called_once_with(
+        2, attributes={"reason": "agent_state"}
+    )

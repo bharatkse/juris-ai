@@ -167,6 +167,22 @@ jobs:
       python-version: ${{ needs.ci-setup.outputs.python-version }}
       working-directory: services/mcp-gateway
 
+  juris-authz:
+    needs: ci-setup
+    name: Access Policy
+    uses: ./.github/workflows/juris-authz.yaml
+    with:
+      python-version: ${{ needs.ci-setup.outputs.python-version }}
+      working-directory: packages/authz
+
+  juris-crypto:
+    needs: ci-setup
+    name: Crypto Package
+    uses: ./.github/workflows/juris-crypto.yaml
+    with:
+      python-version: ${{ needs.ci-setup.outputs.python-version }}
+      working-directory: packages/crypto
+
   # ============================================================================
   # Backend Tests
   # ===========================================================================
@@ -213,6 +229,64 @@ jobs:
     uses: ./.github/workflows/pra-client-web.yaml
     with:
       working-directory: clients/web
+
+  # The web client's copy of the API contract matches the API. On every run: a
+  # change to either side can break it, also one that needs no e2e.
+  api-contract:
+    needs: ci-setup
+    name: API Contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # Dummies: the spec is built in process, without a database or network.
+      ENVIRONMENT: development
+      SECRET_KEY: ci-secret-key-not-a-real-secret
+      JWT_SECRET_KEY: ci-jwt-secret-key-not-a-real-secret
+      GROQ_API_KEY: ci-groq-key-not-a-real-key
+      DB_HOST: localhost
+      DB_USER: unused
+      DB_PASSWORD: unused
+      DB_NAME: unused
+      APP_DB_USER: unused
+      APP_DB_PASSWORD: unused
+      SEARXNG_BASE_URL: "http://localhost"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python and Poetry
+        uses: ./.github/actions/setup-python-poetry
+        with:
+          python-version: ${{ needs.ci-setup.outputs.python-version }}
+          working-directory: services/juris-api
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+
+      - name: Write the spec from the code
+        working-directory: services/juris-api
+        env:
+          PYTHONPATH: src
+        run: poetry run python scripts/python/dump_openapi.py
+
+      - name: Write the types from the spec
+        working-directory: clients/web
+        run: |
+          npm ci
+          npm run api:types
+
+      - name: Compare with the committed files
+        run: |
+          git diff --exit-code -- clients/web/openapi/openapi.json clients/web/src/types/openapi.d.ts || {
+            echo "::error::The API contract is out of date. Run: make openapi-dump web-api-types"
+            exit 1
+          }
 
   # ===========================================================================
   # Coverage Validation
@@ -384,6 +458,8 @@ jobs:
       - type-check
       - juris-rag
       - mcp-gateway
+      - juris-authz
+      - juris-crypto
       - backend-tests
       - codecov-validation
       - integration-tests
@@ -402,6 +478,8 @@ jobs:
       needs.type-check.result == 'success' &&
       needs.juris-rag.result == 'success' &&
       needs.mcp-gateway.result == 'success' &&
+      needs.juris-authz.result == 'success' &&
+      needs.juris-crypto.result == 'success' &&
       needs.backend-tests.result == 'success' &&
       needs.codecov-validation.result == 'success' &&
       (needs.publish-plan.outputs.push != 'true' ||
@@ -504,6 +582,8 @@ jobs:
       - type-check
       - juris-rag
       - mcp-gateway
+      - juris-authz
+      - juris-crypto
       - backend-tests
       - codecov-validation
     if: >-
@@ -516,6 +596,8 @@ jobs:
       needs.type-check.result == 'success' &&
       needs.juris-rag.result == 'success' &&
       needs.mcp-gateway.result == 'success' &&
+      needs.juris-authz.result == 'success' &&
+      needs.juris-crypto.result == 'success' &&
       needs.backend-tests.result == 'success' &&
       needs.codecov-validation.result == 'success'
     runs-on: ubuntu-24.04

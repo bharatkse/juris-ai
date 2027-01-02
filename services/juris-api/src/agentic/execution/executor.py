@@ -10,12 +10,14 @@ from uuid import UUID, uuid4
 from agentic.execution.attachments import attachment_context
 from agentic.execution.config import ExecutionTimeoutPolicy
 from agentic.execution.graph.factory import ExecutionGraphFactory
+from agentic.execution.runs import RunTracker
 from agentic.execution.schemas.result import ExecutionResultSchema
 from agentic.execution.session import ExecutionSession
 from agentic.execution.state import ExecutionStateAssembler
 from core.dto.agent import AgentContextDTO
 from core.dto.conversation import ConversationDTO
 from core.dto.planning import ExecutionPlanDTO
+from core.request_context import acting_agent
 
 if TYPE_CHECKING:
     from agentic.tools.library.parser import ParserTool
@@ -54,17 +56,20 @@ class Executor:
         timeout_policy: ExecutionTimeoutPolicy,
         tool_execution_service: ToolExecutionService,
         attachment_parser: ParserTool,
+        run_tracker: RunTracker,
     ) -> None:
         self._graph_factory = graph_factory
         self._state_assembler = state_assembler
         self._timeout_policy = timeout_policy
         self._tool_execution_service = tool_execution_service
         self._attachment_parser = attachment_parser
+        self._run_tracker = run_tracker
 
     async def execute(
         self,
         *,
         request_id: UUID,
+        conversation_id: str,
         conversation: ConversationDTO,
         plan: ExecutionPlanDTO,
         context: AgentContextDTO,
@@ -85,6 +90,7 @@ class Executor:
 
         session = ExecutionSession(
             request_id=request_id,
+            conversation_id=conversation_id,
             conversation=conversation,
             plan=plan,
             context=context,
@@ -96,6 +102,7 @@ class Executor:
             state_assembler=self._state_assembler,
             timeout_policy=self._timeout_policy,
             action_workflow_service=action_workflow_service,
+            run_tracker=self._run_tracker,
         )
 
         return await session.execute()
@@ -103,6 +110,7 @@ class Executor:
     async def run_approved_tool(
         self,
         *,
+        agent_id: str,
         tool_name: str,
         parameters: dict[str, object],
         approval_token: str,
@@ -118,17 +126,20 @@ class Executor:
         exactly these parameters (tools/messaging/base.py).
         """
 
-        return await self._tool_execution_service.execute(
-            tool_name=tool_name,
-            parameters=dict(parameters),
-            approval_token=approval_token,
-        )
+        # The agent that proposed the call, as stored with the action.
+        with acting_agent(agent_id):
+            return await self._tool_execution_service.execute(
+                tool_name=tool_name,
+                parameters=dict(parameters),
+                approval_token=approval_token,
+            )
 
     async def resume(
         self,
         *,
         thread_id: str,
         user_id: str,
+        conversation_id: str,
         plan: ExecutionPlanDTO,
         action_workflow_service: ActionWorkflowService,
         approved: bool,
@@ -172,6 +183,7 @@ class Executor:
 
         session = ExecutionSession(
             request_id=uuid4(),
+            conversation_id=conversation_id,
             conversation=ConversationDTO(messages=()),
             plan=plan,
             context=AgentContextDTO(
@@ -187,6 +199,7 @@ class Executor:
             state_assembler=self._state_assembler,
             timeout_policy=self._timeout_policy,
             action_workflow_service=action_workflow_service,
+            run_tracker=self._run_tracker,
         )
 
         return await session.resume(

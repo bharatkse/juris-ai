@@ -14,9 +14,19 @@ from starlette.applications import Starlette
 from mcp_gateway.api.app import create_app
 from mcp_gateway.config import GatewaySettings
 
-# These log request headers or whole messages at DEBUG: tokens, arguments
-# and results. They stay at WARNING whatever LOG_LEVEL says.
-_NOISY_LOGGERS = ("mcp", "mcp_types", "httpx2", "httpcore2", "httpx", "httpcore", "asyncio")
+# These log request headers, whole messages or database rows at DEBUG: tokens,
+# arguments and results. They stay at WARNING whatever LOG_LEVEL says.
+_NOISY_LOGGERS = (
+    "mcp",
+    "mcp_types",
+    "httpx2",
+    "httpcore2",
+    "httpx",
+    "httpcore",
+    "asyncio",
+    "sqlalchemy",
+    "asyncpg",
+)
 
 
 class _JsonFormatter(logging.Formatter):

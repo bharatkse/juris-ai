@@ -12,8 +12,8 @@ Do not add a second pattern. Read the layer `CLAUDE.md` before crossing packages
 
 **Single sources of truth**
 
-- User RBAC: `application/authorization/rbac/` (`RBACService` + `RBACPolicy` + `DatabaseRolePermissionProvider`). No second resolver.
-- Agent tool grants: `agent_policies` table via `DatabaseAgentPolicyProvider`; seeds in `wiring/factories/agent_policies.py` (rewritten every startup).
+- User RBAC: `application/authorization/rbac/` (`RBACService`) asks `packages/authz` `policy.yaml`. No second resolver.
+- Agent tool grants: `packages/authz` `policy.yaml` via `AccessPolicyProvider`.
 - Approval need: `ApprovalLifecyclePolicy` (`SEND` only). Last check: `ApprovalRecordVerifier`.
 - Gated tool names: `agentic/tools/constants.py` `GATED_TOOLS`.
 - Upload types: `core.constants.SUPPORTED_UPLOAD_CONTENT_TYPES`.

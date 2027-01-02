@@ -139,6 +139,19 @@ class UserNotFoundError(NotFoundError):
         )
 
 
+class ConversationDeletedError(ConflictError):
+    """
+    Raised when a conversation was deleted while a turn was running, so the
+    turn is stopped and nothing of it is saved.
+    """
+
+    def __init__(self, message: str = "This conversation was deleted.") -> None:
+        super().__init__(
+            message=message,
+            error_code="CONVERSATION_DELETED",
+        )
+
+
 class ConversationInactiveError(ForbiddenError):
     """
     Raised when a conversation is inactive.

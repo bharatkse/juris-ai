@@ -1,14 +1,14 @@
 """
-E2E: the planner is told each agent's tools as the agent_policies table
-grants them.
+E2E: the planner is told each agent's tools as the access policy
+(packages/authz) grants them to the user.
 
 Before, the planner's agent list was hand-written prose in planning.md,
 disconnected from the policies the runtime enforces, so it could plan
 steps no agent was allowed to carry out.
 
-What's real: HTTP, JWT auth, Postgres (the agent_policies row this test
-changes), the startup policy seeding, the planner's AgentCapabilityCatalog
-and prompt builder, the execution graph, the answer-quality gate.
+What's real: HTTP, JWT auth, Postgres (the user's role), the policy, the
+planner's AgentCapabilityCatalog and prompt builder, the execution graph, the
+answer-quality gate.
 
 What's mocked: LLMClient.generate_structured() -- the planner's call
 (recorded, answered with a fixed one-step plan) and the agent's call (a
@@ -18,46 +18,23 @@ isn't what this test checks.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from unittest.mock import patch
 
 import pytest
-import pytest_asyncio
 from httpx import AsyncClient
+from sqlalchemy import update
 
 from adapters.clients.llm.base import LLMClient
-from adapters.persistence.sqlalchemy.repositories.agent_policy import AgentPolicyRepository
+from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision
 from core.enums import AgentTypeEnum, ExecutionModeEnum, IntentEnum
 from core.models.planning import ExecutionPlanResponseSchema, ExecutionStepResponseSchema
+from tests.e2e.hitl_helpers import legal_agent_may_send
+from wiring.factories.access_policy import get_policy_engine
 
 QUESTION = "What does section 66 of the IT Act 2000 say about computer related offences?"
-
-
-@pytest_asyncio.fixture
-async def legal_policy(e2e_client: AsyncClient) -> AsyncIterator[list[str]]:
-    """
-    The legal agent's seeded policy, restored after the test. Applied
-    after the app's lifespan has seeded the defaults (via e2e_client).
-    """
-
-    async with session_factory() as session:
-        original = await AgentPolicyRepository(session=session).get_by_agent_id(agent_id="legal")
-    assert original is not None
-    original_tools = list(original.allowed_tools)
-
-    try:
-        yield original_tools
-    finally:
-        await _set_legal_tools(original_tools)
-
-
-async def _set_legal_tools(tools: list[str]) -> None:
-    async with session_factory() as session:
-        await AgentPolicyRepository(session=session).upsert(agent_id="legal", allowed_tools=tools)
-        await session.commit()
 
 
 async def _planner_prompt(e2e_client, registered_user, conversation_id) -> str:
@@ -95,30 +72,34 @@ def _agent_section(prompt: str, agent: str) -> str:
     return prompt[start : end if end != -1 else None]
 
 
+async def _legal_tools(e2e_client, user, conversation_id) -> set[str]:
+    section = _agent_section(await _planner_prompt(e2e_client, user, conversation_id), "legal")
+    return {tool for tool in get_policy_engine().policy.tools if f"`{tool}`" in section}
+
+
 @pytest.mark.requires_rag
 @pytest.mark.asyncio
-async def test_the_planner_prompt_follows_the_agent_policy_table(
+async def test_the_planner_prompt_follows_the_flags_and_the_users_role(
     e2e_client: AsyncClient,
     registered_user: dict,
     conversation_id: str,
-    legal_policy: list[str],
     empty_corpus: list[str],
     hermetic_llm,
 ) -> None:
-    # As seeded: every tool the policy grants is listed for legal; email isn't.
-    seeded = _agent_section(
-        await _planner_prompt(e2e_client, registered_user, conversation_id), "legal"
-    )
-    for tool in legal_policy:
-        assert f"`{tool}`" in seeded
-    assert "`email`" not in seeded
+    messaging = {"email", "slack", "email_send", "slack_post"}
+    off = await _legal_tools(e2e_client, registered_user, conversation_id)
+    assert {"retriever", "case_law_search"} <= off
+    assert not off & messaging
 
-    # Change the row: the next plan sees it, with no code or template change.
-    await _set_legal_tools(["retriever", "email"])
+    # The next plan sees a changed flag, and a changed role.
+    async with legal_agent_may_send():
+        on = await _legal_tools(e2e_client, registered_user, conversation_id)
+        assert on == off | messaging
 
-    changed = _agent_section(
-        await _planner_prompt(e2e_client, registered_user, conversation_id), "legal"
-    )
-    assert "`email`" in changed
-    assert "`retriever`" in changed
-    assert "`case_law_search`" not in changed
+        async with session_factory() as session:
+            await session.execute(
+                update(User).where(User.id == registered_user["user_id"]).values(role="reader")
+            )
+            await session.commit()
+        reader = await _legal_tools(e2e_client, registered_user, conversation_id)
+        assert reader == off | {"email", "slack"}

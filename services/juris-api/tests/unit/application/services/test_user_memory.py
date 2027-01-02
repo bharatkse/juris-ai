@@ -1155,3 +1155,25 @@ async def test_delete_memory_with_memory_off_still_deletes(
     await service.delete_memory(user_id=USER, memory_id="umem_1")
 
     repository.delete.assert_awaited_once_with(user_id=USER, memory_id="umem_1")
+
+
+async def test_the_log_never_carries_a_memory_hash(
+    service: UserMemoryService,
+    repository: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A plain hash of a short fact can be guessed back to the fact."""
+
+    caplog.set_level("INFO")
+    _with_guard(service, _Guard())
+    repository.update_content = AsyncMock(return_value=_memory("umem_1"))
+    repository.get = AsyncMock(return_value=_memory("umem_1"))
+
+    await service.remember(user_id=USER, kind=UserMemoryKindEnum.FACT, content="Lives in Pune")
+    await service.edit_memory(user_id=USER, memory_id="umem_1", content="Lives in Delhi")
+
+    assert {"User memory stored.", "User memory edited."} <= {r.message for r in caplog.records}
+    logged = "".join(str(record.__dict__) for record in caplog.records)
+    assert "content_hash" not in logged
+    assert hash_content("lives in pune") not in logged
+    assert hash_content("lives in delhi") not in logged

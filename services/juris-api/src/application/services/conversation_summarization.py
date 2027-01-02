@@ -19,9 +19,14 @@ model-real-context-window safety net.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
+from datetime import datetime
 from typing import TYPE_CHECKING
 
+from sqlalchemy.orm.attributes import set_committed_value
+
 from adapters.observability.logger import get_logger
+from adapters.persistence.sqlalchemy.repositories.conversation import ConversationRepository
 from agentic.agents.prompts.token_budget import count_tokens, estimate_tokens
 from application.services.base import BaseService
 from config.settings import get_settings
@@ -91,8 +96,14 @@ class ConversationSummarizationService(BaseService):
         message_service: MessageService,
         llm_client: LLMClient,
         inference_policy: InferencePolicy | None = None,
+        summary_session_factory: Callable[[], AsyncSession] | None = None,
     ) -> None:
         super().__init__(session)
+        # Where the summary is written: a short transaction of its own, so
+        # the conversation's row isn't locked for the rest of the turn, LLM
+        # calls included (a delete would wait for all of it). None: the
+        # request session (unit tests).
+        self._summary_session_factory = summary_session_factory
         self._message_service = message_service
         self._llm_client = llm_client
         self._inference_policy = inference_policy or InferencePolicy()
@@ -148,6 +159,11 @@ class ConversationSummarizationService(BaseService):
                 previous_summary=conversation.rolling_summary,
                 messages=to_fold,
             )
+            await self._store(
+                conversation=conversation,
+                summary=summary,
+                through=to_fold[-1].created_at,
+            )
 
         except Exception:
             logger.exception(
@@ -156,12 +172,6 @@ class ConversationSummarizationService(BaseService):
                 extra={"conversation_id": str(conversation.id)},
             )
             return conversation
-
-        conversation.rolling_summary = summary
-        conversation.rolling_summary_through_created_at = to_fold[-1].created_at
-
-        await self.flush()
-        await self.refresh(conversation)
 
         logger.info(
             "Folded older message(s) into rolling_summary.",
@@ -173,6 +183,31 @@ class ConversationSummarizationService(BaseService):
         )
 
         return conversation
+
+    async def _store(self, *, conversation: Conversation, summary: str, through: datetime) -> None:
+        """
+        Committed at once: it covers earlier, committed messages, so it holds
+        whether or not this turn succeeds.
+        """
+
+        if self._summary_session_factory is None:
+            conversation.rolling_summary = summary
+            conversation.rolling_summary_through_created_at = through
+            await self.flush()
+            await self.refresh(conversation)
+            return
+
+        async with self._summary_session_factory() as session:
+            await ConversationRepository(session=session).store_summary(
+                conversation_id=conversation.id,
+                summary=summary,
+                through=through,
+            )
+            await session.commit()
+
+        # Not as changes: the request session must not write them again.
+        set_committed_value(conversation, "rolling_summary", summary)
+        set_committed_value(conversation, "rolling_summary_through_created_at", through)
 
     @staticmethod
     def _unsummarized_tail(

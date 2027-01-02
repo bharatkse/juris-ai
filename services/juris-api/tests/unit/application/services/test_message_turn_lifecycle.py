@@ -173,11 +173,13 @@ async def test_executor_resume_uses_the_paused_runs_ids(
         timeout_policy=ExecutionTimeoutPolicy(),
         tool_execution_service=MagicMock(),
         attachment_parser=MagicMock(),
+        run_tracker=MagicMock(),
     )
 
     await executor.resume(
         thread_id="thread-1",
         user_id="user-1",
+        conversation_id="conv-1",
         plan=MagicMock(),
         action_workflow_service=MagicMock(),
         approved=False,
@@ -205,11 +207,13 @@ async def test_executor_resume_without_ids_keeps_the_placeholders(
         timeout_policy=ExecutionTimeoutPolicy(),
         tool_execution_service=MagicMock(),
         attachment_parser=MagicMock(),
+        run_tracker=MagicMock(),
     )
 
     await executor.resume(
         thread_id="thread-1",
         user_id="user-1",
+        conversation_id="conv-1",
         plan=MagicMock(),
         action_workflow_service=MagicMock(),
         approved=False,

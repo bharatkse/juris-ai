@@ -81,6 +81,7 @@ class _Action:
                 "message_id": "evt-1",
                 "thread_id": "thread-1",
                 "user_id": "user-1",
+                "agent_id": "contract",
                 "tool_name": "email_send",
                 "parameters": dict(DRAFT),
                 "status": AgentActionStatusEnum.PENDING_APPROVAL,
@@ -140,6 +141,7 @@ def repository(loaded_action: _Action, refetched_action: SimpleNamespace) -> Mag
     repository.get = AsyncMock(side_effect=chain([loaded_action], repeat(refetched_action)))
     # The atomic claim (see test_hitl_resume_concurrency.py for the real one).
     repository.claim_resume = AsyncMock(return_value=True)
+    repository.lock_active_conversation = AsyncMock(return_value=True)
     return repository
 
 
@@ -564,6 +566,8 @@ async def test_approve_runs_the_proposed_draft_with_the_approval_as_token(
     assert await _resume(service) is HitlResumeStatusEnum.COMPLETED
 
     orchestrator.run_approved_tool.assert_awaited_once_with(
+        # The agent stored with the action.
+        agent_id="contract",
         tool_name="email_send",
         parameters=DRAFT,
         approval_token=APPROVAL_ID,

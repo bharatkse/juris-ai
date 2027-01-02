@@ -12,6 +12,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import httpx2
+import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -24,7 +25,7 @@ from core.exceptions.mcp import MCPServerNotConfiguredError
 from wiring.factories.mcp import build_mcp_registry
 from wiring.factories.registries import create_registries
 from wiring.factories.tools import register_tools
-from wiring.mcp_gateway import McpGateway, build_mcp_gateway
+from wiring.mcp_gateway import CallTokens, McpGateway, build_mcp_gateway
 
 SIGNING_KEY = (
     ec.generate_private_key(ec.SECP256R1())
@@ -42,6 +43,7 @@ def _settings(
 ) -> Any:
     return SimpleNamespace(
         app=SimpleNamespace(ENVIRONMENT=environment),
+        conversations=SimpleNamespace(CONVERSATION_PURGE_DAYS=30),
         llm=SimpleNamespace(
             mcp_rag_server_url="http://rag/mcp",
             MCP_GMAIL_SERVER_URL="http://gmail/mcp",
@@ -56,14 +58,32 @@ def _settings(
     )
 
 
+class Access:
+    """RBACService as the gateway wiring uses it."""
+
+    policy_version = "policy-1"
+
+    async def role_of(self, *, user_id: str) -> str | None:
+        return "member" if user_id == "user-1" else None
+
+
+ACCESS: Any = Access()
+
+
 class Metadata:
-    """The gateway's metadata endpoint; ``answer`` can change while running."""
+    """The gateway's metadata and health; both can change while running."""
 
     def __init__(self, answer: Any) -> None:
         self.answer = answer
+        self.audit: Any = {"state": "ok", "retention_days": 30}
 
     def transport(self) -> httpx2.MockTransport:
         def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.path == "/health":
+                assert "authorization" not in request.headers
+                if self.audit is None:
+                    raise httpx2.ConnectError("down")
+                return httpx2.Response(200, json={"status": "ok", "audit": self.audit})
             assert request.url.path == (
                 "/.well-known/oauth-protected-resource/servers/sandbox-messaging/mcp"
             )
@@ -77,8 +97,8 @@ class Metadata:
         return httpx2.MockTransport(handler)
 
 
-SANDBOX = {"juris_sandbox": True}
-REAL = {"juris_sandbox": False}
+SANDBOX = {"juris_sandbox": True, "juris_policy_version": "policy-1"}
+REAL = {"juris_sandbox": False, "juris_policy_version": "policy-1"}
 NOT_CONFIRMED = {
     "down": None,
     "http_500": 500,
@@ -88,18 +108,22 @@ NOT_CONFIRMED = {
 }
 
 
-def _gateway(answer: Any, *, production: bool = False) -> tuple[McpGateway, Metadata]:
+def _gateway(
+    answer: Any, *, production: bool = False, purge_days: int | None = 30
+) -> tuple[McpGateway, Metadata]:
     settings = _settings()
     metadata = Metadata(answer)
-    built = build_mcp_gateway(settings=settings)
+    built = build_mcp_gateway(settings=settings, access=ACCESS)
     assert built is not None
     return (
         McpGateway(
             settings=settings.mcp_gateway,
             tokens=built.tokens,
+            access=ACCESS,
             production=production,
             transport=metadata.transport(),
             check_interval_s=0.01,
+            purge_days=purge_days,
         ),
         metadata,
     )
@@ -116,7 +140,7 @@ async def _until(condition: Any) -> None:
 
 def test_flag_off_calls_every_server_directly() -> None:
     settings = _settings(enabled=False)
-    gateway = build_mcp_gateway(settings=settings)
+    gateway = build_mcp_gateway(settings=settings, access=ACCESS)
     assert gateway is None
 
     registry = build_mcp_registry(settings=settings, mcp_gateway=gateway)
@@ -142,8 +166,10 @@ async def test_flag_on_routes_only_the_mapped_server() -> None:
 
 
 def test_environment_decides_whether_it_is_production() -> None:
-    production = build_mcp_gateway(settings=_settings(environment=EnvironmentEnum.PRODUCTION))
-    development = build_mcp_gateway(settings=_settings())
+    production = build_mcp_gateway(
+        settings=_settings(environment=EnvironmentEnum.PRODUCTION), access=ACCESS
+    )
+    development = build_mcp_gateway(settings=_settings(), access=ACCESS)
     assert production is not None and production._production
     assert development is not None and not development._production
 
@@ -204,6 +230,43 @@ async def test_sandbox_found_after_a_production_start_is_refused_for_good() -> N
     await gateway.stop()
 
 
+@pytest.mark.parametrize("version", ["policy-2", "", None])
+async def test_another_policy_version_makes_the_route_unavailable_until_it_matches(
+    version: str | None,
+) -> None:
+    gateway, metadata = _gateway({**SANDBOX, "juris_policy_version": version})
+    await gateway.start()
+    try:
+        assert gateway.status() == {"gmail": "policy_mismatch"}
+        assert not gateway.is_ready("gmail")
+        metadata.answer = SANDBOX
+        await _until(lambda: gateway.is_ready("gmail"))
+    finally:
+        await gateway.stop()
+
+
+async def test_policy_mismatch_does_not_hide_a_sandbox_in_production() -> None:
+    gateway, _ = _gateway({"juris_sandbox": True, "juris_policy_version": "x"}, production=True)
+    with pytest.raises(RuntimeError, match="refusing to start in production"):
+        await gateway.start()
+
+
+async def test_tokens_carry_the_stored_role_and_the_policy_version() -> None:
+    gateway, _ = _gateway(SANDBOX)
+    tokens = CallTokens(issuer=gateway.tokens, access=ACCESS)
+
+    token = await tokens.issue(user_id="user-1", agent="legal")
+    claims = jwt.decode(token, options={"verify_signature": False})
+    assert (claims["sub"], claims["role"], claims["agent"], claims["policy_version"]) == (
+        "user-1",
+        "member",
+        "legal",
+        "policy-1",
+    )
+    with pytest.raises(ValueError):
+        await tokens.issue(user_id="deleted-user", agent="legal")
+
+
 async def test_active_map_is_logged_without_secrets(caplog: pytest.LogCaptureFixture) -> None:
     gateway, _ = _gateway(None)
     with caplog.at_level(logging.INFO):
@@ -214,6 +277,71 @@ async def test_active_map_is_logged_without_secrets(caplog: pytest.LogCaptureFix
     logged = " ".join(str(vars(record)) for record in caplog.records)
     assert "PRIVATE KEY" not in logged
     assert SIGNING_KEY.splitlines()[1] not in logged
+
+
+# --- The audit -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("audit", "within_30_days"),
+    [
+        ({"state": "ok", "retention_days": 30}, True),
+        ({"state": "degraded", "retention_days": 7}, True),
+        ({"state": "ok", "retention_days": 31}, False),
+        # Erasing doesn't work there.
+        ({"state": "ok", "retention_days": None}, False),
+        ({"state": "ok", "retention_days": True}, False),
+        ({"state": "ok", "retention_days": "30"}, False),
+        # An older gateway, or none.
+        ({}, False),
+        (None, False),
+    ],
+)
+async def test_erasing_in_time_must_be_known(
+    audit: Any, within_30_days: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    gateway, metadata = _gateway(SANDBOX)
+    assert not gateway.erases_within(30)
+    metadata.audit = audit
+
+    for _ in range(2):
+        await gateway.check()
+
+    assert gateway.erases_within(30) is within_30_days
+    # Once, not at every check.
+    assert caplog.text.count("Users are not told when") == (0 if within_30_days else 1)
+
+
+async def test_a_period_is_no_concern_while_purging_is_off(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    gateway, metadata = _gateway(SANDBOX, purge_days=None)
+    metadata.audit = {"state": "ok", "retention_days": 90}
+    await gateway.check()
+    assert "Users are not told when" not in caplog.text
+
+
+async def test_the_audits_state_is_a_metric_and_logged_when_it_changes(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(
+        "wiring.mcp_gateway.metrics.set_mcp_audit_state",
+        lambda state, states: seen.append(str(state)),
+    )
+    gateway, metadata = _gateway(SANDBOX)
+    with caplog.at_level(logging.INFO):
+        for audit in ("ok", "failing", "failing", None, "nonsense"):
+            metadata.audit = audit and {"state": audit, "retention_days": 30}
+            await gateway.check()
+
+    assert seen == ["ok", "failing", "failing", "unknown", "unknown"]
+    logged = [
+        (record.levelname, record.audit_state)
+        for record in caplog.records
+        if hasattr(record, "audit_state")
+    ]
+    assert logged == [("INFO", "ok"), ("ERROR", "failing"), ("WARNING", "unknown")]
 
 
 # --- What agents see ---------------------------------------------------------------

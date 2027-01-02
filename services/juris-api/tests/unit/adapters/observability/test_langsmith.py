@@ -1,116 +1,195 @@
 """
-Unit tests for LangSmith observability configuration.
+LangSmith: one switch, off by default, and nothing that was said or
+raised leaves the process when it is on.
 """
 
 from __future__ import annotations
 
+import asyncio
+import gzip
 import os
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import TypedDict
 
+import langsmith
 import pytest
+from langgraph.graph import END, START, StateGraph
+from langsmith import traceable
+from langsmith.run_trees import get_cached_client
+from langsmith.utils import get_env_var, tracing_is_enabled
 from pydantic import SecretStr
 
-from adapters.observability.langsmith import configure_langsmith
+from adapters.observability.langsmith import HIDDEN_ERROR, configure_langsmith
 from config import AppSettings, LLMSettings, SecuritySettings, Settings
 from core.enums import EnvironmentEnum
 
+ENV_VARS = [
+    f"{prefix}_{name}"
+    for prefix in ("LANGSMITH", "LANGCHAIN")
+    for name in (
+        "TRACING",
+        "TRACING_V2",
+        "ENDPOINT",
+        "PROJECT",
+        "API_KEY",
+        "HIDE_INPUTS",
+        "HIDE_OUTPUTS",
+        "HIDE_METADATA",
+    )
+]
+
 
 @pytest.fixture(autouse=True)
-def clean_langsmith_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ensure environment variables are clean before and after each test."""
-    env_vars = [
-        "LANGSMITH_TRACING",
-        "LANGSMITH_TRACING_V2",
-        "LANGSMITH_ENDPOINT",
-        "LANGSMITH_PROJECT",
-        "LANGSMITH_API_KEY",
-    ]
-    for var in env_vars:
-        monkeypatch.delenv(var, raising=False)
+def clean_langsmith(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """No LangSmith environment or global SDK state before or after a test."""
+
+    for var in ENV_VARS:
+        # setenv first, so that what the code sets itself is undone too.
+        monkeypatch.setenv(var, "")
+        monkeypatch.delenv(var)
+    get_env_var.cache_clear()
+    yield
+    langsmith.configure(enabled=None, client=None, project_name=None)
+    get_env_var.cache_clear()
 
 
-def _build_test_settings(
+def _settings(
     *,
-    tracing: bool = False,
+    tracing: bool | None = None,
     endpoint: str = "https://api.smith.langchain.com",
-    project: str = "juris-ai",
     api_key: str | None = None,
 ) -> Settings:
-    """Helper to construct Settings with proper modular sub-models."""
+    options = {} if tracing is None else {"LANGSMITH_TRACING": tracing}
     return Settings(
         app=AppSettings(ENVIRONMENT=EnvironmentEnum.TESTING),
         security=SecuritySettings(JWT_SECRET_KEY=SecretStr("test-secret")),
         llm=LLMSettings(
             SEARXNG_BASE_URL="http://localhost:8080",
-            LANGSMITH_TRACING=tracing,
-            LANGSMITH_TRACING_V2=tracing,
             LANGSMITH_ENDPOINT=endpoint,
-            LANGSMITH_PROJECT=project,
+            LANGSMITH_PROJECT="juris-ai-test",
             LANGSMITH_API_KEY=SecretStr(api_key) if api_key else None,
+            **options,
         ),
     )
 
 
-def test_configure_langsmith_disabled() -> None:
-    """
-    LangSmith environment variables are not configured
-    when tracing is disabled.
-    """
-    settings = _build_test_settings(tracing=False)
+def test_tracing_is_off_by_default() -> None:
+    configure_langsmith(settings=_settings(api_key="a-key"))
 
-    configure_langsmith(settings=settings)
-
-    assert os.getenv("LANGSMITH_TRACING") is None
-    assert os.getenv("LANGSMITH_TRACING_V2") is None
-    assert os.getenv("LANGSMITH_ENDPOINT") is None
-    assert os.getenv("LANGSMITH_PROJECT") is None
-    assert os.getenv("LANGSMITH_API_KEY") is None
+    assert not tracing_is_enabled()
 
 
-def test_configure_langsmith_enabled() -> None:
-    """
-    LangSmith environment variables are configured
-    when tracing is enabled.
-    """
-    settings = _build_test_settings(
-        tracing=True,
-        endpoint="https://api.smith.langchain.com",
-        project="juris-ai-test",
-        api_key="test-api-key",
-    )
+@pytest.mark.parametrize(
+    "name",
+    ["LANGSMITH_TRACING_V2", "LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING"],
+)
+def test_no_other_variable_turns_tracing_on(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """LANGSMITH_TRACING_V2=true next to LANGSMITH_TRACING=false used to trace every turn."""
 
-    configure_langsmith(settings=settings)
+    monkeypatch.setenv(name, "true")
+    get_env_var.cache_clear()
+    assert tracing_is_enabled()
 
-    assert os.environ["LANGSMITH_TRACING"] == "true"
-    assert os.environ["LANGSMITH_TRACING_V2"] == "true"
-    assert os.environ["LANGSMITH_ENDPOINT"] == "https://api.smith.langchain.com"
-    assert os.environ["LANGSMITH_PROJECT"] == "juris-ai-test"
-    assert os.environ["LANGSMITH_API_KEY"] == "test-api-key"
+    configure_langsmith(settings=_settings(tracing=False, api_key="a-key"))
+
+    assert not tracing_is_enabled()
+    assert os.environ[name] == "false"
 
 
-def test_configure_langsmith_overwrites_existing_environment(
-    monkeypatch: pytest.MonkeyPatch,
+def test_tracing_without_a_key_stays_off(caplog: pytest.LogCaptureFixture) -> None:
+    configure_langsmith(settings=_settings(tracing=True))
+
+    assert not tracing_is_enabled()
+    assert "LANGSMITH_API_KEY is not set" in caplog.text
+
+
+class _State(TypedDict):
+    text: str
+
+
+@pytest.fixture
+def langsmith_server() -> Iterator[tuple[str, list[bytes]]]:
+    """A local LangSmith that keeps every body it is sent."""
+
+    bodies: list[bytes] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def _reply(self) -> None:
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if self.headers.get("Content-Encoding") == "gzip":
+                body = gzip.decompress(body)
+            bodies.append(body)
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        do_GET = do_POST = do_PATCH = _reply  # noqa: N815
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_port}", bodies
+    server.shutdown()
+    thread.join()
+    server.server_close()
+
+
+async def _run_graph_and_planner() -> None:
+    """What a turn traces: a graph run and a @traceable call, one of them failing."""
+
+    async def answer(state: _State) -> _State:
+        return {"text": f"ANSWER-SECRET to {state['text']}"}
+
+    async def fail(state: _State) -> _State:
+        raise RuntimeError("ERROR-SECRET")
+
+    @traceable(name="planner", metadata={"who": "METADATA-SECRET"})
+    async def plan(question: str) -> str:
+        raise ValueError(f"ERROR-SECRET {question}")
+
+    for node in (answer, fail):
+        graph = StateGraph(_State)
+        graph.add_node("step", node)
+        graph.add_edge(START, "step")
+        graph.add_edge("step", END)
+        config = {"metadata": {"who": "METADATA-SECRET"}}
+        try:
+            await graph.compile().ainvoke({"text": "QUESTION-SECRET"}, config=config)
+        except RuntimeError:
+            pass
+    with pytest.raises(ValueError):
+        await plan("QUESTION-SECRET")
+
+
+def test_only_names_and_timing_are_sent_when_on(
+    langsmith_server: tuple[str, list[bytes]],
 ) -> None:
-    """
-    LangSmith configuration replaces existing environment values
-    when tracing is enabled.
-    """
-    monkeypatch.setenv("LANGSMITH_TRACING", "false")
-    monkeypatch.setenv("LANGSMITH_TRACING_V2", "false")
-    monkeypatch.setenv("LANGSMITH_ENDPOINT", "https://old.example.com")
-    monkeypatch.setenv("LANGSMITH_PROJECT", "old-project")
-    monkeypatch.setenv("LANGSMITH_API_KEY", "old-api-key")
+    endpoint, bodies = langsmith_server
+    configure_langsmith(settings=_settings(tracing=True, endpoint=endpoint, api_key="a-key"))
 
-    settings = _build_test_settings(
-        tracing=True,
-        endpoint="https://api.smith.langchain.com",
-        project="juris-ai-test",
-        api_key="new-api-key",
-    )
+    asyncio.run(_run_graph_and_planner())
+    client = get_cached_client()
+    client.flush()
+    client.close()
 
-    configure_langsmith(settings=settings)
+    sent = b"\n".join(bodies)
+    # The capture works: the runs arrived, the failed ones as failed.
+    assert b'"planner"' in sent
+    assert b'"step"' in sent
+    assert HIDDEN_ERROR.encode() in sent
+    assert b"SECRET" not in sent
 
-    assert os.environ["LANGSMITH_TRACING"] == "true"
-    assert os.environ["LANGSMITH_TRACING_V2"] == "true"
-    assert os.environ["LANGSMITH_ENDPOINT"] == "https://api.smith.langchain.com"
-    assert os.environ["LANGSMITH_PROJECT"] == "juris-ai-test"
-    assert os.environ["LANGSMITH_API_KEY"] == "new-api-key"
+
+def test_nothing_is_sent_when_off(langsmith_server: tuple[str, list[bytes]]) -> None:
+    endpoint, bodies = langsmith_server
+    configure_langsmith(settings=_settings(tracing=False, endpoint=endpoint, api_key="a-key"))
+
+    asyncio.run(_run_graph_and_planner())
+
+    assert bodies == []

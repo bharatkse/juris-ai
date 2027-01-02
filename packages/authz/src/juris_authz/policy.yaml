@@ -1,0 +1,95 @@
+# Who may do what in Juris-AI: the only source, for the API and the MCP gateway.
+#
+# A request names a role and an action, and for a tool call also an agent and a
+# tool. Nothing matches: denied. A deny rule always wins. How rules are
+# evaluated: engine.py; what the file may contain: models.py.
+#
+# The services compare a hash of this file's content. After a change, deploy
+# both: until they agree, the gateway refuses calls and the API stops offering
+# the tools behind it.
+schema_version: 1
+
+# users.role in the API's database holds one of these.
+roles: [reader, member, admin]
+
+agents: [legal, contract]
+
+# read_audit: see every user's MCP calls in the gateway's audit, and open what
+# they carried. Each opening is recorded with its reason.
+actions: [read, analyze, generate, send, manage_settings, read_audit]
+
+# Facts a rule may ask for, all true or false. api_only: only the API knows
+# it. The gateway doesn't evaluate these conditions, and logs that.
+attributes:
+  # ENABLE_MESSAGING_TOOLS
+  messaging_tools: { api_only: true }
+  # ENABLE_WEB_RESEARCH_FOR_LEGAL
+  legal_web_research: { api_only: true }
+
+# action: what the user's role must allow for the tool to run.
+# mcp: the tool's name on each MCP server behind the gateway. It must match the
+# gateway's registry (servers.yaml), or the gateway doesn't start.
+# A tool that isn't here can't be used by any agent (e.g. "parser", which only
+# the server runs, on uploads).
+tools:
+  retriever: { action: read }
+  library_lookup: { action: read }
+  # Searches the public web, also while web_research is off.
+  case_law_search: { action: read }
+  web_research: { action: read }
+  email: { action: read }
+  slack: { action: read }
+  # Every send also needs the user's approval of that exact message.
+  email_send:
+    action: send
+    mcp:
+      - { server: sandbox-messaging, tool: send_message }
+  slack_post:
+    action: send
+    mcp:
+      - { server: sandbox-messaging, tool: chat_postMessage }
+
+# A rule is about what a role may do (roles + actions) or which tools an agent
+# may use (agents + tools). A tool call needs both kinds to allow it.
+rules:
+  - id: research
+    effect: allow
+    roles: [reader, member, admin]
+    actions: [read, analyze, generate]
+
+  - id: send-messages
+    effect: allow
+    roles: [member, admin]
+    actions: [send]
+
+  - id: manage-settings
+    effect: allow
+    roles: [admin]
+    actions: [manage_settings]
+
+  - id: read-audit
+    effect: allow
+    roles: [admin]
+    actions: [read_audit]
+
+  - id: legal-tools
+    effect: allow
+    agents: [legal]
+    tools: [retriever, case_law_search]
+
+  - id: contract-tools
+    effect: allow
+    agents: [contract]
+    tools: [retriever, library_lookup]
+
+  - id: legal-web-research
+    effect: allow
+    agents: [legal]
+    tools: [web_research]
+    when: { legal_web_research: true }
+
+  - id: messaging-tools
+    effect: allow
+    agents: [legal, contract]
+    tools: [email, slack, email_send, slack_post]
+    when: { messaging_tools: true }

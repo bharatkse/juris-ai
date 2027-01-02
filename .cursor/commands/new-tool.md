@@ -13,7 +13,7 @@ Follow `services/juris-api/src/agentic/tools/CLAUDE.md` and `.cursor/rules/agent
    - Untrusted text through `SecuritySanitizer` before return.
 2. Side-effecting send/post: **new** tool name, add to `GATED_TOOLS`, mixin `GatedMCPTool`, `approval_token` kwarg **not** in `params_model`, `_ensure_approved()` before the side effect. Pair with an ungated read tool if needed. HITL pause is `interrupt()` in `continuation.py`, not in the tool.
 3. Register in `wiring/factories/tools.py` `register_tools()`.
-4. Grant in `_build_default_agent_policies()` (`wiring/factories/agent_policies.py`) — treat as a permission change. Messaging stays behind `ENABLE_MESSAGING_TOOLS`.
+4. Grant in `packages/authz` `policy.yaml` (declare the tool, add it to a rule) — treat as a permission change. Messaging stays behind `ENABLE_MESSAGING_TOOLS`.
 5. If `ParserTool` type: also `core.constants.SUPPORTED_UPLOAD_CONTENT_TYPES`.
 6. Tests: unit for execute + ACL/session; `registry/test_tool_registry.py` must see `params_model` match `execute()`. If gated, e2e HITL pattern in `tests/e2e/test_hitl_approval_flow.py`.
 

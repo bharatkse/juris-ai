@@ -95,6 +95,16 @@ class ApprovalOutcomeUnknownError(ApprovalError):
     error_code = "APPROVAL_OUTCOME_UNKNOWN"
 
 
+class ApprovalConversationDeletedError(ApprovalError):
+    """
+    Raised when an approval is decided or resumed after its conversation was
+    deleted. Nothing is decided and nothing is sent.
+    """
+
+    status_code = HTTP_409_CONFLICT
+    error_code = "APPROVAL_CONVERSATION_DELETED"
+
+
 class ApprovalSendExpiredError(ApprovalError):
     """
     Raised when an approved message was never sent and was approved longer

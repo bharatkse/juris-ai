@@ -55,8 +55,11 @@ def test_span_creates_span() -> None:
     finally:
         tracing.get_application_tracer = original
 
+    # OpenTelemetry's own recording writes the exception's full text.
     tracer.start_as_current_span.assert_called_once_with(
         "juris_agentic.test",
+        record_exception=False,
+        set_status_on_exception=False,
     )
 
 
@@ -120,7 +123,7 @@ def test_span_records_exception() -> None:
     status = span.set_status.call_args.args[0]
 
     assert status.status_code == StatusCode.ERROR
-    assert status.description == "test error"
+    assert status.description == "ValueError: test error"
 
 
 @pytest.mark.parametrize(
@@ -225,14 +228,14 @@ def test_record_exception() -> None:
         exception,
     )
 
-    span.record_exception.assert_called_once_with(
-        exception,
-    )
+    recorded = span.record_exception.call_args
+    assert recorded.args == (exception,)
+    assert recorded.kwargs["attributes"]["exception.message"] == "RuntimeError: something failed"
 
     status = span.set_status.call_args.args[0]
 
     assert status.status_code == StatusCode.ERROR
-    assert status.description == "something failed"
+    assert status.description == "RuntimeError: something failed"
 
 
 def test_set_span_error() -> None:

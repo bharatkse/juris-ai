@@ -146,8 +146,7 @@ async def test_root_endpoint() -> None:
 
 @pytest.mark.asyncio
 @patch("main.check_redis")
-@patch("main.seed_default_agent_policies")
-@patch("main.seed_default_roles")
+@patch("main.warn_without_active_admin")
 @patch("main.create_memory_extraction_scheduler")
 @patch("main.create_clients")
 @patch("main.create_ai_orchestrator")
@@ -163,8 +162,7 @@ async def test_lifespan(
     mock_create_ai_orchestrator: MagicMock,
     mock_create_clients: MagicMock,
     mock_create_memory_extraction_scheduler: MagicMock,
-    mock_seed_default_roles: MagicMock,
-    mock_seed_default_agent_policies: MagicMock,
+    mock_warn_without_active_admin: MagicMock,
     mock_check_redis: AsyncMock,
 ) -> None:
     """
@@ -213,7 +211,10 @@ async def test_lifespan(
         patch.object(main, "build_credential_store", return_value=credential_store),
         patch.object(main, "ModelCatalogCache") as catalog_cls,
         patch.object(main, "build_llm_model_objects") as build_llm_models,
+        patch.object(main, "AgentStateCleaner") as cleaner_cls,
     ):
+        cleaner_cls.return_value.start = AsyncMock()
+        cleaner_cls.return_value.stop = AsyncMock()
         build_llm_models.return_value.sync.aclose = AsyncMock()
         warmer_cls.return_value.stop = AsyncMock()
         recorder_cls.return_value.stop = AsyncMock()
@@ -239,6 +240,9 @@ async def test_lifespan(
     recorder.start.assert_called_once_with()
     recorder.stop.assert_awaited_once()
     assert [c.args for c in install_sink.call_args_list] == [(recorder.record,), (None,)]
+    # Saved agent state of deleted conversations is cleaned up while it runs.
+    cleaner_cls.return_value.start.assert_awaited_once_with()
+    cleaner_cls.return_value.stop.assert_awaited_once_with()
     # So are the RAG models' weights (built, not loaded, by create_clients).
     clients.rag_runtime.warm_up.assert_called_once_with()
     # And the token counter's encoding (tiktoken), off the event loop.
@@ -267,8 +271,7 @@ async def test_lifespan(
 
     mock_check_redis.assert_awaited_once_with()
 
-    mock_seed_default_agent_policies.assert_awaited_once_with()
-    mock_seed_default_roles.assert_awaited_once_with()
+    mock_warn_without_active_admin.assert_awaited_once_with()
 
     checkpointer.setup.assert_awaited_once_with()
 
@@ -295,6 +298,7 @@ async def test_lifespan(
     assert [c.args for c in runtime_settings.on_notify.call_args_list] == [
         ("llm_credentials_changed", credential_store.invalidate),
         ("llm_models_changed", model_catalog.invalidate),
+        ("conversation_deleted", app.state.conversation_deletions.on_notify),
     ]
     # The global model list: one runner per provider across workers, started
     # in the background at startup (also re-checking what a stopped worker
@@ -358,6 +362,20 @@ async def test_lifespan(
     mock_from_conn_string.assert_called_once_with(
         main.settings.langgraph_database_url,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("admins", [0, 1])
+async def test_startup_warns_when_there_is_no_active_admin(admins: int) -> None:
+    with (
+        patch.object(main, "session_factory"),
+        patch.object(main, "UserRoleService") as service,
+        patch.object(main, "logger") as log,
+    ):
+        service.return_value.active_admins = AsyncMock(return_value=admins)
+        await main.warn_without_active_admin()
+
+    assert log.warning.call_count == (admins == 0)
 
 
 @pytest.mark.asyncio

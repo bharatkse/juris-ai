@@ -42,6 +42,7 @@ from tests.builders.agentic.execution import build_graph_state
 from tests.builders.agentic.planning import build_plan, build_step
 from tests.builders.application.conversation import build_conversation
 from tests.unit.helpers.identifiers import unknown_request_id
+from tests.unit.helpers.runs import UntrackedRuns
 
 
 def _with_session_required_graph_keys(graph_state: dict) -> dict:
@@ -106,6 +107,8 @@ async def test_execute_session(
     )
 
     session = ExecutionSession(
+        conversation_id="conv-1",
+        run_tracker=UntrackedRuns(),
         request_id=request_id,
         conversation=conversation,
         context=context,
@@ -220,6 +223,8 @@ async def test_execute_session_passes_tenant_id_to_action_workflow(
     )
 
     session = ExecutionSession(
+        conversation_id="conv-1",
+        run_tracker=UntrackedRuns(),
         request_id=request_id,
         conversation=conversation,
         context=context,
@@ -296,6 +301,8 @@ async def test_execute_session_does_not_forward_internal_tool_call_action(
     state_assembler.assemble_action.return_value = action_request
 
     session = ExecutionSession(
+        conversation_id="conv-1",
+        run_tracker=UntrackedRuns(),
         request_id=request_id,
         conversation=conversation,
         context=context,
@@ -391,6 +398,8 @@ async def test_execute_session_sets_waiting_for_approval_status(
     )
 
     session = ExecutionSession(
+        conversation_id="conv-1",
+        run_tracker=UntrackedRuns(),
         request_id=request_id,
         conversation=conversation,
         context=context,
@@ -433,6 +442,8 @@ async def test_execute_session_propagates_graph_execution_failure(
     state_assembler = MagicMock()
 
     session = ExecutionSession(
+        conversation_id="conv-1",
+        run_tracker=UntrackedRuns(),
         request_id=request_id,
         conversation=conversation,
         context=context,
@@ -480,6 +491,8 @@ async def test_execute_session_times_out(
     state_assembler = MagicMock()
 
     session = ExecutionSession(
+        conversation_id="conv-1",
+        run_tracker=UntrackedRuns(),
         request_id=request_id,
         conversation=conversation,
         context=context,
@@ -615,6 +628,8 @@ async def test_execute_produces_the_expected_result_through_a_real_graph(
     session_kwargs, decision, step, _agent_execution = _build_real_graph_fixture()
 
     session = ExecutionSession(
+        conversation_id="conv-1",
+        run_tracker=UntrackedRuns(),
         action_workflow_service=mock_action_workflow_service,
         **session_kwargs,
     )
@@ -664,6 +679,8 @@ async def test_parsed_attachments_are_every_steps_starting_context(
     )
 
     session = ExecutionSession(
+        conversation_id="conv-1",
+        run_tracker=UntrackedRuns(),
         action_workflow_service=mock_action_workflow_service,
         reasoning_context=(attachment,),
         **session_kwargs,

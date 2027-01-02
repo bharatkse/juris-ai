@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.clients.resolver import LLMResolver
 from adapters.credentials.encrypted_store import EncryptedCredentialStore
+from adapters.observability.error_text import error_text
 from adapters.observability.logger import get_logger
 from agentic.agents.prompts.token_budget import count_tokens
 from core.llm_models import LOCAL_PROVIDER
@@ -99,7 +100,7 @@ async def close_clients(clients: ClientContainer) -> None:
         except Exception as exc:
             log.warning(
                 "Failed to close client at shutdown.",
-                extra={"client": name, "error": str(exc)},
+                extra={"client": name, "error": error_text(exc)},
             )
 
 

@@ -5,16 +5,10 @@ Agent policy resolution.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import Protocol
 
-from adapters.persistence.sqlalchemy.repositories.agent_policy import (
-    AgentPolicyRepository,
-)
 from agentic.policy.schemas import AgentPolicy
-
-if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncSession
+from core.request_context import current_request_context
 
 
 class AgentPolicyProvider(ABC):
@@ -62,58 +56,43 @@ class StaticAgentPolicyProvider(AgentPolicyProvider):
         return policy
 
 
-class DatabaseAgentPolicyProvider(AgentPolicyProvider):
+class ToolAccess(Protocol):
+    """RBACService (application/authorization/rbac/resolver.py)."""
+
+    async def allowed_tools(
+        self, *, user_id: str | None, agent_id: str
+    ) -> frozenset[str] | None: ...
+
+
+class AccessPolicyProvider(AgentPolicyProvider):
     """
-    Policy provider backed by the agent_policies table.
+    The access policy (packages/authz) for the user of the current request.
 
-    Replaces StaticAgentPolicyProvider(policies=AGENT_POLICIES) in
-    production now that AGENT_POLICIES is no longer the source of
-    truth -- see agentic/policy/config.py. A disabled row (enabled=
-    False) is treated the same as no row at all: rejected, not
-    silently given zero permissions, matching this module's existing
-    reject-by-default philosophy.
+    An agent gets the tools the policy gives it, less those the user's role
+    may not use. With no user, or an unknown role, that is none.
 
-    allowed_agents, allow_delegation, and require_citations are not
-    yet database-backed (see AgentPolicyModel's docstring) -- every
-    resolved policy defaults them to frozenset()/False/False, which is
-    what every agent already got implicitly before this table existed.
-
-    Takes a session FACTORY, not a bound session/repository: this
-    provider is built once as part of the process-lifetime Executor
-    (wiring/factories/executor.py) and reused across every concurrent
-    request, so it cannot hold one AsyncSession for its whole lifetime
-    (sessions aren't safe to share across concurrent requests) -- a
-    fresh session is opened per get_policy() call, the same pattern
-    agentic/tools/library/file_lookup.py already uses for the same
-    reason.
+    allowed_agents, allow_delegation and require_citations are not in the
+    policy: they keep their defaults (none, off, off).
     """
 
-    def __init__(
-        self,
-        *,
-        session_factory: Callable[[], AsyncSession],
-    ) -> None:
-        self._session_factory = session_factory
+    def __init__(self, *, access: ToolAccess) -> None:
+        self._access = access
 
     async def get_policy(
         self,
         *,
         agent_id: str,
     ) -> AgentPolicy:
-        async with self._session_factory() as session:
-            repository = AgentPolicyRepository(session=session)
+        context = current_request_context()
+        tools = await self._access.allowed_tools(
+            user_id=context.user_id if context is not None else None,
+            agent_id=agent_id,
+        )
 
-            row = await repository.get_by_agent_id(
-                agent_id=agent_id,
-            )
-
-        if row is None or not row.enabled:
+        if tools is None:
             raise AgentPolicyNotFoundError(agent_id)
 
-        return AgentPolicy(
-            agent_id=row.agent_id,
-            allowed_tools=frozenset(row.allowed_tools),
-        )
+        return AgentPolicy(agent_id=agent_id, allowed_tools=tools)
 
 
 class AgentPolicyNotFoundError(LookupError):

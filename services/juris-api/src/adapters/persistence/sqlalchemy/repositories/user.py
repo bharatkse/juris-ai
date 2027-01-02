@@ -54,6 +54,14 @@ class UserRepository(
 
         return result.scalar_one_or_none()
 
+    async def get_role(self, user_id: str) -> str | None:
+        """The user's role, or None if the user doesn't exist."""
+
+        role: str | None = await self._session.scalar(
+            select(self._model.role).where(self._model.id == user_id)
+        )
+        return role
+
     async def get_many(
         self,
         user_ids: Collection[str],

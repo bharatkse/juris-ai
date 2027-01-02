@@ -131,6 +131,7 @@ def get_conversation_summarization_service(
         session=session,
         message_service=message_service,
         llm_client=llm_client,
+        summary_session_factory=session_factory,
     )
 
 

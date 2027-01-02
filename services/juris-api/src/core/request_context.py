@@ -154,6 +154,30 @@ _request_context: ContextVar[RequestContext | None] = ContextVar(
 )
 
 
+# Not a field of RequestContext: agents that run in parallel share that object,
+# and each must act under its own name.
+_acting_agent: ContextVar[str | None] = ContextVar("acting_agent", default=None)
+
+
+@contextmanager
+def acting_agent(agent_id: str) -> Iterator[None]:
+    """
+    Name the agent whose tool call runs in this block. Only from what the
+    server knows (the running agent, or the stored action of an approved call),
+    never from model output or tool arguments: the MCP gateway decides by it.
+    """
+
+    token = _acting_agent.set(agent_id)
+    try:
+        yield
+    finally:
+        _acting_agent.reset(token)
+
+
+def current_acting_agent() -> str | None:
+    return _acting_agent.get()
+
+
 def get_request_context() -> RequestContext:
     """
     Return the current request context.

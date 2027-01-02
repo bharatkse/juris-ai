@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from jose import JWTError, jwt
+import jwt
 
 from adapters.persistence.sqlalchemy.models.user import User
 from config.settings import get_settings
@@ -112,7 +112,7 @@ def decode_token(
     Decode and validate a JWT token.
 
     Raises:
-        JWTError: If the token is invalid, expired, malformed,
+        jwt.InvalidTokenError: If the token is invalid, expired, malformed,
             or cannot be decoded.
         RuntimeError: If an unexpected JWT infrastructure error occurs.
     """
@@ -124,8 +124,11 @@ def decode_token(
             token,
             settings.security.jwt_secret_key,
             algorithms=[settings.security.JWT_ALGORITHM],
+            # Expiry decides. A host whose clock runs slightly behind the
+            # issuer's must not refuse a token that was just issued.
+            options={"verify_iat": False},
         )
-    except JWTError:
+    except jwt.InvalidTokenError:
         logger.warning(
             "JWT validation failed",
         )

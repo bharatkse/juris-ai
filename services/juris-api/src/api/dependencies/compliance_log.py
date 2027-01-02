@@ -12,6 +12,7 @@ from adapters.persistence.sqlalchemy.repositories.compliance_log import (
 )
 from adapters.persistence.sqlalchemy.session import get_db_session
 from application.services.compliance_log import ComplianceLogService
+from wiring.factories.retention import create_compliance_hasher
 
 
 def get_compliance_log_repository(
@@ -43,4 +44,5 @@ def get_compliance_log_service(
     return ComplianceLogService(
         session=session,
         repository=repository,
+        hasher=create_compliance_hasher(),
     )

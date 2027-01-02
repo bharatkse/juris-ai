@@ -28,6 +28,7 @@ export function effectiveApprovalStatus(
 export function approvalOutcome(
   approval: ApprovalMetadata,
 ): { text: string; tone: "done" | "busy" | "problem" } | null {
+  if (approval.status === "cancelled") return null;
   switch (approval.send_outcome) {
     case "sending":
       return { text: COPY.approvalSending, tone: "busy" };

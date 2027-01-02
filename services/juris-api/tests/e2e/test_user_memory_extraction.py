@@ -52,6 +52,7 @@ from config.settings import get_settings
 from core.constants import USER_MEMORY_EXTRACTION_TURN_INTERVAL
 from core.embeddings import EmbeddingMetadata
 from core.enums import ComplianceEventTypeEnum, MessageRoleEnum, UserMemoryKindEnum
+from wiring.factories.retention import create_compliance_hasher
 
 MODEL = "extraction-test-model"
 DIMENSION = 384
@@ -111,6 +112,7 @@ def _extractor(llm: _ScriptedLLM) -> UserMemoryExtractor:
         embedding_provider=_FixedEmbeddingProvider(),
         llm_client_factory=lambda: llm,  # type: ignore[arg-type, return-value]
         guard=MemoryContentGuard(pii_detector=_no_detections_detector()),
+        compliance_hasher=create_compliance_hasher(),
     )
 
 
@@ -541,6 +543,7 @@ async def test_two_racing_extractions_from_independent_engines_apply_exactly_onc
             embedding_provider=_FixedEmbeddingProvider(),
             llm_client_factory=lambda: racer(),
             guard=MemoryContentGuard(pii_detector=_no_detections_detector()),
+            compliance_hasher=create_compliance_hasher(),
         )
 
     try:

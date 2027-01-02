@@ -56,7 +56,7 @@ class Proxy:
                     "A write answered with an error result.",
                     extra={"fields": {"server": server.name, "tool": tool.name}},
                 )
-                raise OutcomeUnknownError
+                raise OutcomeUnknownError(answer=result)
             return result
 
         sent = False

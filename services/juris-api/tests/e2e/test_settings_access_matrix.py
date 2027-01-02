@@ -1,11 +1,10 @@
 """
 E2E: who may call each settings admin route (require_settings_admin), by
-role, with SETTINGS_OPEN_TO_ALL_USERS off and on.
+role.
 
-Off: only a role granting manage_settings (admin) gets past the check;
-reader, member and a user whose role has no row get 403. On: every
-signed-in user gets what the admin gets. The admin's status per route is
-pinned too, so a change in what the check lets through shows up here.
+Only an admin gets past the check; reader, member and a user whose role the
+access policy doesn't know get 403. The admin's status per route is pinned
+too, so a change in what the check lets through shows up here.
 
 No request changes anything: path values are invalid (422 or 404) and
 every body is a JSON array, which no route accepts (422). So the admin's
@@ -20,7 +19,6 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable
 
-import pytest
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
 from httpx import AsyncClient
@@ -30,7 +28,6 @@ from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.session import session_factory
 from api.dependencies.system_settings import require_settings_admin
 from api.v1.endpoints import llm_settings, system_settings, token_usage
-from config.settings import get_settings
 
 API = "/api/v1"
 
@@ -80,7 +77,7 @@ TEMPLATES = {
     ("POST", "/admin/usage/users/{user_id}/reset"),
 }
 
-ROLES = ["reader", "member", "admin", "no-role-row"]
+ROLES = ["reader", "member", "admin", "unknown-role"]
 
 
 def _depends_on_admin(dependant: Dependant) -> bool:
@@ -118,25 +115,21 @@ async def _statuses(client: AsyncClient, headers: dict[str, str]) -> dict[str, i
     return statuses
 
 
-@pytest.mark.parametrize("open_to_all", [False, True], ids=["override-off", "override-on"])
 async def test_settings_admin_routes_by_role(
     e2e_client: AsyncClient,
     register_user: Callable[[], Awaitable[dict]],
-    monkeypatch: pytest.MonkeyPatch,
-    open_to_all: bool,
 ) -> None:
-    monkeypatch.setattr(get_settings().security, "SETTINGS_OPEN_TO_ALL_USERS", open_to_all)
     admin_statuses = {f"{method} {path}": status for method, path, _, status in ROUTES}
 
     for role in ROLES:
         user = await register_user()
-        stored = f"e2e-{uuid.uuid4().hex[:12]}" if role == "no-role-row" else role
+        stored = f"e2e-{uuid.uuid4().hex[:12]}" if role == "unknown-role" else role
         await _set_role(user["user_id"], stored)
 
         statuses = await _statuses(e2e_client, user["headers"])
         capabilities = await e2e_client.get(f"{API}/capabilities", headers=user["headers"])
 
-        may_manage = open_to_all or role == "admin"
+        may_manage = role == "admin"
         expected = admin_statuses if may_manage else dict.fromkeys(admin_statuses, 403)
         assert statuses == expected, role
         assert capabilities.status_code == 200, capabilities.text

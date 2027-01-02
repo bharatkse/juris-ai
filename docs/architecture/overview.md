@@ -473,8 +473,8 @@ Component Owns Must NOT own
 > **Implementation note:** the role boundaries above hold in code (the
 > Orchestrator never executes agents/tools; the Executor never plans).
 > Tool permissions are enforced by `AgentPolicyGuard.check_tool()`
-> against the DB-backed `agent_policies` table
-> (`DatabaseAgentPolicyProvider`, seeded at startup), for both
+> against the access policy in `packages/authz`
+> (`AccessPolicyProvider`), for both
 > LLM-proposed `TOOL_CALL`s (`agents/runtime/execution.py`) and the
 > system-forced corrective retrieval (`agents/runtime/continuation.py`,
 > see section 6). The Aggregator's "Merge outputs/provenance" row is

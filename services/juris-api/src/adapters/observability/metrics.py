@@ -4,9 +4,11 @@ Application metrics.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any, Literal
 
 from opentelemetry.metrics import Counter, Histogram
+from opentelemetry.metrics import _Gauge as Gauge
 
 from adapters.observability.telemetry import get_meter
 from core.dto.clients.llm import LLMTokenUsageDTO
@@ -261,6 +263,67 @@ class ApplicationMetrics:
             ),
             unit="1",
         )
+
+        self.agent_state_cleanup: Counter = meter.create_counter(
+            name="juris_ai_agent_state_cleanup_total",
+            description=(
+                "Runs of deleted conversations handled by the saved-state cleanup, "
+                "labeled by result (deleted; late_write: written after it was "
+                "deleted, and deleted again; finished; failed: tried again later)."
+            ),
+            unit="1",
+        )
+
+        self.conversation_purge: Counter = meter.create_counter(
+            name="juris_ai_conversation_purge_total",
+            description=(
+                "Deleted conversations handled by the purge, labeled by result "
+                "(purged; failed: tried again later)."
+            ),
+            unit="1",
+        )
+
+        self.mcp_audit_state: Gauge = meter.create_gauge(
+            name="juris_ai_mcp_audit_state",
+            description=(
+                "1 for the state of the MCP gateway's audit, labeled by state (ok; "
+                "degraded: records wait for the database; failing: the outcome of a "
+                "call is saved nowhere yet and writes are refused; unknown: the "
+                "gateway doesn't answer). Absent while the gateway is off."
+            ),
+            unit="1",
+        )
+
+        self.overdue_conversations: Gauge = meter.create_gauge(
+            name="juris_ai_conversation_purge_overdue",
+            description=(
+                "Deleted conversations more than 7 days past their purge, labeled by "
+                "what they wait for (agent_state, run_record, sending, stored_files; "
+                "not_blocked: it failed, the backlog is long, or purging isn't "
+                "confirmed; no_key: a retention key is missing, and every chat "
+                "that is due counts). Each API process reports the same number."
+            ),
+            unit="1",
+        )
+
+    def set_mcp_audit_state(self, state: str, *, states: Iterable[str]) -> None:
+        """1 for ``state``, 0 for the others."""
+
+        for name in states:
+            self.mcp_audit_state.set(int(name == state), attributes={"state": name})
+
+    def record_agent_state_cleanup(self, *, result: str) -> None:
+        """One run handled by AgentStateCleanup."""
+
+        self.agent_state_cleanup.add(1, attributes={"result": result})
+
+    def record_conversation_purge(self, *, result: str) -> None:
+        """One conversation handled by ConversationPurge."""
+
+        self.conversation_purge.add(1, attributes={"result": result})
+
+    def set_overdue_conversations(self, count: int, *, reason: str) -> None:
+        self.overdue_conversations.set(count, attributes={"reason": reason})
 
     def increment_health_checks(
         self,

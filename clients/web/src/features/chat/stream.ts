@@ -39,7 +39,14 @@ const usageSchema = z.object({
 const approvalSchema = z
   .object({
     approval_id: z.string(),
-    status: z.enum(["waiting", "approved", "rejected", "edited", "expired"]),
+    status: z.enum([
+      "waiting",
+      "approved",
+      "rejected",
+      "edited",
+      "expired",
+      "cancelled",
+    ]),
     expires_at: z.string().optional(),
     agent_action_id: z.string().optional(),
     requested_by: z.string().optional(),

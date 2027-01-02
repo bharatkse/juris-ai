@@ -27,6 +27,7 @@ from application.services.message import answer_status, citations_payload
 from core.constants import ERROR_CLIENT_DISCONNECTED, ERROR_INTERNAL_SERVER_ERROR
 from core.enums import MessageRoleEnum, MessageStatusEnum
 from core.exceptions.base import AppError
+from core.exceptions.httpx import ConversationDeletedError
 from core.exceptions.input_screening import InputRejectedError
 from core.exceptions.rate_limit import RequestTokenQuotaExceededError
 from core.models.conversation import ConversationMessageSchema
@@ -565,6 +566,8 @@ class ChatService(BaseService):
         LLM call (llm_call_token_usage), for failed requests too.
         """
 
+        await self._ensure_not_deleted(conversation.id)
+
         metadata = self._assistant_metadata(response)
 
         assistant_message = await self._message_service.create(
@@ -968,6 +971,8 @@ class ChatService(BaseService):
         summary; then hand the conversation to memory extraction.
         """
 
+        await self._ensure_not_deleted(conversation.id)
+
         await self._message_service.finalize(
             message=assistant_message,
             content=response.content,
@@ -998,6 +1003,16 @@ class ChatService(BaseService):
         )
 
         return assistant_message
+
+    async def _ensure_not_deleted(self, conversation_id: ConversationId) -> None:
+        """
+        Nothing is saved into a deleted conversation, a new approval included.
+        The conversation stays locked until the caller's commit, which follows
+        at once.
+        """
+
+        if not await self._conversation_service.lock_active(conversation_id=conversation_id):
+            raise ConversationDeletedError
 
     async def _cancel_turn(
         self,

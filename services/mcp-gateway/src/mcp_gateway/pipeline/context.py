@@ -7,9 +7,14 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True, slots=True)
 class Principal:
-    """Who is calling: the user a verified token was issued for."""
+    """
+    Who is calling, from a verified token: the user, their role when it was
+    issued, and the agent that acts for them.
+    """
 
     user_id: str
+    role: str
+    agent: str
     issuer: str
     token_id: str
 

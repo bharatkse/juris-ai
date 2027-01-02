@@ -118,6 +118,12 @@ LANGSMITH_PROJECT=juris-ai-dev
 LANGSMITH_ENDPOINT=https://api.smith.langchain.com
 ```
 
+`LANGSMITH_TRACING` is the only switch, and it is off by default. The SDK's own
+`LANGSMITH_TRACING_V2` and `LANGCHAIN_*` variables have no effect: the app
+overwrites them at startup. When tracing is on, LangSmith gets the names,
+structure and timing of runs. Inputs, outputs, metadata and error text are
+hidden.
+
 The important relationship is:
 
 ```text
@@ -154,4 +160,4 @@ LangSmith
     └── juris-ai-dev
 ```
 
-This is the setup to complete before wiring `configure_langsmith()` into the Juris-AI application.
+The app applies these settings at startup (`configure_langsmith()`).

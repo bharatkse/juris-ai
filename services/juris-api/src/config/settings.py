@@ -8,6 +8,7 @@ from pydantic import Field, model_validator
 from config.agent_policy import AgentPolicySettings
 from config.base import AppSettings, BaseAppSettings
 from config.compliance import ComplianceSettings
+from config.conversations import ConversationSettings
 from config.database import DatabaseSettings
 from config.features import FeatureSettings
 from config.guardrails import GuardrailSettings
@@ -32,6 +33,7 @@ class Settings(BaseAppSettings):
     agent_policy: AgentPolicySettings = Field(default_factory=AgentPolicySettings)
     guardrails: GuardrailSettings = Field(default_factory=GuardrailSettings)
     compliance: ComplianceSettings = Field(default_factory=ComplianceSettings)
+    conversations: ConversationSettings = Field(default_factory=ConversationSettings)
     features: FeatureSettings = Field(default_factory=FeatureSettings)
     mcp_gateway: MCPGatewaySettings = Field(default_factory=MCPGatewaySettings)
 
@@ -74,18 +76,6 @@ class Settings(BaseAppSettings):
             raise ValueError(
                 "RAG_ENABLED=false needs ALLOW_GENERAL_KNOWLEDGE=true: with no library "
                 "to search, every answer would be the no-sources reply."
-            )
-        return self
-
-    @model_validator(mode="after")
-    def refuse_open_settings_in_production(self) -> Settings:
-        if (
-            self.security.SETTINGS_OPEN_TO_ALL_USERS
-            and self.app.ENVIRONMENT is EnvironmentEnum.PRODUCTION
-        ):
-            raise ValueError(
-                "SETTINGS_OPEN_TO_ALL_USERS=true is refused with ENVIRONMENT=production: "
-                "it lets every signed-in user manage settings, keys and quotas."
             )
         return self
 

@@ -45,7 +45,6 @@ from agentic.agents.base import BaseAgent
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision
 from agentic.planning.llm_planner import LLMPlanGenerator
-from application.services.compliance_log import _hash
 from core.dto.planning import ExecutionPlanDTO, ExecutionStepDTO
 from core.enums import (
     AgentTypeEnum,
@@ -54,6 +53,7 @@ from core.enums import (
     IntentEnum,
     MessageRoleEnum,
 )
+from wiring.factories.retention import create_compliance_hasher
 
 CHAT_MESSAGE = "What does section 2(1)(ta) of the IT Act 2000 define?"
 
@@ -214,7 +214,8 @@ async def test_stream_chat_completes_end_to_end_with_real_db_rows(
 
     assert len(compliance_rows) == 1, compliance_rows
     payload = compliance_rows[0].payload
-    assert payload["content_hash"] == _hash(FINAL_ANSWER)
+    stored = create_compliance_hasher().of_text(FINAL_ANSWER, field="content_hash")
+    assert stored.items() <= payload.items()
     assert payload["content_length"] == len(FINAL_ANSWER)
     assert payload["action_required"] is False
 

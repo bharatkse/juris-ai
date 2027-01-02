@@ -3,7 +3,8 @@
 # through this service (juris-api -> mcp-gateway -> MCP server). See README.md.
 #
 # Its own project and lock: it imports nothing from the backend
-# (services/juris-api), and the backend talks to it only over HTTP.
+# (services/juris-api), and the backend talks to it only over HTTP. Both use
+# packages/authz.
 # -------------------------------------------------
 [project]
 name = "juris-mcp-gateway"
@@ -32,12 +33,21 @@ httpx2 = "^2.13.0"
 pyjwt = { version = "^2.14.0", extras = ["crypto"] }
 pydantic-settings = "^2.15.0"
 pyyaml = "^6.0.2"
+# The access policy and its engine, shared with services/juris-api.
+juris-authz = { path = "../../packages/authz", develop = true }
+# Encryption, keyed hashes and the hash chain of the audit records.
+juris-crypto = { path = "../../packages/crypto", develop = true }
+# The audit tables and their migrations. The extra brings greenlet, which
+# SQLAlchemy 2.1 no longer installs by itself and its async engine needs.
+sqlalchemy = { version = "^2.0.54", extras = ["asyncio"] }
+asyncpg = "^0.31.0"
+alembic = "^1.20.0"
 starlette = "^1.7.0"
 uvicorn = "*"
 
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^8.4.0"
+pytest = "^9.0.3"
 pytest-asyncio = "^1.4.0"
 pytest-cov = "^6.0.0"
 ruff = "^0.8.0"
@@ -85,6 +95,8 @@ strict_equality = true
 explicit_package_bases = true
 namespace_packages = true
 mypy_path = ["src", "tests"]
+# Generated.
+exclude = "audit/migrations/versions/"
 
 
 # -------------------------------------------------
@@ -112,13 +124,13 @@ source_modules = ["mcp_gateway"]
 forbidden_modules = ["core", "config", "adapters", "application", "agentic", "api", "wiring", "main", "juris_rag"]
 
 [[tool.importlinter.contracts]]
-name = "HTTP layer -> pipeline -> upstream -> registry"
+name = "HTTP layer -> pipeline -> upstream and audit -> registry"
 type = "layers"
 layers = [
   "mcp_gateway.main",
   "mcp_gateway.api",
   "mcp_gateway.pipeline",
-  "mcp_gateway.upstream",
+  "mcp_gateway.upstream | mcp_gateway.audit",
   "mcp_gateway.registry",
   "mcp_gateway.config | mcp_gateway.errors",
 ]
