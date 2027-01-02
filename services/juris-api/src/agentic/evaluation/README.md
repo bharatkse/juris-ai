@@ -7,6 +7,10 @@ it and the guardrails use (`Judge`, `RAGEvaluator`, the faithfulness
 backends, the ragas adapters, `OnlineEvalSampler`) lives here too, in
 `judging/`, because it runs in both RAG modes.
 
+**No Gmail data.** Nothing that comes from Google's Gmail server, and no email a user
+sent through it, goes into an evaluation set, a calibration set or a model's training.
+Google's terms forbid it.
+
 ## Components
 
 | File | Class | Role |
