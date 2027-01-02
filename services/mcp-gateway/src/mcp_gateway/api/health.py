@@ -5,10 +5,14 @@ not counted, because the gateway keeps working for the others. "audit" is
 of a call could not be saved anywhere: writes are then refused.
 "retention_days" is null while erasing doesn't work: nobody can then say when
 content goes. "writes_blocked" is MCP_GATEWAY_BLOCK_WRITES, not the stored switches,
-which GET /send-switches shows. "google" is null unless Gmail is enabled.
+which GET /send-switches shows. "google" is null unless Gmail is enabled; its
+requests are those of the last 24 hours (google/budget.py), null if they can't be
+counted, and then nothing is sent.
 """
 
 from __future__ import annotations
+
+import asyncio
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import Request
@@ -38,8 +42,11 @@ def health_route(
     async def gmail() -> dict[str, object] | None:
         if google is None:
             return None
+        used, overdue = await asyncio.gather(google.budget.used(), details_overdue(operator))
         return {
-            "details_overdue": await details_overdue(operator),
+            "requests": used,
+            "request_budget": google.budget.budget,
+            "details_overdue": overdue,
         }
 
     async def health(_: Request) -> JSONResponse:

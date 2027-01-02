@@ -338,6 +338,7 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
         registry=registry,
         operator=audit.operator_engine,
         writer=audit.writer_engine,
+        approvals=approvals,
     )
     runner = PipelineRunner(
         registry=registry,
@@ -354,6 +355,7 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
         ),
         recorder=recorder,
         approvals=approvals,
+        google=google.sender if google is not None else None,
     )
     sessions = StreamableHTTPSessionManager(
         _mcp_server(runner),
@@ -463,6 +465,7 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
             ),
             *connection_routes(
                 google=google,
+                runner=runner,
                 engine=engine,
                 authenticator=for_people(CONNECTIONS_AUDIENCE_SUFFIX),
             ),

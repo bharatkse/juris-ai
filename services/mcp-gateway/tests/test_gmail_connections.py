@@ -183,6 +183,7 @@ async def test_who_may_ask(gmail: GmailGateway, claims: dict[str, Any], status: 
         ("GET", "/connections/gmail"),
         ("POST", "/connections/gmail/start"),
         ("DELETE", "/connections/gmail"),
+        ("GET", "/confirmations/appr_1"),
     ):
         assert (await gmail.ask(method, path, **claims)).status_code == status, path
 

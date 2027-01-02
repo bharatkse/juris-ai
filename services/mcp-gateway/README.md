@@ -94,7 +94,8 @@ token lives for minutes.
 
 ## Gmail
 
-Users connect their own Gmail account. Nothing is sent from it yet. Setup: [connect Gmail](../../docs/runbooks/connect-gmail.md).
+An email goes out from the user's own Gmail account, through Google's MCP server
+(`gmailmcp.googleapis.com`), at most once. Setup: [connect Gmail](../../docs/runbooks/connect-gmail.md).
 Only its tool `send_message` exists for us, pinned like every other.
 
 **Connecting** (`/connections/gmail`, only for the API's tokens with the audience
@@ -108,6 +109,39 @@ new connection ID.
   again. Any other failure of Google's token service keeps the connection.
 - Disconnecting deletes the connection, its open questions and Google's stored
   details, then revokes the token. An email Google may have accepted stays `unknown`.
+
+**Sending takes two calls.** Google asks the user to confirm a message to someone
+else, and only the user may answer (`/confirmations/{approval_id}`).
+
+| | Claim | Outcome |
+|---|---|---|
+| First call: Google asks | `waiting` | `needs_confirmation` |
+| First call: a message ID. Google didn't ask | `used` | `sent` |
+| The user declines, or 24 hours pass | `released`, no second call | `not_sent` |
+| The user allows: saved first, only once | `confirming` | |
+| Second call: a message ID | `used` | `sent` |
+| Second call: Google asks again | `released` | `not_sent` |
+| Either call: a refusal Google documents as "not run" | `released` | `not_sent` |
+| Either call: anything else, or this service stopped | stays | `unknown`, never again |
+
+Checked before the first call, and most of it again before the second:
+
+- The approval names the connection and its address (as a keyed hash). If either
+  changed: `connection_changed`.
+- Exactly one `to`, no other fields than `to`, `subject` and `body`, every address
+  plain and in `RECIPIENT_ALLOWLIST`. No list: nobody can be written to. Copies
+  (cc, bcc) are refused: how Google shows them hasn't been recorded.
+- Not to the user's own address: Google sends that without asking.
+- `GOOGLE_REQUEST_BUDGET` requests in any 24 hours, over all processes, counted in
+  the database before each request. Both calls are reserved before the first.
+  `google_day_limit` says when to try again.
+
+Google's question must show exactly the approved message. Otherwise it is refused
+(`confirmation_mismatch`) and logged as an error.
+
+**What is kept of Google's answers.** In the audit only our own outcome. Its text
+goes encrypted to `vendor_details` for support, is erased after 21 days and with the
+connection, and is left out of [backups](../../docs/runbooks/stop-sends.md#make-a-backup).
 
 ## Stopping sends
 
@@ -128,7 +162,8 @@ make gateway-sends-allow REASON="..." [SERVER=... [TOOL=...]]
   that claims the approval. A change waits for claims that are under way, and
   holds for every gateway process once it is answered.
 - **Sends that started before a change finish.** The answer says how many still
-  run; each takes 27 seconds at most.
+  run; each takes 27 seconds at most. A question
+  Google asked isn't a running send; "Allow once" is refused while sends are off.
 - **Everything is blocked until sends are switched on once**, so also after the
   first upgrade: `make gateway-sends-allow`. The same holds if that row is lost,
   and nothing is sent if the switches can't be read.
@@ -227,7 +262,7 @@ upstream server are not followed, and every outgoing request is checked against
 
 Other routes: `GET /health` (shows which servers are available, the state of
 the audit and `writes_blocked`; none of it makes the gateway unhealthy),
-`/connections/gmail` ([above](#gmail)), `/send-switches` (only for the API's tokens with the audience
+`/connections/gmail` and `/confirmations/{approval_id}` ([above](#gmail)), `/send-switches` (only for the API's tokens with the audience
 `mcp-gateway-switches` and a role that allows `manage_sends`) and
 `GET /.well-known/oauth-protected-resource/servers/{server}/mcp` (RFC 9728).
 
