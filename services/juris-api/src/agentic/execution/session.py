@@ -15,6 +15,7 @@ from uuid import UUID
 from langgraph.types import Command, Interrupt
 
 from adapters.observability.logger import get_logger
+from agentic.agents.runtime.replay import SAVED_STEPS
 from agentic.decisions.decision import AgentDecisionType
 from agentic.execution.graph.state import ExecutionGraphState
 from agentic.execution.schemas.result import ExecutionResultSchema
@@ -333,6 +334,7 @@ class ExecutionSession:
             artifacts=dict(memory.artifacts),
             action=action,
             approval=approval,
+            reported_calls=tuple(graph_state.get("reported_calls") or ()),
         )
 
     async def _prepare_action(
@@ -447,6 +449,8 @@ class ExecutionSession:
             tool_name=payload["tool_name"],
             parameters=payload["parameters"],
             reason=payload["reason"],
+            # Missing from a turn paused by an older release.
+            proposal_number=payload.get("proposal_number"),
         )
 
     @staticmethod
@@ -515,6 +519,8 @@ class ExecutionSession:
             "execution_state_updates": [],
             "memory_updates": [],
             "agent_decision_updates": [],
+            "saved_steps": SAVED_STEPS,
+            "reported_calls": [],
             "action": None,
             "termination_reason": None,
         }

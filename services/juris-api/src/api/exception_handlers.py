@@ -28,6 +28,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from adapters.observability.error_text import error_text
 from adapters.observability.logger import get_logger
 from api.utilities.api_response import ApiResponse
 from config.settings import get_settings
@@ -233,7 +234,7 @@ def app_exception_handler(
         extra={
             "error_code": exc.error_code,
             "status_code": exc.status_code,
-            "error_message": exc.message,
+            "error": error_text(exc),
         },
     )
 
@@ -262,7 +263,7 @@ def http_exception_handler(
     detail = exc.detail if isinstance(exc.detail, str) and exc.detail.strip() else None
     logger.warning(
         "HTTP error.",
-        extra={"status_code": status_code, "error_message": exc.detail},
+        extra={"status_code": status_code},
     )
     error = AppError(
         detail or _generic_message(status_code),

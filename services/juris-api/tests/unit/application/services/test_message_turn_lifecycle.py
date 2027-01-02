@@ -22,6 +22,7 @@ from application.services.conversation_summarization import (
     ConversationSummarizationService,
 )
 from application.services.message import MessageService
+from core.dto.agent_action import ProposalAnswer
 from core.enums import MessageRoleEnum, MessageStatusEnum
 from tests.unit.factories.conversation import ConversationFactory
 from tests.unit.factories.message import MessageFactory
@@ -184,6 +185,7 @@ async def test_executor_resume_uses_the_paused_runs_ids(
         action_workflow_service=MagicMock(),
         approved=False,
         tool_result=None,
+        proposal=ProposalAnswer(number=1, call_hash="hash"),
         execution_id="e" * 32,
         message_id="msg_" + "f" * 32,
     )
@@ -218,6 +220,7 @@ async def test_executor_resume_without_ids_keeps_the_placeholders(
         action_workflow_service=MagicMock(),
         approved=False,
         tool_result=None,
+        proposal=ProposalAnswer(number=1, call_hash="hash"),
     )
 
     context = mock_session_class.call_args.kwargs["context"]

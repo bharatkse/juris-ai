@@ -2,9 +2,9 @@
 Tokens for the MCP gateway.
 
 Short-lived ES256 JWTs that say who a tool call is for: the user, their role,
-the agent acting for them, and the version of the access policy (packages/authz)
-the API decided with. The gateway
-checks them against the public keys served by /api/v1/.well-known/jwks.json.
+the agent acting for them, the version of the access policy (packages/authz)
+the API decided with and, for a call that sends something, the user's approval.
+The gateway checks them against the public keys served by /api/v1/.well-known/jwks.json.
 Separate from the users' own access tokens (jwt.py), which stay HS256 and are
 never sent to the gateway.
 """
@@ -15,6 +15,7 @@ import base64
 import hashlib
 import json
 import time
+from dataclasses import asdict, dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -24,9 +25,24 @@ from jwt.algorithms import ECAlgorithm
 
 ALGORITHM = "ES256"
 AUDIENCE = "mcp-gateway"
-# Tokens for reading the gateway's audit. Neither kind works for the other.
+# For an administrator's request to the gateway's audit, or its send switches.
+# No kind works for another.
 AUDIT_AUDIENCE = "mcp-gateway-audit"
+SWITCHES_AUDIENCE = "mcp-gateway-switches"
 MAX_TTL_S = 300
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalClaim:
+    """
+    What the user approved: one call, by the gateway's name of its server, the
+    tool and juris_crypto.arguments_hash(). The gateway accepts it once.
+    """
+
+    id: str
+    server: str
+    tool: str
+    arguments_hash: str
 
 
 def _public_jwk(key: ec.EllipticCurvePrivateKey) -> dict[str, Any]:
@@ -64,23 +80,46 @@ class GatewayTokenIssuer:
         self._ttl_s = ttl_s
         self._keys = [_public_jwk(key) for key in (signing_key, secondary_key) if key is not None]
 
-    def issue(self, *, user_id: str, role: str, agent: str, policy_version: str) -> str:
+    def issue(
+        self,
+        *,
+        user_id: str,
+        role: str,
+        agent: str,
+        policy_version: str,
+        approval: ApprovalClaim | None = None,
+    ) -> str:
         """A new token, with its own id, for one call."""
 
         if not (user_id and role and agent and policy_version):
             raise ValueError("A gateway token needs a user, role, agent and policy version.")
+        if approval is not None and not all(asdict(approval).values()):
+            raise ValueError("An approval names its ID, server, tool and arguments.")
         return self._sign(
-            aud=AUDIENCE, sub=user_id, role=role, agent=agent, policy_version=policy_version
+            aud=AUDIENCE,
+            sub=user_id,
+            role=role,
+            agent=agent,
+            policy_version=policy_version,
+            **({"approval": asdict(approval)} if approval is not None else {}),
         )
 
     def issue_for_audit(self, *, user_id: str, role: str, policy_version: str) -> str:
         """For one request of a person to the gateway's audit."""
 
-        if not (user_id and role and policy_version):
-            raise ValueError("An audit token needs a user, role and policy version.")
-        return self._sign(aud=AUDIT_AUDIENCE, sub=user_id, role=role, policy_version=policy_version)
+        return self._for_a_person(AUDIT_AUDIENCE, user_id, role, policy_version)
 
-    def _sign(self, **claims: str) -> str:
+    def issue_for_switches(self, *, user_id: str, role: str, policy_version: str) -> str:
+        """For one request of a person to the gateway's send switches."""
+
+        return self._for_a_person(SWITCHES_AUDIENCE, user_id, role, policy_version)
+
+    def _for_a_person(self, audience: str, user_id: str, role: str, policy_version: str) -> str:
+        if not (user_id and role and policy_version):
+            raise ValueError("An administrator's token needs a user, role and policy version.")
+        return self._sign(aud=audience, sub=user_id, role=role, policy_version=policy_version)
+
+    def _sign(self, **claims: Any) -> str:
         now = int(time.time())
         return jwt.encode(
             {

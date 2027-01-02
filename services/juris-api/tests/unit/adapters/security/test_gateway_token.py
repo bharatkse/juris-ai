@@ -6,7 +6,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from adapters.security.gateway_token import GatewayTokenIssuer
+from adapters.security.gateway_token import ApprovalClaim, GatewayTokenIssuer
 
 
 def _key() -> ec.EllipticCurvePrivateKey:
@@ -51,6 +51,19 @@ def test_token_verifies_against_the_published_key() -> None:
     assert claims["exp"] - claims["iat"] == 60
 
 
+def test_an_approval_is_signed_into_the_token() -> None:
+    issuer = _issuer()
+    parts = {"id": "appr_1", "server": "mail", "tool": "send", "arguments_hash": "abc"}
+
+    token = issuer.issue(**CLAIMS, approval=ApprovalClaim(**parts))
+
+    assert _decode(token, issuer.jwks())["approval"] == parts
+    assert "approval" not in _decode(issuer.issue(**CLAIMS), issuer.jwks())
+    for name in parts:
+        with pytest.raises(ValueError, match="approval"):
+            issuer.issue(**CLAIMS, approval=ApprovalClaim(**{**parts, name: ""}))
+
+
 def test_every_token_has_its_own_id() -> None:
     issuer = _issuer()
     ids = {_decode(issuer.issue(**CLAIMS), issuer.jwks())["jti"] for _ in range(5)}
@@ -86,21 +99,24 @@ def test_only_public_parts_are_published() -> None:
         assert set(key) == {"kty", "crv", "x", "y", "kid", "use", "alg"}
 
 
-def test_an_audit_token_is_for_the_audit_only_and_names_no_agent() -> None:
+@pytest.mark.parametrize("purpose", ["audit", "switches"])
+def test_an_administrators_token_has_one_purpose_and_names_no_agent(purpose: str) -> None:
     issuer = _issuer()
-    token = issuer.issue_for_audit(user_id="admin-1", role="admin", policy_version="v1")
+    issue = getattr(issuer, f"issue_for_{purpose}")
+    token = issue(user_id="admin-1", role="admin", policy_version="v1")
 
     with pytest.raises(jwt.InvalidAudienceError):
         _decode(token, issuer.jwks())
     claims = jwt.decode(token, options={"verify_signature": False})
-    assert claims["aud"] == "mcp-gateway-audit"
+    assert claims["aud"] == f"mcp-gateway-{purpose}"
     assert "agent" not in claims
     assert (claims["sub"], claims["role"], claims["policy_version"]) == ("admin-1", "admin", "v1")
     assert claims["exp"] - claims["iat"] == 60
 
 
+@pytest.mark.parametrize("purpose", ["audit", "switches"])
 @pytest.mark.parametrize("missing", ["user_id", "role", "policy_version"])
-def test_an_audit_token_needs_a_user_with_a_role(missing: str) -> None:
+def test_an_administrators_token_needs_a_user_with_a_role(missing: str, purpose: str) -> None:
     claims = {"user_id": "admin-1", "role": "admin", "policy_version": "v1", missing: ""}
     with pytest.raises(ValueError):
-        _issuer().issue_for_audit(**claims)
+        getattr(_issuer(), f"issue_for_{purpose}")(**claims)

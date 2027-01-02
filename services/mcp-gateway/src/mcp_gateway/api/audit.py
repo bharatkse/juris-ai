@@ -14,30 +14,25 @@ body: addresses end up in access logs.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Annotated, Any
 
-from juris_authz import AccessRequest, PolicyEngine
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from juris_authz import PolicyEngine
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from mcp_gateway.api.admin import Endpoint, Handler, Reason, admin_endpoint, error
 from mcp_gateway.audit.reader import AuditReader, CallFilter, ReadUnavailableError
 from mcp_gateway.audit.recorder import Caller
-from mcp_gateway.pipeline.authenticate import (
-    JwksUnavailableError,
-    JwtAuthenticator,
-    policy_version_of,
-)
+from mcp_gateway.pipeline.authenticate import JwtAuthenticator
 
 logger = logging.getLogger(__name__)
 
 AUDIT_AUDIENCE_SUFFIX = "-audit"
 READ_AUDIT = "read_audit"
 
-_Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=500)]
 _Name = Annotated[str, StringConstraints(min_length=1, max_length=255)]
 
 
@@ -63,14 +58,11 @@ class _SearchBody(_Page):
     recipient: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=320)
     ]
-    reason: _Reason
+    reason: Reason
 
 
 class _OpenBody(_Body):
-    reason: _Reason
-
-
-_Handler = Callable[[Request, Caller], Awaitable[JSONResponse]]
+    reason: Reason
 
 
 def audit_routes(
@@ -90,51 +82,22 @@ def audit_routes(
         call_id = request.path_params["call_id"]
         call = await reader.open(call_id, reader=caller, reason=body.reason)
         if call is None:
-            return _error(404, "call_not_found")
+            return error(404, "call_not_found")
         logger.info(
             "audit_call_opened",
             extra={"fields": {"call_id": call["call_id"], "user_id": caller.user_id}},
         )
         return JSONResponse(_plain(call))
 
-    async def caller_or_refusal(request: Request) -> Caller | JSONResponse:
-        scheme, _, token = request.headers.get("authorization", "").partition(" ")
-        try:
-            verified = (
-                await authenticator.verify_token(token) if scheme.lower() == "bearer" else None
-            )
-        except JwksUnavailableError:
-            return _error(503, "keys_unavailable")
-        if verified is None or verified.claims is None:
-            return _error(401, "unauthenticated")
-        if policy_version_of(verified) != engine.policy.version:
-            return _error(409, "policy_version_mismatch")
-        claims = verified.claims
-        decision = engine.decide(
-            AccessRequest(role=claims["role"], action=READ_AUDIT), evaluates_api_only=False
+    def guarded(handler: Handler) -> Endpoint:
+        return admin_endpoint(
+            handler,
+            action=READ_AUDIT,
+            denied="audit_read_denied",
+            engine=engine,
+            authenticator=authenticator,
+            unavailable=(ReadUnavailableError, "audit_unavailable"),
         )
-        if not decision.allowed:
-            logger.warning(
-                "audit_read_denied",
-                extra={"fields": {"user_id": claims["sub"], "reason": decision.reason}},
-            )
-            return _error(403, "not_authorized")
-        return Caller(user_id=claims["sub"], role=claims["role"], token_id=claims["jti"])
-
-    def guarded(handler: _Handler) -> Callable[[Request], Awaitable[JSONResponse]]:
-        async def endpoint(request: Request) -> JSONResponse:
-            caller = await caller_or_refusal(request)
-            if isinstance(caller, JSONResponse):
-                return caller
-            try:
-                return await handler(request, caller)
-            except ValidationError:
-                # Not what was wrong: that would repeat what was sent.
-                return _error(422, "invalid_request")
-            except ReadUnavailableError:
-                return _error(503, "audit_unavailable")
-
-        return endpoint
 
     return [
         Route("/audit/calls", guarded(list_calls), methods=["GET"]),
@@ -156,8 +119,3 @@ def _plain(value: Any) -> Any:
     if isinstance(value, list):
         return [_plain(item) for item in value]
     return value
-
-
-def _error(status: int, reason: str) -> JSONResponse:
-    headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
-    return JSONResponse({"error": reason}, status_code=status, headers=headers)

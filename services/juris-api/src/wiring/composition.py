@@ -17,6 +17,7 @@ from agentic.execution.config import ExecutionTimeoutPolicy
 from agentic.execution.runs import RunTracker
 from agentic.execution.validation.response import ResponseValidator
 from agentic.orchestration.orchestrator import AIOrchestrator
+from agentic.tools.messaging.describe import MessageDescriber
 from application.authorization.approval_lifecycle.verifier import ApprovalRecordVerifier
 from application.services.compliance_log import StandaloneComplianceLogWriter
 from config.settings import get_settings
@@ -86,6 +87,12 @@ def create_ai_orchestrator(
         hasher=create_compliance_hasher(),
     )
 
+    guardrails = create_output_guardrail_service(
+        settings=settings,
+        cache=clients.cache,
+        llm_resolver=clients.llm_resolver,
+    )
+
     return AIOrchestrator(
         planner=create_planner(clients=clients, registries=registries),
         executor=create_executor(
@@ -96,15 +103,12 @@ def create_ai_orchestrator(
             collaboration_bus=collaboration_bus,
             compliance_log=compliance_log,
             run_tracker=run_tracker,
+            describe_message=MessageDescriber(guardrails.redact_pii),
         ),
         validator=ResponseValidator(),
         aggregator=ResponseAggregator(),
         authorization=authorization,
-        guardrails=create_output_guardrail_service(
-            settings=settings,
-            cache=clients.cache,
-            llm_resolver=clients.llm_resolver,
-        ),
+        guardrails=guardrails,
         compliance_log=compliance_log,
         # The whole turn (planning included) gets turn.deadline_s, else the
         # longest of its providers' turn_deadline_s (LLM_PROVIDERS), capped

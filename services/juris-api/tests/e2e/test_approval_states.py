@@ -70,7 +70,7 @@ async def approval_id(
     mcp_calls: list[dict[str, Any]],
 ) -> AsyncIterator[str]:
     # Enough decisions for the pause, and two resumes of it.
-    script = [send_decision(), send_decision(), final_decision(), send_decision(), final_decision()]
+    script = [send_decision(), final_decision(), final_decision()]
     async with legal_agent_may_send():
         with scripted_boundaries(script, mcp_calls):
             approval = await start_pending_send(
@@ -97,21 +97,28 @@ class Api:
         assert response.status_code == 200, response.text
         return dict(response.json()["data"])
 
-    async def resume(self, **params: str) -> Response:
+    async def resume(self, **request: Any) -> Response:
         return await self._client.post(
-            f"/api/v1/approvals/{self._approval_id}/resume", params=params, headers=self._headers
+            f"/api/v1/approvals/{self._approval_id}/resume", headers=self._headers, **request
         )
 
-    async def refused(self) -> str:
-        """The error code of a retry, which must not depend on `force`."""
+    async def force_is_refused(self) -> None:
+        for request in (
+            {"params": {"force": "true"}},
+            {"params": {"force": "false"}},
+            {"json": {"force": True}},
+        ):
+            response = await self.resume(**request)
+            assert response.status_code == 422, response.text
+            assert response.json()["error"]["code"] == "VALIDATION_ERROR"
 
-        codes = set()
-        for params in ({}, {"force": "true"}, {"force": "false"}):
-            response = await self.resume(**params)
-            assert response.status_code == 409, response.text
-            codes.add(response.json()["error"]["code"])
-        (code,) = codes
-        return str(code)
+    async def refused(self) -> str:
+        """The error code of a retry; with `force` it isn't even looked at."""
+
+        response = await self.resume()
+        assert response.status_code == 409, response.text
+        await self.force_is_refused()
+        return str(response.json()["error"]["code"])
 
     async def card(self) -> tuple[str | None, str | None, bool]:
         """What a reloaded conversation shows."""
@@ -219,7 +226,7 @@ async def test_what_the_claim_accepts(approval_id: str) -> None:
                 stale_before=limits.stale_before,
             )
             await session.commit()
-        return won
+        return won is not None
 
     for case in CLAIMS:
         decision, status, result, decided_ago, updated_ago, claimed = case
@@ -266,6 +273,11 @@ async def test_an_unsent_message_can_be_retried_for_24_hours(
     assert await api.card() == ("failed", "not_sent", sends)
 
     if sends:
+        # The one state in which a retry does send: `force` sends nothing.
+        await api.force_is_refused()
+        assert mcp_calls == []
+        assert await api.card() == ("failed", "not_sent", True)
+
         response = await api.resume()
         assert response.status_code == 200, response.text
         assert response.json()["data"]["send_outcome"] == "sent"
@@ -456,7 +468,7 @@ async def test_a_new_request_after_unknown_is_a_new_approval_and_one_new_send(
     assert await api.refused() == "APPROVAL_OUTCOME_UNKNOWN"
     assert len(mcp_calls) == 1
 
-    script = [send_decision(), send_decision(), final_decision()]
+    script = [send_decision(), final_decision()]
     with scripted_boundaries(script, again := []):
         second = await start_pending_send(
             e2e_client, user=registered_user, conversation_id=conversation_id

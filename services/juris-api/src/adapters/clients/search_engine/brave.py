@@ -11,6 +11,7 @@ from httpx import ConnectError, HTTPStatusError, TimeoutException
 from adapters.clients.helper import map_exception
 from adapters.clients.http import AsyncHTTPClient
 from adapters.clients.search_engine.base import SearchClient
+from adapters.observability.error_text import error_text
 from adapters.observability.logger import get_logger
 from core.dto.clients.search_engine import (
     SearchEngineRequestDTO,
@@ -59,10 +60,8 @@ class BraveClient(
         Search the web using Brave Search.
         """
 
-        log.info(
-            "Searching Brave for query '%s'.",
-            request.query,
-        )
+        # Never the query, in logs or errors: it can be the user's question.
+        log.info("Searching Brave.")
 
         try:
             payload = await self.get_json(
@@ -74,10 +73,7 @@ class BraveClient(
             )
 
         except Exception as exc:
-            log.exception(
-                "Brave search failed for query '%s'.",
-                request.query,
-            )
+            log.exception("Brave search failed.")
 
             raise map_exception(
                 exc=exc,
@@ -87,7 +83,7 @@ class BraveClient(
                     HTTPStatusError: lambda _: ClientRateLimitError(),
                 },
                 default=lambda e: ClientProviderError(
-                    message=str(e),
+                    message=error_text(e),
                 ),
             ) from exc
 
@@ -112,9 +108,8 @@ class BraveClient(
         )
 
         log.info(
-            "Brave search returned %d result(s) for query '%s'.",
+            "Brave search returned %d result(s).",
             len(results),
-            request.query,
         )
 
         return SearchEngineResponseDTO(

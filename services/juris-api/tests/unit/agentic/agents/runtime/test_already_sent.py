@@ -11,16 +11,23 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from agentic.agents.runtime.continuation import ALREADY_SENT_NOTE, AgentContinuationService
+from agentic.agents.runtime.continuation import (
+    ALREADY_SENT_NOTE,
+    AgentContinuationService,
+    _Proposals,
+)
 from agentic.tools.result import ALREADY_SENT_KEY
-from core.dto.agent_action import AgentActionRequestDTO
+from core.dto.agent_action import AgentActionRequestDTO, SentCallDTO
 from core.enums import ActionTypeEnum
-from core.utils.canonical_json import canonical_json
 
 DRAFTS = {
     "email_send": {"to": "a@example.com", "subject": "S", "body": "B"},
     "slack_post": {"channel": "#case", "text": "B"},
 }
+
+
+def _sent(tool: str, arguments: dict, *, confirmed: bool = True) -> SentCallDTO:
+    return SentCallDTO(tool_name=tool, proposed=arguments, sent=arguments, confirmed=confirmed)
 
 
 class Proposed(Exception):
@@ -52,13 +59,15 @@ async def _propose(service: AgentContinuationService, tool: str, parameters: dic
     handle = MagicMock()
     handle.request = SimpleNamespace(context=SimpleNamespace(user_id="u"))
     with patch("langgraph.types.interrupt", side_effect=Proposed):
-        return await service._execute_gated_tool(handle=handle, action=action)
+        return await service._execute_gated_tool(
+            handle=handle, action=action, proposals=_Proposals()
+        )
 
 
 @pytest.mark.parametrize("tool", list(DRAFTS))
 async def test_a_repeat_is_answered_without_a_card(tool: str) -> None:
     draft = DRAFTS[tool]
-    sent_calls = AsyncMock(return_value=[[tool, canonical_json(draft)]])
+    sent_calls = AsyncMock(return_value=[_sent(tool, draft)])
 
     result = await _propose(_service(sent_calls), tool, dict(reversed(draft.items())))
 
@@ -73,13 +82,14 @@ async def test_a_repeat_is_answered_without_a_card(tool: str) -> None:
     "sent",
     [
         [],
-        [["email_send", canonical_json({**DRAFTS["email_send"], "to": "b@example.com"})]],
-        [["email_send", canonical_json({**DRAFTS["email_send"], "body": "Other"})]],
-        [["slack_post", canonical_json(DRAFTS["email_send"])]],
+        [_sent("email_send", {**DRAFTS["email_send"], "to": "b@example.com"})],
+        [_sent("email_send", {**DRAFTS["email_send"], "body": "Other"})],
+        [_sent("slack_post", DRAFTS["email_send"])],
+        [_sent("email_send", DRAFTS["email_send"], confirmed=False)],
     ],
-    ids=["nothing-sent", "other-recipient", "other-content", "other-tool"],
+    ids=["nothing-sent", "other-recipient", "other-content", "other-tool", "not-confirmed"],
 )
-async def test_anything_else_is_proposed(sent: list[list[str]]) -> None:
+async def test_anything_else_is_proposed(sent: list[SentCallDTO]) -> None:
     with pytest.raises(Proposed):
         await _propose(
             _service(AsyncMock(return_value=sent)), "email_send", dict(DRAFTS["email_send"])

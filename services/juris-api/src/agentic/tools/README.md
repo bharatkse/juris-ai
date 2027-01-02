@@ -89,7 +89,7 @@ sequenceDiagram
         CS->>CS: the same send already made this turn: the agent is told so, no approval
         CS->>CS: interrupt() -> approval (decided only by the requesting user);<br/>on approve/edit, HitlResumeService runs the tool with the approval token
     else any other tool
-        CS->>TES: execute(tool_name, parameters) inside a LangGraph @task (replay-safe)
+        CS->>TES: execute(tool_name, parameters) as a saved_step (replay-safe)
         TES->>TES: validate parameters against the tool's params_model
         TES->>T: registry.resolve(tool_name).execute(**validated parameters)
         T-->>TES: str

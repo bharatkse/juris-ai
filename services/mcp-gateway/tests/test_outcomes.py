@@ -69,7 +69,7 @@ async def _outcome(gateway: Gateway, tool: str) -> tuple[str, str]:
     return error.value.data["outcome"], error.value.data["reason"]
 
 
-def test_only_outcome_unknown_is_unknown() -> None:
+def test_what_each_error_says_about_the_call() -> None:
     kinds = {
         kind.reason: kind.outcome
         for kind in vars(errors).values()
@@ -83,6 +83,12 @@ def test_only_outcome_unknown_is_unknown() -> None:
         "not_authorized": Outcome.NOT_SENT,
         "policy_version_mismatch": Outcome.NOT_SENT,
         "tool_quarantined": Outcome.NOT_SENT,
+        "approval_missing": Outcome.NOT_SENT,
+        "approval_mismatch": Outcome.NOT_SENT,
+        "approval_unavailable": Outcome.NOT_SENT,
+        "sends_blocked": Outcome.NOT_SENT,
+        # The request that claimed it may have sent.
+        "approval_used": Outcome.UNKNOWN,
         "upstream_unavailable": Outcome.NOT_SENT,
         "upstream_rejected": Outcome.FAILED,
         "upstream_timeout": Outcome.FAILED,

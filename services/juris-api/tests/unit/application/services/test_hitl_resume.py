@@ -21,11 +21,14 @@ from uuid import UUID
 import pytest
 from sqlalchemy.exc import MissingGreenlet
 
+from adapters.persistence.sqlalchemy.repositories.agent_action import ClaimedAction
 from agentic.orchestration.schemas.response import ResponseMetadata
 from agentic.tools.result import NOT_SENT_KEY, OUTCOME_UNKNOWN_KEY, REFUSED_KEY, ToolResult
 from application.services import hitl_resume
 from application.services.hitl_resume import HitlResumeResult, HitlResumeService
 from application.services.token_quota import TokenQuotaService
+from config.settings import get_settings
+from core.dto.agent_action import ProposalAnswer
 from core.enums import (
     AgentActionStatusEnum,
     ApprovalDecisionEnum,
@@ -44,6 +47,7 @@ from core.exceptions.registry import ToolNotFoundError
 from core.quota import QuotaStatus, QuotaWindowStatus
 from core.request_context import bind_request_context, current_request_context
 from core.usage import record_llm_usage, usage_scope
+from core.utils.canonical_json import call_hash
 
 APPROVAL_ID = "appr_" + "a" * 32
 ROLES = ("member",)
@@ -59,6 +63,16 @@ SENT = ToolResult(
     execution_metadata={},
     error=None,
 )
+
+
+class _EveryCall:
+    """reported_calls of an answer that tells of whatever was approved."""
+
+    def __contains__(self, _: object) -> bool:
+        return True
+
+
+EVERY_CALL = _EveryCall()
 
 
 class _Action:
@@ -84,6 +98,7 @@ class _Action:
                 "agent_id": "contract",
                 "tool_name": "email_send",
                 "parameters": dict(DRAFT),
+                "proposal_number": 2,
                 "status": AgentActionStatusEnum.PENDING_APPROVAL,
                 "result": None,
                 "executed_at": None,
@@ -129,6 +144,8 @@ def refetched_action() -> SimpleNamespace:
     return SimpleNamespace(
         id=ACTION_ID,
         message_id="evt-1",
+        tool_name="email_send",
+        parameters=dict(DRAFT),
         status=AgentActionStatusEnum.EXECUTING,
         result=None,
         updated_at=datetime.now(UTC),
@@ -140,7 +157,9 @@ def repository(loaded_action: _Action, refetched_action: SimpleNamespace) -> Mag
     repository = MagicMock()
     repository.get = AsyncMock(side_effect=chain([loaded_action], repeat(refetched_action)))
     # The atomic claim (see test_hitl_resume_concurrency.py for the real one).
-    repository.claim_resume = AsyncMock(return_value=True)
+    repository.claim_resume = AsyncMock(
+        return_value=ClaimedAction(user_id="user-1", has_result=False)
+    )
     repository.lock_active_conversation = AsyncMock(return_value=True)
     return repository
 
@@ -156,9 +175,11 @@ def orchestrator() -> MagicMock:
                 approval=None,
                 metadata=ResponseMetadata(),
                 usage=SimpleNamespace(prompt_tokens=1200, completion_tokens=300),
+                reported_calls=EVERY_CALL,
             )
         )
     )
+    orchestrator.describe_message = AsyncMock(return_value='email "S"')
     return orchestrator
 
 
@@ -202,6 +223,15 @@ def token_quota() -> MagicMock:
     return quota
 
 
+def free_slots() -> MagicMock:
+    """No limit is reached (the counting: tests/e2e/test_send_limits.py)."""
+
+    slots = MagicMock()
+    slots.take = AsyncMock(return_value=None)
+    slots.give_back = AsyncMock()
+    return slots
+
+
 @pytest.fixture
 def service(
     session: MagicMock,
@@ -223,6 +253,7 @@ def service(
         action_workflow_service=MagicMock(),
         authorization_service=authorization,
         token_quota=token_quota,
+        send_slots=free_slots(),
         memory_extraction_scheduler=MagicMock(),
     )
 
@@ -284,7 +315,11 @@ async def test_the_resumed_turn_s_calls_stay_on_the_original_turn(
     seen: list[tuple[str | None, str | None, str]] = []
     spend = _spending(
         result=SimpleNamespace(
-            content="done", approval=None, usage=SimpleNamespace(), metadata=ResponseMetadata()
+            content="done",
+            approval=None,
+            usage=SimpleNamespace(),
+            metadata=ResponseMetadata(),
+            reported_calls=EVERY_CALL,
         )
     )
 
@@ -336,9 +371,10 @@ async def test_resume_failure_does_not_touch_expired_state_or_raise(
         "send_outcome": "sent",
         "error": "RuntimeError",
         "approval_id": APPROVAL_ID,
+        "send_reported": True,
     }
-    # The claim, the stored call result, the failure record.
-    assert session.commit.await_count == 3
+    # The claim, the stored call result, the failure record, the message about it.
+    assert session.commit.await_count == 4
 
 
 def _failed(**marks: object) -> ToolResult:
@@ -425,7 +461,10 @@ async def test_a_call_that_takes_too_long_is_unknown(
         await asyncio.sleep(30)
 
     orchestrator.run_approved_tool.side_effect = hangs
-    limit = SimpleNamespace(mcp_gateway=SimpleNamespace(approved_send_limit_s=0.01))
+    limit = SimpleNamespace(
+        mcp_gateway=SimpleNamespace(approved_send_limit_s=0.01),
+        send_limits=get_settings().send_limits,
+    )
 
     with patch.object(hitl_resume, "get_settings", return_value=limit):
         result = await _resume_result(service)
@@ -500,7 +539,7 @@ async def test_a_send_whose_result_could_not_be_stored_is_unknown_and_stays_clai
     FAILED would let a plain retry send it again.
     """
 
-    session.commit.side_effect = [None, RuntimeError("db down"), RuntimeError("db down")]
+    session.commit.side_effect = [None, RuntimeError("db down"), RuntimeError("db down"), None]
     session.invalidate = AsyncMock()
     if rollback_fails:
         session.rollback.side_effect = RuntimeError("connection is closed")
@@ -513,7 +552,7 @@ async def test_a_send_whose_result_could_not_be_stored_is_unknown_and_stays_clai
     orchestrator.run_approved_tool.assert_awaited_once()
     orchestrator.resume.assert_not_awaited()
     assert refetched_action.status is AgentActionStatusEnum.EXECUTING
-    assert session.commit.await_count == 3
+    assert session.commit.await_count == 4
 
 
 @pytest.mark.asyncio
@@ -594,6 +633,12 @@ async def test_edit_runs_the_edited_draft(
         **DRAFT,
         "body": "Please sign by Friday.",
     }
+    # The paused step finds its proposal by what the agent proposed.
+    assert orchestrator.resume.await_args.kwargs["proposal"] == ProposalAnswer(
+        number=2,
+        call_hash=call_hash("email_send", DRAFT),
+        edited_to={**DRAFT, "body": "Please sign by Friday."},
+    )
 
 
 @pytest.mark.asyncio
@@ -770,7 +815,7 @@ async def test_a_resume_that_loses_the_claim_runs_nothing(
 ) -> None:
     """Another request holds the action: no send, no graph resume."""
 
-    repository.claim_resume.return_value = False
+    repository.claim_resume.return_value = None
     repository.get.side_effect = [refetched_action]
 
     result = await _resume_result(service)
@@ -810,7 +855,7 @@ async def test_a_retry_that_loses_the_claim_is_refused(
     refetched_action.result = {"send_outcome": stored} if stored else None
     if status is AgentActionStatusEnum.COMPLETED:
         refetched_action.result["tool_result"] = SENT.to_dict()
-    repository.claim_resume.return_value = False
+    repository.claim_resume.return_value = None
 
     with pytest.raises(refusal):
         await service.retry(approval=_approval(), roles=ROLES)
@@ -1047,3 +1092,50 @@ async def test_a_resume_never_checks_the_quota(
     assert result.status is HitlResumeStatusEnum.COMPLETED
     token_quota.check.assert_not_called()
     assert result.usage_warning is not None
+
+
+def _unreported(orchestrator: MagicMock) -> None:
+    answer = SimpleNamespace(
+        content="done", approval=None, metadata=ResponseMetadata(), reported_calls=()
+    )
+    orchestrator.resume = AsyncMock(return_value=answer)
+
+
+@pytest.mark.parametrize(
+    ("stored", "content"),
+    [
+        ("sent", 'Your email "S" was sent.\n\ndone'),
+        ("unknown", 'Your email "S" may have been sent. Please check before trying again.\n\ndone'),
+        ("refused", "done"),
+    ],
+)
+async def test_an_answer_that_leaves_the_send_out_is_told_by_its_stored_outcome(
+    service: HitlResumeService,
+    orchestrator: MagicMock,
+    loaded_action: _Action,
+    stored: str,
+    content: str,
+) -> None:
+    _unreported(orchestrator)
+    loaded_action.result = {"tool_result": SENT.to_dict(), "send_outcome": stored}
+
+    assert await _resume(service) is HitlResumeStatusEnum.COMPLETED
+
+    saved = service._message_service.create.await_args.kwargs
+    assert saved["content"] == content
+    assert saved["metadata"].get("send_reported", False) is (content != "done")
+    assert loaded_action.result["content"] == content
+
+
+async def test_a_send_an_earlier_try_told_of_is_not_told_again(
+    service: HitlResumeService, orchestrator: MagicMock, loaded_action: _Action
+) -> None:
+    _unreported(orchestrator)
+    loaded_action.result = {
+        "tool_result": SENT.to_dict(),
+        "send_outcome": "sent",
+        "send_reported": True,
+    }
+
+    assert await _resume(service) is HitlResumeStatusEnum.COMPLETED
+    assert service._message_service.create.await_args.kwargs["content"] == "done"

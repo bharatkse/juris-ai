@@ -24,6 +24,7 @@ from application.services.conversation_summarization import (
 from application.services.internal_dto.chat import ChatResultDTO
 from application.services.internal_dto.stream import ChatStreamChunkDTO
 from application.services.message import answer_status, citations_payload
+from application.services.send_notes import SendNotes
 from core.constants import ERROR_CLIENT_DISCONNECTED, ERROR_INTERNAL_SERVER_ERROR
 from core.enums import MessageRoleEnum, MessageStatusEnum
 from core.exceptions.base import AppError
@@ -180,11 +181,14 @@ class ChatService(BaseService):
         user_memory_service: UserMemoryService | None = None,
         memory_extraction_scheduler: MemoryExtractionScheduler | None = None,
         input_screener: InputScreenerProtocol | None = None,
+        send_notes: SendNotes | None = None,
     ) -> None:
         super().__init__(session)
         # Screens each message for prompt attacks before any model acts on
         # it (review S6). None: INPUT_GUARD_ENABLED is off.
         self._input_screener = input_screener
+        # Optional for tests only (api.dependencies.chat provides it).
+        self._send_notes = send_notes
         self._conversation_service = conversation_service
         self._message_service = message_service
         self._orchestrator = orchestrator
@@ -1280,14 +1284,27 @@ class ChatService(BaseService):
         # the conversation for the user but is not sent back to the
         # model: it only spends the request's token cap and invites the
         # model to repeat the failure.
-        history.extend(
-            ConversationMessageSchema(
-                content=message.content,
-                role=message.role,
+        #
+        # After a turn that sent a message, or may have: a note of it, for the
+        # model only. The answer may not say so, or was never saved.
+        earlier = [said for said in messages if said.id != current_message_id]
+        notes = (
+            await self._send_notes.by_last_message(
+                conversation_id=conversation.id,
+                user_id=conversation.user_id,
+                messages=earlier,
+                shown=[said for said in earlier if not _unanswered(said)],
             )
-            for message in messages
-            if message.id != current_message_id and not _unanswered(message)
+            if self._send_notes is not None
+            else {}
         )
+        for said in earlier:
+            if not _unanswered(said):
+                history.append(ConversationMessageSchema(content=said.content, role=said.role))
+            if said.id in notes:
+                history.append(
+                    ConversationMessageSchema(role=MessageRoleEnum.USER, content=notes[said.id])
+                )
 
         return OrchestratorRequest(
             request_id=request_id,

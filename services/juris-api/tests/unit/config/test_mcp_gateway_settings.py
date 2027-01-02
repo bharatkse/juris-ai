@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -9,8 +11,10 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from pydantic import ValidationError
 
+from config.base import AppSettings
 from config.mcp_gateway import MCPGatewaySettings
 from config.runtime_settings import REGISTRY
+from config.settings import Settings
 
 
 def pem(key: Any) -> str:
@@ -72,6 +76,68 @@ def test_startup_is_refused(changes: dict[str, Any], message: str) -> None:
     reasons = " ".join(item["msg"] for item in error.value.errors())
     assert message in reasons
     assert "SECRET-NOT-A-KEY" not in reasons
+
+
+def test_the_key_can_be_in_a_file_which_wins(tmp_path: Path) -> None:
+    in_file = pem(ec.generate_private_key(ec.SECP256R1()))
+    (tmp_path / "key").write_text(in_file)
+
+    settings = MCPGatewaySettings(**enabled(MCP_GATEWAY_SIGNING_KEY_FILE=tmp_path / "key"))
+
+    assert settings.signing_key is not None
+    assert settings.signing_key.get_secret_value() == in_file
+
+
+@pytest.mark.parametrize("name", ["MCP_GATEWAY_SIGNING_KEY_FILE", "MCP_GATEWAY_SECONDARY_KEY_FILE"])
+@pytest.mark.parametrize("content", [None, "SECRET-NOT-A-KEY", ""])
+def test_a_key_file_that_cannot_be_used_fails_startup(
+    tmp_path: Path, name: str, content: str | None
+) -> None:
+    if content is not None:
+        (tmp_path / "key").write_text(content)
+    with pytest.raises(ValidationError, match=f"{name} is not") as error:
+        MCPGatewaySettings(**enabled(**{name: tmp_path / "key"}))
+    assert "SECRET-NOT-A-KEY" not in " ".join(item["msg"] for item in error.value.errors())
+
+
+def test_direct_sends_are_off_by_default_and_name_origins() -> None:
+    assert MCPGatewaySettings().MCP_DIRECT_SEND_ORIGINS == frozenset()
+    settings = MCPGatewaySettings(MCP_DIRECT_SEND_ORIGINS="http://LOCALHOST:8020, http://sandbox/,")
+    assert settings.MCP_DIRECT_SEND_ORIGINS == {"http://localhost:8020", "http://sandbox:80"}
+
+
+@pytest.mark.parametrize("value", ["localhost", "*", "http://host/mcp", "http://user:pw@host"])
+def test_a_direct_send_origin_must_be_one(value: str) -> None:
+    with pytest.raises(ValidationError):
+        MCPGatewaySettings(MCP_DIRECT_SEND_ORIGINS=value)
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({}, None),
+        ({"MCP_GATEWAY_SIGNING_KEY_FILE": None}, "MCP_GATEWAY_SIGNING_KEY_FILE is required"),
+        ({"MCP_GATEWAY_SIGNING_KEY": "inline"}, "MCP_GATEWAY_SIGNING_KEY is for development"),
+        ({"MCP_DIRECT_SEND_ORIGINS": "http://localhost:8020"}, "is for development only"),
+    ],
+    ids=["ok", "no_file", "inline_key", "direct_sends"],
+)
+def test_outside_development(
+    tmp_path: Path, environment: str, changes: dict[str, Any], message: str | None
+) -> None:
+    key = pem(ec.generate_private_key(ec.SECP256R1()))
+    (tmp_path / "key").write_text(key)
+    values = enabled(
+        **{"MCP_GATEWAY_SIGNING_KEY": None, "MCP_GATEWAY_SIGNING_KEY_FILE": tmp_path / "key"}
+        | {name: key if value == "inline" else value for name, value in changes.items()}
+    )
+    if values["MCP_GATEWAY_SIGNING_KEY_FILE"] is None:
+        values["MCP_GATEWAY_SIGNING_KEY"] = key
+    gateway = MCPGatewaySettings(**values)
+
+    with pytest.raises(ValidationError, match=message) if message else nullcontext():
+        Settings(app=AppSettings(ENVIRONMENT=environment), mcp_gateway=gateway)
 
 
 def test_not_a_runtime_setting() -> None:

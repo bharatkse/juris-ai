@@ -285,7 +285,8 @@ class ComplianceLogService(BaseService):
     ) -> ComplianceLog:
         """
         Never carries the matched PII substring or the flagged
-        response content -- category/action/count only.
+        response content -- category/action/count only. harmful_category
+        is a HarmfulCategoryEnum value, never the judge's own words.
         """
 
         return await self._record(

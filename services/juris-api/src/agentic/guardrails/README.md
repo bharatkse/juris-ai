@@ -82,7 +82,7 @@ and once in `resume()`.
 | `service.py` | `OutputGuardrailService` | Orchestrates the two checks, returns `GuardrailReviewResult` |
 | `harmful_content.py` | `HarmfulContentJudge` | LLM judge (cached, temperature 0.0, `JUDGE_MODEL`). The reviewed text is placed inside `<response_under_review>` tags (any such tag inside the text is escaped) and the judge is told to treat it only as data. Runs on Groq with a usable key, else (or when Groq fails) the local model (`LLMResolver.internal()`). If neither answers, it raises `OutputScreeningUnavailableError` (503 `OUTPUT_SCREENING_UNAVAILABLE`): the turn fails rather than send an unscreened answer. A verdict that can't be parsed is harmful (`judge_unavailable`) |
 | `pii.py` | `PresidioPIIDetector` | Presidio + spaCy (`GUARDRAIL_SPACY_MODEL`, default `en_core_web_sm`) with custom `IN_PAN`/`IN_AADHAAR` recognizers; structured IDs always REDACTED; contact/named-entity PII FLAGGED when it appears verbatim in the evidence, else REDACTED; on answers, person/organization/location detections inside a `GUARDRAIL_PII_ALLOWLIST` match (public legal and institutional names) are kept, and only ORGANIZATION/LOCATION can be dropped from `GUARDRAIL_PII_ENTITIES` |
-| `schemas.py` | `GuardrailActionEnum` (NONE/FLAGGED/REDACTED/BLOCKED), `PIIDetection`, `HarmfulContentResult`, `GuardrailReviewResult` | |
+| `schemas.py` | `GuardrailActionEnum` (NONE/FLAGGED/REDACTED/BLOCKED), `HarmfulCategoryEnum` (the judge's category mapped to a fixed list, `other` for the rest; its own words are never logged, stored or returned), `PIIDetection`, `HarmfulContentResult`, `GuardrailReviewResult` | |
 
 Settings: `config/guardrails.py` (`GUARDRAIL_MAX_REGENERATE_ATTEMPTS=1`,
 i.e. two attempts in total). Wiring: `wiring/factories/guardrails.py`

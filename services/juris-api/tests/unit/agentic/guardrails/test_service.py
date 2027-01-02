@@ -15,6 +15,7 @@ import pytest
 
 from agentic.guardrails.schemas import (
     GuardrailActionEnum,
+    HarmfulCategoryEnum,
     HarmfulContentResult,
     PIICategoryEnum,
     PIIDetection,
@@ -31,7 +32,7 @@ def _service(*, harmful: bool, pii_detections: tuple[PIIDetection, ...] = ()):
     harmful_content_judge = MagicMock()
     harmful_content_judge.evaluate = AsyncMock(
         return_value=HarmfulContentResult(
-            harmful=harmful, category="violence" if harmful else None
+            harmful=harmful, category=HarmfulCategoryEnum.VIOLENCE if harmful else None
         ),
     )
 

@@ -17,12 +17,9 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Protocol
+from dataclasses import asdict, dataclass, field, replace
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
-
-from langgraph.config import var_child_runnable_config
-from langgraph.func import task as langgraph_task
 
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
@@ -45,6 +42,7 @@ from agentic.agents.runtime.lifecycle.termination import (
     TerminationReason,
     message_for,
 )
+from agentic.agents.runtime.replay import saved_since_2, saved_step, step_name
 from agentic.agents.runtime.statutes import StatuteProblem, check_statutes, retry_reference
 from agentic.collaboration.bus import CollaborationBus
 from agentic.decisions.decision import AgentDecisionType
@@ -54,15 +52,22 @@ from agentic.evaluation.answer import (
     AnswerEvaluationSummary,
     AnswerEvaluator,
     AnswerQualityPolicy,
+    GroundednessResult,
 )
 from agentic.evaluation.cut_off import CutOffSignal, find_cut_off, find_short_list
 from agentic.evaluation.evidence_coverage import EvidenceCoverageJudge
 from agentic.policy.guard import AgentPolicyGuard
+from agentic.tools.messaging.describe import MessageDescriber
+from agentic.tools.messaging.recipients import recipients_of
 from agentic.tools.result import ALREADY_SENT_KEY, OUTCOME_UNKNOWN_KEY, ToolResult
 from agentic.tools.retrieval import NON_EVIDENCE_CONTENT
 from agentic.tools.runtime.invocation import ToolExecutionService
 from agentic.tools.runtime.result_converter import ToolResultConverter
-from core.dto.agent_action import INTERRUPT_MESSAGE_ID_KEY, AgentActionRequestDTO
+from core.dto.agent_action import (
+    INTERRUPT_MESSAGE_ID_KEY,
+    AgentActionRequestDTO,
+    SentCallDTO,
+)
 from core.dto.tool import RetrievedContentDTO
 from core.enums import (
     ActionTypeEnum,
@@ -77,7 +82,7 @@ from core.exceptions.registry import ToolNotFoundError
 from core.models.message import AgentMessageSchema
 from core.request_context import acting_agent
 from core.stream_events import publish_draft, publish_progress
-from core.utils.canonical_json import canonical_json
+from core.utils.canonical_json import call_hash, canonical_json
 
 if TYPE_CHECKING:
     # Deferred: application/services/compliance_log.py never needs to
@@ -92,37 +97,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-async def _call_replay_safe(task_fn, /, **kwargs):
-    """
-    Call a langgraph.func.task-decorated function normally (inside a
-    real graph invocation, this checkpoints the call -- a later
-    interrupt()/resume in the same turn replays the enclosing node but
-    returns this call's cached result instead of re-invoking it) or
-    call its plain underlying function directly when there is no
-    active LangGraph runnable context.
-
-    The fallback matters because @task itself raises RuntimeError
-    ("Called get_config outside of a runnable context") the instant
-    it's invoked without one -- confirmed by running the real unit
-    suite, which constructs AgentContinuationService directly and
-    calls its methods standalone, exactly that "no context" case, to
-    test decision-quality logic in isolation without spinning up a
-    full compiled graph. Preserving that test-in-isolation pattern
-    matters more than making @task unconditional; production always
-    runs inside a real graph.ainvoke(), so it always takes the
-    checkpointed path.
-
-    var_child_runnable_config is LangGraph's own (non-raising) way to
-    check for an active context -- get_config() itself only raises,
-    it doesn't offer a boolean check.
-    """
-
-    if var_child_runnable_config.get() is None:
-        return await task_fn.func(**kwargs)
-
-    return await task_fn(**kwargs)
-
-
 # What the model gets instead of a second approval for the same message.
 ALREADY_SENT_NOTE = (
     "Not repeated: this message was already approved and sent earlier in this turn, "
@@ -131,13 +105,53 @@ ALREADY_SENT_NOTE = (
 )
 
 
+# Next to a send's result when the user changed the draft before approving it.
+EDITED_NOTE = (
+    "The user edited the message before approving it. What was sent is in the reference "
+    "material; it replaces your draft."
+)
+
+# The answer when a decision reached a message the agent had worded differently
+# in the meantime, and the turn had already sent one to the same recipient.
+SENT_BEFORE_MESSAGE = (
+    "Your {message} was already sent. I then drafted a different version of it, "
+    "which I did not send. Ask me again if you want to send another one."
+)
+MAY_BE_SENT_MESSAGE = (
+    "Your {message} may already have been sent: I got no confirmation. I did not "
+    "send anything else. Please check whether it arrived before trying again."
+)
+
+# ToolResult.execution_metadata: end the step with this answer.
+_END_WITH_KEY = "end_with"
+# Next to it: the call (call_hash) that answer is about.
+_ENDS_ABOUT_KEY = "ends_about"
+
+# The saved steps of this module (replay.py: raise SAVED_STEPS when they change).
+_RUN_TOOL_STEP = "run_tool"
+_READ_SENT_STEP = "read_sent_calls"
+_READ_CONFLICT_STEP = "read_sent_to_recipient"
+_LIBRARY_STEP = "library_available"
+_SEARCH_STEP = "search_library"
+_COVERAGE_STEP = "judge_coverage"
+_JUDGE_STEP = "judge_answer"
+
+
 class SentCalls(Protocol):
     """
-    The gated calls a turn has already made, as [tool name, canonical
-    arguments] pairs (application/services/sent_calls.py).
+    The gated calls of a turn that were sent or may have been
+    (application/services/sent_calls.py).
     """
 
-    async def __call__(self, *, thread_id: str, user_id: str) -> list[list[str]]: ...
+    async def __call__(self, *, thread_id: str, user_id: str) -> list[SentCallDTO]: ...
+
+
+@dataclass(slots=True)
+class _Proposals:
+    """The gated calls one step has proposed, and which of them were decided."""
+
+    count: int = 0
+    answered: set[str] = field(default_factory=set)
 
 
 # Broadened relative to RetrieverTool's own default (top_k=5) for a
@@ -293,6 +307,9 @@ class AgentContinuationResult:
     # (verified=True) or rejected and replaced (verified=False) -- see
     # AnswerEvaluationSummary's docstring.
     evaluation_summary: AnswerEvaluationSummary | None = None
+    # The gated calls (call_hash) whose outcome the user learns from this
+    # result: the agent answered knowing it, or the fixed text says it.
+    reported_calls: tuple[str, ...] = ()
 
 
 class AgentContinuationService:
@@ -329,12 +346,15 @@ class AgentContinuationService:
         evidence_coverage_judge: EvidenceCoverageJudge | None = None,
         library_available: bool | Callable[[], bool] = True,
         sent_calls: SentCalls | None = None,
+        describe_message: MessageDescriber | None = None,
     ) -> None:
         if no_evidence_tool_steps < 1:
             raise ValueError("no_evidence_tool_steps must be at least 1.")
         self._tool_execution_service = tool_execution_service
         # None (tests): a repeated send is proposed like any other.
         self._sent_calls = sent_calls
+        # None (tests): messages are named without their subject.
+        self._describe_message = describe_message or MessageDescriber()
         self._collaboration_bus = collaboration_bus
         self._answer_evaluator = answer_evaluator
         self._answer_quality_policy = answer_quality_policy
@@ -368,6 +388,7 @@ class AgentContinuationService:
 
         result = initial_result
         tool_results: list[ToolResult] = []
+        proposals = _Proposals()
         # Consecutive search-tool steps (retriever, web_research) that
         # found nothing usable. The seed retrieval is not counted: its
         # miss is decided before the first reasoning call (library_miss).
@@ -425,6 +446,7 @@ class AgentContinuationService:
                     tool_result = await self._execute_gated_tool(
                         handle=handle,
                         action=action,
+                        proposals=proposals,
                     )
                 else:
                     tool_result = await self._execute_tool(
@@ -437,13 +459,27 @@ class AgentContinuationService:
                     # could propose the same call again. Before any budget
                     # check, so nothing else can replace the message.
                     handle.lifecycle.set_partial_response(
-                        message_for(TerminationReason.OUTCOME_UNKNOWN)
+                        tool_result.execution_metadata.get(_END_WITH_KEY)
+                        or message_for(TerminationReason.OUTCOME_UNKNOWN)
                     )
                     handle.lifecycle.partial(TerminationReason.OUTCOME_UNKNOWN)
 
                     return AgentContinuationResult(
                         result=handle.terminal_result(),
                         tool_results=(*tool_results, tool_result),
+                        reported_calls=self._ends_about(action, tool_result),
+                    )
+
+                if _END_WITH_KEY in tool_result.execution_metadata:
+                    handle.lifecycle.set_partial_response(
+                        tool_result.execution_metadata[_END_WITH_KEY]
+                    )
+                    handle.lifecycle.partial(TerminationReason.ALREADY_SENT)
+
+                    return AgentContinuationResult(
+                        result=handle.terminal_result(),
+                        tool_results=(*tool_results, tool_result),
+                        reported_calls=self._ends_about(action, tool_result),
                     )
 
                 # Retain the tool result only after the lifecycle confirms
@@ -621,13 +657,23 @@ class AgentContinuationService:
                     action=result.action,
                     tool_results=tuple(tool_results),
                     evaluation_summary=evaluation_summary,
+                    reported_calls=tuple(sorted(proposals.answered)),
                 )
 
             return AgentContinuationResult(
                 result=result,
                 action=result.action,
                 tool_results=tuple(tool_results),
+                # NEED_INPUT: the agent's own question to the user.
+                reported_calls=tuple(sorted(proposals.answered)),
             )
+
+    @staticmethod
+    def _ends_about(action: AgentActionRequestDTO, tool_result: ToolResult) -> tuple[str, ...]:
+        """The call that the fixed text ending the step is about."""
+
+        about = tool_result.execution_metadata.get(_ENDS_ABOUT_KEY)
+        return (about or call_hash(action.tool_name or "", action.parameters),)
 
     @staticmethod
     def _answer_if_timed_out(handle: AgentExecutionHandle) -> None:
@@ -704,6 +750,7 @@ class AgentContinuationService:
         *,
         handle: AgentExecutionHandle,
         action: AgentActionRequestDTO,
+        proposals: _Proposals,
     ) -> ToolResult:
         """
         Pause for human approval instead of executing a GATED_TOOLS
@@ -733,20 +780,22 @@ class AgentContinuationService:
         inside this node -- see Executor.resume()'s docstring for why).
 
         LangGraph replays this WHOLE node function from the top on
-        resume -- including any tool call that ran earlier in the SAME
-        agent turn, before this interrupt. That used to be a real
-        hazard the day a non-idempotent, ungated tool got added
-        (replaying it would re-trigger its side effect for real).
-        Fixed: _execute_tool() below wraps the actual tool invocation
-        in a LangGraph @task, which checkpoints its result the first
-        time it runs -- a replay returns that cached result instead of
-        re-invoking the tool. Verified live (real interrupt/resume
-        against the real Postgres checkpointer, an ungated tool called
-        before a gated one in the same turn): the ungated tool executes
-        exactly once across the full pause/resume cycle.
+        resume. The agent's decisions and its tool calls before the pause
+        are saved steps (replay.py), so the replay reaches this proposal
+        again without asking the model or running a tool twice.
+
+        LangGraph hands out resume values by position, whatever they were
+        given for: after a resume that broke, a retry's value can arrive at
+        the next proposal. So each value names the proposal it decided
+        (ProposalAnswer), and one that names another is not used: nothing
+        was approved here, and the step pauses for a card of its own.
         """
 
         from langgraph.types import interrupt
+
+        proposals.count += 1
+        tool_name = action.tool_name or ""
+        this_call = call_hash(tool_name, action.parameters)
 
         # Validate before pausing, so a human is only asked to approve a
         # well-formed draft; an invalid one is fed back to the model like
@@ -769,6 +818,7 @@ class AgentContinuationService:
                     "tool_name": action.tool_name,
                 },
             )
+            proposals.answered.add(this_call)
             # A success: after a failure the user would be told to try again.
             return ToolResult(
                 tool_name=action.tool_name or "",
@@ -777,31 +827,145 @@ class AgentContinuationService:
                 execution_metadata={ALREADY_SENT_KEY: True},
             )
 
-        resume_payload = interrupt(
-            {
-                "execution_id": action.execution_id,
-                "thread_id": action.thread_id,
-                INTERRUPT_MESSAGE_ID_KEY: action.message_id,
-                "agent_id": action.agent_id,
-                "action_type": action.action_type.value,
-                "actor_type": action.actor_type.value,
-                "tool_name": action.tool_name,
-                "parameters": action.parameters,
-                "reason": action.reason,
-            }
-        )
+        while True:
+            answer = interrupt(
+                {
+                    "execution_id": action.execution_id,
+                    "thread_id": action.thread_id,
+                    INTERRUPT_MESSAGE_ID_KEY: action.message_id,
+                    "agent_id": action.agent_id,
+                    "action_type": action.action_type.value,
+                    "actor_type": action.actor_type.value,
+                    "tool_name": action.tool_name,
+                    "parameters": action.parameters,
+                    "reason": action.reason,
+                    "proposal_number": proposals.count,
+                }
+            )
+            decided = answer.get("proposal") or {}
 
-        if resume_payload.get("decision") != "approved":
+            if decided.get("call_hash") == this_call and decided.get("number") in (
+                proposals.count,
+                None,  # stored before proposals were numbered
+            ):
+                proposals.answered.add(this_call)
+                edited_to = decided.get("edited_to")
+                if edited_to is not None and answer.get("decision") == "approved":
+                    handle.extend_reasoning_context(
+                        context=(
+                            runtime_feedback(
+                                EDITED_NOTE,
+                                reference=f"The message as sent: {canonical_json(edited_to)}",
+                            ),
+                        )
+                    )
+                return self._decided_result(action=action, answer=answer)
+
+            logger.warning(
+                "A decision on another proposal reached this one; not using it.",
+                extra={
+                    "operation": "gated_tool_other_answer",
+                    "execution_id": action.execution_id,
+                    "tool_name": action.tool_name,
+                    "proposal_number": proposals.count,
+                    "decided_number": decided.get("number"),
+                },
+            )
+
+            if decided.get("call_hash") in proposals.answered:
+                # Left over from an earlier proposal, which has used it.
+                continue
+
+            # The proposal it was made on is gone: the agent's decision was
+            # not saved, and it decided differently this time.
+            ended = await self._already_sent_to_recipient(handle=handle, action=action)
+            if ended is not None:
+                return ended
+
+    @staticmethod
+    def _decided_result(*, action: AgentActionRequestDTO, answer: dict[str, Any]) -> ToolResult:
+        """What the user's decision on this proposal led to."""
+
+        if answer.get("decision") != "approved":
             return ToolResult(
                 tool_name=action.tool_name or "",
                 success=False,
                 content="",
                 evidence=(),
-                execution_metadata={"approval_decision": resume_payload.get("decision")},
+                execution_metadata={"approval_decision": answer.get("decision")},
                 error="Action was not approved by a human reviewer.",
             )
 
-        return ToolResult.from_dict(resume_payload["tool_result"])
+        return ToolResult.from_dict(answer["tool_result"])
+
+    async def _already_sent_to_recipient(
+        self,
+        *,
+        handle: AgentExecutionHandle,
+        action: AgentActionRequestDTO,
+    ) -> ToolResult | None:
+        """
+        The end of the step if this turn already sent, or may have sent, a
+        message with this tool to this recipient; None if it did not.
+
+        A saved step: once a new card is up and approved, that message is
+        itself stored as sent, and must not count against its own proposal.
+        """
+
+        if self._sent_calls is None:
+            return None
+
+        read = self._sent_calls
+        tool_name = action.tool_name or ""
+
+        async def find() -> dict[str, Any] | None:
+            wanted = recipients_of(tool_name, action.parameters)
+            calls = [
+                call
+                for call in await read(
+                    thread_id=action.thread_id, user_id=handle.request.context.user_id
+                )
+                if call.tool_name == tool_name
+                # One shared recipient is enough. Also as proposed: the user
+                # may have sent it to someone else instead.
+                and wanted
+                & (recipients_of(tool_name, call.proposed) | recipients_of(tool_name, call.sent))
+            ]
+            if not calls:
+                return None
+            # One that may have arrived matters more: the user has to check it.
+            call = next((call for call in calls if not call.confirmed), calls[0])
+            return {
+                "message": await self._describe_message(tool_name, call.sent),
+                "confirmed": call.confirmed,
+                "call_hash": call_hash(tool_name, call.proposed),
+            }
+
+        found = await saved_step(step_name(_READ_CONFLICT_STEP, handle.saved_steps), find)
+
+        if found is None:
+            return None
+
+        logger.info(
+            "Ending the step: this turn already sent to the same recipient.",
+            extra={
+                "operation": "gated_tool_sent_to_recipient",
+                "execution_id": action.execution_id,
+                "tool_name": tool_name,
+                "confirmed": found["confirmed"],
+            },
+        )
+        text = SENT_BEFORE_MESSAGE if found["confirmed"] else MAY_BE_SENT_MESSAGE
+        return ToolResult(
+            tool_name=tool_name,
+            success=False,
+            content="",
+            execution_metadata={
+                _END_WITH_KEY: text.format(message=found["message"]),
+                _ENDS_ABOUT_KEY: found.get("call_hash"),
+                **({} if found["confirmed"] else {OUTCOME_UNKNOWN_KEY: True}),
+            },
+        )
 
     async def _already_sent(
         self,
@@ -814,7 +978,7 @@ class AgentContinuationService:
         proposed it or as the user edited it.
 
         Read from the stored actions, so it holds after an approval resume or
-        a restart. In a @task because the node replays on resume: the call
+        a restart. A saved step because the node replays on resume: the call
         being resumed is stored as sent by then, and must still get its own
         result rather than count as a repeat of itself. The replay sees what
         was stored when the call was first proposed.
@@ -825,17 +989,18 @@ class AgentContinuationService:
 
         read = self._sent_calls
 
-        @langgraph_task
-        async def read_sent_calls_task(*, thread_id: str, user_id: str) -> list[list[str]]:
-            return await read(thread_id=thread_id, user_id=user_id)
+        async def read_calls() -> list[list[str]]:
+            calls = await read(thread_id=action.thread_id, user_id=handle.request.context.user_id)
+            return [
+                [call.tool_name, canonical_json(arguments)]
+                for call in calls
+                if call.confirmed
+                for arguments in (call.proposed, call.sent)
+            ]
 
-        sent = await _call_replay_safe(
-            read_sent_calls_task,
-            thread_id=action.thread_id,
-            user_id=handle.request.context.user_id,
+        return [action.tool_name, canonical_json(action.parameters)] in await saved_step(
+            step_name(_READ_SENT_STEP, handle.saved_steps), read_calls
         )
-
-        return [action.tool_name, canonical_json(action.parameters)] in sent
 
     async def _execute_tool(
         self,
@@ -846,21 +1011,9 @@ class AgentContinuationService:
         """
         Execute one tool call while enforcing the agent lifecycle budget.
 
-        The real invocation runs inside a LangGraph @task (see
-        run_tool_task below, dispatched through _call_replay_safe) so
-        that a LATER interrupt()/resume in the SAME agent turn -- which
-        replays this whole node from the top, see
-        _execute_gated_tool()'s docstring -- returns this call's
-        checkpointed result instead of re-invoking the tool. Only
-        tool_name/parameters (both plain, serializable types) are
-        declared as the task's real arguments; it closes over
-        self._tool_execution_service via a nested function rather than
-        passing it as an argument, since @task's checkpointer needs to
-        serialize declared inputs (a live service object holding a
-        ToolRegistry is not serializable) -- verified this closure
-        pattern doesn't affect replay-matching (LangGraph matches task
-        calls by position/call-order within the node, the same way it
-        matches interrupt() calls).
+        The real invocation is a saved step (replay.py): when a later
+        approval pauses this turn, the replay gets the saved result
+        instead of running the tool again.
         """
 
         budget = handle.lifecycle.begin_tool_call()
@@ -880,25 +1033,14 @@ class AgentContinuationService:
                 error="Tool-call execution budget exceeded.",
             )
 
-        @langgraph_task
-        async def run_tool_task(*, tool_name: str, parameters: dict) -> dict:
+        async def run_tool() -> dict[str, Any]:
             with acting_agent(handle.agent_id):
                 result = await self._tool_execution_service.execute(
-                    tool_name=tool_name,
-                    parameters=parameters,
+                    tool_name=action.tool_name or "",
+                    parameters=action.parameters,
                 )
 
-            # Written INSIDE the @task body, deliberately -- not after
-            # _call_replay_safe() returns below. A later interrupt()/
-            # resume in the same turn replays run_tool_task's caller
-            # from the top (see this method's own docstring), but the
-            # checkpointed @task call itself returns its cached result
-            # without re-running its body -- so a compliance write
-            # placed here fires exactly once across a pause/resume
-            # cycle, the same guarantee the tool invocation itself
-            # already relies on. A write placed after this task call
-            # instead would re-run on every replay and double- (or
-            # triple-) count one real tool call.
+            # Inside the saved step, so a replay doesn't record the call again.
             await self._record_tool_call_compliance(
                 handle=handle,
                 action=action,
@@ -907,13 +1049,9 @@ class AgentContinuationService:
 
             return result.to_dict()
 
-        result_dict = await _call_replay_safe(
-            run_tool_task,
-            tool_name=action.tool_name or "",
-            parameters=action.parameters,
+        return ToolResult.from_dict(
+            await saved_step(step_name(_RUN_TOOL_STEP, handle.saved_steps), run_tool)
         )
-
-        return ToolResult.from_dict(result_dict)
 
     async def _record_tool_call_compliance(
         self,
@@ -1147,7 +1285,7 @@ class AgentContinuationService:
                 completeness=completeness,
             )
 
-        if not self._library_available_fn():
+        if not self._has_library(handle):
             # RAG_ENABLED=false: the evidence-scoring checks (embedding
             # similarity, groundedness, corrective retrieval) are skipped
             # by design -- there is no library or embedding model. With no
@@ -1164,11 +1302,7 @@ class AgentContinuationService:
                 completeness=completeness,
             )
 
-        evaluation = await self._answer_evaluator.evaluate(
-            question=self._request_question(handle.request),
-            answer=answer,
-            evidence=evidence,
-        )
+        evaluation = await self._evaluate(handle=handle, answer=answer, evidence=evidence)
 
         if evaluation.relevance_unavailable is True:
             # The embedding model is down, so relevance (and the other
@@ -1267,6 +1401,32 @@ class AgentContinuationService:
             )
 
         return next_result, None
+
+    async def _evaluate(
+        self,
+        *,
+        handle: AgentExecutionHandle,
+        answer: str,
+        evidence: tuple[str, ...],
+    ) -> AnswerEvaluationResult:
+        """
+        The answer's scores. Saved: if a resume judged an answer again that was
+        rejected before the pause, and it passed, or the judge was down, the step
+        would end there and never reach the message the user approved (MCP-15).
+        """
+
+        async def judge() -> AnswerEvaluationResult:
+            return await self._answer_evaluator.evaluate(
+                question=self._request_question(handle.request),
+                answer=answer,
+                evidence=evidence,
+            )
+
+        def load(scores: dict[str, Any]) -> AnswerEvaluationResult:
+            detail = GroundednessResult(**scores["groundedness_detail"])
+            return AnswerEvaluationResult(**{**scores, "groundedness_detail": detail})
+
+        return await saved_since_2(_JUDGE_STEP, handle.saved_steps, judge, dump=asdict, load=load)
 
     async def _rewrite_if_cut_off(
         self,
@@ -1541,6 +1701,12 @@ class AgentContinuationService:
         content = (tool_result.content or "").strip()
         return not content or content in NON_EVIDENCE_CONTENT
 
+    def _has_library(self, handle: AgentExecutionHandle) -> bool:
+        """As the turn found it when it started (seed_evidence)."""
+
+        known = handle.library_available
+        return self._library_available_fn() if known is None else known
+
     def library_miss(self, handle: AgentExecutionHandle) -> bool:
         """Whether seed_evidence found nothing that addresses the question."""
 
@@ -1563,7 +1729,7 @@ class AgentContinuationService:
         handle.evidence_coverage = "miss"
         if not self._general_knowledge_allowed(handle):
             return
-        note = LIBRARY_MISS_NOTE if self._library_available_fn() else LIBRARY_DISABLED_NOTE
+        note = LIBRARY_MISS_NOTE if self._has_library(handle) else LIBRARY_DISABLED_NOTE
         if _is_drafting(handle):
             note = f"{note} {DRAFTING_NOTE}"
         handle.extend_reasoning_context(
@@ -1900,7 +2066,12 @@ class AgentContinuationService:
         of a corrective retrieval that would find nothing again.
         """
 
-        if not self._library_available_fn():
+        async def library() -> bool:
+            return self._library_available_fn()
+
+        handle.library_available = await saved_since_2(_LIBRARY_STEP, handle.saved_steps, library)
+
+        if not handle.library_available:
             # RAG_ENABLED=false: nothing to search, so the question is a
             # library miss before any tool call or budget is spent.
             self._mark_library_miss(handle)
@@ -1932,11 +2103,15 @@ class AgentContinuationService:
             return
 
         covered: bool | None = None
-        if self._evidence_coverage_judge is not None:
-            covered = await self._evidence_coverage_judge.covers(
-                question=self._request_question(handle.request),
-                passages=[item.content for item in context],
-            )
+        if (judge := self._evidence_coverage_judge) is not None:
+
+            async def judge_coverage() -> bool | None:
+                return await judge.covers(
+                    question=self._request_question(handle.request),
+                    passages=[item.content for item in context],
+                )
+
+            covered = await saved_since_2(_COVERAGE_STEP, handle.saved_steps, judge_coverage)
 
         if covered is False:
             self._mark_library_miss(handle)
@@ -1980,19 +2155,25 @@ class AgentContinuationService:
         if not tool_budget.allowed:
             return None
 
-        try:
-            with acting_agent(handle.agent_id):
-                tool_result = await self._tool_execution_service.execute(
-                    tool_name="retriever",
-                    parameters={
-                        "query": self._request_question(handle.request),
-                        "top_k": top_k,
-                    },
-                )
+        async def search() -> dict[str, Any] | None:
+            try:
+                with acting_agent(handle.agent_id):
+                    result = await self._tool_execution_service.execute(
+                        tool_name="retriever",
+                        parameters={
+                            "query": self._request_question(handle.request),
+                            "top_k": top_k,
+                        },
+                    )
+            except ToolNotFoundError:
+                # No "retriever" tool registered for this deployment/agent.
+                return None
+            return result.to_dict()
 
-        except ToolNotFoundError:
-            # No "retriever" tool registered for this deployment/agent.
+        found = await saved_since_2(_SEARCH_STEP, handle.saved_steps, search)
+        if found is None:
             return None
+        tool_result = ToolResult.from_dict(found)
 
         if not tool_result.success:
             return None

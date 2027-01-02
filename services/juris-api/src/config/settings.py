@@ -17,6 +17,7 @@ from config.logging import LoggingSettings
 from config.mcp_gateway import MCPGatewaySettings
 from config.rate_limit import RateLimitSettings
 from config.security import SecuritySettings
+from config.send_limits import SendLimitSettings
 from core.enums import EnvironmentEnum
 from core.quota import install_quota_exemptions
 
@@ -36,6 +37,8 @@ class Settings(BaseAppSettings):
     conversations: ConversationSettings = Field(default_factory=ConversationSettings)
     features: FeatureSettings = Field(default_factory=FeatureSettings)
     mcp_gateway: MCPGatewaySettings = Field(default_factory=MCPGatewaySettings)
+
+    send_limits: SendLimitSettings = Field(default_factory=SendLimitSettings)
 
     # --------------------------------------------------------------------------
     # Backward Compatibility Proxies
@@ -118,6 +121,9 @@ class Settings(BaseAppSettings):
         elif env is EnvironmentEnum.PRODUCTION:
             self._check_missing({"SECRET_KEY": self.security.SECRET_KEY})
 
+        if env not in (EnvironmentEnum.DEVELOPMENT, EnvironmentEnum.TESTING):
+            self._check_gateway_for_real_mail()
+
         if self.app.OTEL_TRACING:
             self._check_missing(
                 {
@@ -128,6 +134,18 @@ class Settings(BaseAppSettings):
             )
 
         return self
+
+    def _check_gateway_for_real_mail(self) -> None:
+        """Outside development: the signing key in a file, and no direct sends."""
+
+        gateway = self.mcp_gateway
+        if gateway.MCP_GATEWAY_ENABLED and gateway.MCP_GATEWAY_SIGNING_KEY_FILE is None:
+            raise ValueError("MCP_GATEWAY_SIGNING_KEY_FILE is required outside development.")
+        for name in ("MCP_GATEWAY_SIGNING_KEY", "MCP_GATEWAY_SECONDARY_KEY"):
+            if getattr(gateway, name) is not None:
+                raise ValueError(f"{name} is for development only; use {name}_FILE.")
+        if gateway.MCP_DIRECT_SEND_ORIGINS:
+            raise ValueError("MCP_DIRECT_SEND_ORIGINS is for development only.")
 
     @staticmethod
     def _check_missing(fields: dict[str, Any]) -> None:

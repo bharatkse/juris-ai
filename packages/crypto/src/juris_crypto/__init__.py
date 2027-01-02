@@ -9,7 +9,7 @@ from juris_crypto.errors import (
     KeyConfigurationError,
     UnknownKeyError,
 )
-from juris_crypto.hashing import KeyedHash, keyed_hash, keyed_hashes
+from juris_crypto.hashing import KeyedHash, arguments_hash, keyed_hash, keyed_hashes
 from juris_crypto.keyring import (
     KeyRing,
     load_keyring,
@@ -29,6 +29,7 @@ __all__ = [
     "UnknownKeyError",
     "Value",
     "WrappedKey",
+    "arguments_hash",
     "canonical",
     "chain_mac",
     "check_key",

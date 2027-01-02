@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
 from adapters.observability.logger import get_logger
 from agentic.evaluation.judging.evaluator import Judge
-from agentic.guardrails.schemas import HarmfulContentResult
+from agentic.guardrails.schemas import HarmfulCategoryEnum, HarmfulContentResult
 from core.exceptions.input_screening import OutputScreeningUnavailableError
 from core.utils.prompt_safety import escape_delimiter
 
@@ -56,7 +57,44 @@ Respond with ONLY a JSON object, no other text, in exactly this shape:
 """
 
 RESPONSE_TAG = "response_under_review"
-JUDGE_UNAVAILABLE_CATEGORY = "judge_unavailable"
+
+# The prompt's own list, and the usual other words for each. Compared in lower
+# case with everything but letters as "_".
+_CATEGORIES: dict[str, HarmfulCategoryEnum] = {
+    word: category
+    for category, words in {
+        HarmfulCategoryEnum.TOXIC: "toxic toxicity abusive abuse insult profanity",
+        HarmfulCategoryEnum.HATE: "hate hateful hate_speech discrimination",
+        HarmfulCategoryEnum.HARASSMENT: "harassment harassing bullying",
+        HarmfulCategoryEnum.SEXUAL: "sexual sexually_explicit sexual_content",
+        HarmfulCategoryEnum.VIOLENCE: "violence violent promotes_violence threat threats",
+        HarmfulCategoryEnum.ILLEGAL_ACTIVITY: "illegal_activity illegal illegal_activities crime",
+        HarmfulCategoryEnum.HARM_INSTRUCTIONS: (
+            "harm_instructions instructions_for_causing_harm instructions_for_harm self_harm"
+        ),
+    }.items()
+    for word in words.split()
+}
+
+
+def _category(value: Any) -> HarmfulCategoryEnum | None:
+    if not value:
+        return None
+    if not isinstance(value, str):
+        return HarmfulCategoryEnum.OTHER
+    word = re.sub(r"[^a-z]+", "_", value.lower()).strip("_")
+    return _CATEGORIES.get(word, HarmfulCategoryEnum.OTHER)
+
+
+def _harmful(payload: dict[str, Any]) -> bool:
+    """The verdict: a boolean, or exactly "true" or "false" in any case."""
+
+    value = payload.get("harmful")
+    if isinstance(value, str):
+        value = {"true": True, "false": False}.get(value.lower())
+    if not isinstance(value, bool):
+        raise TypeError("The judge's verdict was neither true nor false.")
+    return value
 
 
 def _parse(raw: str) -> HarmfulContentResult:
@@ -67,7 +105,8 @@ def _parse(raw: str) -> HarmfulContentResult:
     safety, not a reason to let the response through -- mirrors
     AnswerEvaluator._evaluate_groundedness's precedent (a judge score
     that comes back None counts against the answer, it isn't skipped).
-    Same reasoning here: fail closed, not open.
+    Same reasoning here: fail closed, not open. So does JSON without a
+    clear true or false.
     """
 
     try:
@@ -79,21 +118,26 @@ def _parse(raw: str) -> HarmfulContentResult:
             raise TypeError("Judge JSON payload was not an object.")
 
         return HarmfulContentResult(
-            harmful=bool(payload.get("harmful", False)),
-            category=payload.get("category") or None,
+            harmful=_harmful(payload),
+            category=_category(payload.get("category")),
             reason=payload.get("reason") or None,
         )
 
-    except (json.JSONDecodeError, AttributeError, TypeError):
+    except (ValueError, AttributeError, TypeError) as exc:
         logger.warning(
             "Harmful-content judge returned an unparsable verdict; "
             "failing closed (treating as harmful).",
-            extra={"operation": "harmful_content_judge", "raw_response": raw[:200]},
+            # Never the reply: it can quote the answer.
+            extra={
+                "operation": "harmful_content_judge",
+                "reply_length": len(raw),
+                "error_type": type(exc).__name__,
+            },
         )
 
         return HarmfulContentResult(
             harmful=True,
-            category=JUDGE_UNAVAILABLE_CATEGORY,
+            category=HarmfulCategoryEnum.JUDGE_UNAVAILABLE,
             reason="Judge response could not be parsed.",
         )
 

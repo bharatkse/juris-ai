@@ -33,16 +33,16 @@ async def test_token_reaches_neither_the_logs_nor_the_upstream(
 ) -> None:
     upstream = Upstream(delays=[0, 5])
     async with running_gateway(tmp_path, upstream=upstream, UPSTREAM_CALL_TIMEOUT_S=0.3) as gateway:
-        good = gateway.signer.token()
+        good, slow = gateway.signer.token(), gateway.signer.token()
         bad = gateway.signer.token(aud="other")
-        for token in (good, good, bad):
+        for token in (good, slow, bad):
             await gateway.post(token=token)
         await gateway.post(token=good, headers={"X-Api-Key": "caller-secret"}, tool="lookup")
 
     logs = log_output.getvalue()
     sent = json.dumps(upstream.headers) + b"".join(upstream.bodies).decode()
     assert upstream.calls
-    for token in (good, bad):
+    for token in (good, slow, bad):
         # The signature alone would be enough to spot a partial leak.
         for part in (token, token.split(".")[1], token.split(".")[2]):
             assert part not in logs
@@ -57,7 +57,7 @@ async def test_one_line_per_call_without_arguments(tmp_path: Path, log_output: i
     async with running_gateway(tmp_path, upstream=upstream, UPSTREAM_CALL_TIMEOUT_S=0.3) as gateway:
         token = gateway.signer.token()
         await gateway.post(token=token)
-        await gateway.post(token=token)
+        await gateway.post(token=gateway.signer.token())
         await gateway.post(token=token, tool="made-up-by-the-caller")
 
     lines = [json.loads(line) for line in log_output.getvalue().splitlines()]

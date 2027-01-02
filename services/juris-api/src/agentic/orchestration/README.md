@@ -118,5 +118,6 @@ replaced with the refusal; the request itself doesn't fail.
   ("This needs your approval before I can continue. Review the pending
   request to approve, edit or reject it."), returned together with the
   pending action and approval. Otherwise it is the generic failure
-  message.
+  message; after an approved call that worked, `resume()` says that the
+  rest of the request couldn't be completed.
 - The compliance log's `tenant_id` is set to the user id.

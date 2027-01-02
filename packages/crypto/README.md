@@ -10,7 +10,7 @@ decides what they are applied to.
 |---|---|
 | `keyring.py` | the keys of one purpose, by ID, the first one active |
 | `envelope.py` | one data key per record, wrapped by a key-encryption key |
-| `hashing.py` | keyed hashes, to find equal values without storing them |
+| `hashing.py` | keyed hashes, to find equal values without storing them; the hash that ties an approval to its arguments |
 | `chain.py` | the MAC that ties each record to the one before |
 | `encoding.py` | the bytes all of them authenticate |
 

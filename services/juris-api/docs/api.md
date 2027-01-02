@@ -311,7 +311,7 @@ Each item:
 | `status`          | `complete` for every user message and every finished answer. `incomplete` for an answer whose text stopped before it was finished, also after one rewrite: its `content` is what there is, and clients should say so. With `chat.turn_lifecycle` on, an answer is `streaming` while its turn runs, `failed` when the turn ended with an error and `cancelled` when the client left before it was saved |
 | `error_code`      | Why a `failed` or `cancelled` answer has no content: the error code the request ended with (for example `PLANNING_TIMEOUT`), or `CLIENT_DISCONNECTED`. Absent otherwise |
 | `content`         | The message text |
-| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library`, `general_knowledge` or `tool_evidence`) and `answered` (`false` for a turn that produced no answer), and `intent` (`drafting` for a drafted document: show "Review with a lawyer before use"), `completeness` (`incomplete`, or `list_may_be_short` when the answer may miss items of a list in its sources; absent otherwise) and `generations` (per agent answer: `agent`, `provider`, `model`, `finish_reason` and `cut_off_signals`), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `completeness`, `generations`, and `approval` if it asked for another one |
+| `metadata`        | What was stored with the message: `{}` for a user message. An answer carries the turn's `agents`, `workflow`, `termination_reason`, `groundedness`, `relevance`, `answer_basis` (`library`, `general_knowledge` or `tool_evidence`) and `answered` (`false` for a turn that produced no answer), and `intent` (`drafting` for a drafted document: show "Review with a lawyer before use"), `completeness` (`incomplete`, or `list_may_be_short` when the answer may miss items of a list in its sources; absent otherwise) and `generations` (per agent answer: `agent`, `provider`, `model`, `finish_reason` and `cut_off_signals`), plus `approval` when it asked for one and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id` instead, plus `completeness`, `generations`, `approval` if it asked for another one, and `send_reported: true` if it starts with the [fixed sentence](#approvals) about the message sent |
 | `answer_basis`    | For an answer: `metadata.answer_basis` as a typed field (`library`, `general_knowledge` or `tool_evidence`). `general_knowledge` means nothing in the library covered the question (or document search is off), so the answer has no citations; its `content` carries no label for it, and clients show one. Absent for a user message and for an answer that was not gated |
 | `citations`       | Citations stored with an answer (same shape as in the chat response); `[]` when none |
 | `sources`         | Sources stored with an answer (same shape as in the chat response); `[]` when none |
@@ -395,6 +395,10 @@ that asked for it shows its state now, worked out when the messages are read:
 ### Chat
 
 Requires a bearer token. Both endpoints take `multipart/form-data`.
+The caller's role must be one the access policy lets generate answers
+(`reader`, `member` and `admin` are): otherwise `403` `CHAT_NOT_PERMITTED`,
+before anything is stored or counted. The same applies to deciding an
+[approval](#approvals) and retrying its resume, which carry a turn on.
 
 | Method | Endpoint       | Description                                           |
 | :----: | -------------- | ----------------------------------------------------- |
@@ -855,6 +859,14 @@ approve, edit or reject it."
   conversation still break. The response is `200` with the decision's
   status either way, and the approval can't be decided again. When
   `can_retry` is true, `POST /approvals/{approval_id}/resume` carries on.
+- The user is always told that a message went out. When the answer doesn't
+  report it, its `content` starts with a fixed sentence:
+  `Your email "<subject>" was sent.` or `Your email "<subject>" may have been
+  sent. Please check before trying again.` (a Slack post is "Slack message on
+  the approval card above"). If the conversation broke after the send, a
+  message with only that sentence is saved. Each send is said once, and its
+  message carries `metadata.send_reported: true`. The subject is one short line
+  without Markdown or links, with personal data redacted as in an answer.
 - An approval can be decided only while its status is `waiting` and
   before `expires_at` (15 minutes after creation). Otherwise the request
   fails with `410` (expired) or `409` (already decided).
@@ -921,6 +933,19 @@ would do anything.
 - `sending` lasts at most as long as an approved send may take, plus a margin
   (see [Approved sends](configuration.md#approved-sends)), then it becomes
   `unknown`. A result that arrives later is still saved, and shown.
+- With `not_sent`, `not_sent_reason` says why the message was held back, if there
+  is more to say than that it could not be sent. Both fields stay on the approval
+  in the messages until a retry changes them:
+
+  | `not_sent_reason` | |
+  | --- | --- |
+  | `user_hour_limit`, `user_day_limit`, `global_day_limit` | A [send limit](configuration.md#send-limits) is reached. `retry_at` is when there is room again |
+  | `send_count_unavailable` | The sends could not be counted |
+  | `sends_blocked` | An administrator has [stopped sends](#send-switches) |
+  | `approval_missing`, `approval_mismatch`, `approval_token_refused` | The MCP gateway did not accept the approval |
+  | `approval_unavailable` | The gateway could not check or record the approval |
+  | `direct_send_refused` | The message would not have gone through the gateway |
+
 - After `unknown`, asking for the message again creates a new approval with its
   own ID.
 - Within one turn, the assistant doesn't propose a message again once it is
@@ -933,7 +958,7 @@ would do anything.
 | :----: | ----------- |
 | `200`  | Decision saved; `resume_status` gives the resume outcome |
 | `401`  | Missing, invalid or expired bearer token (`UNAUTHORIZED`) |
-| `403`  | The caller is not the user who requested this approval, or the caller's account is inactive (`FORBIDDEN`) |
+| `403`  | The caller is not the user who requested this approval, or the caller's account is inactive (`FORBIDDEN`); the caller's role may not use the assistant (`CHAT_NOT_PERMITTED`) |
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
 | `409`  | The approval has already been decided (error code `APPROVAL_ALREADY_DECIDED`; `details.current_status` gives its status) |
 | `409`  | Its conversation was deleted; nothing is decided or sent (error code `APPROVAL_CONVERSATION_DELETED`) |
@@ -945,7 +970,7 @@ Ownership is checked first: a caller who isn't the requester receives
 
 #### Retry a Resume
 
-`POST /approvals/{approval_id}/resume` (no body) carries on with an approval
+`POST /approvals/{approval_id}/resume` (no parameters) carries on with an approval
 that was decided but whose conversation never continued: the resume failed, the
 approved call could not be sent, or the server stopped before it finished. It is
 never retried automatically.
@@ -960,25 +985,28 @@ never retried automatically.
   (`HITL_SEND_WINDOW_HOURS`), then the retry is refused with `409`
   `APPROVAL_SEND_EXPIRED`. `expires_at` applies only to deciding.
 - After `unknown` it is always refused with `409` `APPROVAL_OUTCOME_UNKNOWN`,
-  however old it is. There is no way to force it.
+  however old it is. There is no way to force it: any query parameter or body
+  field, such as `force`, is `422` `VALIDATION_ERROR` and sends nothing.
 - Only one request resumes an approval at a time; while one does, a retry is
   refused with `409` `APPROVAL_RESUME_IN_PROGRESS`. If the server stopped after
   the call's result was stored, the conversation can be finished once
   `HITL_RESUME_STALE_SECONDS` (default 600) have passed without progress.
 - The response has the same shape as the decision response, with the
-  approval's current `status`, `resume_status`, `send_outcome` and `can_retry`.
+  approval's current `status`, `resume_status`, `send_outcome` and `can_retry`
+  (and `not_sent_reason` and `retry_at`, if there are any).
 
 | Status | Description |
 | :----: | ----------- |
 | `200`  | Resume retried; `resume_status` gives the outcome |
 | `401`  | Missing, invalid or expired bearer token (`UNAUTHORIZED`) |
-| `403`  | The caller is not the user who requested this approval (error code `FORBIDDEN`), or the caller's account is inactive |
+| `403`  | The caller is not the user who requested this approval (error code `FORBIDDEN`), or the caller's account is inactive; the caller's role may not use the assistant (`CHAT_NOT_PERMITTED`) |
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
 | `409`  | The approval hasn't been decided yet, or its resume already finished (error code `APPROVAL_RESUME_NOT_ALLOWED`) |
 | `409`  | Another request is resuming it (error code `APPROVAL_RESUME_IN_PROGRESS`) |
 | `409`  | The call may already have run (error code `APPROVAL_OUTCOME_UNKNOWN`) |
 | `409`  | It was never sent, and was decided more than 24 hours ago (error code `APPROVAL_SEND_EXPIRED`) |
 | `409`  | Its conversation was deleted; nothing is sent (error code `APPROVAL_CONVERSATION_DELETED`) |
+| `422`  | A query parameter or body field was sent; nothing is sent (error code `VALIDATION_ERROR`) |
 
 Error responses from the application use the standard envelope:
 
@@ -1203,6 +1231,28 @@ reason, before anything is returned; if that fails, nothing is. Errors: `503`
 `MCP_AUDIT_UNAVAILABLE` (the gateway is off, down or can't record the access),
 `404` `MCP_CALL_NOT_FOUND`.
 
+### Send switches
+
+Stop messages that go out through the MCP gateway, and let them out again
+([how it works](../../mcp-gateway/README.md#stopping-sends)). Needs the
+`manage_sends` action, which only the role `admin` has.
+
+| Method | Endpoint | Description |
+| :----: | -------- | ----------- |
+| `GET` | `/admin/send-switches` | `{blocked_by_setting, switches: [{server?, tool?, blocked, changed_at?, changed_by?}], running}` |
+| `POST` | `/admin/send-switches` | Body `{server?, tool?, blocked, reason}`: change one switch. Returns the same, as it is afterwards |
+
+- The switch without `server` is for all sends, the one without `tool` for all of
+  a server. A message goes out only if none of them blocks it. Reads go on.
+- `blocked_by_setting`: the gateway runs with `MCP_GATEWAY_BLOCK_WRITES`, so
+  nothing is sent whatever the switches say.
+- `running` counts sends that started before and may not have ended yet. They
+  are not stopped.
+- `reason` has 10 to 500 characters and is recorded in the audit with the change.
+- Errors: `503` `SEND_SWITCHES_UNAVAILABLE` (the gateway is off, down or can't
+  record the change; after a `POST`, read the state again, since the change may
+  have been made), `404` `SEND_SWITCH_NOT_FOUND`.
+
 ---
 
 ## Request Models
@@ -1334,7 +1384,7 @@ validation, uses the standard envelope (`ErrorResponse` in OpenAPI):
 | `204`  | Resource deleted; no body |
 | `400`  | Invalid request                |
 | `401`  | Missing, invalid or expired bearer token (every endpoint that requires one) |
-| `403`  | Authenticated but not permitted (inactive account, or deciding another user's approval) |
+| `403`  | Authenticated but not permitted (inactive account, deciding another user's approval, or a role that may not use the assistant: `CHAT_NOT_PERMITTED`) |
 | `404`  | Resource not found             |
 | `409`  | Conflict with the resource's current state (e.g. an approval already decided, a stale settings `version`, a conversation deleted during the turn: `CONVERSATION_DELETED`), or a feature that needs RAG while `rag.enabled=false` (`RAG_DISABLED`) |
 | `410`  | Resource no longer available (e.g. an expired approval) |

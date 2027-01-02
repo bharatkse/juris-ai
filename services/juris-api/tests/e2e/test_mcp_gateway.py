@@ -16,9 +16,10 @@ import shutil
 import subprocess
 from collections.abc import AsyncIterator, Iterator
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from email import message_from_string
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import httpx2
@@ -29,19 +30,24 @@ import uvicorn
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from httpx import AsyncClient, Response
-from juris_crypto import new_key_line
+from juris_crypto import arguments_hash, new_key_line
 from pydantic import SecretStr
 from sqlalchemy import update
 
+from adapters.persistence.sqlalchemy.models.agent_action import AgentAction
+from adapters.persistence.sqlalchemy.models.approval import Approval
 from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.repositories.message import MessageRepository
 from adapters.persistence.sqlalchemy.session import session_factory
-from adapters.security.gateway_token import GatewayTokenIssuer
+from adapters.security.gateway_token import ApprovalClaim, GatewayTokenIssuer
 from agentic.agents.runtime.lifecycle.termination import TerminationReason, message_for
 from agentic.orchestration.orchestrator import AIOrchestrator
 from application.services.message import MessageService
+from application.services.sends_after_restore import SendsAfterRestore
 from config.mcp_gateway import MCPGatewaySettings
 from config.settings import get_settings
+from core.dto.clients.mcp import MCPCallOutcome
+from core.exceptions.mcp import MCPOutcomeUnknownError, MCPToolCallError
 from core.request_context import acting_agent, bind_request_context
 from main import app as fastapi_app
 from tests.e2e.gateway_audit import PostgresServer, postgres_server
@@ -56,6 +62,7 @@ from tests.e2e.hitl_helpers import (
 )
 from tests.e2e.processes import free_port, python_process, wait_for_port
 from wiring import mcp_gateway
+from wiring.cli.sends_after_restore import run as cancel_command
 from wiring.factories.access_policy import get_policy_engine
 from wiring.factories.mcp import build_mcp_registry
 
@@ -262,13 +269,31 @@ async def stack(stack_without_gateway: Stack) -> Stack:
 
 
 @pytest.fixture
+def sandbox_directly(
+    stack_without_gateway: Stack, listed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The API calls the sandbox server itself. Before e2e_client, like the stack."""
+
+    origin = stack_without_gateway.gateway_env["MCP_GATEWAY_EGRESS_ALLOWLIST"]
+    settings = get_settings()
+    monkeypatch.setattr(settings.llm, "MCP_GMAIL_SERVER_URL", f"{origin}/mcp")
+    monkeypatch.setattr(
+        settings,
+        "mcp_gateway",
+        MCPGatewaySettings(
+            MCP_GATEWAY_ENABLED=False, MCP_DIRECT_SEND_ORIGINS=origin if listed else ""
+        ),
+    )
+
+
+@pytest.fixture
 def issued(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Every token the API signs."""
 
     tokens: list[str] = []
     original = GatewayTokenIssuer.issue
 
-    def issue(self: GatewayTokenIssuer, **claims: str) -> str:
+    def issue(self: GatewayTokenIssuer, **claims: Any) -> str:
         tokens.append(original(self, **claims))
         return tokens[-1]
 
@@ -310,7 +335,7 @@ async def _card(client: AsyncClient, conversation_id: str, user: dict) -> tuple[
 
 
 @pytest.mark.asyncio
-async def test_lists_and_calls_a_sandbox_tool(
+async def test_a_sandbox_tool_sends_once_per_approval(
     stack: Stack, e2e_client: AsyncClient, registered_user: dict, issued: list[str]
 ) -> None:
     registry = build_mcp_registry(
@@ -320,14 +345,28 @@ async def test_lists_and_calls_a_sandbox_tool(
     with bind_request_context() as context, acting_agent("legal"):
         context.user_id = registered_user["user_id"]
         tools = await registry.client_for(server_name="gmail").list_tools()
-        result = await registry.call_tool(
-            server_name="gmail", tool_name="send_message", arguments=dict(DRAFT)
-        )
+        with pytest.raises(MCPToolCallError) as refused:
+            await registry.call_tool(
+                server_name="gmail", tool_name="send_message", arguments=dict(DRAFT)
+            )
+        assert refused.value.outcome is MCPCallOutcome.NOT_SENT
+        assert stack.mail.messages == [], "sent without an approval"
+
+        approved: dict[str, Any] = {
+            "server_name": "gmail",
+            "tool_name": "send_message",
+            "arguments": dict(DRAFT),
+            "approval_id": f"appr_{registered_user['user_id']}",
+        }
+        result = await registry.call_tool(**approved)
+        # A new token for the same approval.
+        with pytest.raises(MCPOutcomeUnknownError):
+            await registry.call_tool(**approved)
 
     assert [tool.name for tool in tools] == ["send_message", "chat_postMessage"]
     assert not result.is_error, result.as_text()
     assert len(stack.mail.messages) == 1
-    assert len(issued) == 2
+    assert len(set(issued)) == len(issued) == 4
 
 
 @pytest.mark.asyncio
@@ -340,15 +379,16 @@ async def test_an_admin_opens_what_a_call_carried_and_it_shows(
     with bind_request_context() as context, acting_agent("legal"):
         context.user_id = registered_user["user_id"]
         await registry.call_tool(
-            server_name="gmail", tool_name="send_message", arguments=dict(DRAFT)
+            server_name="gmail",
+            tool_name="send_message",
+            arguments=dict(DRAFT),
+            approval_id=f"appr_{registered_user['user_id']}",
         )
     calls = "/api/v1/admin/mcp-calls"
     admin, reason = second_registered_user, {"reason": "Complaint 4711"}
     refused = await e2e_client.get(calls, headers=admin["headers"])
     assert refused.status_code == 403
-    async with session_factory() as session:
-        await session.execute(update(User).where(User.id == admin["user_id"]).values(role="admin"))
-        await session.commit()
+    await _become_admin(admin)
 
     listed = await e2e_client.get(calls, headers=admin["headers"])
     found = await e2e_client.post(
@@ -409,6 +449,14 @@ async def test_approved_draft_is_sent_through_the_gateway(
     assert registered_user["user_id"] in log
     assert '"verdict": "allowed"' in log
     assert len(issued) == 2  # the tool list, then the send
+    listing, send = (jwt.decode(token, options={"verify_signature": False}) for token in issued)
+    assert "approval" not in listing
+    assert send["approval"] == {
+        "id": approval["approval_id"],
+        "server": "sandbox-messaging",
+        "tool": "send_message",
+        "arguments_hash": arguments_hash(DRAFT),
+    }
     for token in issued:
         claims = jwt.decode(token, options={"verify_signature": False})
         assert (claims["sub"], claims["role"], claims["agent"], claims["policy_version"]) == (
@@ -417,7 +465,13 @@ async def test_approved_draft_is_sent_through_the_gateway(
             "legal",
             get_policy_engine().policy.version,
         )
-        for secret in (token, token.split(".")[2], DRAFT["to"], DRAFT["body"]):
+        for secret in (
+            token,
+            token.split(".")[2],
+            DRAFT["to"],
+            DRAFT["body"],
+            arguments_hash(DRAFT),
+        ):
             assert secret not in log
 
 
@@ -432,6 +486,322 @@ async def _approve(client: AsyncClient, approval_id: str, user: dict) -> str:
 async def _resume(client: AsyncClient, approval_id: str, user: dict, **params: str) -> Response:
     return await client.post(
         f"/api/v1/approvals/{approval_id}/resume", params=params, headers=user["headers"]
+    )
+
+
+async def _reason_on_the_card(client: AsyncClient, conversation_id: str, user: dict) -> str | None:
+    response = await client.get(
+        f"/api/v1/conversations/{conversation_id}/messages", headers=user["headers"]
+    )
+    (approval,) = (
+        message["metadata"]["approval"]
+        for message in response.json()["data"]["items"]
+        if message["metadata"].get("approval")
+    )
+    return approval.get("not_sent_reason")  # left out when there is none
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "approval_missing",
+        "approval_mismatch",
+        "approval_token_refused",
+        "approval_unavailable",
+    ],
+)
+async def test_why_the_gateway_held_a_send_back_stays_on_the_card(
+    stack: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+    audit_server: PostgresServer,
+    monkeypatch: pytest.MonkeyPatch,
+    reason: str,
+) -> None:
+    """Nothing is sent and the approval stays unused, so it sends once all is well."""
+
+    issue = GatewayTokenIssuer.issue
+    other_key = ec.generate_private_key(ec.SECP256R1()).private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+
+    def broken(self: GatewayTokenIssuer, **claims: Any) -> str:
+        approval: ApprovalClaim | None = claims["approval"]
+        if approval is None:
+            return issue(self, **claims)
+        if reason == "approval_missing":
+            claims["approval"] = None
+        elif reason == "approval_mismatch":
+            claims["approval"] = replace(approval, arguments_hash=arguments_hash({}))
+        elif reason == "approval_token_refused":
+            token = issue(self, **claims)
+            return jwt.encode(
+                jwt.decode(token, options={"verify_signature": False}),
+                other_key,
+                algorithm="ES256",
+                headers={
+                    name: value
+                    for name, value in jwt.get_unverified_header(token).items()
+                    if name != "alg"
+                },
+            )
+        return issue(self, **claims)
+
+    with scripted_boundaries(approve_then_final_script(), None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        approval_id = approval["approval_id"]
+        with monkeypatch.context() as patched:
+            patched.setattr(GatewayTokenIssuer, "issue", broken)
+            if reason == "approval_unavailable":
+                audit_server.pause()
+            try:
+                response = await e2e_client.post(
+                    f"/api/v1/approvals/{approval_id}",
+                    json={"decision": "approve"},
+                    headers=registered_user["headers"],
+                )
+            finally:
+                if reason == "approval_unavailable":
+                    audit_server.resume()
+
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert (data["send_outcome"], data["not_sent_reason"]) == ("not_sent", reason)
+        assert stack.mail.messages == []
+        card = await _card(e2e_client, conversation_id, registered_user)
+        assert card == ("failed", "not_sent", True)
+        assert await _reason_on_the_card(e2e_client, conversation_id, registered_user) == reason
+
+        resumed = await _resume(e2e_client, approval_id, registered_user)
+        assert resumed.json()["data"]["send_outcome"] == "sent", resumed.text
+
+    assert len(stack.mail.messages) == 1
+    assert await _reason_on_the_card(e2e_client, conversation_id, registered_user) is None
+
+
+async def _become_admin(user: dict) -> None:
+    async with session_factory() as session:
+        await session.execute(update(User).where(User.id == user["user_id"]).values(role="admin"))
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_an_admin_stops_sends_and_lets_them_out_again(
+    stack: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    second_registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+) -> None:
+    path, admin = "/api/v1/admin/send-switches", second_registered_user
+
+    async def switch(blocked: bool) -> Response:
+        return await e2e_client.post(
+            path, json={"blocked": blocked, "reason": "Incident 4711"}, headers=admin["headers"]
+        )
+
+    assert (await switch(True)).status_code == 403
+    assert (await e2e_client.get(path, headers=admin["headers"])).status_code == 403
+    await _become_admin(admin)
+    stopped = await switch(True)
+    assert stopped.json()["data"]["running"] == 0, stopped.text
+
+    with scripted_boundaries(approve_then_final_script(), None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        approval_id = approval["approval_id"]
+        assert await _approve(e2e_client, approval_id, registered_user) == "not_sent"
+        assert (
+            await _reason_on_the_card(e2e_client, conversation_id, registered_user)
+            == "sends_blocked"
+        )
+        assert stack.mail.messages == []
+
+        assert (await switch(False)).status_code == 200
+        shown = (await e2e_client.get(path, headers=admin["headers"])).json()["data"]
+        assert shown["blocked_by_setting"] is False
+        assert shown["switches"][0]["changed_by"] == admin["user_id"]
+        done = await _resume(e2e_client, approval_id, registered_user)
+        assert done.json()["data"]["send_outcome"] == "sent", done.text
+    assert len(stack.mail.messages) == 1
+
+    stack.kill_gateway()
+    gone = await switch(True)
+    assert (gone.status_code, gone.json()["error"]["code"]) == (503, "SEND_SWITCHES_UNAVAILABLE")
+
+
+async def _row(action_id: str) -> dict[str, Any]:
+    async with session_factory() as session:
+        action = await session.get(AgentAction, action_id)
+        assert action is not None
+        return {"status": action.status, "result": action.result}
+
+
+@pytest.mark.asyncio
+async def test_after_a_restore_nothing_is_sent_twice(
+    stack: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+    audit_server: PostgresServer,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """
+    The backup is from before an approved message was sent, and sends were
+    allowed in it. In both databases it says that the message was not sent.
+    """
+
+    async def gateway_is(state: str) -> None:
+        async with asyncio.timeout(10):
+            while fastapi_app.state.mcp_gateway.status() != {"gmail": state}:
+                await asyncio.sleep(0.05)
+
+    async def restart(**changes: str) -> None:
+        stack.stop_gateway()
+        await gateway_is("unavailable")
+        stack.gateway_env.update(changes)
+        await stack.start_gateway()
+        await gateway_is("ready")
+
+    sends = SendsAfterRestore(session_factory=session_factory, conversation_ids=[conversation_id])
+
+    async def command(*arguments: str) -> int:
+        return await cancel_command(arguments, sends=sends, database="db", ask=lambda _: "db")
+
+    url = stack.gateway_env["MCP_GATEWAY_AUDIT_DATABASE_URL"]
+    live = url.rsplit("/", 1)[1]
+    with scripted_boundaries(approve_then_final_script(), None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        approval_id = approval["approval_id"]
+        stack.stop_gateway()
+        assert await _approve(e2e_client, approval_id, registered_user) == "not_sent"
+        async with session_factory() as session:
+            stored = await session.get(Approval, approval_id)
+            assert stored is not None
+            action_id = stored.agent_action_id
+
+        # The backup.
+        old_row = await _row(action_id)
+        backup = audit_server.create_database(template=live)
+
+        # What happens after it.
+        await stack.start_gateway()
+        await gateway_is("ready")
+        sent = await _resume(e2e_client, approval_id, registered_user)
+        assert sent.json()["data"]["send_outcome"] == "sent", sent.text
+
+        # Block, then restore.
+        await restart(
+            MCP_GATEWAY_BLOCK_WRITES="true",
+            **{
+                name: value.replace(live, backup)
+                for name, value in stack.gateway_env.items()
+                if name.endswith("DATABASE_URL")
+            },
+        )
+        async with session_factory() as session:
+            await session.execute(
+                update(AgentAction).where(AgentAction.id == action_id).values(**old_row)
+            )
+            await session.commit()
+
+        # The stored switch allows sends, and the use of the approval is gone.
+        held_back = await _resume(e2e_client, approval_id, registered_user)
+        assert held_back.json()["data"]["not_sent_reason"] == "sends_blocked", held_back.text
+        assert len(stack.mail.messages) == 1
+
+        # Cancel: first only shown.
+        before = await _row(action_id)
+        assert await command() == 0
+        shown = capsys.readouterr().out
+        assert approval_id in shown
+        assert "Nothing was changed" in shown
+        assert DRAFT["to"] not in shown
+        assert await _row(action_id) == before
+        assert await command("--confirm") == 1, "without a reason"
+        assert await _row(action_id) == before
+        assert await command("--confirm", "--reason", "Restored the backup", "--by", "ops") == 0
+
+        # Verify, then unblock.
+        assert (await sends.plan()).approved == ()
+        await restart(MCP_GATEWAY_BLOCK_WRITES="false")
+        retry = await _resume(e2e_client, approval_id, registered_user)
+        assert (retry.status_code, retry.json()["error"]["code"]) == (
+            409,
+            "APPROVAL_OUTCOME_UNKNOWN",
+        )
+    assert len(stack.mail.messages) == 1
+    assert await _card(e2e_client, conversation_id, registered_user) == ("failed", "unknown", False)
+
+
+@pytest.mark.asyncio
+async def test_a_card_that_waits_is_closed_after_a_restore_only_if_asked(
+    stack: Stack,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+) -> None:
+    """Its message may have been approved and sent after the backup."""
+
+    sends = SendsAfterRestore(session_factory=session_factory, conversation_ids=[conversation_id])
+    change = ("--confirm", "--reason", "Restored the backup", "--by", "ops")
+
+    async def command(*arguments: str) -> int:
+        return await cancel_command(arguments, sends=sends, database="db", ask=lambda _: "db")
+
+    with scripted_boundaries(approve_then_final_script(), None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        assert await command(*change) == 0
+        assert len((await sends.plan()).waiting) == 1
+        assert await command(*change, "--waiting") == 0
+        assert (await sends.plan()).waiting == ()
+        decided = await e2e_client.post(
+            f"/api/v1/approvals/{approval['approval_id']}",
+            json={"decision": "approve"},
+            headers=registered_user["headers"],
+        )
+        assert decided.status_code in (409, 410, 422), decided.text
+    assert stack.mail.messages == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("listed", [False, True])
+async def test_a_direct_send_only_goes_to_a_listed_server(
+    stack_without_gateway: Stack,
+    sandbox_directly: None,
+    e2e_client: AsyncClient,
+    registered_user: dict,
+    conversation_id: str,
+    may_send: None,
+    listed: bool,
+) -> None:
+    """The server is there and would send; the list alone decides."""
+
+    with scripted_boundaries(approve_then_final_script(), None):
+        approval = await start_pending_send(
+            e2e_client, user=registered_user, conversation_id=conversation_id
+        )
+        outcome = await _approve(e2e_client, approval["approval_id"], registered_user)
+
+    assert outcome == ("sent" if listed else "not_sent")
+    assert len(stack_without_gateway.mail.messages) == int(listed)
+    assert await _reason_on_the_card(e2e_client, conversation_id, registered_user) == (
+        None if listed else "direct_send_refused"
     )
 
 
@@ -458,7 +828,7 @@ async def test_unknown_outcome_stops_the_run_and_blocks_resume(
             await asyncio.sleep(0.01)
         stack.kill_gateway()
 
-    with scripted_boundaries(approve_then_final_script()[:2], None):
+    with scripted_boundaries(approve_then_final_script()[:1], None):
         approval = await start_pending_send(
             e2e_client, user=registered_user, conversation_id=conversation_id
         )
@@ -472,10 +842,11 @@ async def test_unknown_outcome_stops_the_run_and_blocks_resume(
         if killer is not None:
             await killer
 
-        for params in ({}, {"force": "true"}):
-            retry = await _resume(e2e_client, approval_id, registered_user, **params)
-            assert retry.status_code == 409, retry.text
-            assert retry.json()["error"]["code"] == "APPROVAL_OUTCOME_UNKNOWN"
+        retry = await _resume(e2e_client, approval_id, registered_user)
+        assert retry.status_code == 409, retry.text
+        assert retry.json()["error"]["code"] == "APPROVAL_OUTCOME_UNKNOWN"
+        forced = await _resume(e2e_client, approval_id, registered_user, force="true")
+        assert forced.status_code == 422, forced.text
 
     assert await _answers(conversation_id) == [message_for(TerminationReason.OUTCOME_UNKNOWN)]
     assert len(stack.mail.messages) == 1
@@ -545,8 +916,10 @@ async def test_a_send_that_was_not_sent_is_resumed_once_the_gateway_is_back(
         (done,) = (response for response in resumed if response.status_code == 200)
         assert done.json()["data"]["resume_status"] == "completed"
 
-        again = await _resume(e2e_client, approval_id, registered_user, force="true")
+        again = await _resume(e2e_client, approval_id, registered_user)
         assert again.status_code == 409, again.text
+        forced = await _resume(e2e_client, approval_id, registered_user, force="true")
+        assert forced.status_code == 422, forced.text
 
     (sent,) = stack.mail.messages
     mail = message_from_string(sent)
@@ -570,11 +943,11 @@ async def test_resume_that_broke_after_an_unknown_send_never_sends_again(
 ) -> None:
     """
     The call's outcome is stored, then resuming the graph fails. /resume is
-    refused, although the conversation didn't continue.
+    refused, although the conversation didn't continue. The user is told once.
     """
 
     stack.mail.answer_delay_s = 5
-    with scripted_boundaries(approve_then_final_script()[:2], None):
+    with scripted_boundaries(approve_then_final_script()[:1], None):
         approval = await start_pending_send(
             e2e_client, user=registered_user, conversation_id=conversation_id
         )
@@ -587,7 +960,10 @@ async def test_resume_that_broke_after_an_unknown_send_never_sends_again(
         assert retry.status_code == 409, retry.text
         assert retry.json()["error"]["code"] == "APPROVAL_OUTCOME_UNKNOWN"
 
-    assert await _answers(conversation_id) == []
+    assert await _answers(conversation_id) == [
+        'Your email "Case 84021: signature needed" may have been sent. '
+        "Please check before trying again."
+    ]
     assert len(stack.mail.messages) == 1
     card = await _card(e2e_client, conversation_id, registered_user)
     assert card == ("failed", "unknown", False)
@@ -604,7 +980,7 @@ async def test_a_send_that_answers_with_an_error_result_is_unknown(
     """The mail server takes the message, then hangs up: the tool returns isError."""
 
     stack.mail.hang_up_after_message = True
-    with scripted_boundaries(approve_then_final_script()[:2], None):
+    with scripted_boundaries(approve_then_final_script()[:1], None):
         approval = await start_pending_send(
             e2e_client, user=registered_user, conversation_id=conversation_id
         )

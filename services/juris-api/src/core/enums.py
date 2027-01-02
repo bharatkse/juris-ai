@@ -300,6 +300,8 @@ class ActionTypeEnum(StrEnum):
     MANAGE_SETTINGS = "manage_settings"
     # Another one: read the MCP gateway's audit of tool calls.
     READ_AUDIT = "read_audit"
+    # And another: switch sends through the gateway off and on.
+    MANAGE_SENDS = "manage_sends"
     SUBMIT = "submit"
     EXTERNAL = "external"
     AGENT_CALL = "agent_call"
@@ -385,6 +387,28 @@ class SendOutcomeEnum(StrEnum):
     REFUSED = "refused"
     # It may have been sent. Never sent again; the user has to check.
     UNKNOWN = "unknown"
+
+
+class NotSentReasonEnum(StrEnum):
+    """Why an approved message was held back. Absent when it simply failed to go out."""
+
+    # The send limits (config/send_limits.py).
+    USER_HOUR_LIMIT = "user_hour_limit"
+    USER_DAY_LIMIT = "user_day_limit"
+    GLOBAL_DAY_LIMIT = "global_day_limit"
+    # The sends could not be counted, so none is allowed.
+    SEND_COUNT_UNAVAILABLE = "send_count_unavailable"
+    # The MCP gateway (mcp_gateway/errors.py): the call had no approval, or one
+    # for something else; its token was not accepted, mostly because it
+    # expired; or the gateway could not check whether the approval was used.
+    APPROVAL_MISSING = "approval_missing"
+    APPROVAL_MISMATCH = "approval_mismatch"
+    APPROVAL_TOKEN_REFUSED = "approval_token_refused"
+    APPROVAL_UNAVAILABLE = "approval_unavailable"
+    # Sends are switched off in the gateway: all, this server's or this tool's.
+    SENDS_BLOCKED = "sends_blocked"
+    # The server is called directly, which is for local test servers only.
+    DIRECT_SEND_REFUSED = "direct_send_refused"
 
 
 # ============================================================================

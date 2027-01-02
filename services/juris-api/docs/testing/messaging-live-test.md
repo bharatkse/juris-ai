@@ -56,6 +56,9 @@ docker compose -f docker/development/docker-compose-messaging-test.yml \
 make test-live-messaging
 ```
 
+The suite lists the server it uses in `MCP_DIRECT_SEND_ORIGINS` for its own run: the
+API sends directly to listed servers only, and only in development and testing.
+
 Expected: the five email cases pass; the Slack cases are skipped until a Slack
 token and channel are set.
 

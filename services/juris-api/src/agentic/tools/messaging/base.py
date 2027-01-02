@@ -160,6 +160,7 @@ class GatedMCPTool(MCPMessagingTool):
         server_name: str,
         tool_name: str,
         arguments: dict[str, object],
+        approval_id: str,
     ) -> str:
         """
         Make the approved call, once. A failure is an MCPToolCallError with
@@ -174,6 +175,7 @@ class GatedMCPTool(MCPMessagingTool):
                 server_name=server_name,
                 tool_name=tool_name,
                 arguments=arguments,
+                approval_id=approval_id,
             )
 
         except MCPOutcomeUnknownError:

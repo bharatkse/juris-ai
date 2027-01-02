@@ -49,6 +49,11 @@ class AppError(Exception):
     # hosts, URLs, env names and exception text unless DEBUG is on
     # (api/exception_handlers.py public_error()).
     expose_message: bool | None = None
+    # Whether logs and traces may show the message: only a class whose every
+    # message is fixed text, or names from our own code, sets it. Subclasses
+    # don't inherit it. Otherwise they get the type and error_code
+    # (adapters/observability/error_text.py).
+    log_safe: bool = False
 
     def __init__(
         self,

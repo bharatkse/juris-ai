@@ -103,8 +103,7 @@ class AuthenticationService(BaseService):
         """
 
         logger.debug(
-            "Authenticating user email=%s",
-            email,
+            "Authenticating a user.",
         )
 
         user = await self._user_repository.get_by_email(
@@ -113,8 +112,7 @@ class AuthenticationService(BaseService):
 
         if user is None:
             logger.warning(
-                "Authentication failed: user not found email=%s",
-                email,
+                "Authentication failed: no account with this email address.",
             )
 
             raise ValueError(

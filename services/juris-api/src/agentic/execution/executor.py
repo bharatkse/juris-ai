@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from agentic.tools.result import ToolResult
     from agentic.tools.runtime.invocation import ToolExecutionService
     from application.services.action_workflow import ActionWorkflowService
+    from core.dto.agent_action import ProposalAnswer
 
 
 class Executor:
@@ -144,6 +145,7 @@ class Executor:
         action_workflow_service: ActionWorkflowService,
         approved: bool,
         tool_result: ToolResult | None,
+        proposal: ProposalAnswer,
         execution_id: str = "resume",
         message_id: str = "resume",
     ) -> ExecutionResultSchema:
@@ -156,7 +158,9 @@ class Executor:
         (see AgentContinuationService._execute_gated_tool()'s docstring
         for why that would be unsafe). Its result is handed to the graph
         as the interrupt's resume value; the paused node picks it up and
-        continues reasoning with it as ordinary tool evidence.
+        continues reasoning with it as ordinary tool evidence. ``proposal``
+        says which proposal was decided: the node takes the decision for that
+        one only, and pauses again for any other.
 
         Resuming a thread that already moved past the interrupt (a retry
         after the graph finished but the caller failed to persist the
@@ -177,9 +181,10 @@ class Executor:
             resume_value = {
                 "decision": "approved",
                 "tool_result": tool_result.to_dict(),
+                "proposal": proposal.to_dict(),
             }
         else:
-            resume_value = {"decision": "rejected"}
+            resume_value = {"decision": "rejected", "proposal": proposal.to_dict()}
 
         session = ExecutionSession(
             request_id=uuid4(),

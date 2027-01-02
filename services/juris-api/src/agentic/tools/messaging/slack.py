@@ -88,4 +88,5 @@ class SlackPostTool(Tool, GatedMCPTool):
             server_name=SLACK_SERVER_NAME,
             tool_name="chat_postMessage",
             arguments={"channel": channel, "text": text},
+            approval_id=approval_token,
         )

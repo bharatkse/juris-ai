@@ -115,6 +115,30 @@ async def test_a_role_change_applies_on_the_next_request(
     await authorization.authorize_request(user_id=user_id, message=SEND_MESSAGE)
 
 
+@pytest.mark.parametrize("path", ["/api/v1/chat", "/api/v1/chat/stream"])
+async def test_a_role_the_policy_does_not_know_cannot_chat(
+    e2e_client: AsyncClient, registered_user: dict, conversation_id: str, path: str
+) -> None:
+    """A question that asks for no capability, so only the route's check stops it."""
+
+    await _set_role(registered_user["user_id"], "no-such-role")
+
+    response = await e2e_client.post(
+        path,
+        data={"conversation_id": conversation_id, "message": "What is Article 21?"},
+        headers=registered_user["headers"],
+    )
+    stored = await e2e_client.get(
+        f"/api/v1/conversations/{conversation_id}/messages", headers=registered_user["headers"]
+    )
+
+    assert response.status_code == 403, response.text
+    assert response.json()["error"]["code"] == "CHAT_NOT_PERMITTED"
+    # Their conversations stay readable; nothing was added.
+    assert stored.status_code == 200
+    assert stored.json()["data"]["items"] == []
+
+
 # --- make admin-create-first / user-set-role ---------------------------------
 
 

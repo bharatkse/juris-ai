@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from harness import Gateway, Upstream, running_gateway
+from harness import Gateway, Upstream, approval_of, running_gateway
 from mcp import MCPError
 from mcp.types import (
     INTERNAL_ERROR,
@@ -68,7 +68,7 @@ async def test_unknown_tool_is_refused(gateway: Gateway) -> None:
 async def test_changed_tool_is_quarantined_while_running(tmp_path: Path, change: str) -> None:
     upstream = Upstream()
     async with running_gateway(tmp_path, upstream=upstream, TOOL_CACHE_TTL_S=0.01) as gateway:
-        async with gateway.client() as client:
+        async with gateway.client(approval=approval_of({"text": "before"})) as client:
             await client.call_tool("send", {"text": "before"})
 
         if change == "removed":
@@ -87,8 +87,8 @@ async def test_changed_tool_is_quarantined_while_running(tmp_path: Path, change:
 
 
 async def test_live_definitions_are_cached(gateway: Gateway) -> None:
-    async with gateway.client() as client:
-        for _ in range(3):
+    for _ in range(3):
+        async with gateway.client() as client:
             await client.call_tool("send", {"text": "hello"})
     lists = [body for body in gateway.upstream.bodies if b'"tools/list"' in body]
     assert len(lists) == 1

@@ -134,7 +134,8 @@ KNOWN = frozenset({"reader", "member", "admin"})
 def test_the_default_rows_give_the_same_decisions() -> None:
     differences, compared = compare(old=_old(), new=PolicyEngine(POLICY), flags=OFF, roles=KNOWN)
     assert differences == []
-    assert compared == 3 * (len(ActionTypeEnum) - 1 + 2 * len(POLICY.tools))
+    # Two actions are newer than the old rows.
+    assert compared == 3 * (len(ActionTypeEnum) - 2 + 2 * len(POLICY.tools))
 
 
 def test_settings_that_were_open_to_all_are_reported_as_lost() -> None:

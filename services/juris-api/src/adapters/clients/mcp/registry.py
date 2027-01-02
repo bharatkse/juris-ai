@@ -15,15 +15,20 @@ significant under load.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 
 from adapters.clients.mcp.base import MCPClient
 from adapters.clients.mcp.client import MCPClientImpl
 from adapters.observability.logger import get_logger
 from core.dto.clients.mcp import MCPCallOutcome, MCPServerConfig, MCPToolCallResult
+from core.enums import NotSentReasonEnum
 from core.exceptions.mcp import MCPServerNotConfiguredError, MCPToolCallError
 
 log = get_logger(__name__)
+
+# What a server may be asked directly without an approval. Everything else
+# counts as a send.
+_DIRECT_READS = frozenset({("gmail", "search_messages"), ("slack", "conversations_history")})
 
 
 class MCPServerRegistry:
@@ -37,6 +42,7 @@ class MCPServerRegistry:
         servers: dict[str, MCPServerConfig],
         gateway_clients: Mapping[str, Callable[[], MCPClient]] | None = None,
         gateway_ready: Callable[[str], bool] = lambda _name: False,
+        direct_sends: Collection[str] = (),
     ) -> None:
         """
         servers are called directly. gateway_clients builds the client of
@@ -45,11 +51,16 @@ class MCPServerRegistry:
         fall back to. gateway_ready says whether a routed server may be
         used right now (wiring/mcp_gateway.py); until then its calls are
         refused.
+
+        direct_sends names the servers that may be sent to without the
+        gateway, which checks approvals and records calls: local test servers
+        in development, none elsewhere (wiring/factories/mcp.py).
         """
 
         self._servers = servers
         self._gateway_clients = dict(gateway_clients or {})
         self._gateway_ready = gateway_ready
+        self._direct_sends = frozenset(direct_sends)
 
         if both := sorted(set(servers) & set(self._gateway_clients)):
             raise ValueError(f"MCP servers both direct and routed: {', '.join(both)}.")
@@ -100,13 +111,32 @@ class MCPServerRegistry:
         server_name: str,
         tool_name: str,
         arguments: dict[str, object],
+        approval_id: str | None = None,
     ) -> MCPToolCallResult:
         """
-        Convenience one-shot call: connect, invoke, disconnect.
+        One call: connect, invoke, disconnect. approval_id: of the user's
+        approval, for a call that sends something.
         """
 
+        if (
+            server_name not in self._gateway_clients
+            and server_name not in self._direct_sends
+            and (server_name, tool_name) not in _DIRECT_READS
+        ):
+            log.warning(
+                "Refused a send to MCP server '%s': it does not go through the MCP gateway.",
+                server_name,
+            )
+            raise MCPToolCallError(
+                f"MCP server '{server_name}' may not be sent to directly.",
+                outcome=MCPCallOutcome.NOT_SENT,
+                reason=NotSentReasonEnum.DIRECT_SEND_REFUSED,
+            )
+
         async with self.client_for(server_name=server_name) as client:
-            return await client.call_tool(name=tool_name, arguments=arguments)
+            return await client.call_tool(
+                name=tool_name, arguments=arguments, approval_id=approval_id
+            )
 
     def is_available(self, *, server_name: str) -> bool:
         """False only for a routed server the gateway has not confirmed (yet)."""

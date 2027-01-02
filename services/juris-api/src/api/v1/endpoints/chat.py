@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from adapters.observability.logger import get_logger
 from api.dependencies.auth import get_current_user
-from api.dependencies.authorization import bind_library_acl
+from api.dependencies.authorization import bind_library_acl, require_generate
 from api.dependencies.chat import get_chat_service
 from api.dependencies.rate_limit import enforce_usage_limits
 from api.exception_handlers import public_error
@@ -62,6 +62,7 @@ async def chat(
     http_request: Request,
     chat_request: ChatRequest = Depends(ChatRequest.as_form),
     current_user=Depends(get_current_user),
+    _permitted: None = Depends(require_generate),
     quota: QuotaStatus | None = Depends(enforce_usage_limits),
     _: None = Depends(bind_library_acl),
     service: ChatService = Depends(get_chat_service),
@@ -162,6 +163,7 @@ async def stream_chat(
     http_request: Request,
     chat_request: ChatRequest = Depends(ChatRequest.as_form),
     current_user=Depends(get_current_user),
+    _permitted: None = Depends(require_generate),
     quota: QuotaStatus | None = Depends(enforce_usage_limits),
     _: None = Depends(bind_library_acl),
     service: ChatService = Depends(get_chat_service),

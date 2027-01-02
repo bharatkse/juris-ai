@@ -7,13 +7,15 @@ the stored actions. The agent runtime asks before it proposes another one
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from adapters.persistence.sqlalchemy.repositories.agent_action import AgentActionRepository
 from application.authorization.approval_lifecycle.verifier import approved_parameters
-from application.services.approval_state import was_sent
-from core.utils.canonical_json import canonical_json
+from application.services.approval_state import ApprovalTimeLimits, send_outcome_of
+from core.dto.agent_action import SentCallDTO
+from core.enums import SendOutcomeEnum
 
 
 class SentCallsReader:
@@ -25,11 +27,10 @@ class SentCallsReader:
     def __init__(self, *, session_factory: Callable[[], AsyncSession]) -> None:
         self._session_factory = session_factory
 
-    async def __call__(self, *, thread_id: str, user_id: str) -> list[list[str]]:
+    async def __call__(self, *, thread_id: str, user_id: str) -> list[SentCallDTO]:
         """
-        [tool name, canonical arguments] of each call the turn (one thread_id
-        per user message) made successfully: as the agent proposed it and, if
-        the user edited it, as it was sent.
+        Each call the turn (one thread_id per user message) made, or may have
+        made. One that is proven not sent, or was refused, is left out.
         """
 
         async with self._session_factory() as session:
@@ -37,12 +38,20 @@ class SentCallsReader:
                 thread_id=thread_id, user_id=user_id
             )
 
-        return [
-            [tool_name, canonical_json(arguments)]
-            for tool_name, proposed, edited_payload, result in rows
-            if was_sent(result)
-            for arguments in (
-                proposed,
-                approved_parameters(proposed=proposed, edited_payload=edited_payload),
+        limits = ApprovalTimeLimits.at(datetime.now(UTC))
+        calls = []
+        for action, approval in rows:
+            outcome = send_outcome_of(action=action, decided_at=approval.decided_at, limits=limits)
+            if outcome in (SendOutcomeEnum.NOT_SENT, SendOutcomeEnum.REFUSED):
+                continue
+            calls.append(
+                SentCallDTO(
+                    tool_name=action.tool_name or "",
+                    proposed=dict(action.parameters),
+                    sent=approved_parameters(
+                        proposed=action.parameters, edited_payload=approval.edited_payload
+                    ),
+                    confirmed=outcome is SendOutcomeEnum.SENT,
+                )
             )
-        ]
+        return calls

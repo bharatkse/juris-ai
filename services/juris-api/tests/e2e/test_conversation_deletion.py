@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import patch
@@ -19,6 +20,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, text, update
 
 import main
+from adapters.clients.llm.base import LLMClient
 from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.persistence.sqlalchemy.models.agent_action import AgentAction
 from adapters.persistence.sqlalchemy.models.conversation import Conversation
@@ -26,12 +28,14 @@ from adapters.persistence.sqlalchemy.models.message import Message
 from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.agents.base import BaseAgent
+from agentic.planning.llm_planner import LLMPlanGenerator
 from application.services import conversation_deletion
 from application.services.approval_state import ApprovalTimeLimits, approval_state
 from application.services.chat import ChatService
 from application.services.conversation_summarization import ConversationSummarizationService
 from core.enums import AgentActionStatusEnum, MessageRoleEnum
 from main import app as fastapi_app
+from tests.e2e.conftest import LLMStub, _llm_client_classes
 from tests.e2e.deletion_helpers import (
     Scope,
     delete_conversation,
@@ -40,13 +44,16 @@ from tests.e2e.deletion_helpers import (
     new_conversation,
     pass_time_limit,
     runs_of,
+    saved_state,
     scoped,
     someone_waits_for_a_lock,
     write_late,
 )
 from tests.e2e.hitl_helpers import (
     CHAT_MESSAGE,
+    DRAFT,
     approve_then_final_script,
+    final_decision,
     legal_agent_may_send,
     scripted_boundaries,
     start_pending_send,
@@ -205,6 +212,27 @@ async def test_a_waiting_approval_is_cancelled_for_good_and_the_state_goes(
     assert (await _resume(e2e_client, approval_id, registered_user)).status_code == 409
     assert (await _approval(approval_id))[0] == "cancelled"
     assert mcp_calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_saved_decision_goes_with_the_chat(
+    scope: Scope, chat: str, e2e_client: AsyncClient, registered_user: dict
+) -> None:
+    """It holds the drafted message: its recipient and its text."""
+
+    await start_pending_send(e2e_client, user=registered_user, conversation_id=chat)
+    (run,) = await runs_of(chat)
+    saved = await saved_state(run.thread_id)
+    assert all(value.encode() in saved for value in DRAFT.values())
+    await scope.confirm()
+
+    await delete_conversation(e2e_client, chat, registered_user)
+
+    async def gone() -> bool:
+        return not await has_state(run.thread_id)
+
+    await _eventually(gone)
+    assert await saved_state(run.thread_id) == b""
 
 
 @pytest.mark.asyncio
@@ -371,8 +399,58 @@ async def test_a_hung_notification_does_not_hold_the_delete(
     assert (await asyncio.wait_for(deleting, 5)).status_code == 204
 
 
+# As they are before scripted_boundaries() replaces them.
+_REASON, _PLAN = BaseAgent._reason, LLMPlanGenerator.generate
+
+
+@contextmanager
+def model_calls() -> Iterator[list[str]]:
+    """
+    Every request to a model from here on, whoever makes it. The agent and the
+    planner are the real ones again, so one that went on would show up here.
+    """
+
+    calls: list[str] = []
+
+    async def generate(self: LLMClient, **_: Any) -> Any:
+        calls.append("generate")
+        raise RuntimeError("no model in this test")
+
+    async def stream(self: LLMClient, **_: Any) -> Any:
+        calls.append("stream")
+        raise RuntimeError("no model in this test")
+        yield
+
+    with ExitStack() as patches:
+        patches.enter_context(patch.object(BaseAgent, "_reason", _REASON))
+        patches.enter_context(patch.object(LLMPlanGenerator, "generate", _PLAN))
+        for client_class in _llm_client_classes():
+            for name, fake in (("generate", generate), ("stream", stream)):
+                if name in vars(client_class):
+                    patches.enter_context(patch.object(client_class, name, fake))
+        yield calls
+
+
+def judge_calls(llm: LLMStub) -> tuple[int, ...]:
+    return (llm.judge_calls, llm.groundedness_calls, llm.coverage_calls, llm.prompt_attack_calls)
+
+
+@pytest.mark.asyncio
+async def test_without_a_deletion_the_agent_does_ask_the_model_again(
+    chat: str, e2e_client: AsyncClient, registered_user: dict, mcp_calls: list
+) -> None:
+    """The control for the next test: model_calls() sees an agent that goes on."""
+
+    approval = await start_pending_send(e2e_client, user=registered_user, conversation_id=chat)
+    with model_calls() as asked:
+        await _decide(e2e_client, approval["approval_id"], registered_user)
+    assert len(mcp_calls) == 1
+    assert asked
+
+
 @pytest.mark.asyncio
 async def test_a_message_being_sent_is_left_alone_and_the_agent_stops(
+    hermetic_llm: LLMStub,
     scope: Scope,
     chat: str,
     script: list,
@@ -391,7 +469,8 @@ async def test_a_message_being_sent_is_left_alone_and_the_agent_stops(
         return await scripted_send(self, **kwargs)
 
     await scope.confirm()
-    with patch.object(MCPServerRegistry, "call_tool", slow_send):
+    with patch.object(MCPServerRegistry, "call_tool", slow_send), model_calls() as asked:
+        judged = judge_calls(hermetic_llm)
         approving = asyncio.create_task(_decide(e2e_client, approval_id, registered_user))
         await asyncio.wait_for(held.reached.wait(), 15)
 
@@ -412,14 +491,18 @@ async def test_a_message_being_sent_is_left_alone_and_the_agent_stops(
 
         held.release.set()
         decided = await asyncio.wait_for(approving, 15)
+        # Nothing it left running asks a model either.
+        await asyncio.sleep(0.5)
+        assert asked == []
+        assert judge_calls(hermetic_llm) == judged
 
     assert decided.status_code == 200, decided.text
     shown = await _approval(approval_id)
     assert shown[1:] == ("sent", False)
     assert len(mcp_calls) == 1
-    # The agent didn't go on: its two later decisions were never asked for, and
-    # there is no answer after the pending one.
-    assert len(script) == 2
+    # The agent didn't go on: its later decision was never asked for, and there
+    # is no answer after the pending one.
+    assert script == [final_decision()]
     assert await message_count(chat) == 2
     assert (await _resume(e2e_client, approval_id, registered_user)).status_code == 409
 

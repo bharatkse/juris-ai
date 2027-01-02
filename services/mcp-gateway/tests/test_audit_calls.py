@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from harness import AuditDatabase, Gateway, Upstream, running_gateway
+from harness import AuditDatabase, Gateway, Upstream, approval_of, running_gateway
 from mcp import MCPError
 
 SECRET = "ann@example.com"
@@ -17,7 +17,7 @@ SECRET = "ann@example.com"
 async def _call(gateway: Gateway, tool: str, text: str = SECRET) -> str:
     """The reason the caller got, or "ok"."""
 
-    async with gateway.client() as client:
+    async with gateway.client(approval=approval_of({"text": text})) as client:
         try:
             await client.call_tool(tool, {"text": text})
         except MCPError as exc:

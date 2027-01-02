@@ -29,6 +29,7 @@ from agentic.execution.state import ExecutionStateAssembler
 from agentic.policy.guard import AgentPolicyGuard
 from agentic.policy.tool_permission import ToolPermissionGuard
 from agentic.tools.library.parser import ParserTool
+from agentic.tools.messaging.describe import MessageDescriber
 from agentic.tools.runtime.invocation import ToolExecutionService
 from application.services.sent_calls import SentCallsReader
 from config.llm_providers import ProviderSpec
@@ -117,6 +118,7 @@ def create_executor(
     checkpointer: BaseCheckpointSaver,
     compliance_log: StandaloneComplianceLogWriter,
     run_tracker: RunTracker,
+    describe_message: MessageDescriber,
 ) -> Executor:
     """
     Create the configured execution runtime.
@@ -193,6 +195,7 @@ def create_executor(
         library_available=_library_available,
         # So an agent doesn't ask to send again what this turn already sent.
         sent_calls=SentCallsReader(session_factory=session_factory),
+        describe_message=describe_message,
     )
 
     # A delegated agent's turn runs on the same runtime as a plan step:

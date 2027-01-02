@@ -20,6 +20,7 @@ from agentic.guardrails.schemas import GuardrailActionEnum, GuardrailReviewResul
 from agentic.orchestration.orchestrator import AIOrchestrator, _stream_slices
 from agentic.orchestration.schemas.response import OrchestratorResponse
 from core.dto.agent import AgentResponseDTO
+from core.dto.agent_action import ProposalAnswer
 from core.dto.approval import ApprovalResponseDTO
 from core.dto.planning import ExecutionPlanDTO
 from core.dto.response import CitationDTO, SourceDTO
@@ -1043,6 +1044,7 @@ async def test_resume_that_pauses_again_reports_the_new_pending_approval(
         plan=MagicMock(),
         approved=True,
         tool_result=None,
+        proposal=ProposalAnswer(number=1, call_hash="hash"),
         action_workflow_service=MagicMock(),
     )
 
@@ -1064,6 +1066,7 @@ async def test_resume_after_rejection_still_says_not_approved(
         plan=MagicMock(),
         approved=False,
         tool_result=None,
+        proposal=ProposalAnswer(number=1, call_hash="hash"),
         action_workflow_service=MagicMock(),
     )
 
@@ -1155,6 +1158,7 @@ async def test_resume_reports_the_usage_of_the_resumed_turn(
         plan=MagicMock(),
         approved=False,
         tool_result=None,
+        proposal=ProposalAnswer(number=1, call_hash="hash"),
         action_workflow_service=MagicMock(),
     )
 
@@ -1339,6 +1343,7 @@ async def test_a_resumed_turn_is_not_capped(orchestrator: AIOrchestrator) -> Non
         plan=MagicMock(),
         approved=False,
         tool_result=None,
+        proposal=ProposalAnswer(number=1, call_hash="hash"),
         action_workflow_service=MagicMock(),
     )
 

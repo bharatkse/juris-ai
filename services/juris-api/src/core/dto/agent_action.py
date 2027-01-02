@@ -17,6 +17,40 @@ INTERRUPT_MESSAGE_ID_KEY = "conversation_event_id"
 
 
 @dataclass(frozen=True, slots=True)
+class ProposalAnswer:
+    """
+    Which proposal a decision was made on, and what the user made of it. The
+    paused step takes a decision only for the proposal it names.
+    """
+
+    # The step's n-th gated call; None for an action stored before it was kept.
+    number: int | None
+    # core.utils.canonical_json.call_hash() of the call as the agent proposed it.
+    call_hash: str
+    # What the user changed it to; None when approved as proposed.
+    edited_to: dict[str, Any] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "number": self.number,
+            "call_hash": self.call_hash,
+            "edited_to": self.edited_to,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SentCallDTO:
+    """A gated call that was made. Holds recipients and message text."""
+
+    tool_name: str
+    proposed: dict[str, Any]
+    # As it went out, with the user's edits.
+    sent: dict[str, Any]
+    # False: it may have gone out, but nothing confirmed it.
+    confirmed: bool
+
+
+@dataclass(frozen=True, slots=True)
 class AgentActionRequestDTO:
     """
     Represents a concrete executable action proposed by an agent
@@ -56,6 +90,9 @@ class AgentActionRequestDTO:
     )
 
     reason: str = ""
+
+    # For a call that waits for approval: which gated call of its step it is.
+    proposal_number: int | None = None
 
     def to_authorization_request(
         self,

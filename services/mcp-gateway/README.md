@@ -11,10 +11,11 @@ two together when the policy changes**: until their versions agree, this service
 refuses the API's calls and the API stops offering the tools (`policy_mismatch`
 in its health).
 
-**Status: Phase 3.** Only `sandbox-messaging` (`services/mcp-sandbox-messaging`)
-is registered. Real Gmail and Slack servers are still called directly by the
-API, so **their calls are not in the audit below** until they move here
-(Phase 4b).
+**Status: Phase 4a.** Only `sandbox-messaging` (`services/mcp-sandbox-messaging`)
+is registered. Real Gmail and Slack servers move here in Phase 4b. Until then the
+API may call a server directly only to read, or in development if it is listed
+([`MCP_DIRECT_SEND_ORIGINS`](../juris-api/docs/configuration.md#mcp-gateway)).
+**Direct calls are not in the audit below.**
 
 ## What happens to a request
 
@@ -30,7 +31,10 @@ API, so **their calls are not in the audit below** until they move here
 | `Mcp-Method` and `Mcp-Name` match the body (checked by the SDK) | 400, `-32020` |
 | Tool is registered | `unknown_tool` |
 | Caller may run it: the access policy allows it for the token's role and agent; writes only on a sandbox server, sandbox servers never in production | `not_authorized` |
+| A write has the user's approval for exactly this call ([below](#approvals)) | `approval_missing`, `approval_mismatch` |
 | The tool's live name, description and schemas match the pinned hash | `tool_quarantined` |
+| Sends are not switched off ([below](#stopping-sends)) | `sends_blocked` |
+| The approval was not used before | `approval_used`, or `approval_unavailable` if that can't be checked |
 
 Role and agent come only from the signed token, never from headers, arguments or
 `_meta`. `tools/list` shows only the tools the caller may run, and each call is
@@ -51,9 +55,9 @@ people (`errors.py`):
 
 | `outcome` | Meaning | Reasons |
 |---|---|---|
-| `not_sent` | Refused, or failed before it reached the server | the ones above, `upstream_unavailable` |
+| `not_sent` | Refused, or failed before it reached the server | the ones above except `approval_used`, `upstream_unavailable` |
 | `failed` | The server has no such method, or a read ran out of retries (`MCP_GATEWAY_UPSTREAM_READ_RETRIES`) | `upstream_rejected`, `upstream_timeout` |
-| `unknown` | A write was sent and nothing confirms its result. It may have run, so nobody retries it: not the gateway, the API client or the agent | `outcome_unknown` |
+| `unknown` | A write was sent and nothing confirms its result. It may have run, so nobody retries it: not the gateway, the API client or the agent | `outcome_unknown`; `approval_used`: this request sent nothing, but the one that used the approval may have |
 
 Once a write is sent, only a success or the server's own "method not found"
 settles it. Everything else is `unknown`: any 5xx, a 429 or other 4xx, a
@@ -68,6 +72,55 @@ body.
 `tools/list` marks each tool `read` or `write` in `_meta["juris-ai/access"]`. A
 client that loses its connection to the gateway during a call needs it: only a
 write may have changed something.
+
+## Approvals
+
+A write runs only with the approval of the user it is made for. The API signs it
+into the token of that one call: the approval's ID, the server, the tool and a
+hash of the arguments (`arguments_hash()` in `packages/crypto`). The gateway
+compares all of them with the call. A read needs none and uses none.
+
+An approval sends once, whatever number of tokens is issued for it. The gateway
+claims it in the table `approval_uses` and commits that before it calls the
+server:
+
+- A finished or `unknown` send uses the approval up for good. So does a gateway
+  that stops in between.
+- Only a proven `not_sent` releases it, and then only for a new token.
+- If the table can't be read or written, nothing is sent.
+
+A row holds IDs, a state and two times: never the arguments or a hash of them.
+Rows are deleted 8 days after the claim. That is longer than the API lets a
+message be retried (`HITL_SEND_WINDOW_HOURS`: 24 hours, at most 7 days), and a
+token lives for minutes.
+
+## Stopping sends
+
+| How | Stops | Use it |
+|---|---|---|
+| The switches: [`/admin/send-switches`](../juris-api/docs/api.md#send-switches), or `make gateway-sends-block` without the API | All sends, a server's, or a tool's | Day to day |
+| `MCP_GATEWAY_BLOCK_WRITES=true` and a restart | Every write, whatever the switches say and without asking the database | [Restoring a backup](../../docs/runbooks/stop-sends.md#restore-a-backup), [a leaked key](../../docs/runbooks/stop-sends.md#a-leaked-signing-key) |
+
+Reads go on. A blocked message is `not_sent`, and its approval stays unused.
+
+```bash
+make gateway-sends-status
+make gateway-sends-block REASON="..." [SERVER=... [TOOL=...]]
+make gateway-sends-allow REASON="..." [SERVER=... [TOOL=...]]
+```
+
+- The switches are in the table `send_switches` and are read in the transaction
+  that claims the approval. A change waits for claims that are under way, and
+  holds for every gateway process once it is answered.
+- **Sends that started before a change finish.** The answer says how many still
+  run; each takes 27 seconds at most.
+- **Everything is blocked until sends are switched on once**, so also after the
+  first upgrade: `make gateway-sends-allow`. The same holds if that row is lost,
+  and nothing is sent if the switches can't be read.
+- Every change needs a reason and is recorded in the audit, in one transaction
+  with the change: `switch`, with `blocked` or `allowed`, the scope and who in the
+  clear, the reason encrypted. The command records `command:<name>`.
+- `GET /health` shows `writes_blocked`, which is the setting, not the switches.
 
 ## Audit
 
@@ -156,8 +209,10 @@ The caller's token, headers and `_meta` are never sent on. Redirects from an
 upstream server are not followed, and every outgoing request is checked against
 `MCP_GATEWAY_EGRESS_ALLOWLIST`.
 
-Other routes: `GET /health` (shows which servers are available and the state of
-the audit; neither makes the gateway unhealthy) and
+Other routes: `GET /health` (shows which servers are available, the state of
+the audit and `writes_blocked`; none of it makes the gateway unhealthy),
+`/send-switches` (only for the API's tokens with the audience
+`mcp-gateway-switches` and a role that allows `manage_sends`) and
 `GET /.well-known/oauth-protected-resource/servers/{server}/mcp` (RFC 9728).
 
 **There is no OAuth login yet.** The metadata document names no authorization
@@ -181,6 +236,7 @@ a missing required value.
 | `UPSTREAM_CONNECT_TIMEOUT_S`, `UPSTREAM_CALL_TIMEOUT_S` | 5, 20 | |
 | `UPSTREAM_READ_RETRIES` | 1 | Reads only |
 | `TOOL_CACHE_TTL_S`, `TOOL_CACHE_FAILURE_TTL_S` | 30, 5 | How long a live tool list, or a failure to get one, is trusted |
+| `BLOCK_WRITES` | `false` | Refuses every write ([above](#stopping-sends)) |
 | `AUDIT_DATABASE_URL_FILE`, `AUDIT_OPERATOR_DATABASE_URL_FILE` | required | Files with the two roles' URLs |
 | `AUDIT_CONTENT_KEYS_FILE`, `AUDIT_INDEX_KEYS_FILE`, `AUDIT_CHAIN_KEYS_FILE` | required | Key files. All three must differ |
 | `AUDIT_OUTBOX_DIR`, `AUDIT_OUTBOX_MAX_MB` | required, 64 | On a volume: losing it loses the records in it |
@@ -214,6 +270,8 @@ MCP_GATEWAY_ROUTES={"gmail": "sandbox-messaging"}
 MCP_GATEWAY_SIGNING_KEY=…                    # the line `make gateway-key` prints
 ```
 
+and let sends out once: `make gateway-sends-allow REASON="..."`.
+
 Mail the app sends now goes to Mailpit (<http://localhost:8025>) and never to
 the real recipient. The API's side is described in
 [`configuration.md`](../juris-api/docs/configuration.md#mcp-gateway).
@@ -237,6 +295,10 @@ hash. Review it again before updating the pin. Changing a sandbox tool in
 
 Two keys can be active at once.
 
+For a leaked key use [the runbook](../../docs/runbooks/stop-sends.md#a-leaked-signing-key)
+instead: these steps keep the old key valid for a while. In staging and production
+the keys are files (`MCP_GATEWAY_SIGNING_KEY_FILE`, `MCP_GATEWAY_SECONDARY_KEY_FILE`).
+
 1. Put the new key in `MCP_GATEWAY_SECONDARY_KEY` and restart the API. It is
    published but not used.
 2. After `JWKS_TTL_S` (5 minutes), swap the two values and restart.
@@ -247,7 +309,7 @@ Two keys can be active at once.
 `make gateway-lint gateway-lint-imports gateway-type-check gateway-test` (also
 part of `make lint`, `type-check`, `test-unit` and `test`). The tests need Docker:
 the audit's run on a Postgres container of their own. After a change of
-`audit/tables.py`: `make gateway-alembic-revision msg="..."`. They use the shared
+`audit/tables.py` or `sends/tables.py`: `make gateway-alembic-revision msg="..."`. They use the shared
 root `.venv`. CI installs this project from its own lock
 (`.github/workflows/mcp-gateway.yaml`). The flow from the API through the
 gateway to the sandbox is `services/juris-api/tests/e2e/test_mcp_gateway.py`.
@@ -256,4 +318,5 @@ gateway to the sandbox is `services/juris-api/tests/e2e/test_mcp_gateway.py`.
 it. Read its source again before moving the pin.
 
 Layers, enforced by import-linter: `api/` (HTTP) → `pipeline/` (authenticate,
-authorize, proxy) → `upstream/` (outbound calls) → `registry/`.
+authorize, approve, proxy) → `sends/` (used approvals, switches) → `upstream/`
+(outbound calls) and `audit/` → `registry/`.

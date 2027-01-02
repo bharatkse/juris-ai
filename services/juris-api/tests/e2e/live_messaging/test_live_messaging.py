@@ -85,9 +85,8 @@ async def pending_approval(
         reason="The user asked to send a message.",
         tool_call=AgentToolCall(tool_name=channel.tool_name, parameters=channel.parameters(marker)),
     )
-    # The node replays from the top on each resume: the same send
-    # decision again, then FINAL.
-    script = [send, send, final_decision()]
+    # A resume takes the send decision from the checkpoint; then FINAL.
+    script = [send, final_decision()]
 
     async with legal_agent_may_send():
         with scripted_boundaries(script, None):
@@ -249,9 +248,10 @@ async def test_a_send_with_no_recorded_outcome_is_never_repeated(
         updated_at=datetime.now(UTC) - timedelta(hours=1),
     )
 
-    for params in ({}, {"force": "true"}):
-        retried = await _retry(e2e_client, approval_id, registered_user, **params)
-        assert retried.status_code == 409, retried.text
-        assert retried.json()["error"]["code"] == "APPROVAL_OUTCOME_UNKNOWN"
+    retried = await _retry(e2e_client, approval_id, registered_user)
+    assert retried.status_code == 409, retried.text
+    assert retried.json()["error"]["code"] == "APPROVAL_OUTCOME_UNKNOWN"
+    forced = await _retry(e2e_client, approval_id, registered_user, force="true")
+    assert forced.status_code == 422, forced.text
 
     assert await delivered(channel.verifier, marker, expected=1) == 1

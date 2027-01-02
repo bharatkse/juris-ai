@@ -47,6 +47,7 @@ export const CHAT_ERROR_COPY: Readonly<Record<string, string>> = {
   // Access
   UNAUTHORIZED: "Your session has ended. Sign in again.",
   FORBIDDEN: "You don't have access to this conversation.",
+  CHAT_NOT_PERMITTED: "Your account isn't allowed to use the assistant. Ask an administrator.",
   RESOURCE_NOT_FOUND: "This conversation could not be found.",
   CONVERSATION_DELETED: "This conversation was deleted, so the answer wasn't saved.",
   // Approvals

@@ -37,6 +37,9 @@ class ExecutionResultSchema(BaseModel):
 
     approval: ApprovalResponseDTO | None = None
 
+    # The gated calls (call_hash) whose outcome the answer reports.
+    reported_calls: tuple[str, ...] = ()
+
     @property
     def approval_required(self) -> bool:
         """

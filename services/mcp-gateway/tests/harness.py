@@ -27,6 +27,7 @@ from juris_crypto import (
     GENESIS,
     Sealed,
     WrappedKey,
+    arguments_hash,
     chain_mac,
     new_key_line,
     parse_keyring,
@@ -61,7 +62,7 @@ POLICY = Policy.model_validate(
         "schema_version": 1,
         "roles": ["reader", "member", "admin"],
         "agents": ["legal", "contract"],
-        "actions": ["read", "send", "read_audit"],
+        "actions": ["read", "send", "read_audit", "manage_sends"],
         "attributes": {"messaging_tools": {"api_only": True}},
         "tools": {
             "lookup": {"action": "read", "mcp": [{"server": "test-server", "tool": "lookup"}]},
@@ -71,6 +72,7 @@ POLICY = Policy.model_validate(
             {"id": "read", "effect": "allow", "roles": ["reader", "member"], "actions": ["read"]},
             {"id": "send", "effect": "allow", "roles": ["member"], "actions": ["send"]},
             {"id": "audit", "effect": "allow", "roles": ["admin"], "actions": ["read_audit"]},
+            {"id": "sends", "effect": "allow", "roles": ["admin"], "actions": ["manage_sends"]},
             {"id": "legal-lookup", "effect": "allow", "agents": ["legal"], "tools": ["lookup"]},
             {
                 "id": "legal-send",
@@ -225,6 +227,18 @@ async def serve(app: Any) -> AsyncIterator[str]:
 # --- Tokens -----------------------------------------------------------------
 
 
+def approval_of(arguments: dict[str, Any], **changes: str) -> dict[str, str]:
+    """A new approval of ``send`` with these arguments, as juris-api signs it."""
+
+    return {
+        "id": f"appr_{uuid.uuid4().hex}",
+        "server": "test-server",
+        "tool": "send",
+        "arguments_hash": arguments_hash(arguments),
+        **changes,
+    }
+
+
 @dataclass
 class Signer:
     kid: str = field(default_factory=lambda: uuid.uuid4().hex)
@@ -245,6 +259,8 @@ class Signer:
             "role": "member",
             "agent": "legal",
             "policy_version": POLICY.version,
+            # For the call most tests make.
+            "approval": approval_of({"text": "hello"}),
             "jti": uuid.uuid4().hex,
             "iat": now,
             "exp": now + 60,

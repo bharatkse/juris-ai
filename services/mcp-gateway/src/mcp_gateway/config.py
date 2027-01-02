@@ -60,6 +60,11 @@ class GatewaySettings(BaseSettings):
     # How long a failed tool list is remembered.
     TOOL_CACHE_FAILURE_TTL_S: float = Field(default=5, gt=0)
 
+    # --- Sends ---
+    # Refuses every write, whatever the stored switches say and without asking
+    # the database: for a restore, or a leaked key (README.md, "Stopping sends").
+    BLOCK_WRITES: bool = False
+
     # --- Audit (README.md "Audit"). Every call is recorded before it runs, so
     # all of these are required; audit/keys.py says which one is missing.
     # Each secret comes from a file (a Docker secret). The variable without

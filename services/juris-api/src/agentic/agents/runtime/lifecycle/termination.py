@@ -43,6 +43,9 @@ class TerminationReason(StrEnum):
     # Not FAILED_TOOL: the step must end here, never be tried again, and the
     # user must be told to check.
     OUTCOME_UNKNOWN = "outcome_unknown"
+    # The agent drafted another message to someone this turn already wrote to,
+    # in place of the one the user approved. Nothing more is sent.
+    ALREADY_SENT = "already_sent"
 
     FAILED_TOOL = "failed_tool"
     FAILED_LLM = "failed_llm"
@@ -117,6 +120,7 @@ TERMINATION_MESSAGES: dict[TerminationReason, str] = {
         "I sent this request but got no confirmation, so I can't tell whether it went "
         "through. It may already have been completed. Please check before trying again."
     ),
+    TerminationReason.ALREADY_SENT: "This message was already sent, so I did not send another one.",
     TerminationReason.FAILED_TOOL: "A tool I needed for this answer failed. Please try again.",
     TerminationReason.FAILED_LLM: FAILED_LLM_MESSAGE,
     TerminationReason.FAILED_VALIDATION: "I couldn't turn the model's reply into a valid next step. Please try again.",

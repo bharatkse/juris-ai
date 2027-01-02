@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agentic.guardrails.schemas import GuardrailActionEnum
+from agentic.guardrails.schemas import GuardrailActionEnum, HarmfulCategoryEnum
 from core.dto.agent_action import AgentActionRequestDTO
 from core.enums import AnswerBasisEnum, AnswerCompletenessEnum, ApprovalStatusEnum
 from core.types import ConversationId
@@ -250,7 +250,7 @@ class GuardrailInfo(BaseModel):
         default_factory=list,
     )
     harmful: bool = False
-    harmful_category: str | None = None
+    harmful_category: HarmfulCategoryEnum | None = None
 
 
 class ApprovalResponse(BaseModel):
@@ -277,6 +277,9 @@ class OrchestratorResponse(ResponsePayload):
     approval: ApprovalResponse | None = None
     action: AgentActionRequestDTO | None = None
     guardrail: GuardrailInfo | None = None
+    # Internal, never sent to a client: the gated calls (call_hash) whose outcome
+    # ``content`` reports. HitlResumeService says it for any other.
+    reported_calls: tuple[str, ...] = Field(default=(), exclude=True)
 
 
 class OrchestratorStreamChunk(BaseModel):

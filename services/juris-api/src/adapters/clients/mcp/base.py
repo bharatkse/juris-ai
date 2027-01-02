@@ -34,6 +34,7 @@ class MCPClient(ABC):
         *,
         name: str,
         arguments: dict[str, Any],
+        approval_id: str | None = None,
     ) -> MCPToolCallResult:
         """
         Invoke a tool on the connected server.
@@ -42,6 +43,8 @@ class MCPClient(ABC):
             name: Tool name as exposed by the server.
             arguments: Tool arguments, validated against the tool's schema
                 by the server itself.
+            approval_id: The user's approval, for a call that sends something.
+                The MCP gateway checks it; other servers never see it.
 
         Returns:
             Parsed tool call result.

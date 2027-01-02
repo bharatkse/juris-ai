@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from adapters.persistence.sqlalchemy.repositories.agent_action import (
     AgentActionRepository,
 )
+from adapters.persistence.sqlalchemy.repositories.send_slot import SendSlotRepository
 from adapters.persistence.sqlalchemy.session import get_db_session
 from agentic.orchestration.orchestrator import AIOrchestrator
 from api.dependencies.action_workflow import get_action_workflow_service
@@ -83,6 +84,7 @@ def get_hitl_resume_service(
         action_workflow_service=action_workflow_service,
         authorization_service=authorization_service,
         token_quota=token_quota,
+        send_slots=SendSlotRepository(session=session),
         memory_extraction_scheduler=memory_extraction_scheduler,
         compliance_log_service=compliance_log_service,
     )

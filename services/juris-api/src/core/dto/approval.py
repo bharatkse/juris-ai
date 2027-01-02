@@ -16,6 +16,7 @@ from core.enums import (
     ApprovalPolicyDecisionEnum,
     ApprovalStatusEnum,
     HitlResumeStatusEnum,
+    NotSentReasonEnum,
     SendOutcomeEnum,
 )
 
@@ -217,3 +218,9 @@ class ApprovalStateDTO:
 
     # Whether POST /approvals/{id}/resume would be accepted.
     can_retry: bool = False
+
+    # Why a message was not sent, when it was held back on purpose.
+    not_sent_reason: NotSentReasonEnum | None = None
+
+    # When the limit that held it back has room again.
+    retry_at: datetime | None = None

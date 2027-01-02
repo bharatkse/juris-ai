@@ -62,7 +62,7 @@ async def _claim(approval_id: str) -> bool:
             stale_before=None,
         )
         await session.commit()
-    return claimed
+    return claimed is not None
 
 
 @pytest.mark.asyncio

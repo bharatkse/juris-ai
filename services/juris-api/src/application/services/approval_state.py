@@ -12,13 +12,19 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from config.settings import get_settings
-from core.constants import SEND_OUTCOME_KEY, TOOL_RESULT_KEY
+from core.constants import (
+    NOT_SENT_REASON_KEY,
+    RETRY_AT_KEY,
+    SEND_OUTCOME_KEY,
+    TOOL_RESULT_KEY,
+)
 from core.dto.approval import ApprovalStateDTO
 from core.enums import (
     AgentActionStatusEnum,
     ApprovalDecisionEnum,
     ApprovalStatusEnum,
     HitlResumeStatusEnum,
+    NotSentReasonEnum,
     SendOutcomeEnum,
 )
 
@@ -97,7 +103,7 @@ def approval_state(
     send_outcome = (
         None
         if decision_type is ApprovalDecisionEnum.REJECT
-        else _send_outcome(action=action, decided_at=decided_at, limits=limits)
+        else send_outcome_of(action=action, decided_at=decided_at, limits=limits)
     )
 
     # Still running: sending, or going on after a stored result or a rejection.
@@ -127,15 +133,29 @@ def approval_state(
             decided_at=decided_at,
             limits=limits,
         ),
+        **(not_sent_details(action.result) if send_outcome is SendOutcomeEnum.NOT_SENT else {}),
     )
 
 
-def _send_outcome(
+def not_sent_details(result: Mapping[str, Any] | None) -> dict[str, Any]:
+    """ApprovalStateDTO's not_sent_reason and retry_at, as the refusal stored them."""
+
+    stored = result or {}
+    reason, retry_at = stored.get(NOT_SENT_REASON_KEY), stored.get(RETRY_AT_KEY)
+    return {
+        "not_sent_reason": NotSentReasonEnum(reason) if reason else None,
+        "retry_at": datetime.fromisoformat(retry_at) if retry_at else None,
+    }
+
+
+def send_outcome_of(
     *,
     action: AgentAction,
     decided_at: datetime | None,
     limits: ApprovalTimeLimits,
 ) -> SendOutcomeEnum:
+    """What the stored action proves about its approved call."""
+
     result: Mapping[str, Any] = action.result or {}
     recorded = result.get(SEND_OUTCOME_KEY)
     stored = result.get(TOOL_RESULT_KEY)
@@ -165,17 +185,6 @@ def _send_outcome(
         return SendOutcomeEnum.NOT_SENT
 
     return SendOutcomeEnum.UNKNOWN
-
-
-def was_sent(result: Mapping[str, Any] | None) -> bool:
-    """Whether an action's stored result says its call went out."""
-
-    stored = (result or {}).get(TOOL_RESULT_KEY)
-    if stored is None:
-        return False
-    recorded = (result or {}).get(SEND_OUTCOME_KEY)
-    outcome = SendOutcomeEnum(recorded) if recorded is not None else _old_outcome(stored)
-    return outcome is SendOutcomeEnum.SENT
 
 
 def _old_outcome(tool_result: Mapping[str, Any]) -> SendOutcomeEnum:
