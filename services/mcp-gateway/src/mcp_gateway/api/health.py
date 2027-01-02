@@ -5,17 +5,20 @@ not counted, because the gateway keeps working for the others. "audit" is
 of a call could not be saved anywhere: writes are then refused.
 "retention_days" is null while erasing doesn't work: nobody can then say when
 content goes. "writes_blocked" is MCP_GATEWAY_BLOCK_WRITES, not the stored switches,
-which GET /send-switches shows.
+which GET /send-switches shows. "google" is null unless Gmail is enabled.
 """
 
 from __future__ import annotations
 
+from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from mcp_gateway.audit.eraser import Eraser
 from mcp_gateway.audit.recorder import Recorder
+from mcp_gateway.google.build import Google
+from mcp_gateway.google.upkeep import details_overdue
 from mcp_gateway.registry.loader import ServerRegistry
 from mcp_gateway.upstream.client import LiveToolCatalog
 
@@ -29,7 +32,16 @@ def health_route(
     recorder: Recorder,
     eraser: Eraser,
     block_writes: bool,
+    google: Google | None,
+    operator: AsyncEngine,
 ) -> Route:
+    async def gmail() -> dict[str, object] | None:
+        if google is None:
+            return None
+        return {
+            "details_overdue": await details_overdue(operator),
+        }
+
     async def health(_: Request) -> JSONResponse:
         return JSONResponse(
             {
@@ -39,6 +51,7 @@ def health_route(
                     "retention_days": eraser.retention_days,
                 },
                 "writes_blocked": block_writes,
+                "google": await gmail(),
                 "servers": {
                     server.name: _STATES[catalog.is_available(server)]
                     for server in registry.servers()

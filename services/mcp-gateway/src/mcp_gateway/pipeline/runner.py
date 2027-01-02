@@ -63,6 +63,8 @@ class PipelineRunner:
         """
 
         entry = self._registry.server(server)
+        if entry.vendor is not None:
+            return ListToolsResult(tools=[])
         verified = await self._proxy.tools(entry)
         return ListToolsResult(
             tools=[
@@ -138,6 +140,10 @@ class PipelineRunner:
             fields.update(rule=decision.rule_id, not_evaluated=list(decision.unevaluated))
             if not decision.allowed:
                 fields.update(verdict="denied", reason=decision.reason)
+                raise NotAuthorizedError
+
+            if server_entry.vendor is not None:
+                # Its calls need the user's own account.
                 raise NotAuthorizedError
 
             approval = (

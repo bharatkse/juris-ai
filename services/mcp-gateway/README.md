@@ -11,11 +11,9 @@ two together when the policy changes**: until their versions agree, this service
 refuses the API's calls and the API stops offering the tools (`policy_mismatch`
 in its health).
 
-**Status: Phase 4a.** Only `sandbox-messaging` (`services/mcp-sandbox-messaging`)
-is registered. Real Gmail and Slack servers move here in Phase 4b. Until then the
-API may call a server directly only to read, or in development if it is listed
-([`MCP_DIRECT_SEND_ORIGINS`](../juris-api/docs/configuration.md#mcp-gateway)).
-**Direct calls are not in the audit below.**
+Registered are `sandbox-messaging` (`services/mcp-sandbox-messaging`), which
+delivers to nobody, and `google-gmail`, Google's own server, off until it is
+[set up](#gmail).
 
 ## What happens to a request
 
@@ -30,7 +28,7 @@ API may call a server directly only to read, or in development if it is listed
 | The token's `policy_version` is ours | 409, `policy_version_mismatch` |
 | `Mcp-Method` and `Mcp-Name` match the body (checked by the SDK) | 400, `-32020` |
 | Tool is registered | `unknown_tool` |
-| Caller may run it: the access policy allows it for the token's role and agent; writes only on a sandbox server, sandbox servers never in production | `not_authorized` |
+| Caller may run it: the access policy allows it for the token's role and agent; writes only on a sandbox server or one named in `ENABLED_SERVERS`, sandbox servers never in production | `not_authorized` |
 | A write has the user's approval for exactly this call ([below](#approvals)) | `approval_missing`, `approval_mismatch` |
 | The tool's live name, description and schemas match the pinned hash | `tool_quarantined` |
 | Sends are not switched off ([below](#stopping-sends)) | `sends_blocked` |
@@ -93,6 +91,23 @@ A row holds IDs, a state and two times: never the arguments or a hash of them.
 Rows are deleted 8 days after the claim. That is longer than the API lets a
 message be retried (`HITL_SEND_WINDOW_HOURS`: 24 hours, at most 7 days), and a
 token lives for minutes.
+
+## Gmail
+
+Users connect their own Gmail account. Nothing is sent from it yet. Setup: [connect Gmail](../../docs/runbooks/connect-gmail.md).
+Only its tool `send_message` exists for us, pinned like every other.
+
+**Connecting** (`/connections/gmail`, only for the API's tokens with the audience
+`mcp-gateway-connections` and a role that allows `send`). The user signs in at
+Google with permission to send and to see the address, nothing else; any other
+Gmail permission is refused and given back. The refresh token is stored encrypted
+with a key of its own, and no token leaves this service. Each connecting makes a
+new connection ID.
+
+- Google ended it (`invalid_grant`): the token is deleted and the user connects
+  again. Any other failure of Google's token service keeps the connection.
+- Disconnecting deletes the connection, its open questions and Google's stored
+  details, then revokes the token. An email Google may have accepted stays `unknown`.
 
 ## Stopping sends
 
@@ -185,8 +200,8 @@ make gateway-audit-setup    # keys, two database roles, tables; keeps what exist
 ```
 
 Run it before the first `gateway-run` and after an update with a new revision.
-It writes five files to `docker/mcp-gateway/secrets/` (ignored by git). The
-gateway doesn't start without them, or if two of the keys are equal. There are
+It writes six files to `docker/mcp-gateway/secrets/` (ignored by git). The
+gateway doesn't start without them (`connection_keys` only with Gmail), or if two of the keys are equal. There are
 no default keys.
 
 **Back up the key files apart from the database.** Without them its records
@@ -201,6 +216,7 @@ KEY_ID=<name>` prints a line.
 | Key | Steps |
 |---|---|
 | `audit_content_keys`, `audit_index_keys` | Put the new key first, restart, run `make gateway-audit-rotate`. Remove the old key once that reports it is no longer used, and once no backup you may restore needs it |
+| `connection_keys` | Put the new key first, restart, run `make gateway-connections-rotate`, then remove the old key. Lost, every user connects again |
 | `audit_chain_keys` | Put the new key first and restart. **Keep the old one for as long as its records exist**: the chain is verified across the change with both |
 
 ## What is never passed on
@@ -211,7 +227,7 @@ upstream server are not followed, and every outgoing request is checked against
 
 Other routes: `GET /health` (shows which servers are available, the state of
 the audit and `writes_blocked`; none of it makes the gateway unhealthy),
-`/send-switches` (only for the API's tokens with the audience
+`/connections/gmail` ([above](#gmail)), `/send-switches` (only for the API's tokens with the audience
 `mcp-gateway-switches` and a role that allows `manage_sends`) and
 `GET /.well-known/oauth-protected-resource/servers/{server}/mcp` (RFC 9728).
 
@@ -237,6 +253,11 @@ a missing required value.
 | `UPSTREAM_READ_RETRIES` | 1 | Reads only |
 | `TOOL_CACHE_TTL_S`, `TOOL_CACHE_FAILURE_TTL_S` | 30, 5 | How long a live tool list, or a failure to get one, is trusted |
 | `BLOCK_WRITES` | `false` | Refuses every write ([above](#stopping-sends)) |
+| `ENABLED_SERVERS` | empty | Real servers that may be written to, comma separated: `google-gmail` |
+| `RECIPIENT_ALLOWLIST` | empty: nobody | Whole addresses a real server may send to, comma separated |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET_FILE`, `GOOGLE_REDIRECT_URI`, `CONNECTION_KEYS_FILE` | required with `google-gmail` | |
+| `GOOGLE_REQUEST_BUDGET` | 4500 | Per 24 hours, with an alert at 80 % |
+| `GOOGLE_TOOL_CACHE_TTL_S`, `GOOGLE_TIMEOUT_S` | 3600, 10 | The second is for Google's sign-in service |
 | `AUDIT_DATABASE_URL_FILE`, `AUDIT_OPERATOR_DATABASE_URL_FILE` | required | Files with the two roles' URLs |
 | `AUDIT_CONTENT_KEYS_FILE`, `AUDIT_INDEX_KEYS_FILE`, `AUDIT_CHAIN_KEYS_FILE` | required | Key files. All three must differ |
 | `AUDIT_OUTBOX_DIR`, `AUDIT_OUTBOX_MAX_MB` | required, 64 | On a volume: losing it loses the records in it |
@@ -309,7 +330,7 @@ the keys are files (`MCP_GATEWAY_SIGNING_KEY_FILE`, `MCP_GATEWAY_SECONDARY_KEY_F
 `make gateway-lint gateway-lint-imports gateway-type-check gateway-test` (also
 part of `make lint`, `type-check`, `test-unit` and `test`). The tests need Docker:
 the audit's run on a Postgres container of their own. After a change of
-`audit/tables.py` or `sends/tables.py`: `make gateway-alembic-revision msg="..."`. They use the shared
+`audit/tables.py`, `sends/tables.py` or `google/tables.py`: `make gateway-alembic-revision msg="..."`. They use the shared
 root `.venv`. CI installs this project from its own lock
 (`.github/workflows/mcp-gateway.yaml`). The flow from the API through the
 gateway to the sandbox is `services/juris-api/tests/e2e/test_mcp_gateway.py`.
@@ -318,5 +339,5 @@ gateway to the sandbox is `services/juris-api/tests/e2e/test_mcp_gateway.py`.
 it. Read its source again before moving the pin.
 
 Layers, enforced by import-linter: `api/` (HTTP) → `pipeline/` (authenticate,
-authorize, approve, proxy) → `sends/` (used approvals, switches) → `upstream/`
+authorize, approve, proxy) → `google/` (Gmail) → `sends/` (used approvals, switches) → `upstream/`
 (outbound calls) and `audit/` → `registry/`.

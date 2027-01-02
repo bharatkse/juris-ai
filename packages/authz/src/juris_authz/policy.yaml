@@ -45,6 +45,7 @@ tools:
     action: send
     mcp:
       - { server: sandbox-messaging, tool: send_message }
+      - { server: google-gmail, tool: send_message }
   slack_post:
     action: send
     mcp:

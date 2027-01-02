@@ -33,6 +33,8 @@ _NAMING_CLAIMS = ("sub", "jti", "role", "agent", "policy_version")
 # In a token for a write: the approval it is for. Its parts, all of them text.
 _APPROVAL_CLAIM = "approval"
 _APPROVAL_FIELDS = {"id", "server", "tool", "arguments_hash"}
+# For a server that is called with the user's own connection.
+_ACCOUNT_FIELDS = {"connection", "account"}
 _MAX_APPROVAL_ID = 80
 # After a failed fetch, wait this long before asking again.
 _FAILURE_BACKOFF_S = 2.0
@@ -202,7 +204,7 @@ class JwtAuthenticator:
 def _is_approval(value: Any) -> bool:
     return (
         isinstance(value, dict)
-        and value.keys() == _APPROVAL_FIELDS
+        and value.keys() in (_APPROVAL_FIELDS, _APPROVAL_FIELDS | _ACCOUNT_FIELDS)
         and all(isinstance(part, str) and part for part in value.values())
         and len(value["id"]) <= _MAX_APPROVAL_ID
     )

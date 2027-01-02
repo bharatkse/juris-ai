@@ -20,11 +20,13 @@ from sqlalchemy.pool import NullPool
 
 from mcp_gateway.audit import privileges
 from mcp_gateway.audit.tables import SCHEMA, audit_records, metadata
+from mcp_gateway.google.tables import vendor_connections
 from mcp_gateway.sends.tables import approval_uses, send_switches
 
 # The revision that creates each table, and with it goes what the table holds.
 _AUDIT_REVISION = "c0c6a91e61e2"
 _APPROVALS_REVISION = "b13d959ab6ef"
+_SWITCHES_REVISION = "db391a9c1345"
 # How long an approval may be retried by default (HITL_SEND_WINDOW_HOURS).
 _RETRY_WINDOW = timedelta(hours=24)
 
@@ -49,6 +51,14 @@ def _add_privileges(_: Any, __: Any, directives: list[Any]) -> None:
             script.downgrade_ops.ops[:0] = [ops.ExecuteSQLOp(sql) for sql in privileges.DOWNGRADE]
         if approval_uses.name in created:
             script.upgrade_ops.ops += [ops.ExecuteSQLOp(sql) for sql in privileges.SENDS_UPGRADE]
+        if vendor_connections.name in created:
+            script.upgrade_ops.ops += [
+                ops.ExecuteSQLOp(sql)
+                for sql in (*privileges.CLAIM_STATES_UPGRADE, *privileges.GOOGLE_UPGRADE)
+            ]
+            script.downgrade_ops.ops[:0] = [
+                ops.ExecuteSQLOp(sql) for sql in privileges.CLAIM_STATES_DOWNGRADE
+            ]
         if send_switches.name in created:
             script.upgrade_ops.ops += [ops.ExecuteSQLOp(sql) for sql in privileges.SWITCHES_UPGRADE]
 
@@ -67,6 +77,7 @@ def _run(connection: Connection) -> None:
         connection, approval_uses, approval_uses.c.claimed_at > func.now() - _RETRY_WINDOW
     )
     blocks = _count(connection, send_switches, send_switches.c.blocked)
+    connections = _count(connection, vendor_connections)
     connection.commit()
 
     def refuse_to_lose_data(*, step: MigrationInfo, **_: Any) -> None:
@@ -81,6 +92,13 @@ def _run(connection: Connection) -> None:
                 raise RuntimeError(
                     f"Refused: {uses} approval(s) used in the last 24 hours would be forgotten,"
                     " and could send again."
+                )
+        elif step.up_revision_id != _SWITCHES_REVISION:
+            if connections:
+                raise RuntimeError(
+                    f"Refused: {connections} user(s) have connected Gmail, and Google would"
+                    " keep those connections. Delete them first: python -m mcp_gateway.google"
+                    " forget-all --confirm."
                 )
         elif blocks:
             raise RuntimeError(

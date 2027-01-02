@@ -25,7 +25,7 @@ from mcp_gateway.audit.store import append
 from mcp_gateway.registry.loader import ServerRegistry
 from mcp_gateway.registry.models import ToolAccess
 from mcp_gateway.sends.store import SWITCH_LOCK
-from mcp_gateway.sends.tables import OPEN, approval_uses, send_switches
+from mcp_gateway.sends.tables import CONFIRMING, OPEN, approval_uses, send_switches
 
 logger = logging.getLogger(__name__)
 
@@ -161,8 +161,9 @@ class SwitchStore:
             select(func.count())
             .select_from(approval_uses)
             .where(
-                approval_uses.c.state == OPEN,
-                approval_uses.c.claimed_at > func.now() - self._longest_send,
+                approval_uses.c.state.in_((OPEN, CONFIRMING)),
+                func.coalesce(approval_uses.c.confirmed_at, approval_uses.c.claimed_at)
+                > func.now() - self._longest_send,
             )
         )
         switches = []

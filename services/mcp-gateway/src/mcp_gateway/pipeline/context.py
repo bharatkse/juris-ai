@@ -13,6 +13,10 @@ class Approval:
     server: str
     tool: str
     arguments_hash: str
+    # The user's own connection at the vendor, and its address as the keyed
+    # hash we gave out. Both or none.
+    connection: str | None = None
+    account: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

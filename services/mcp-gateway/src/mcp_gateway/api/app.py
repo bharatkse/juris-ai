@@ -43,6 +43,7 @@ from starlette.routing import Route
 from starlette.types import Message, Receive, Scope, Send
 
 from mcp_gateway.api.audit import AUDIT_AUDIENCE_SUFFIX, audit_routes
+from mcp_gateway.api.connections import CONNECTIONS_AUDIENCE_SUFFIX, connection_routes
 from mcp_gateway.api.health import health_route
 from mcp_gateway.api.metadata import metadata_route, metadata_url
 from mcp_gateway.api.switches import SWITCHES_AUDIENCE_SUFFIX, switch_routes
@@ -56,6 +57,8 @@ from mcp_gateway.errors import (
     UnknownServerError,
     UpstreamUnavailableError,
 )
+from mcp_gateway.google.build import build_google
+from mcp_gateway.google.upkeep import keep_clean
 from mcp_gateway.pipeline.authenticate import (
     JwksCache,
     JwksUnavailableError,
@@ -306,9 +309,13 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
     engine = PolicyEngine(policy or load_policy())
     registry = load_registry(settings.REGISTRY_PATH).with_urls(settings.UPSTREAM_URLS)
     assert_registry_matches_policy(registry=registry, engine=engine)
+    for name in settings.ENABLED_SERVERS:
+        registry.server(name)  # raises for a name that isn't registered
     for server in registry.servers():
-        # A server that could never be called is a configuration mistake.
-        assert_egress_allowed(server.url, allowed=settings.EGRESS_ALLOWLIST)
+        # A server that could never be called is a configuration mistake. One
+        # with a vendor is checked when it is enabled (google/settings.py).
+        if server.vendor is None:
+            assert_egress_allowed(server.url, allowed=settings.EGRESS_ALLOWLIST)
 
     audit = build_audit(settings)
     recorder = audit.recorder
@@ -326,9 +333,19 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
         ttl_s=settings.TOOL_CACHE_TTL_S,
         failure_ttl_s=settings.TOOL_CACHE_FAILURE_TTL_S,
     )
+    google = build_google(
+        settings,
+        registry=registry,
+        operator=audit.operator_engine,
+        writer=audit.writer_engine,
+    )
     runner = PipelineRunner(
         registry=registry,
-        authorizer=Authorizer(environment=settings.ENVIRONMENT, engine=engine),
+        authorizer=Authorizer(
+            environment=settings.ENVIRONMENT,
+            engine=engine,
+            enabled_servers=settings.ENABLED_SERVERS,
+        ),
         proxy=Proxy(
             client=upstream,
             catalog=catalog,
@@ -384,6 +401,8 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
     @asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncIterator[None]:
         for server in registry.servers():
+            if server.vendor is not None:
+                continue
             try:
                 verified = await catalog.verified_tools(server)
                 fields: dict[str, Any] = {"available": True, "verified_tools": sorted(verified)}
@@ -398,6 +417,10 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
             asyncio.create_task(audit.eraser.run(interval_s=settings.AUDIT_ERASE_INTERVAL_S)),
             asyncio.create_task(
                 keep_uses_short(audit.operator_engine, interval_s=settings.AUDIT_ERASE_INTERVAL_S)
+            ),
+            # Also while Gmail is off: what it left must go all the same.
+            asyncio.create_task(
+                keep_clean(audit.operator_engine, interval_s=settings.AUDIT_ERASE_INTERVAL_S)
             ),
         ]
         try:
@@ -420,6 +443,8 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
                 recorder=recorder,
                 eraser=audit.eraser,
                 block_writes=settings.BLOCK_WRITES,
+                google=google,
+                operator=audit.operator_engine,
             ),
             metadata_route(
                 registry=registry,
@@ -435,6 +460,11 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
                 switches=build_switches(settings, engine=audit.operator_engine, registry=registry),
                 engine=engine,
                 authenticator=for_people(SWITCHES_AUDIENCE_SUFFIX),
+            ),
+            *connection_routes(
+                google=google,
+                engine=engine,
+                authenticator=for_people(CONNECTIONS_AUDIENCE_SUFFIX),
             ),
             Route("/servers/{server}/mcp", endpoint),
         ],

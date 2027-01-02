@@ -12,6 +12,10 @@ from mcp_gateway.audit.tables import metadata
 
 OPEN = "open"
 USED = "used"
+# Google asked the user to confirm. Nothing has been sent.
+WAITING = "waiting"
+# The user allowed it: the confirming call is made, or was cut short.
+CONFIRMING = "confirming"
 RELEASED = "released"
 
 # One row per token that claimed an approval. Never the arguments, nor a hash
@@ -26,8 +30,12 @@ approval_uses = Table(
     # "open": claimed, and maybe sent. It stays so if the gateway stops here.
     Column("state", String(16), nullable=False),
     Column("claimed_at", DateTime(timezone=True), nullable=False),
+    Column("confirmed_at", DateTime(timezone=True)),
     Column("finished_at", DateTime(timezone=True)),
-    CheckConstraint(f"state IN ('{OPEN}', '{USED}', '{RELEASED}')", name="ck_approval_uses_state"),
+    CheckConstraint(
+        f"state IN ('{OPEN}', '{WAITING}', '{CONFIRMING}', '{USED}', '{RELEASED}')",
+        name="ck_approval_uses_state",
+    ),
     # One approval, one send, however many tokens were issued for it.
     Index(
         "uq_approval_uses_unreleased",

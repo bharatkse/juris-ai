@@ -32,10 +32,14 @@ def _write(path: Path, *servers: dict[str, Any]) -> Path:
     return path
 
 
-def test_only_the_sandbox_is_registered_and_marked() -> None:
+def test_the_sandbox_and_gmail_are_registered_and_marked() -> None:
     registry = load_registry(DEFAULT_REGISTRY_PATH)
 
-    (server,) = registry.servers()
+    server, gmail = registry.servers()
+    assert (gmail.name, gmail.vendor, gmail.sandbox) == ("google-gmail", "google", False)
+    assert [(tool.name, tool.access) for tool in gmail.tools] == [
+        ("send_message", ToolAccess.WRITE)
+    ]
     assert server.name == "sandbox-messaging"
     assert server.sandbox
     assert {tool.name: tool.access for tool in server.tools} == {

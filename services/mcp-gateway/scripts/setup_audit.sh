@@ -62,6 +62,8 @@ today="$(date +%Y%m%d)"
 create audit_content_keys new_key "content-$today"
 create audit_index_keys new_key "index-$today"
 create audit_chain_keys new_key "chain-$today"
+# For the users' Gmail connections; not used until Gmail is set up.
+create connection_keys new_key "connection-$today"
 create audit_database_url new_url mcp_gateway_writer
 create audit_operator_database_url new_url mcp_gateway_operator
 

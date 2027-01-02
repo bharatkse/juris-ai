@@ -6,6 +6,7 @@ never from the annotations a vendor's server sends.
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -40,4 +41,7 @@ class ServerEntry(BaseModel):
     sandbox: bool
     # Run by us (True) or by a third party.
     internal: bool
+    # Of whom: its calls need the user's own connection there, and its client
+    # (google/). Such a server is asked only when a send needs it.
+    vendor: Literal["google"] | None = None
     tools: tuple[ToolEntry, ...] = Field(min_length=1)

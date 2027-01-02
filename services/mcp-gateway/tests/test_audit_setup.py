@@ -51,16 +51,16 @@ def test_setup_creates_what_is_missing_and_replaces_nothing(
         "audit_content_keys",
         "audit_index_keys",
         "audit_chain_keys",
+        "connection_keys",
         "audit_database_url",
         "audit_operator_database_url",
     }
     assert {path.name: path.read_text() for path in secrets.iterdir()} == files
     assert all(path.stat().st_mode & 0o077 == 0 for path in (secrets, *secrets.iterdir()))
     keys = {
-        parse_keyring(files[f"audit_{name}_keys"], purpose=name).active
-        for name in ("content", "index", "chain")
+        parse_keyring(files[name], purpose=name).active for name in files if name.endswith("_keys")
     }
-    assert len(keys) == 3
+    assert len(keys) == 4
     assert files["audit_database_url"].startswith("postgresql+asyncpg://mcp_gateway_writer:")
     assert "kept" in again
     assert "created" not in again

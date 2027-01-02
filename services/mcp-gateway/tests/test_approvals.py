@@ -254,6 +254,7 @@ async def test_a_use_holds_no_arguments_and_no_hash_of_them(
         "call_id",
         "state",
         "claimed_at",
+        "confirmed_at",
         "finished_at",
     }
     assert row["call_id"] == audit.records()[0]["call_id"]
@@ -283,7 +284,7 @@ async def test_uses_are_deleted_once_no_retry_is_possible(
     [
         "DELETE FROM mcp_gateway.approval_uses",
         "UPDATE mcp_gateway.approval_uses SET approval_id = 'x'",
-        "SELECT approval_id FROM mcp_gateway.approval_uses",
+        "SELECT call_id FROM mcp_gateway.approval_uses",
     ],
     ids=["delete", "change", "read"],
 )

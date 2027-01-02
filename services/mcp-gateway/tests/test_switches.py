@@ -25,6 +25,8 @@ BLOCKED = ("not_sent", "sends_blocked")
 SERVER = {"server": "test-server"}
 TOOL = {**SERVER, "tool": "send"}
 
+BEFORE_SWITCHES = "b13d959ab6ef"
+
 
 async def _ask(
     gateway: Gateway, method: str = "GET", *, token: str | None = None, **request: Any
@@ -253,9 +255,9 @@ def test_the_call_path_cannot_change_a_switch(audit: AuditDatabase, statement: s
 async def test_a_downgrade_does_not_lift_a_block(gateway: Gateway, audit: AuditDatabase) -> None:
     await _switch(gateway, True)
     with pytest.raises(RuntimeError, match="1 send switch"):
-        audit.server.alembic(audit.name, "downgrade", "-1")
+        audit.server.alembic(audit.name, "downgrade", BEFORE_SWITCHES)
     await _switch(gateway, False)
-    audit.server.alembic(audit.name, "downgrade", "-1")
+    audit.server.alembic(audit.name, "downgrade", BEFORE_SWITCHES)
     audit.server.alembic(audit.name, "upgrade", "head")
     assert _off((await _ask(gateway)).json()) == [(None, None)]
 
