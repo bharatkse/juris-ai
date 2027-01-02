@@ -400,6 +400,85 @@ export interface paths {
         patch: operations["update_memory"];
         trace?: never;
     };
+    "/approvals/{approval_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the message an approval is for
+         * @description The message as it would be sent, for the user who asked for it: while the
+         *     approval waits for a decision, and while an approved message can still be
+         *     sent (then with the user's edits).
+         *
+         *     403 for anyone else, 404 for an unknown id, 410 when the approval has
+         *     expired, 409 APPROVAL_ALREADY_DECIDED when there is nothing left to send,
+         *     409 APPROVAL_CONVERSATION_DELETED when the conversation was deleted.
+         */
+        get: operations["get_approval_draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/approvals/{approval_id}/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show Google's question about an approved email
+         * @description Google asks the user before it sends an email to someone else. Only for the
+         *     user who approved it, as long as `send_outcome` is `needs_confirmation`
+         *     (409 APPROVAL_NOTHING_TO_CONFIRM otherwise). 503 CONNECTIONS_UNAVAILABLE
+         *     if it can't be loaded right now.
+         */
+        get: operations["get_approval_confirmation"];
+        put?: never;
+        /**
+         * Answer Google's question about an approved email
+         * @description The user's own answer, counted once: 409 APPROVAL_NOTHING_TO_CONFIRM for a
+         *     second one. After "allow" the email is sent and the conversation goes on;
+         *     `send_outcome` says how it went, and stays `needs_confirmation` when the
+         *     answer could not be passed on, with the reason.
+         */
+        post: operations["answer_approval_confirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/approvals/{approval_id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review an unsent email again with a new approval
+         * @description For a message that wasn't sent because its Gmail connection ended or changed
+         *     (`can_renew`). The answer is a new approval of the same message, which waits
+         *     for a decision; the old one is cancelled. Sends nothing. 409
+         *     APPROVAL_RENEWAL_NOT_ALLOWED for any other.
+         */
+        post: operations["renew_approval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/approvals/{approval_id}": {
         parameters: {
             query?: never;
@@ -419,6 +498,11 @@ export interface paths {
          *     committed decision. The response reports how the conversation went on
          *     in ``resume_status``, and what happened to an approved message in
          *     ``send_outcome``.
+         *
+         *     APPROVE and EDIT need the ``draft_fingerprint`` of the message the user was
+         *     shown (422 without it). 409 APPROVAL_DRAFT_CHANGED if the message is another
+         *     one by now, 422 APPROVAL_DRAFT_INVALID if an edit can't be sent: nothing is
+         *     decided then.
          */
         post: operations["process_approval"];
         delete?: never;
@@ -440,7 +524,8 @@ export interface paths {
          * Retry resuming a decided approval
          * @description Retry the resume of an approval that was decided but whose
          *     conversation never continued (the resume failed, or the server
-         *     stopped before it finished).
+         *     stopped before it finished). For an email from the user's own Gmail whose
+         *     end isn't known it asks the gateway how it ended, and sends nothing.
          *
          *     Only the approval's requester may retry (403 otherwise, 404 for an
          *     unknown id). An approved message that was never sent is sent now; one
@@ -679,6 +764,86 @@ export interface paths {
         put?: never;
         /** Switch all sends, a server's or a tool's off or on; recorded with its reason */
         post: operations["change_send_switch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every integration, and the user's connections */
+        get: operations["list_integrations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/{integration}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether an integration is connected, and which address */
+        get: operations["get_connection"];
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect an integration
+         * @description Deletes the connection and everything kept with it. Messages that wait for
+         *     a confirmation are not sent.
+         */
+        delete: operations["disconnect"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/{integration}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start connecting an integration
+         * @description 409 ALREADY_CONNECTED while it is connected. Ends after 10 minutes.
+         */
+        post: operations["start_sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/{integration}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish connecting with what the vendor sent back
+         * @description Without an access token: a vendor's POST doesn't bring the session along.
+         *     The `flow` from `/start` says who it is for. It works once.
+         */
+        post: operations["finish_sign_in"];
         delete?: never;
         options?: never;
         head?: never;
@@ -942,6 +1107,26 @@ export interface components {
              */
             cut_off_signals: string[];
         };
+        /** ApiResponseModel[ApprovalDraftResponse] */
+        ApiResponseModel_ApprovalDraftResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ApprovalDraftResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[ApprovalQuestionResponse] */
+        ApiResponseModel_ApprovalQuestionResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ApprovalQuestionResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[ApprovalResponse] */
         ApiResponseModel_ApprovalResponse_: {
             /** Success */
@@ -967,6 +1152,26 @@ export interface components {
             /** Success */
             success: boolean;
             data?: components["schemas"]["ChatResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[ConnectionSignInResponse] */
+        ApiResponseModel_ConnectionSignInResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ConnectionSignInResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[ConnectionSignInResultResponse] */
+        ApiResponseModel_ConnectionSignInResultResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ConnectionSignInResultResponse"] | null;
             error?: components["schemas"]["ErrorDetailModel"] | null;
             metadata: components["schemas"]["MetadataModel"];
             /** Message */
@@ -1012,11 +1217,41 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[DisconnectedResponse] */
+        ApiResponseModel_DisconnectedResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["DisconnectedResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[HealthResponse] */
         ApiResponseModel_HealthResponse_: {
             /** Success */
             success: boolean;
             data?: components["schemas"]["HealthResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[IntegrationResponse] */
+        ApiResponseModel_IntegrationResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["IntegrationResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[IntegrationsResponse] */
+        ApiResponseModel_IntegrationsResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["IntegrationsResponse"] | null;
             error?: components["schemas"]["ErrorDetailModel"] | null;
             metadata: components["schemas"]["MetadataModel"];
             /** Message */
@@ -1255,6 +1490,17 @@ export interface components {
             message?: string | null;
         };
         /**
+         * ApprovalAnswerRequest
+         * @description The user's answer to Google's question, given on the card by a click.
+         */
+        ApprovalAnswerRequest: {
+            /**
+             * Allow
+             * @description True sends the email, once. False ends it.
+             */
+            allow: boolean;
+        };
+        /**
          * ApprovalDecisionEnum
          * @description Decision submitted by a human for an approval request.
          *
@@ -1276,6 +1522,65 @@ export interface components {
             } | null;
             /** Decision Reason */
             decision_reason?: string | null;
+            /**
+             * Draft Fingerprint
+             * @description Required to approve or edit: the `fingerprint` of `GET /approvals/{id}/draft`, so the decision is about the message the user was shown.
+             */
+            draft_fingerprint?: string | null;
+        };
+        /**
+         * ApprovalDraftResponse
+         * @description The message an approval is for, exactly as it would be sent.
+         */
+        ApprovalDraftResponse: {
+            /** Approval Id */
+            approval_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /** @description Where the message goes. Absent: sending isn't set up. */
+            route?: components["schemas"]["SendRoute"] | null;
+            /**
+             * Sender
+             * @description The user's own address the message goes out from. Absent with `route.needs_connection`: Gmail isn't connected, so it can't be approved.
+             */
+            sender?: string | null;
+            /**
+             * Fields
+             * @description Every field of the message, as stored. Untrusted text: show it as plain text, and a field you don't know as well.
+             */
+            fields: {
+                [key: string]: unknown;
+            };
+            /**
+             * Invalid Fields
+             * @description Names of fields that can't be sent like this. Reject or edit it.
+             */
+            invalid_fields: string[];
+            /**
+             * Fingerprint
+             * @description Send it back as `draft_fingerprint` to approve or edit this message.
+             */
+            fingerprint: string;
+        };
+        /**
+         * ApprovalQuestionResponse
+         * @description Google's question before it sends the approved email.
+         */
+        ApprovalQuestionResponse: {
+            /** @description `needs_confirmation` while the question is open. Anything else: it isn't any more; `POST /approvals/{id}/resume` stores how the send ended and sends nothing. */
+            outcome?: components["schemas"]["SendOutcomeEnum"] | null;
+            /**
+             * Title
+             * @description Google's words. Show it as plain text.
+             */
+            title?: string | null;
+            /**
+             * Text
+             * @description The message as Google shows it. Show it as plain text.
+             */
+            text?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
         };
         /**
          * ApprovalResponse
@@ -1314,7 +1619,7 @@ export interface components {
             expires_at: string;
             /** @description Whether the conversation continued after the decision. */
             resume_status?: components["schemas"]["HitlResumeStatusEnum"] | null;
-            /** @description What happened to the approved message. `not_sent`: proven not to have started. `unknown`: it may have been sent, and is never sent again. Absent for a rejection. */
+            /** @description What happened to the approved message. `not_sent`: proven not to have started. `needs_confirmation`: not sent yet, Google asks the user first (`GET /approvals/{id}/confirmation`). `unknown`: it may have been sent, and is never sent again. Absent for a rejection. */
             send_outcome?: components["schemas"]["SendOutcomeEnum"] | null;
             /**
              * Can Retry
@@ -1322,13 +1627,25 @@ export interface components {
              * @default false
              */
             can_retry: boolean;
-            /** @description With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, the sends could not be counted, the MCP gateway did not accept the approval or could not check it, sending is switched off, or the server may not be sent to directly. Absent when it simply could not be sent. */
+            /** @description With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, the sends could not be counted, the MCP gateway did not accept the approval or could not check it, sending is switched off, or the server may not be sent to directly; or, from the user's own Gmail, a reason of the connection, the recipient, Google's question or Google itself. Absent when it simply could not be sent. With `needs_confirmation`: why the last answer could not be passed on. With `refused`: `user_declined` if the user answered Google's question with no. */
             not_sent_reason?: components["schemas"]["NotSentReasonEnum"] | null;
             /**
              * Retry At
              * @description When the limit in `not_sent_reason` has room again; nothing retries by itself.
              */
             retry_at?: string | null;
+            /**
+             * Can Renew
+             * @description Whether `POST /approvals/{id}/renew` would be accepted: the message wasn't sent because its Gmail connection ended or changed.
+             * @default false
+             */
+            can_renew: boolean;
+            /**
+             * From Own Account
+             * @description Whether the message was approved to go out from the user's own Gmail.
+             * @default false
+             */
+            from_own_account: boolean;
             usage_warning?: components["schemas"]["UsageWarning"] | null;
         };
         /**
@@ -1674,6 +1991,58 @@ export interface components {
             /** Snippet */
             snippet?: string | null;
         };
+        /** Connection */
+        Connection: {
+            /**
+             * Active
+             * @description False: it has ended, and the user has to connect again.
+             */
+            active: boolean;
+            /**
+             * Address
+             * @description The connected account's address. Absent once the connection ended.
+             */
+            address?: string | null;
+            /**
+             * Connected At
+             * Format: date-time
+             */
+            connected_at: string;
+        };
+        /**
+         * ConnectionSignInRequest
+         * @description What the vendor sent to the callback address, with the cookie's `flow`.
+         */
+        ConnectionSignInRequest: {
+            /** Flow */
+            flow: string;
+            /** State */
+            state: string;
+            /** Code */
+            code: string;
+        };
+        /** ConnectionSignInResponse */
+        ConnectionSignInResponse: {
+            /**
+             * Url
+             * @description The vendor's page. Send the browser there.
+             */
+            url: string;
+            /**
+             * Flow
+             * @description A secret that proves who comes back from the vendor. Keep it in an HttpOnly cookie for the callback address only.
+             */
+            flow: string;
+        };
+        /**
+         * ConnectionSignInResult
+         * @enum {string}
+         */
+        ConnectionSignInResult: "connected" | "permission_missing" | "expired" | "refused" | "unavailable";
+        /** ConnectionSignInResultResponse */
+        ConnectionSignInResultResponse: {
+            result: components["schemas"]["ConnectionSignInResult"];
+        };
         /**
          * ConversationDeletedResponse
          * @description What the user should check after deleting a conversation.
@@ -1796,6 +2165,14 @@ export interface components {
              */
             kind: components["schemas"]["UserMemoryKindEnum"];
         };
+        /** DisconnectedResponse */
+        DisconnectedResponse: {
+            /**
+             * Revoked
+             * @description Whether the vendor was told as well. If not, the user can remove the access on the vendor's own page. The connection is deleted here either way.
+             */
+            revoked: boolean;
+        };
         /** EffectiveModelResponse */
         EffectiveModelResponse: {
             /**
@@ -1881,6 +2258,32 @@ export interface components {
          * @enum {string}
          */
         HitlResumeStatusEnum: "completed" | "failed" | "not_resumed" | "in_progress";
+        /**
+         * IntegrationResponse
+         * @description A service we support, and the user's connection to it.
+         */
+        IntegrationResponse: {
+            /**
+             * Integration
+             * @description Its name in addresses, such as `gmail`.
+             */
+            integration: string;
+            /**
+             * Available
+             * @description Whether it is set up here.
+             */
+            available: boolean;
+            /** @description Absent: the user hasn't connected it. */
+            connection?: components["schemas"]["Connection"] | null;
+        };
+        /** IntegrationsResponse */
+        IntegrationsResponse: {
+            /**
+             * Integrations
+             * @description Every integration, also those not set up. Empty while the MCP gateway is off.
+             */
+            integrations: components["schemas"]["IntegrationResponse"][];
+        };
         /**
          * JsonWebKey
          * @description One public P-256 signing key.
@@ -2307,7 +2710,7 @@ export interface components {
             content: string;
             /**
              * Metadata
-             * @description What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one (its `status`, `resume_status`, `send_outcome`, `can_retry`, `not_sent_reason` and `retry_at` are current, as in the approvals API) and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`.
+             * @description What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one (its `status`, `resume_status`, `send_outcome`, `can_retry`, `not_sent_reason`, `retry_at`, `can_renew` and `from_own_account` are current, as in the approvals API) and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`.
              */
             metadata: {
                 [key: string]: unknown;
@@ -2382,7 +2785,7 @@ export interface components {
          * @description Why an approved message was held back. Absent when it simply failed to go out.
          * @enum {string}
          */
-        NotSentReasonEnum: "user_hour_limit" | "user_day_limit" | "global_day_limit" | "send_count_unavailable" | "approval_missing" | "approval_mismatch" | "approval_token_refused" | "approval_unavailable" | "sends_blocked" | "direct_send_refused";
+        NotSentReasonEnum: "user_hour_limit" | "user_day_limit" | "global_day_limit" | "send_count_unavailable" | "approval_missing" | "approval_mismatch" | "approval_token_refused" | "approval_unavailable" | "sends_blocked" | "direct_send_refused" | "connection_ended" | "connection_changed" | "connection_unavailable" | "recipient_not_allowed" | "recipient_is_sender" | "message_invalid" | "provider_day_limit" | "confirmation_mismatch" | "confirmation_repeated" | "confirmation_expired" | "provider_blocked" | "admin_blocked" | "user_declined";
         /** OpenMcpCallRequest */
         OpenMcpCallRequest: {
             /**
@@ -2797,7 +3200,22 @@ export interface components {
          *     conversation went on afterwards (HitlResumeStatusEnum).
          * @enum {string}
          */
-        SendOutcomeEnum: "sending" | "sent" | "not_sent" | "refused" | "unknown";
+        SendOutcomeEnum: "sending" | "sent" | "not_sent" | "refused" | "needs_confirmation" | "unknown";
+        /** SendRoute */
+        SendRoute: {
+            /** Server */
+            server: string;
+            /**
+             * Sandbox
+             * @description Whether it is a test server that delivers nothing. Absent: not known right now.
+             */
+            sandbox?: boolean | null;
+            /**
+             * Needs Connection
+             * @description Whether it sends from the user's own Gmail, which has to be connected first.
+             */
+            needs_connection?: boolean | null;
+        };
         /** SendSwitchResponse */
         SendSwitchResponse: {
             /**
@@ -4155,6 +4573,134 @@ export interface operations {
             };
         };
     };
+    get_approval_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ApprovalDraftResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_approval_confirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ApprovalQuestionResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    answer_approval_confirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ApprovalResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    renew_approval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ApprovalResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     process_approval: {
         parameters: {
             query?: never;
@@ -4647,6 +5193,158 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseModel_SendSwitchesResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_integrations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_IntegrationsResponse_"];
+                };
+            };
+        };
+    };
+    get_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Such as `gmail`. */
+                integration: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_IntegrationResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    disconnect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Such as `gmail`. */
+                integration: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_DisconnectedResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    start_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Such as `gmail`. */
+                integration: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ConnectionSignInResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    finish_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Such as `gmail`. */
+                integration: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionSignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ConnectionSignInResultResponse_"];
                 };
             };
             /** @description Validation error */

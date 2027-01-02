@@ -20,7 +20,10 @@ from api.dependencies.authorization import (
     require_generate,
 )
 from api.dependencies.chat import get_chat_service
-from api.dependencies.hitl_resume import get_hitl_resume_service
+from api.dependencies.hitl_resume import (
+    get_hitl_resume_service,
+    get_send_confirmation_service,
+)
 from api.dependencies.rate_limit import enforce_usage_limits
 from api.v1.routers import api_router
 from application.authorization.rbac.resolver import RBACService
@@ -32,7 +35,7 @@ APPROVAL = "/api/v1/approvals/appr_" + "0" * 32
 REQUESTS: list[tuple[str, dict[str, Any]]] = [
     ("/api/v1/chat", FORM),
     ("/api/v1/chat/stream", FORM),
-    (APPROVAL, {"json": {"decision": "approve"}}),
+    (APPROVAL, {"json": {"decision": "approve", "draft_fingerprint": "f" * 64}}),
     (f"{APPROVAL}/resume", {}),
 ]
 
@@ -107,7 +110,7 @@ def _calls(dependant: Dependant) -> set[Any]:
 def test_every_route_that_can_run_a_turn_checks_the_role() -> None:
     """A new route with one of these services must have the check too."""
 
-    turns = {get_chat_service, get_hitl_resume_service}
+    turns = {get_chat_service, get_hitl_resume_service, get_send_confirmation_service}
     routes = {}
     for context in iter_route_contexts(api_router.routes):
         route = context.route
@@ -120,6 +123,7 @@ def test_every_route_that_can_run_a_turn_checks_the_role() -> None:
             "/api/v1/chat/stream",
             "/api/v1/approvals/{approval_id}",
             "/api/v1/approvals/{approval_id}/resume",
+            "/api/v1/approvals/{approval_id}/confirmation",
         ),
         True,
     )

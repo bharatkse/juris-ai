@@ -385,6 +385,8 @@ class SendOutcomeEnum(StrEnum):
     NOT_SENT = "not_sent"
     # Definitely not carried out, and it won't be.
     REFUSED = "refused"
+    # Google asked the user to confirm it and waits. Nothing was sent.
+    NEEDS_CONFIRMATION = "needs_confirmation"
     # It may have been sent. Never sent again; the user has to check.
     UNKNOWN = "unknown"
 
@@ -407,8 +409,36 @@ class NotSentReasonEnum(StrEnum):
     APPROVAL_UNAVAILABLE = "approval_unavailable"
     # Sends are switched off in the gateway: all, this server's or this tool's.
     SENDS_BLOCKED = "sends_blocked"
-    # The server is called directly, which is for local test servers only.
+    # The server has no route through the MCP gateway; there is no other way.
     DIRECT_SEND_REFUSED = "direct_send_refused"
+    # The user's Gmail connection: ended, another one than they approved with, or
+    # Google could not be asked about it.
+    CONNECTION_ENDED = "connection_ended"
+    CONNECTION_CHANGED = "connection_changed"
+    CONNECTION_UNAVAILABLE = "connection_unavailable"
+    # Who may be written to (RECIPIENT_ALLOWLIST of the gateway). The user's own
+    # address is not among them: Gmail sends that without asking.
+    RECIPIENT_NOT_ALLOWED = "recipient_not_allowed"
+    RECIPIENT_IS_SENDER = "recipient_is_sender"
+    MESSAGE_INVALID = "message_invalid"
+    # Everyone's requests to Google in 24 hours.
+    PROVIDER_DAY_LIMIT = "provider_day_limit"
+    # Google's question: about something else than the message, asked again after
+    # the user allowed it, or never answered.
+    CONFIRMATION_MISMATCH = "confirmation_mismatch"
+    CONFIRMATION_REPEATED = "confirmation_repeated"
+    CONFIRMATION_EXPIRED = "confirmation_expired"
+    # Google itself, or the user's Google administrator, doesn't allow it.
+    PROVIDER_BLOCKED = "provider_blocked"
+    ADMIN_BLOCKED = "admin_blocked"
+    # With the outcome "refused": the user answered Google's question with no.
+    USER_DECLINED = "user_declined"
+
+
+# Only a new approval helps: the old one names another connection.
+NEEDS_NEW_APPROVAL = frozenset(
+    {NotSentReasonEnum.CONNECTION_ENDED, NotSentReasonEnum.CONNECTION_CHANGED}
+)
 
 
 # ============================================================================

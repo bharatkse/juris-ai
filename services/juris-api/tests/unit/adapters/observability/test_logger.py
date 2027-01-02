@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import logging
 
+import pytest
+
 from adapters.observability.logger import (
     _build_formatter,
     _JsonFormatter,
@@ -187,3 +189,9 @@ def test_get_logger_returns_named_logger() -> None:
     )
 
     assert logger.name == "my.logger"
+
+
+@pytest.mark.parametrize("name", ["mcp.client.streamable_http", "httpcore2.http11", "httpx2"])
+def test_libraries_that_log_whole_messages_stay_quiet_at_debug(name: str) -> None:
+    setup_logging(level="DEBUG")
+    assert not logging.getLogger(name).isEnabledFor(logging.INFO)

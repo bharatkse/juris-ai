@@ -28,17 +28,29 @@ from wiring.factories.retention import create_retention_log
 
 @dataclass
 class Scope:
-    """``ids``: the conversations the cleanup may see."""
+    """
+    ``ids``: the conversations the cleanup may see. ``cleanup`` is what the test
+    runs itself, ``app_cleanup`` what the app runs in the background. Each has its
+    own name, so its own confirmation and lock: with one name, whichever came
+    first did the work and the other found nothing to do.
+    """
 
     name: str = field(default_factory=lambda: f"test-{uuid.uuid4().hex}")
     ids: set[str] = field(default_factory=set)
 
-    def cleanup(self) -> AgentStateCleanup:
+    @property
+    def app_name(self) -> str:
+        return f"{self.name}-app"
+
+    def app_cleanup(self) -> AgentStateCleanup:
+        return self.cleanup(name=self.app_name)
+
+    def cleanup(self, *, name: str | None = None) -> AgentStateCleanup:
         return AgentStateCleanup(
             session_factory=session_factory,
             lock=AdvisoryLock(engine=engine, prefix="cleanup"),
             run_limit_s=360,
-            name=self.name,
+            name=name or self.name,
             conversation_ids=self.ids,
         )
 
@@ -68,16 +80,19 @@ class Scope:
             )
             await session.commit()
 
-    async def confirm(self) -> None:
+    async def confirm(self, *, name: str | None = None) -> None:
         async with session_factory() as session:
-            session.add(CleanupConfirmation(name=self.name, confirmed_by="test"))
+            session.add(CleanupConfirmation(name=name or self.name, confirmed_by="test"))
             await session.commit()
+
+    async def confirm_app(self) -> None:
+        await self.confirm(name=self.app_name)
 
     async def unconfirm(self) -> None:
         async with session_factory() as session:
             await session.execute(
                 delete(CleanupConfirmation).where(
-                    CleanupConfirmation.name.in_((self.name, self.purge_name))
+                    CleanupConfirmation.name.in_((self.name, self.app_name, self.purge_name))
                 )
             )
             await session.commit()

@@ -40,4 +40,8 @@ class ServerEntry(BaseModel):
     sandbox: bool
     # Run by us (True) or by a third party.
     internal: bool
+    # Its calls need the user's own connection to this integration, and go
+    # through its code (vendors/). Such a server is asked only when a call
+    # needs it.
+    integration: str | None = Field(default=None, pattern=SERVER_NAME_PATTERN)
     tools: tuple[ToolEntry, ...] = Field(min_length=1)

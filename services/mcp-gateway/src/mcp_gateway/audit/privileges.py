@@ -53,6 +53,48 @@ SWITCHES_UPGRADE = (
     f"GRANT SELECT, INSERT, UPDATE ON {SCHEMA}.send_switches TO {OPERATOR_ROLE}",
 )
 
+# Two more states of a claim (sends/tables.py), which Alembic doesn't see. Going
+# back, an email the user hadn't allowed was never sent, and one being confirmed
+# may have been.
+CLAIM_STATES_UPGRADE = (
+    f"ALTER TABLE {SCHEMA}.approval_uses DROP CONSTRAINT ck_approval_uses_state",
+    f"ALTER TABLE {SCHEMA}.approval_uses ADD CONSTRAINT ck_approval_uses_state"
+    " CHECK (state IN ('open', 'waiting', 'confirming', 'used', 'released'))",
+)
+CLAIM_STATES_DOWNGRADE = (
+    f"UPDATE {SCHEMA}.approval_uses SET state = 'released', finished_at = now()"
+    " WHERE state = 'waiting'",
+    f"UPDATE {SCHEMA}.approval_uses SET state = 'open' WHERE state = 'confirming'",
+    f"ALTER TABLE {SCHEMA}.approval_uses DROP CONSTRAINT ck_approval_uses_state",
+    f"ALTER TABLE {SCHEMA}.approval_uses ADD CONSTRAINT ck_approval_uses_state"
+    " CHECK (state IN ('open', 'used', 'released'))",
+    f"REVOKE SELECT (approval_id) ON {SCHEMA}.approval_uses FROM {WRITER_ROLE}",
+    f"REVOKE UPDATE ON {SCHEMA}.approval_uses FROM {OPERATOR_ROLE}",
+)
+
+# Of the connections' tables (connections/tables.py), in the revision that creates them. The
+# call path reads a token and ends a connection that the vendor has ended; it can't
+# make one. The operator connects, disconnects and cleans up.
+CONNECTIONS_UPGRADE = (
+    f"GRANT SELECT (approval_id), UPDATE (confirmed_at) ON {SCHEMA}.approval_uses"
+    f" TO {WRITER_ROLE}",
+    f"GRANT UPDATE ON {SCHEMA}.approval_uses TO {OPERATOR_ROLE}",
+    f"GRANT SELECT ON {SCHEMA}.vendor_connections TO {WRITER_ROLE}",
+    "GRANT UPDATE (state, subject, address, ciphertext, content_version, key_id, wrapped_key)"
+    f" ON {SCHEMA}.vendor_connections TO {WRITER_ROLE}",
+    f"GRANT SELECT, INSERT, DELETE ON {SCHEMA}.open_questions TO {WRITER_ROLE}",
+    f"GRANT SELECT, INSERT, UPDATE, DELETE ON {SCHEMA}.vendor_requests TO {WRITER_ROLE}",
+    f"GRANT INSERT, DELETE ON {SCHEMA}.vendor_details TO {WRITER_ROLE}",
+    f"GRANT SELECT (user_id) ON {SCHEMA}.vendor_details TO {WRITER_ROLE}",
+    f"GRANT SELECT, INSERT, UPDATE, DELETE ON {SCHEMA}.vendor_connections,"
+    f" {SCHEMA}.connection_flows, {SCHEMA}.open_questions, {SCHEMA}.vendor_details,"
+    f" {SCHEMA}.vendor_requests TO {OPERATOR_ROLE}",
+)
+
+# In the revision that adds the integration to them: ending a connection deletes
+# the details of that integration only.
+INTEGRATION_UPGRADE = (f"GRANT SELECT (integration) ON {SCHEMA}.vendor_details TO {WRITER_ROLE}",)
+
 DOWNGRADE = (
     f"DROP TRIGGER audit_records_append_only ON {SCHEMA}.audit_records",
     f"DROP FUNCTION {SCHEMA}.refuse_record_change()",

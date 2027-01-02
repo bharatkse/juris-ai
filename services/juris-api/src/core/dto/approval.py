@@ -81,6 +81,9 @@ class ApprovalDecisionRequestDTO:
 
     decision_reason: str | None = None
 
+    # Of the draft the user was shown (ApprovalDraftDTO). Needed to approve or edit.
+    draft_fingerprint: str | None = None
+
     @property
     def is_approve(self) -> bool:
         """
@@ -137,6 +140,9 @@ class ApprovalResponseDTO:
     created_at: datetime
 
     decided_at: datetime | None
+
+    # Approved for the user's own account.
+    from_own_account: bool = False
 
     @property
     def is_expired(self) -> bool:
@@ -205,6 +211,46 @@ class ApprovalResponseDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class SendRouteDTO:
+    """Where an approved message goes."""
+
+    # The MCP gateway's name of the server, or ours if it is called directly.
+    server: str
+
+    # A test server that delivers nothing. None: not known right now.
+    sandbox: bool | None
+
+    # Whether it sends from the user's own connected account. None: not known.
+    needs_connection: bool | None = False
+
+    # Of which integration, by the gateway's name. None: of none, or not known.
+    integration: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalDraftDTO:
+    """The message an approval is for, exactly as it would be sent."""
+
+    approval_id: str
+
+    tool_name: str
+
+    # None: sending isn't set up.
+    route: SendRouteDTO | None
+
+    fields: dict[str, Any]
+
+    # Names of fields the tool would refuse. Such a draft can only be rejected
+    # or edited.
+    invalid_fields: tuple[str, ...]
+
+    fingerprint: str
+
+    # The address it is sent from. None: not the user's own, or none connected.
+    sender: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ApprovalStateDTO:
     """What a user is shown about an approval and the action it covers."""
 
@@ -224,3 +270,9 @@ class ApprovalStateDTO:
 
     # When the limit that held it back has room again.
     retry_at: datetime | None = None
+
+    # Whether POST /approvals/{id}/renew would be accepted.
+    can_renew: bool = False
+
+    # It goes out, or went out, from the user's own account.
+    from_own_account: bool = False

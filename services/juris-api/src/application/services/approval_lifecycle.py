@@ -15,6 +15,7 @@ from adapters.persistence.sqlalchemy.repositories.approval import ApprovalReposi
 from application.authorization.approval_lifecycle.protocols import (
     ApprovalLifecycleServiceProtocol,
 )
+from application.services.approval_state import ApprovalTimeLimits, approval_state
 from application.services.base import BaseService
 from core.dto.agent_action import AgentActionResponseDTO
 from core.dto.approval import (
@@ -22,7 +23,8 @@ from core.dto.approval import (
     ApprovalRequestDTO,
     ApprovalResponseDTO,
 )
-from core.enums import ApprovalDecisionEnum, ApprovalStatusEnum
+from core.dto.clients.mcp import ApprovedSender
+from core.enums import AgentActionStatusEnum, ApprovalDecisionEnum, ApprovalStatusEnum
 from core.exceptions.approval import (
     ApprovalConversationDeletedError,
     ApprovalError,
@@ -30,13 +32,21 @@ from core.exceptions.approval import (
     ApprovalForbiddenError,
     ApprovalNotActionableError,
     ApprovalNotFoundError,
+    ApprovalRenewalNotAllowedError,
     ApprovalValidationError,
 )
+from core.exceptions.mcp import ConnectionsUnavailableError
 
 if TYPE_CHECKING:
+    from application.services.approval_draft import ApprovalDraftService
     from application.services.compliance_log import ComplianceLogService
 
 logger = get_logger(__name__)
+
+
+def _set_sender(entity: Approval, sender: ApprovedSender | None) -> None:
+    entity.connection_id = sender.connection if sender is not None else None
+    entity.account_hash = sender.account if sender is not None else None
 
 
 class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
@@ -67,6 +77,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
         session: AsyncSession,
         repository: ApprovalRepository,
         compliance_log_service: ComplianceLogService,
+        drafts: ApprovalDraftService,
         approval_ttl_seconds: int = 900,
     ) -> None:
         super().__init__(session)
@@ -77,6 +88,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
 
         self._repository = repository
         self._compliance_log_service = compliance_log_service
+        self._drafts = drafts
         self._approval_ttl_seconds = approval_ttl_seconds
 
     async def create(
@@ -293,6 +305,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
                 return await self.approve(
                     approval_id=approval_id,
                     user_id=user_id,
+                    draft_fingerprint=request.draft_fingerprint,
                     decision_reason=request.decision_reason,
                 )
 
@@ -307,6 +320,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
                 return await self.edit(
                     approval_id=approval_id,
                     user_id=user_id,
+                    draft_fingerprint=request.draft_fingerprint,
                     edited_payload=request.edited_payload,
                     decision_reason=request.decision_reason,
                 )
@@ -314,6 +328,9 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
             raise ApprovalValidationError(
                 f"Unsupported approval decision: {request.decision}.",
             )
+
+        except ConnectionsUnavailableError:
+            raise
 
         except ApprovalError:
             logger.exception(
@@ -345,18 +362,25 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
         *,
         approval_id: str,
         user_id: str,
+        draft_fingerprint: str | None = None,
         decision_reason: str | None = None,
     ) -> ApprovalResponseDTO:
         """
-        Approve a waiting approval request.
+        Approve a waiting approval request, for the message with this
+        fingerprint (ApprovalDraftService).
         """
 
         try:
+            connection = await self._drafts.connection_of(approval_id=approval_id, user_id=user_id)
             entity = await self._get_waiting_entity(
                 approval_id,
                 user_id=user_id,
             )
+            sender = await self._drafts.check(
+                approval_id=approval_id, fingerprint=draft_fingerprint, connection=connection
+            )
 
+            _set_sender(entity, sender)
             entity.status = ApprovalStatusEnum.APPROVED
             entity.approved_by = user_id
             entity.decision_type = ApprovalDecisionEnum.APPROVE
@@ -367,6 +391,9 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
                 entity=entity,
                 user_id=user_id,
             )
+
+        except ConnectionsUnavailableError:
+            raise
 
         except ApprovalError:
             logger.exception(
@@ -447,6 +474,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
         *,
         approval_id: str,
         user_id: str,
+        draft_fingerprint: str | None = None,
         edited_payload: dict[str, Any] | None = None,
         decision_reason: str | None = None,
     ) -> ApprovalResponseDTO:
@@ -455,25 +483,42 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
 
         The current approval cycle becomes invalid.
         A new approval cycle is required for the changed action.
+
+        The edit is checked first: one the tool would refuse decides nothing.
         """
 
         try:
+            connection = await self._drafts.connection_of(approval_id=approval_id, user_id=user_id)
             entity = await self._get_waiting_entity(
                 approval_id,
                 user_id=user_id,
             )
+            sender = await self._drafts.check(
+                approval_id=approval_id,
+                fingerprint=draft_fingerprint,
+                connection=connection,
+                edited_payload=edited_payload,
+            )
 
+            _set_sender(entity, sender)
             entity.status = ApprovalStatusEnum.EDITED
             entity.approved_by = user_id
             entity.decision_type = ApprovalDecisionEnum.EDIT
             entity.decision_reason = decision_reason
-            entity.edited_payload = edited_payload
+            # On top of the edits a renewed approval starts with (renew()).
+            entity.edited_payload = {
+                **(entity.edited_payload or {}),
+                **(edited_payload or {}),
+            } or None
             entity.decided_at = datetime.now(UTC)
 
             return await self._save_decision(
                 entity=entity,
                 user_id=user_id,
             )
+
+        except ConnectionsUnavailableError:
+            raise
 
         except ApprovalError:
             logger.exception(
@@ -497,6 +542,64 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
             raise ApprovalError(
                 "Failed to edit approval request.",
             ) from exc
+
+    async def renew(self, *, approval_id: str, user_id: str) -> ApprovalResponseDTO:
+        """
+        Ask again about a message that was not sent because its connection
+        ended or changed: a new approval of the same message, edits included,
+        in place of this one, which is cancelled. Nothing is sent.
+
+        ApprovalRenewalNotAllowedError unless the message is proven unsent for
+        that reason.
+        """
+
+        entity = await self._get_entity(approval_id)
+        self._ensure_owner(entity, user_id)
+        if not await self._repository.lock_active_conversation(approval_id):
+            raise ApprovalConversationDeletedError(
+                "This conversation was deleted, so its approvals can't be decided.",
+            )
+        found = await self._repository.lock_with_action(approval_id)
+        conversation_id = await self._repository.conversation_of(approval_id)
+        if found is None or conversation_id is None:
+            raise ApprovalNotFoundError("Approval request was not found.")
+        old, action = found
+        now = datetime.now(UTC)
+        if not approval_state(
+            status=old.status,
+            decision_type=old.decision_type,
+            decided_at=old.decided_at,
+            action=action,
+            limits=ApprovalTimeLimits.at(now),
+            connection_id=old.connection_id,
+        ).can_renew:
+            raise ApprovalRenewalNotAllowedError("There is nothing to review again.")
+
+        old.status = ApprovalStatusEnum.CANCELLED
+        action.status = AgentActionStatusEnum.PENDING_APPROVAL
+        action.result = None
+        new = await self._repository.create(
+            entity=Approval(
+                agent_action_id=action.id,
+                requested_by=user_id,
+                status=ApprovalStatusEnum.WAITING,
+                expires_at=now + timedelta(seconds=self._approval_ttl_seconds),
+                edited_payload=old.edited_payload,
+            )
+        )
+        if not await self._repository.replace_in_message(
+            conversation_id=conversation_id,
+            old_id=old.id,
+            shown={"approval_id": new.id, "expires_at": new.expires_at.isoformat()},
+        ):
+            # Without its card nobody could decide the new one.
+            raise ApprovalRenewalNotAllowedError("There is nothing to review again.")
+        await self.commit()
+        logger.info(
+            "An approval was renewed.",
+            extra={"approval_id": new.id, "replaces": old.id, "user_id": user_id},
+        )
+        return new.to_dto()
 
     async def _get_entity(
         self,

@@ -245,16 +245,13 @@ once `web_research` has been observed under real traffic.
 **Messaging feature flag**: `settings.agent_policy
 .ENABLE_MESSAGING_TOOLS` (default `False`, env var
 `ENABLE_MESSAGING_TOOLS`, `config/agent_policy.py`) adds
-`MESSAGING_TOOLS` (`email`, `email_send`, `slack`, `slack_post`) to both
-the `legal` and `contract` default policies. The read tools (`email`,
-`slack`) run directly. The send tools (`email_send`, `slack_post`) are
-in `GATED_TOOLS`, so every call pauses for the user's approval. They
-also need a role that grants `send` (the default `member` role does;
-`reader` doesn't). The flag alone doesn't make the tools work:
-`MCP_GMAIL_SERVER_URL` / `MCP_SLACK_SERVER_URL` (`config/llm.py`) must
-point at the messaging MCP servers, or `MCP_GATEWAY_ROUTES` must send them
-through the MCP gateway (`services/mcp-gateway`). Otherwise every call fails cleanly
-with "unknown MCP server".
+the send tools (`email_send`, `slack_post`) to both the `legal` and
+`contract` agents. They are in `GATED_TOOLS`, so every call pauses for the
+user's approval. They also need a role that grants `send` (the default
+`member` role does; `reader` doesn't). The flag alone doesn't make the tools
+work: `MCP_GATEWAY_ROUTES` must send them through the MCP gateway
+(`services/mcp-gateway`). Without a route they are not offered to an agent,
+and a send is refused. No tool reads mail or a Slack channel.
 
 This is a first-cut seed, not derived from a specification — treat it
 as a starting point to adjust, not a settled design.
@@ -352,6 +349,14 @@ produced it (`Approval.requested_by`, set by `ActionWorkflowService` via
 approval's expiry or status, and any other authenticated user receives
 HTTP 403 (`ApprovalForbiddenError`) with the approval left unchanged.
 
+What they decide on is the message itself, which `ApprovalDraftService`
+(`application/services/approval_draft.py`) gives to its owner only. Approve and
+edit carry the draft's fingerprint (`create_draft_fingerprint`): approval,
+action, tool, server and every field. It is worked out again in the transaction
+that records the decision, and another or none is refused
+(`APPROVAL_DRAFT_CHANGED`, or 422) with the approval still waiting. An edit is
+checked by the tool's own rules before it is saved (`APPROVAL_DRAFT_INVALID`).
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -368,7 +373,7 @@ sequenceDiagram
         ALSO-->>API: ApprovalForbiddenError
         API-->>C: 403
     else requester
-        ALSO->>ALSO: expired? (commit EXPIRED, 410) still WAITING? (else 409)<br/>then save the decision only if still WAITING (conditional UPDATE; lost: 409)<br/>+ compliance log and commit
+        ALSO->>ALSO: expired? (commit EXPIRED, 410) still WAITING? (else 409)<br/>approve/edit: the draft's fingerprint matches? (else 409)<br/>then save the decision only if still WAITING (conditional UPDATE; lost: 409)<br/>+ compliance log and commit
         ALSO-->>API: ApprovalResponseDTO
         API->>HR: resume_after_decision(approval_id, agent_action_id, decision_type, roles, edited_payload)
         HR->>X: approve/edit: run_approved_tool(approved draft, token=approval_id),<br/>result committed on the AgentAction; reject: nothing runs

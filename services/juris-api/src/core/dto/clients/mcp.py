@@ -8,14 +8,9 @@ reserved for validation boundaries (api/schemas, core/schemas).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any
-
-
-class MCPTransport(str, Enum):
-    STDIO = "stdio"
-    STREAMABLE_HTTP = "streamable_http"
 
 
 class MCPCallOutcome(str, Enum):
@@ -25,24 +20,19 @@ class MCPCallOutcome(str, Enum):
     NOT_SENT = "not_sent"
     # A definite error, or a read that failed.
     FAILED = "failed"
+    # Nothing was sent: the vendor waits for the user's confirmation.
+    NEEDS_CONFIRMATION = "needs_confirmation"
     # A write was sent and nothing confirms its result: it may have run.
     UNKNOWN = "unknown"
 
 
 @dataclass(frozen=True, slots=True)
-class MCPServerConfig:
-    """
-    Connection configuration for a single MCP server.
-    """
+class ApprovedSender:
+    """The user's own account an approval is for, as the MCP gateway names it."""
 
-    name: str
-    transport: MCPTransport
-    # stdio
-    command: str | None = None
-    args: tuple[str, ...] = field(default_factory=tuple)
-    # streamable http
-    url: str | None = None
-    headers: dict[str, str] = field(default_factory=dict)
+    connection: str
+    # A keyed hash of its address.
+    account: str
 
 
 @dataclass(frozen=True, slots=True)

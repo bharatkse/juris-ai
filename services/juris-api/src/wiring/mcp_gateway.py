@@ -29,12 +29,14 @@ import httpx2
 from adapters.clients.mcp.base import MCPClient
 from adapters.clients.mcp.gateway_audit import GatewayAuditClient
 from adapters.clients.mcp.gateway_client import GatewayMCPClient, ReadToolNames
+from adapters.clients.mcp.gateway_connections import GatewayConnectionsClient
 from adapters.clients.mcp.gateway_switches import GatewaySwitchesClient
 from adapters.observability.logger import get_logger
 from adapters.observability.metrics import metrics
 from adapters.security.gateway_token import ApprovalClaim, GatewayTokenIssuer
 from application.authorization.rbac.resolver import RBACService
 from config.mcp_gateway import MCPGatewaySettings, load_signing_key
+from core.dto.approval import SendRouteDTO
 from core.enums import EnvironmentEnum
 
 if TYPE_CHECKING:
@@ -47,6 +49,8 @@ _CHECK_TIMEOUT_S = 3.0
 _CHECK_INTERVAL_S = 15.0
 # For an administrator who reads the audit, or changes a send switch.
 _ADMIN_TIMEOUT_S = 30.0
+# For a user's own connections. Longer than the gateway waits for a vendor.
+_CONNECTION_TIMEOUT_S = 25.0
 
 
 class RouteState(StrEnum):
@@ -125,6 +129,13 @@ class CallTokens:
             policy_version=self._access.policy_version,
         )
 
+    async def issue_for_connections(self, *, user_id: str) -> str:
+        return self._issuer.issue_for_connections(
+            user_id=user_id,
+            role=await self._access.role_of(user_id=user_id) or "",
+            policy_version=self._access.policy_version,
+        )
+
     async def issue_for_switches(self, *, user_id: str) -> str:
         return self._issuer.issue_for_switches(
             user_id=user_id,
@@ -154,6 +165,10 @@ class McpGateway:
         # Our name for a server -> the gateway's.
         self._routes = dict(settings.MCP_GATEWAY_ROUTES)
         self._states = dict.fromkeys(self._routes, RouteState.UNAVAILABLE)
+        # By the gateway's name; only those it has told us about.
+        self._sandbox: dict[str, bool] = {}
+        # The integration it belongs to, if it sends from the user's own account.
+        self._integrations: dict[str, str | None] = {}
         self._production = production
         self._transport = transport
         self._check_interval_s = check_interval_s
@@ -167,6 +182,12 @@ class McpGateway:
             base_url=self._base_url,
             tokens=CallTokens(issuer=tokens, access=access),
             timeout_s=_ADMIN_TIMEOUT_S,
+        )
+        self.connections = GatewayConnectionsClient(
+            base_url=self._base_url,
+            tokens=CallTokens(issuer=tokens, access=access),
+            timeout_s=_CONNECTION_TIMEOUT_S,
+            send_timeout_s=settings.MCP_GATEWAY_TIMEOUT_S,
         )
         self._audit_state: AuditState | None = None
         # How long the audit keeps what calls carried; None: not known.
@@ -205,6 +226,21 @@ class McpGateway:
 
     def status(self) -> dict[str, str]:
         return {name: state.value for name, state in sorted(self._states.items())}
+
+    def route(self, name: str) -> SendRouteDTO | None:
+        """Where a server name leads, also while the gateway can't be asked."""
+
+        target = self._routes.get(name)
+        if target is None:
+            return None
+        return SendRouteDTO(
+            server=target,
+            sandbox=self._sandbox.get(target),
+            needs_connection=(
+                self._integrations[target] is not None if target in self._integrations else None
+            ),
+            integration=self._integrations.get(target),
+        )
 
     def client_factories(self) -> dict[str, Callable[[], MCPClient]]:
         """A client factory per routed server name."""
@@ -258,12 +294,16 @@ class McpGateway:
             response.raise_for_status()
             metadata = response.json()
             sandbox = metadata.get("juris_sandbox")
+            # Absent is not null: then it isn't known.
+            integration = metadata["juris_integration"]
             policy_version = metadata.get("juris_policy_version")
         except Exception:
             return RouteState.UNAVAILABLE
 
-        if not isinstance(sandbox, bool):
+        if not isinstance(sandbox, bool) or not isinstance(integration, str | None):
             return RouteState.UNAVAILABLE
+        self._sandbox[target] = sandbox
+        self._integrations[target] = integration
         if sandbox and self._production:
             return RouteState.REFUSED
         if policy_version != self._access.policy_version:

@@ -4,7 +4,13 @@ MCP client exceptions.
 
 from __future__ import annotations
 
-from core.constants import HTTP_404_NOT_FOUND, HTTP_503_SERVICE_UNAVAILABLE
+from datetime import datetime
+
+from core.constants import (
+    HTTP_404_NOT_FOUND,
+    HTTP_409_CONFLICT,
+    HTTP_503_SERVICE_UNAVAILABLE,
+)
 from core.dto.clients.mcp import MCPCallOutcome
 from core.enums import NotSentReasonEnum
 from core.exceptions.base import AppError
@@ -13,13 +19,6 @@ from core.exceptions.base import AppError
 class MCPError(AppError):
     """
     Base exception for all MCP-related failures.
-    """
-
-
-class MCPServerNotConfiguredError(MCPError):
-    """
-    Raised when resolving an MCP server name that has no registered
-    configuration.
     """
 
 
@@ -39,7 +38,10 @@ class MCPToolCallError(MCPError):
     nothing can handle it as an ordinary failure by mistake.
 
     reason is what the user is told about a send that was held back; None when
-    it simply could not be sent.
+    it simply could not be sent. retry_at: when a limit has room again.
+
+    NEEDS_CONFIRMATION is not a failure: nothing was sent, and the user is asked
+    (application/services/send_confirmation.py).
     """
 
     def __init__(
@@ -48,10 +50,12 @@ class MCPToolCallError(MCPError):
         *,
         outcome: MCPCallOutcome | None = None,
         reason: NotSentReasonEnum | None = None,
+        retry_at: datetime | None = None,
     ):
         super().__init__(message)
         self.outcome = outcome
         self.reason = reason
+        self.retry_at = retry_at
 
 
 class MCPOutcomeUnknownError(MCPError):
@@ -87,6 +91,38 @@ class SendSwitchNotFoundError(MCPError):
     status_code = HTTP_404_NOT_FOUND
     error_code = "SEND_SWITCH_NOT_FOUND"
     default_message = "There is no such server, or it has no such tool that sends."
+    expose_message = True
+
+
+class ConnectionsUnavailableError(MCPError):
+    """
+    The gateway can't be asked about the user's connections, or about a
+    vendor's question. ``reached`` False: it can't have seen the request.
+    """
+
+    status_code = HTTP_503_SERVICE_UNAVAILABLE
+    error_code = "CONNECTIONS_UNAVAILABLE"
+    default_message = "Your connected accounts can't be checked right now. Try again later."
+    expose_message = True
+
+    def __init__(self, message: str | None = None, *, reached: bool = True) -> None:
+        super().__init__(message)
+        self.reached = reached
+
+
+class IntegrationNotAvailableError(MCPError):
+    """There is no such integration, or it isn't set up here."""
+
+    status_code = HTTP_404_NOT_FOUND
+    error_code = "INTEGRATION_NOT_AVAILABLE"
+    default_message = "This integration isn't set up here."
+    expose_message = True
+
+
+class AlreadyConnectedError(MCPError):
+    status_code = HTTP_409_CONFLICT
+    error_code = "ALREADY_CONNECTED"
+    default_message = "This integration is already connected. Disconnect it first."
     expose_message = True
 
 

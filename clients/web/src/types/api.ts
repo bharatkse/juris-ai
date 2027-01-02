@@ -91,15 +91,29 @@ export type Message = Omit<
 
 export type ApprovalStatus = Schemas["ApprovalStatusEnum"];
 export type ApprovalDecision = Schemas["ApprovalDecisionEnum"];
+export type NotSentReason = Schemas["NotSentReasonEnum"];
 
 /** POST /approvals/{id} and /approvals/{id}/resume. */
 export type ApprovalDecisionResponse = Schemas["ApprovalResponse"];
 
+/** GET /approvals/{id}/draft: the message, as it will be sent. */
+export type ApprovalDraft = Schemas["ApprovalDraftResponse"];
+
+/** GET /approvals/{id}/confirmation: Google's question about an approved email. */
+export type ApprovalQuestion = Schemas["ApprovalQuestionResponse"];
+
+// --- Connections -------------------------------------------------------------
+
+export type IntegrationStatus = Schemas["IntegrationResponse"];
+export type Integrations = Schemas["IntegrationsResponse"];
+export type Disconnected = Schemas["DisconnectedResponse"];
+export type ConnectionSignInResult =
+  Schemas["ConnectionSignInResultResponse"]["result"];
+
 /**
  * Client-side: what the web knows about one approval, merged from the
  * message metadata / `complete` event (`ChatStreamApproval`) and later
- * decisions. `payload`/`action` (the tool draft) are not sent by the API
- * yet; the card falls back to an empty draft without them.
+ * decisions. The message itself is loaded separately (`ApprovalDraft`).
  */
 export type ApprovalMetadata = Schemas["ChatStreamApproval"] &
   Partial<
@@ -111,11 +125,12 @@ export type ApprovalMetadata = Schemas["ChatStreamApproval"] &
       | "resume_status"
       | "send_outcome"
       | "can_retry"
+      | "not_sent_reason"
+      | "retry_at"
+      | "can_renew"
+      | "from_own_account"
     >
-  > & {
-    payload?: Record<string, unknown> | null;
-    action?: Record<string, unknown> | null;
-  };
+  >;
 
 // --- Chat ------------------------------------------------------------------
 

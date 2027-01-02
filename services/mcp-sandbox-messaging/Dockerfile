@@ -1,5 +1,5 @@
-# Sandbox messaging MCP server for the live messaging tests
-# (services/juris-api/docs/testing/messaging-live-test.md). Test-only; never part of the app image.
+# Sandbox messaging MCP server, behind the MCP gateway in development
+# (services/mcp-gateway/README.md). Test-only; never part of the app image.
 FROM python:3.11-slim
 
 # Same versions as services/juris-api/poetry.lock.

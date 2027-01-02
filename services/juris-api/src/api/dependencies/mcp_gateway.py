@@ -1,6 +1,6 @@
 """
 Dependencies that read the MCP gateway client built at startup, and who may
-read its audit and change its send switches.
+read its audit, change its send switches and connect accounts.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, Request
 
+from adapters.clients.mcp.gateway_connections import GatewayConnectionsClient
 from adapters.persistence.sqlalchemy.models.user import User
 from api.dependencies.auth import get_current_user
 from api.dependencies.authorization import get_authorization_service
@@ -56,6 +57,26 @@ async def require_audit_reader(
 def get_mcp_audit_service(request: Request) -> McpAuditService:
     gateway = _gateway(request)
     return McpAuditService(audit=gateway.audit if gateway is not None else None)
+
+
+async def require_sender(
+    current_user: User = Depends(get_current_user),
+    authorization: AuthorizationService = Depends(get_authorization_service),
+) -> User:
+    """The caller, if their role may send messages; 403 otherwise."""
+
+    if not await authorization.has_permission(
+        user_id=current_user.id, permission=ActionTypeEnum.SEND
+    ):
+        raise ForbiddenError(message="You are not allowed to send messages.")
+    return current_user
+
+
+def get_connections(request: Request) -> GatewayConnectionsClient | None:
+    """None while the gateway is off."""
+
+    gateway = _gateway(request)
+    return gateway.connections if gateway is not None else None
 
 
 async def require_sends_manager(

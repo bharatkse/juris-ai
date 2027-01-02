@@ -13,8 +13,7 @@ _ADDRESS = re.compile(r"[^\s<>,;:\"'()\[\]]+@[^\s<>,;:\"'()\[\]]+")
 
 @dataclass(frozen=True, slots=True)
 class _Target:
-    # The parameters that name recipients. email_send has no cc or bcc today;
-    # they are here so that adding them can't be forgotten.
+    # The parameters that name recipients.
     fields: tuple[str, ...]
 
 

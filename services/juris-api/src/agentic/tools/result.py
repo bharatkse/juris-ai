@@ -11,6 +11,9 @@ OUTCOME_UNKNOWN_KEY = "outcome_unknown"
 # approved one may be sent again (HitlResumeService).
 NOT_SENT_KEY = "not_sent"
 
+# Not sent: Google asked the user to confirm it first.
+NEEDS_CONFIRMATION_KEY = "needs_confirmation"
+
 # ToolResult.execution_metadata: the call was turned down before it could take
 # effect, and repeating it would be too.
 REFUSED_KEY = "refused"

@@ -441,6 +441,7 @@ class Gateway:
         method: str = "tools/call",
         tool: str = "send",
         headers: dict[str, str | None] | None = None,
+        arguments: dict[str, Any] | None = None,
     ) -> httpx2.Response:
         """A hand-made request, for what a correct client never sends."""
 
@@ -452,7 +453,7 @@ class Gateway:
             }
         }
         if method == "tools/call":
-            params |= {"name": tool, "arguments": {"text": "hello"}}
+            params |= {"name": tool, "arguments": arguments or {"text": "hello"}}
         merged: dict[str, str | None] = {
             "Accept": "application/json, text/event-stream",
             "MCP-Protocol-Version": PROTOCOL,

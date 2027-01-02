@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
-from pydantic import AnyHttpUrl, Field, SecretStr, TypeAdapter, field_validator, model_validator
-from pydantic_settings import NoDecode
+from pydantic import Field, SecretStr, field_validator, model_validator
 
 from config.base import BaseAppSettings
 
@@ -64,17 +63,6 @@ def _key_from(file: Path | None, value: SecretStr | None) -> SecretStr | None:
         raise ValueError(f"not a readable file ({type(exc).__name__})") from None
 
 
-def origin_of(url: str, *, exact: bool = False) -> str:
-    """Scheme, host and port. ``exact``: ValueError if there is more to it."""
-
-    parsed = TypeAdapter(AnyHttpUrl).validate_python(url)
-    if exact and (parsed.path not in (None, "/") or parsed.query or parsed.fragment):
-        raise ValueError(f"{url!r} is not an origin such as http://localhost:8020")
-    if parsed.username or parsed.password:
-        raise ValueError("an origin has no user or password")
-    return f"{parsed.scheme}://{parsed.host}:{parsed.port}"
-
-
 class MCPGatewaySettings(BaseAppSettings):
     """Routing to the gateway, and the tokens it is called with."""
 
@@ -82,8 +70,8 @@ class MCPGatewaySettings(BaseAppSettings):
     # Without a path, e.g. http://mcp-gateway:8010.
     MCP_GATEWAY_URL: str | None = None
     # Which server names go through the gateway, and to which of its
-    # servers: {"gmail": "sandbox-messaging"}. A name left out is still
-    # called directly. No default: one could divert real mail.
+    # servers: {"gmail": "sandbox-messaging"}. A name left out
+    # can't be called at all. No default: one could divert real mail.
     MCP_GATEWAY_ROUTES: dict[str, str] = Field(default_factory=dict)
     # For one whole call; longer than the gateway's own upstream timeouts, so
     # its answer ("failed" or "outcome unknown") arrives first.
@@ -101,11 +89,6 @@ class MCPGatewaySettings(BaseAppSettings):
     MCP_GATEWAY_TOKEN_ISSUER: str = Field(default="juris-api", min_length=1)
     MCP_GATEWAY_TOKEN_TTL_S: int = Field(default=60, ge=10, le=300)
 
-    # MCP servers that may be sent to without the gateway: origins of local test
-    # servers, comma separated, e.g. http://localhost:8020. For development
-    # and testing; refused elsewhere (config/settings.py). Empty: none.
-    MCP_DIRECT_SEND_ORIGINS: Annotated[frozenset[str], NoDecode] = frozenset()
-
     @field_validator(
         "MCP_GATEWAY_SIGNING_KEY_FILE",
         "MCP_GATEWAY_SIGNING_KEY",
@@ -116,12 +99,6 @@ class MCPGatewaySettings(BaseAppSettings):
     @classmethod
     def empty_is_unset(cls, value: Any) -> Any:
         return None if value == "" else value
-
-    @field_validator("MCP_DIRECT_SEND_ORIGINS", mode="before")
-    @classmethod
-    def split_origins(cls, value: Any) -> Any:
-        items = value.split(",") if isinstance(value, str) else value
-        return frozenset(origin_of(item.strip(), exact=True) for item in items if item.strip())
 
     @property
     def signing_key(self) -> SecretStr | None:
@@ -134,7 +111,7 @@ class MCPGatewaySettings(BaseAppSettings):
     @property
     def approved_send_limit_s(self) -> float:
         """
-        The longest an approved send may take, through the gateway or not;
+        The longest an approved send may take;
         HitlResumeService stops waiting after it.
         """
 

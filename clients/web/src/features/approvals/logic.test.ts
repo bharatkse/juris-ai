@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  approvalErrorText,
   approvalRefreshInterval,
   currentApproval,
   effectiveApprovalStatus,
   formatApprovalCountdown,
   secondsUntilApprovalExpiry,
 } from "@/features/approvals/logic";
+import { COPY } from "@/constants/copy";
+import { ApiError } from "@/lib/api/errors";
 import type { ApprovalMetadata } from "@/types/api";
 
 const waiting: ApprovalMetadata = {
@@ -46,8 +49,8 @@ describe("the approval a card shows", () => {
 
   it("is the decision made here while the stored message still says waiting", () => {
     expect(
-      currentApproval({ ...waiting, payload: { to: "a@b.c" } }, decidedHere),
-    ).toMatchObject({ send_outcome: "unknown", payload: { to: "a@b.c" } });
+      currentApproval({ ...waiting, requested_by: "user_1" }, decidedHere),
+    ).toMatchObject({ send_outcome: "unknown", requested_by: "user_1" });
   });
 
   it("is the stored one as soon as that is decided: a late result reaches the card", () => {
@@ -62,6 +65,49 @@ describe("the approval a card shows", () => {
   it("is the stored one without a decision made here", () => {
     expect(currentApproval(waiting, undefined)).toBe(waiting);
     expect(currentApproval(undefined, decidedHere)).toBeUndefined();
+  });
+});
+
+describe("what a failed decision or retry says", () => {
+  const error = (httpStatus: number, code: string, requestId?: string) =>
+    new ApiError({ code, httpStatus, requestId, message: "host 10.0.0.1" });
+
+  it.each([
+    [error(0, "NETWORK_TIMEOUT"), COPY.approvalAnswerLost],
+    [error(0, "NETWORK_ERROR"), COPY.approvalAnswerLost],
+    // The proxy's or a gateway's: the API may still be at it.
+    [error(503, "SERVICE_UNAVAILABLE"), COPY.approvalAnswerLost],
+    [error(504, "GATEWAY_TIMEOUT"), COPY.approvalAnswerLost],
+    [new TypeError("x"), COPY.approvalAnswerLost],
+    [
+      error(409, "APPROVAL_OUTCOME_UNKNOWN", "r1"),
+      "This may already have been sent. Check whether it arrived.",
+    ],
+    [
+      error(409, "APPROVAL_SEND_EXPIRED"),
+      "This approval has expired. Ask again to send it.",
+    ],
+    [error(409, "APPROVAL_DRAFT_CHANGED"), COPY.approvalDraftChanged],
+    [
+      new ApiError({
+        code: "APPROVAL_DRAFT_INVALID",
+        httpStatus: 422,
+        message: "no",
+        fields: { to: ["Invalid value."] },
+      }),
+      "This can't be sent as it is. Check: To.",
+    ],
+    [error(403, "FORBIDDEN"), "You are not authorized to decide this approval."],
+    [
+      error(403, "CHAT_NOT_PERMITTED"),
+      "Your account isn't allowed to use the assistant. Ask an administrator.",
+    ],
+    [
+      error(500, "INTERNAL_SERVER_ERROR", "r2"),
+      "Something went wrong. Please try again. Request ID r2.",
+    ],
+  ])("%o", (failure, text) => {
+    expect(approvalErrorText(failure)).toBe(text);
   });
 });
 

@@ -46,6 +46,9 @@ def metadata_route(
                 # Ours, not the RFC's: juris-api checks it before it uses
                 # a server, and never uses a sandbox in production.
                 "juris_sandbox": entry.sandbox,
+                # The integration whose connection the user needs for it
+                # (connections.py), or null.
+                "juris_integration": entry.integration,
                 # Also ours: calls decided with another version are refused,
                 # so juris-api doesn't offer the server's tools until it has
                 # the same one.

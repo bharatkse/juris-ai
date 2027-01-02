@@ -4,9 +4,10 @@ Agent action persistence repository.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import ColumnElement, and_, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +27,7 @@ from core.enums import (
     ActionTypeEnum,
     AgentActionStatusEnum,
     ApprovalDecisionEnum,
+    ApprovalStatusEnum,
     NotSentReasonEnum,
     SendOutcomeEnum,
 )
@@ -160,6 +162,8 @@ class AgentActionRepository(BaseRepository[AgentAction]):
             return exists().where(
                 Approval.id == approval_id,
                 Approval.agent_action_id == self._model.id,
+                # Cancelled: a newer approval of the same message counts.
+                Approval.status != ApprovalStatusEnum.CANCELLED,
                 *conditions,
             )
 
@@ -219,6 +223,100 @@ class AgentActionRepository(BaseRepository[AgentAction]):
 
         row = (await self._session.execute(statement)).one_or_none()
         return None if row is None else ClaimedAction(user_id=row[0], has_result=row[1])
+
+    async def claim_confirmation(
+        self, action_id: str, *, approval_id: str, decided_after: datetime
+    ) -> bool:
+        """
+        Take the one answer to Google's question: from "needs_confirmation" to an
+        EXECUTING without a result, which nothing claims and which reads as
+        sending, then unknown. One conditional UPDATE, so of two answers one
+        wins. Never when the conversation is deleted. The caller commits before
+        it passes the answer on.
+        """
+
+        if not await self.lock_active_conversation(action_id):
+            return False
+        claimed = await self._session.execute(
+            update(self._model)
+            .where(
+                self._model.id == action_id,
+                self._model.status == AgentActionStatusEnum.EXECUTING,
+                self._model.result[TOOL_RESULT_KEY].as_string().is_(None),
+                self._model.result[SEND_OUTCOME_KEY].as_string()
+                == SendOutcomeEnum.NEEDS_CONFIRMATION.value,
+                exists().where(
+                    Approval.id == approval_id,
+                    Approval.agent_action_id == self._model.id,
+                    Approval.status != ApprovalStatusEnum.CANCELLED,
+                    Approval.decided_at > decided_after,
+                ),
+            )
+            .values(updated_at=utcnow(), result={"approval_id": approval_id})
+            .returning(self._model.id)
+            .execution_options(synchronize_session=False)
+        )
+        return claimed.scalar_one_or_none() is not None
+
+    async def set_confirmed(
+        self, action_id: str, *, approval_id: str, result: Mapping[str, Any]
+    ) -> bool:
+        """
+        Store how a send from the user's own account ended, as the MCP gateway
+        says: only while the row doesn't say it itself. FAILED, which
+        claim_resume() takes to go on with the conversation, or to send a
+        message that is proven unsent.
+        """
+
+        stored = await self._session.execute(
+            update(self._model)
+            .where(
+                self._model.id == action_id,
+                self._model.status == AgentActionStatusEnum.EXECUTING,
+                self._model.result[TOOL_RESULT_KEY].as_string().is_(None),
+            )
+            .values(
+                status=AgentActionStatusEnum.FAILED,
+                updated_at=utcnow(),
+                result={**result, "approval_id": approval_id},
+            )
+            .returning(self._model.id)
+            .execution_options(synchronize_session=False)
+        )
+        return stored.scalar_one_or_none() is not None
+
+    async def set_needs_confirmation(
+        self,
+        action_id: str,
+        *,
+        approval_id: str,
+        reason: NotSentReasonEnum | None = None,
+        retry_at: datetime | None = None,
+    ) -> bool:
+        """
+        Google waits for the user's answer and nothing was sent. ``reason``: why
+        their last answer could not be passed on.
+        """
+
+        result: dict[str, Any] = {
+            SEND_OUTCOME_KEY: SendOutcomeEnum.NEEDS_CONFIRMATION.value,
+            "approval_id": approval_id,
+        }
+        if reason is not None:
+            result[NOT_SENT_REASON_KEY] = reason.value
+            result[RETRY_AT_KEY] = retry_at.isoformat() if retry_at is not None else None
+        stored = await self._session.execute(
+            update(self._model)
+            .where(
+                self._model.id == action_id,
+                self._model.status == AgentActionStatusEnum.EXECUTING,
+                self._model.result[TOOL_RESULT_KEY].as_string().is_(None),
+            )
+            .values(updated_at=utcnow(), result=result)
+            .returning(self._model.id)
+            .execution_options(synchronize_session=False)
+        )
+        return stored.scalar_one_or_none() is not None
 
     async def set_not_sent(
         self,
@@ -295,6 +393,7 @@ class AgentActionRepository(BaseRepository[AgentAction]):
                 Approval.decision_type.in_(
                     (ApprovalDecisionEnum.APPROVE, ApprovalDecisionEnum.EDIT)
                 ),
+                Approval.status != ApprovalStatusEnum.CANCELLED,
             )
             .order_by(self._model.created_at.asc())
         )

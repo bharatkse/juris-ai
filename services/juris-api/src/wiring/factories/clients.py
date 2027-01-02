@@ -52,7 +52,7 @@ def create_clients(
     config = runtime_config or current_runtime_config()
     credential_store = credentials or build_credential_store(settings=settings)
     llm_resolver: LLMResolver = build_llm_resolver(settings=settings, credentials=credential_store)
-    mcp_registry: MCPServerRegistry = build_mcp_registry(settings=settings, mcp_gateway=mcp_gateway)
+    mcp_registry: MCPServerRegistry = build_mcp_registry(mcp_gateway=mcp_gateway)
     # Built once, shared by build_rag_pipeline() (embedding memoization)
     # and build_faithfulness_backend() (judge memoization, wired in
     # factories/executor.py) -- see wiring/factories/cache.py.

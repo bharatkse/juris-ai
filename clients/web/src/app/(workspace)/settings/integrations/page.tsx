@@ -1,12 +1,21 @@
-import { notFound } from "next/navigation";
-
-import { isSettingsPageHidden } from "@/config/navigation";
-import { IntegrationsPage } from "@/features/settings/components/placeholder-pages";
+import { IntegrationsPage } from "@/features/integrations/components/integrations-page";
 import { pageMetadata } from "@/config/pages";
 
 export const metadata = pageMetadata("integrations");
 
-export default function Page() {
-  if (isSettingsPageHidden("integrations")) notFound();
-  return <IntegrationsPage />;
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { integration, result } = await searchParams;
+  return (
+    <IntegrationsPage
+      returned={
+        typeof integration === "string" && typeof result === "string"
+          ? { integration, result }
+          : undefined
+      }
+    />
+  );
 }

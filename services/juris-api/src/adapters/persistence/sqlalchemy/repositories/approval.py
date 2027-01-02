@@ -4,7 +4,8 @@ Approval persistence repository.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
+from typing import Any
 
 from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -88,6 +89,33 @@ class ApprovalRepository(
 
         return result.scalar_one_or_none()
 
+    async def get_with_action(self, approval_id: str) -> tuple[Approval, AgentAction] | None:
+        """An approval and the action it covers, as they are now."""
+
+        rows = await self._session.execute(
+            select(self._model, AgentAction)
+            .join(AgentAction, AgentAction.id == self._model.agent_action_id)
+            .where(self._model.id == approval_id)
+            .options(defer(AgentAction.plan_snapshot)),
+            execution_options={"populate_existing": True},
+        )
+        row = rows.one_or_none()
+        return tuple(row) if row is not None else None
+
+    async def lock_with_action(self, approval_id: str) -> tuple[Approval, AgentAction] | None:
+        """As they are now, and nobody else changes them until this transaction ends."""
+
+        rows = await self._session.execute(
+            select(self._model, AgentAction)
+            .join(AgentAction, AgentAction.id == self._model.agent_action_id)
+            .where(self._model.id == approval_id)
+            .options(defer(AgentAction.plan_snapshot))
+            .with_for_update(of=(AgentAction, self._model)),
+            execution_options={"populate_existing": True},
+        )
+        row = rows.one_or_none()
+        return tuple(row) if row is not None else None
+
     async def lock_active_conversation(self, approval_id: str) -> bool:
         """
         Whether the approval's conversation isn't deleted, and keep it that way
@@ -122,7 +150,12 @@ class ApprovalRepository(
             )
             # Only what their state is made of; a plan snapshot is large.
             .options(
-                load_only(self._model.status, self._model.decision_type, self._model.decided_at),
+                load_only(
+                    self._model.status,
+                    self._model.decision_type,
+                    self._model.decided_at,
+                    self._model.connection_id,
+                ),
                 load_only(AgentAction.status, AgentAction.result, AgentAction.updated_at),
             )
         )
@@ -130,6 +163,42 @@ class ApprovalRepository(
         rows = await self._session.execute(statement)
 
         return [tuple(row) for row in rows]
+
+    async def replace_in_message(
+        self, *, conversation_id: str, old_id: str, shown: Mapping[str, Any]
+    ) -> bool:
+        """
+        Put ``shown`` in place of an approval's id and times in the message
+        that carries its card. False when no message does.
+        """
+
+        approval = Message.message_metadata["approval"]
+        message = (
+            await self._session.execute(
+                select(Message)
+                .where(
+                    Message.conversation_id == conversation_id,
+                    approval["approval_id"].as_string() == old_id,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if message is None:
+            return False
+        metadata = dict(message.message_metadata or {})
+        message.message_metadata = {**metadata, "approval": {**metadata["approval"], **shown}}
+        await self.flush()
+        return True
+
+    async def conversation_of(self, approval_id: str) -> str | None:
+        return (
+            await self._session.execute(
+                select(Message.conversation_id)
+                .join(AgentAction, AgentAction.message_id == Message.id)
+                .join(self._model, self._model.agent_action_id == AgentAction.id)
+                .where(self._model.id == approval_id)
+            )
+        ).scalar_one_or_none()
 
     async def list_for_conversation(
         self, conversation_id: str
@@ -154,7 +223,8 @@ class ApprovalRepository(
         """
         Every send that is approved and, by its row, not made (the states in
         which AgentActionRepository.claim_resume() would send it, however old),
-        and every one that waits for a decision. Oldest first.
+        every one that waits for a decision, and every one from a user's own
+        account whose end the MCP gateway could still tell. Oldest first.
         """
 
         result = AgentAction.result
@@ -163,6 +233,10 @@ class ApprovalRepository(
             and_(
                 AgentAction.status == AgentActionStatusEnum.FAILED,
                 result[SEND_OUTCOME_KEY].as_string() == SendOutcomeEnum.NOT_SENT.value,
+            ),
+            and_(
+                AgentAction.status == AgentActionStatusEnum.EXECUTING,
+                self._model.connection_id.is_not(None),
             ),
         )
         statement = (
@@ -173,8 +247,12 @@ class ApprovalRepository(
                 result[TOOL_RESULT_KEY].as_string().is_(None),
                 never_sent,
                 or_(
-                    self._model.decision_type.in_(
-                        (ApprovalDecisionEnum.APPROVE, ApprovalDecisionEnum.EDIT)
+                    and_(
+                        self._model.decision_type.in_(
+                            (ApprovalDecisionEnum.APPROVE, ApprovalDecisionEnum.EDIT)
+                        ),
+                        # Replaced by a newer approval of the same message.
+                        self._model.status != ApprovalStatusEnum.CANCELLED,
                     ),
                     and_(
                         self._model.decision_type.is_(None),
@@ -249,6 +327,8 @@ class ApprovalRepository(
                 decision_type=entity.decision_type,
                 decision_reason=entity.decision_reason,
                 edited_payload=entity.edited_payload,
+                connection_id=entity.connection_id,
+                account_hash=entity.account_hash,
                 decided_at=entity.decided_at,
             )
             .returning(self._model.id)

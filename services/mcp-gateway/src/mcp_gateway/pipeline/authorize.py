@@ -3,8 +3,8 @@ Step 2: may this agent run this tool for this user.
 
 The access policy (packages/authz) decides from the token's signed role and
 agent. Two rules of the gateway itself come first: a sandbox server is never
-used in production, and until approvals are enforced here (Phase 4) a write
-runs only on a sandbox server.
+used in production, and a write runs on another server only if this
+environment's settings name it (MCP_GATEWAY_ENABLED_SERVERS).
 """
 
 from __future__ import annotations
@@ -18,15 +18,26 @@ from mcp_gateway.registry.models import ServerEntry, ToolAccess, ToolEntry
 
 
 class Authorizer:
-    def __init__(self, *, environment: Environment, engine: PolicyEngine) -> None:
+    def __init__(
+        self,
+        *,
+        environment: Environment,
+        engine: PolicyEngine,
+        enabled_servers: frozenset[str] = frozenset(),
+    ) -> None:
+        self._enabled_servers = enabled_servers
         self._environment = environment
         self._engine = engine
 
     def authorize(self, *, principal: Principal, server: ServerEntry, tool: ToolEntry) -> Decision:
         if server.sandbox and self._environment is Environment.PRODUCTION:
             return Decision(allowed=False, reason="sandbox_in_production")
-        if tool.access is not ToolAccess.READ and not server.sandbox:
-            return Decision(allowed=False, reason="write_outside_sandbox")
+        if (
+            tool.access is not ToolAccess.READ
+            and not server.sandbox
+            and server.name not in self._enabled_servers
+        ):
+            return Decision(allowed=False, reason="server_not_enabled")
 
         name = self._engine.policy.mcp_tools.get((server.name, tool.name))
         if name is None:

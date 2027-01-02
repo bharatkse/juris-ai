@@ -1,4 +1,4 @@
-# Preferences, titles, integrations, API keys, account (proposed)
+# Preferences, titles, API keys, account (proposed)
 
 Client defaults are local except where noted.
 
@@ -18,10 +18,6 @@ Avatar upload should be a dedicated multipart route, not a data URL.
 ## Conversation titles
 
 `PATCH /conversations/{id}` with `{ title }` has **no route**: the backend's `UpdateConversationRequest` model is unused, so the generated OpenAPI spec doesn't include it. The client stores overrides locally (`NEXT_PUBLIC_FEATURE_CONVERSATION_TITLES_BACKEND=local`).
-
-## Integrations — `GET /integrations`, `PATCH /integrations/{id}` `{ enabled }`
-
-MCP connector registry. Not on FastAPI.
 
 ## API keys — `GET/POST /api-keys`, `DELETE /api-keys/{id}`
 

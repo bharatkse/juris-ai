@@ -20,6 +20,7 @@ from core.constants import (
 )
 from core.dto.approval import ApprovalStateDTO
 from core.enums import (
+    NEEDS_NEW_APPROVAL,
     AgentActionStatusEnum,
     ApprovalDecisionEnum,
     ApprovalStatusEnum,
@@ -77,7 +78,7 @@ def can_retry(
     limits: ApprovalTimeLimits,
 ) -> bool:
     """
-    Whether a retry has something it may do: finish a conversation that broke,
+    Whether a retry has something it may do by itself: finish a conversation that broke,
     which sends nothing, or make a send that is proven not to have started and
     was approved recently enough.
     """
@@ -96,9 +97,22 @@ def approval_state(
     decided_at: datetime | None,
     action: AgentAction,
     limits: ApprovalTimeLimits,
+    connection_id: str | None = None,
 ) -> ApprovalStateDTO:
+    """``connection_id``: of the user's own account the message goes out from."""
+
     if decision_type is None:
         return ApprovalStateDTO(status=status)
+    # Only what is proven unsent is ever cancelled. Its action may belong to a
+    # newer approval by now.
+    if status is ApprovalStatusEnum.CANCELLED:
+        return ApprovalStateDTO(
+            status=status,
+            resume_status=HitlResumeStatusEnum.FAILED,
+            send_outcome=(
+                None if decision_type is ApprovalDecisionEnum.REJECT else SendOutcomeEnum.NOT_SENT
+            ),
+        )
 
     send_outcome = (
         None
@@ -113,6 +127,8 @@ def approval_state(
 
     if action.status in (AgentActionStatusEnum.COMPLETED, AgentActionStatusEnum.REJECTED):
         resume_status = HitlResumeStatusEnum.COMPLETED
+    elif send_outcome is SendOutcomeEnum.NEEDS_CONFIRMATION:
+        resume_status = HitlResumeStatusEnum.NOT_RESUMED
     elif send_outcome is SendOutcomeEnum.SENDING or (
         has_outcome
         and action.status is AgentActionStatusEnum.EXECUTING
@@ -122,19 +138,77 @@ def approval_state(
     else:
         resume_status = HitlResumeStatusEnum.FAILED
 
+    details = (
+        not_sent_details(action.result)
+        if send_outcome
+        in (
+            SendOutcomeEnum.NOT_SENT,
+            SendOutcomeEnum.NEEDS_CONFIRMATION,
+            SendOutcomeEnum.REFUSED,
+        )
+        else {}
+    )
+    if send_outcome is SendOutcomeEnum.NOT_SENT and _was_asked(action):
+        details = {"not_sent_reason": NotSentReasonEnum.CONFIRMATION_EXPIRED}
+    renewable = (
+        action.status is AgentActionStatusEnum.FAILED
+        and details.get("not_sent_reason") in NEEDS_NEW_APPROVAL
+    )
     return ApprovalStateDTO(
         status=status,
         resume_status=resume_status,
         send_outcome=send_outcome,
         can_retry=action.status is not AgentActionStatusEnum.EXPIRED
-        and can_retry(
-            resume_status=resume_status,
-            send_outcome=send_outcome,
-            decided_at=decided_at,
-            limits=limits,
+        and not renewable
+        and (
+            can_retry(
+                resume_status=resume_status,
+                send_outcome=send_outcome,
+                decided_at=decided_at,
+                limits=limits,
+            )
+            or can_ask_gateway(
+                action=action,
+                send_outcome=send_outcome,
+                connection_id=connection_id,
+                decided_at=decided_at,
+                limits=limits,
+            )
         ),
-        **(not_sent_details(action.result) if send_outcome is SendOutcomeEnum.NOT_SENT else {}),
+        can_renew=renewable,
+        from_own_account=connection_id is not None,
+        **details,
     )
+
+
+def can_ask_gateway(
+    *,
+    action: AgentAction,
+    send_outcome: SendOutcomeEnum | None,
+    connection_id: str | None,
+    decided_at: datetime | None,
+    limits: ApprovalTimeLimits,
+) -> bool:
+    """
+    Whether the MCP gateway may still know how an unconfirmed send ended: only
+    for one from the user's own account, whose claim it keeps. Not for one
+    cancelled after a restore (FAILED), which the gateway's own backup can be
+    wrong about, and not for longer than it keeps claims.
+    """
+
+    return (
+        send_outcome is SendOutcomeEnum.UNKNOWN
+        and connection_id is not None
+        and action.status is AgentActionStatusEnum.EXECUTING
+        and TOOL_RESULT_KEY not in (action.result or {})
+        and decided_at is not None
+        and decided_at > limits.send_decided_after
+    )
+
+
+def _was_asked(action: AgentAction) -> bool:
+    recorded = (action.result or {}).get(SEND_OUTCOME_KEY)
+    return recorded == SendOutcomeEnum.NEEDS_CONFIRMATION
 
 
 def not_sent_details(result: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -167,6 +241,14 @@ def send_outcome_of(
         return SendOutcomeEnum.NOT_SENT
 
     # Before looking at "not_sent", which an earlier attempt may have left.
+    if action.status is AgentActionStatusEnum.EXECUTING and _was_asked(action):
+        # An answer that is given is saved first, so without one nothing was sent.
+        return (
+            SendOutcomeEnum.NEEDS_CONFIRMATION
+            if decided_at is not None and decided_at > limits.send_decided_after
+            else SendOutcomeEnum.NOT_SENT
+        )
+
     if action.status is AgentActionStatusEnum.EXECUTING:
         return (
             SendOutcomeEnum.SENDING
@@ -226,6 +308,7 @@ class ApprovalStateService:
                 decided_at=approval.decided_at,
                 action=action,
                 limits=limits,
+                connection_id=approval.connection_id,
             )
             for approval, action in rows
         }

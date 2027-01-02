@@ -9,7 +9,6 @@ import { SettingRow, SettingsSection } from "@/components/ui/setting-row";
 import { Switch } from "@/components/ui/switch";
 import { getApiKeyRepository } from "@/features/api-keys/repository";
 import { useCurrentUser } from "@/features/auth/use-current-user";
-import { getIntegrationRepository } from "@/features/integrations/repository";
 import {
   usePreferences,
   useSavePreferences,
@@ -54,41 +53,6 @@ export function NotificationsPage() {
           }
         />
       </SettingRow>
-    </SettingsSection>
-  );
-}
-
-export function IntegrationsPage() {
-  const user = useCurrentUser();
-  const repo = user.data?.id ? getIntegrationRepository(user.data.id) : null;
-  const list = useQuery({
-    queryKey: ["integrations"],
-    queryFn: () => repo!.list(),
-    enabled: Boolean(repo),
-  });
-  return (
-    <SettingsSection
-      level={1}
-      title={PAGES.integrations.title}
-      description="Connect other tools to Juris AI."
-    >
-      {list.data && list.data.length === 0 ? (
-        <p className="py-6 text-body text-muted-foreground">
-          No connectors yet. Saved connectors will appear here.
-        </p>
-      ) : (
-        (list.data ?? []).map((item) => (
-          <SettingRow key={item.id} label={item.name} description={item.kind}>
-            <Switch
-              checked={item.enabled}
-              label={`Enable ${item.name}`}
-              onCheckedChange={(checked) =>
-                repo && void repo.setEnabled(item.id, checked)
-              }
-            />
-          </SettingRow>
-        ))
-      )}
     </SettingsSection>
   );
 }

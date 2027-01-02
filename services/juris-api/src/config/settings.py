@@ -136,7 +136,7 @@ class Settings(BaseAppSettings):
         return self
 
     def _check_gateway_for_real_mail(self) -> None:
-        """Outside development: the signing key in a file, and no direct sends."""
+        """Outside development: the signing key in a file."""
 
         gateway = self.mcp_gateway
         if gateway.MCP_GATEWAY_ENABLED and gateway.MCP_GATEWAY_SIGNING_KEY_FILE is None:
@@ -144,8 +144,6 @@ class Settings(BaseAppSettings):
         for name in ("MCP_GATEWAY_SIGNING_KEY", "MCP_GATEWAY_SECONDARY_KEY"):
             if getattr(gateway, name) is not None:
                 raise ValueError(f"{name} is for development only; use {name}_FILE.")
-        if gateway.MCP_DIRECT_SEND_ORIGINS:
-            raise ValueError("MCP_DIRECT_SEND_ORIGINS is for development only.")
 
     @staticmethod
     def _check_missing(fields: dict[str, Any]) -> None:

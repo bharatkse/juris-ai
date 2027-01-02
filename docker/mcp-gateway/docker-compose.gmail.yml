@@ -1,0 +1,22 @@
+# Sending from a user's own Gmail (docs/runbooks/connect-gmail.md). The Makefile
+# adds this file once secrets/google_client_secret exists.
+services:
+  mcp-gateway:
+    # MCP_GATEWAY_ENABLED_SERVERS, _GOOGLE_CLIENT_ID, _GOOGLE_REDIRECT_URI and
+    # _RECIPIENT_ALLOWLIST. Not committed: it holds people's addresses.
+    env_file:
+      - ${MCP_GATEWAY_SECRETS_DIR:-./secrets}/gmail.env
+    environment:
+      MCP_GATEWAY_EGRESS_ALLOWLIST: ${MCP_GATEWAY_EGRESS_ALLOWLIST:-http://sandbox-mcp:8765,https://gmailmcp.googleapis.com,https://oauth2.googleapis.com,https://www.googleapis.com}
+      MCP_GATEWAY_GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google_client_secret
+      MCP_GATEWAY_CONNECTION_KEYS_FILE: /run/secrets/connection_keys
+    secrets:
+      - google_client_secret
+      - connection_keys
+
+secrets:
+  google_client_secret:
+    file: ${MCP_GATEWAY_SECRETS_DIR:-./secrets}/google_client_secret
+  # Made by `make gateway-audit-setup`. Lost, every user has to connect again.
+  connection_keys:
+    file: ${MCP_GATEWAY_SECRETS_DIR:-./secrets}/connection_keys

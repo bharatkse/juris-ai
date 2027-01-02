@@ -10,6 +10,7 @@ from core.constants import (
     HTTP_404_NOT_FOUND,
     HTTP_409_CONFLICT,
     HTTP_410_GONE,
+    HTTP_422_UNPROCESSABLE_ENTITY,
 )
 from core.exceptions.base import AIError
 
@@ -57,6 +58,53 @@ class ApprovalNotActionableError(ApprovalError):
 
     status_code = HTTP_409_CONFLICT
     error_code = "APPROVAL_ALREADY_DECIDED"
+
+
+class ApprovalDraftChangedError(ApprovalError):
+    """
+    Raised when a decision is for another message than the approval's as it is
+    now. Nothing is decided and nothing is sent.
+    """
+
+    status_code = HTTP_409_CONFLICT
+    error_code = "APPROVAL_DRAFT_CHANGED"
+
+
+class ApprovalDraftInvalidError(ApprovalError):
+    """
+    Raised when the message, with the user's edit, breaks its tool's rules.
+    Nothing is decided, so it can be corrected. ``details`` names the fields.
+    """
+
+    status_code = HTTP_422_UNPROCESSABLE_ENTITY
+    error_code = "APPROVAL_DRAFT_INVALID"
+
+
+class ApprovalConnectionRequiredError(ApprovalError):
+    """
+    Raised when a message that goes out from the user's own account is approved
+    without one connected. Nothing is decided.
+    """
+
+    status_code = HTTP_409_CONFLICT
+    error_code = "APPROVAL_CONNECTION_REQUIRED"
+
+
+class ApprovalNotWaitingForConfirmationError(ApprovalError):
+    """Raised when the user answers a question that isn't open (any more)."""
+
+    status_code = HTTP_409_CONFLICT
+    error_code = "APPROVAL_NOTHING_TO_CONFIRM"
+
+
+class ApprovalRenewalNotAllowedError(ApprovalError):
+    """
+    Raised when a new approval is asked for a message that isn't proven unsent,
+    or that the old approval can still send.
+    """
+
+    status_code = HTTP_409_CONFLICT
+    error_code = "APPROVAL_RENEWAL_NOT_ALLOWED"
 
 
 class ApprovalValidationError(ApprovalError):

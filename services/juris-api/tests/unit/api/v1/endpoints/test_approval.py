@@ -96,6 +96,7 @@ async def test_process_approval_returns_success_response() -> None:
 
     request = ApprovalDecisionRequest(
         decision=ApprovalDecisionEnum.APPROVE,
+        draft_fingerprint="f" * 64,
         edited_payload=None,
         decision_reason="Approved by reviewer.",
     )
@@ -178,6 +179,7 @@ async def test_process_approval_passes_edited_payload() -> None:
 
     request = ApprovalDecisionRequest(
         decision=ApprovalDecisionEnum.APPROVE,
+        draft_fingerprint="f" * 64,
         edited_payload=edited_payload,
         decision_reason="Updated before approval.",
     )
@@ -216,6 +218,7 @@ async def test_process_approval_propagates_authorization_error() -> None:
 
     request = ApprovalDecisionRequest(
         decision=ApprovalDecisionEnum.APPROVE,
+        draft_fingerprint="f" * 64,
         edited_payload=None,
         decision_reason="Approved.",
     )
@@ -253,6 +256,7 @@ async def test_process_approval_propagates_unexpected_error() -> None:
 
     request = ApprovalDecisionRequest(
         decision=ApprovalDecisionEnum.APPROVE,
+        draft_fingerprint="f" * 64,
         edited_payload=None,
         decision_reason="Approved.",
     )

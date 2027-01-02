@@ -7,10 +7,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import httpx2
 import jwt
@@ -18,12 +17,12 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from adapters.clients.mcp.client import MCPClientImpl
 from adapters.clients.mcp.gateway_client import GatewayMCPClient
 from config.mcp_gateway import MCPGatewaySettings
-from core.enums import EnvironmentEnum
-from core.exceptions.mcp import MCPServerNotConfiguredError, MCPToolCallError
-from wiring.factories.mcp import build_mcp_registry
+from core.dto.clients.mcp import MCPCallOutcome
+from core.enums import EnvironmentEnum, NotSentReasonEnum
+from core.exceptions.mcp import MCPToolCallError
+from wiring.factories.mcp import build_mcp_registry, build_send_routes
 from wiring.factories.registries import create_registries
 from wiring.factories.tools import register_tools
 from wiring.mcp_gateway import CallTokens, McpGateway, build_mcp_gateway
@@ -45,11 +44,6 @@ def _settings(
     return SimpleNamespace(
         app=SimpleNamespace(ENVIRONMENT=environment),
         conversations=SimpleNamespace(CONVERSATION_PURGE_DAYS=30),
-        llm=SimpleNamespace(
-            mcp_rag_server_url="http://rag/mcp",
-            MCP_GMAIL_SERVER_URL="http://gmail/mcp",
-            MCP_SLACK_SERVER_URL="http://slack/mcp",
-        ),
         mcp_gateway=MCPGatewaySettings(
             MCP_GATEWAY_ENABLED=enabled,
             MCP_GATEWAY_URL="http://gateway:8010/",
@@ -98,8 +92,12 @@ class Metadata:
         return httpx2.MockTransport(handler)
 
 
-SANDBOX = {"juris_sandbox": True, "juris_policy_version": "policy-1"}
-REAL = {"juris_sandbox": False, "juris_policy_version": "policy-1"}
+SANDBOX = {
+    "juris_sandbox": True,
+    "juris_integration": None,
+    "juris_policy_version": "policy-1",
+}
+REAL = {"juris_sandbox": False, "juris_integration": None, "juris_policy_version": "policy-1"}
 NOT_CONFIRMED = {
     "down": None,
     "http_500": 500,
@@ -139,31 +137,35 @@ async def _until(condition: Any) -> None:
 # --- Routing -------------------------------------------------------------------
 
 
-def test_flag_off_calls_every_server_directly() -> None:
-    settings = _settings(enabled=False)
-    gateway = build_mcp_gateway(settings=settings, access=ACCESS)
-    assert gateway is None
-
-    registry = build_mcp_registry(settings=settings, mcp_gateway=gateway)
-    for name in ("gmail", "slack", "rag-server"):
-        assert registry.is_available(server_name=name)
-        assert type(registry.client_for(server_name=name)) is MCPClientImpl
-        assert registry.get_config(server_name=name).url == f"http://{name.split('-')[0]}/mcp"
-
-
-async def test_flag_on_routes_only_the_mapped_server() -> None:
+@pytest.mark.parametrize("server", ["gmail", "slack", "rag-server"])
+@pytest.mark.parametrize("routed", [False, True])
+async def test_a_server_without_a_route_cannot_be_called(server: str, routed: bool) -> None:
     gateway, _ = _gateway(SANDBOX)
     await gateway.check()
-    registry = build_mcp_registry(settings=_settings(), mcp_gateway=gateway)
+    registry = build_mcp_registry(mcp_gateway=gateway if routed else None)
+    if routed and server == "gmail":
+        client = registry.client_for(server_name=server)
+        assert isinstance(client, GatewayMCPClient)
+        assert client._url == "http://gateway:8010/servers/sandbox-messaging/mcp"
+        return
 
-    client = registry.client_for(server_name="gmail")
-    assert isinstance(client, GatewayMCPClient)
-    assert client._url == "http://gateway:8010/servers/sandbox-messaging/mcp"
-    # Its direct address is gone, so nothing can fall back to it.
-    with pytest.raises(MCPServerNotConfiguredError):
-        registry.get_config(server_name="gmail")
+    assert not registry.is_available(server_name=server)
+    with pytest.raises(MCPToolCallError) as refused:
+        await registry.call_tool(
+            server_name=server, tool_name="send_message", arguments={}, approval_id="appr_1"
+        )
+    assert refused.value.outcome is MCPCallOutcome.NOT_SENT
+    assert refused.value.reason is NotSentReasonEnum.DIRECT_SEND_REFUSED
 
-    assert type(registry.client_for(server_name="slack")) is MCPClientImpl
+
+def test_the_card_is_told_of_no_route_without_the_gateway() -> None:
+    gateway = build_mcp_gateway(settings=_settings(enabled=False), access=ACCESS)
+    assert gateway is None
+    assert build_send_routes(mcp_gateway=gateway)("gmail") is None
+    on, _ = _gateway(SANDBOX)
+    assert build_send_routes(mcp_gateway=on)("slack") is None
+    route = build_send_routes(mcp_gateway=on)("gmail")
+    assert route is not None and route.server == "sandbox-messaging"
 
 
 def test_environment_decides_whether_it_is_production() -> None:
@@ -247,7 +249,10 @@ async def test_another_policy_version_makes_the_route_unavailable_until_it_match
 
 
 async def test_policy_mismatch_does_not_hide_a_sandbox_in_production() -> None:
-    gateway, _ = _gateway({"juris_sandbox": True, "juris_policy_version": "x"}, production=True)
+    gateway, _ = _gateway(
+        {"juris_sandbox": True, "juris_integration": None, "juris_policy_version": "x"},
+        production=True,
+    )
     with pytest.raises(RuntimeError, match="refusing to start in production"):
         await gateway.start()
 
@@ -350,52 +355,21 @@ async def test_the_audits_state_is_a_metric_and_logged_when_it_changes(
 
 async def test_tools_of_an_unconfirmed_server_are_not_offered() -> None:
     gateway, metadata = _gateway(None)
-    mcp_registry = build_mcp_registry(settings=_settings(), mcp_gateway=gateway)
+    mcp_registry = build_mcp_registry(mcp_gateway=gateway)
     registries = create_registries(mcp_registry=mcp_registry)
     register_tools(clients=MagicMock(), registries=registries, approval_service=MagicMock())
     tools = registries.tool_registry
-    names = ["email", "email_send", "slack", "slack_post", "web_research"]
+    names = ["email_send", "slack_post", "web_research"]
 
     await gateway.check()
     offered = [spec.name for spec in tools.describe(names=names)]
-    assert offered == ["slack", "slack_post", "web_research"]
+    assert offered == ["web_research"]
     # Still there for a send approved earlier, which is then refused.
     assert tools.resolve(key="email_send").name == "email_send"
 
     metadata.answer = SANDBOX
     await gateway.check()
-    assert [spec.name for spec in tools.describe(names=names)] == names
-
-
-@pytest.mark.parametrize(
-    ("environment", "sends"),
-    [
-        (EnvironmentEnum.DEVELOPMENT, True),
-        (EnvironmentEnum.TESTING, True),
-        (EnvironmentEnum.STAGING, False),
-        (EnvironmentEnum.PRODUCTION, False),
-        ("an-unknown-one", False),
-    ],
-)
-async def test_direct_sends_only_to_listed_servers_in_development(
-    environment: Any, sends: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    client = MagicMock()
-    client.return_value.__aenter__ = AsyncMock(return_value=client)
-    client.call_tool = AsyncMock()
-    monkeypatch.setattr("adapters.clients.mcp.registry.MCPClientImpl", client)
-    settings = _settings(enabled=False, environment=environment)
-    settings.mcp_gateway = MCPGatewaySettings(MCP_DIRECT_SEND_ORIGINS="http://slack")
-    registry = build_mcp_registry(settings=settings)
-
-    async def send(server: str) -> None:
-        await registry.call_tool(
-            server_name=server, tool_name="send", arguments={}, approval_id="appr_1"
-        )
-
-    with pytest.raises(MCPToolCallError):
-        await send("gmail")
-    client.assert_not_called()
-    with nullcontext() if sends else pytest.raises(MCPToolCallError):
-        await send("slack")
-    assert client.call_tool.await_count == int(sends)
+    assert [spec.name for spec in tools.describe(names=names)] == [
+        "email_send",
+        "web_research",
+    ]

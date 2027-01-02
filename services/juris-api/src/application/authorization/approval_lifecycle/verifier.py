@@ -22,6 +22,7 @@ from adapters.persistence.sqlalchemy.repositories.agent_action import (
 )
 from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
 from core.constants import SEND_OUTCOME_KEY, TOOL_RESULT_KEY
+from core.dto.clients.mcp import ApprovedSender
 from core.enums import AgentActionStatusEnum, ApprovalStatusEnum, SendOutcomeEnum
 from core.request_context import current_request_context
 
@@ -127,6 +128,13 @@ class ApprovalRecordVerifier:
                 )
 
         return True
+
+    async def sender_of(self, *, token: str) -> ApprovedSender | None:
+        async with self._session_factory() as session:
+            approval = await ApprovalRepository(session=session).get(token)
+        if approval is None or not approval.connection_id or not approval.account_hash:
+            return None
+        return ApprovedSender(connection=approval.connection_id, account=approval.account_hash)
 
     @staticmethod
     def _deny(*, token: str, action: str, reason: str) -> bool:

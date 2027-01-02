@@ -50,7 +50,9 @@ def repository() -> MagicMock:
 
 
 @pytest.fixture
-async def client(repository: MagicMock) -> AsyncIterator[tuple[AsyncClient, dict]]:
+async def client(
+    repository: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[tuple[AsyncClient, dict]]:
     """
     Real app; only the caller identity and the service's dependencies are
     replaced. ``state["user_id"]`` selects who is calling.
@@ -71,9 +73,12 @@ async def client(repository: MagicMock) -> AsyncIterator[tuple[AsyncClient, dict
         session=session,
         repository=repository,
         compliance_log_service=compliance_log,
+        drafts=MagicMock(connection_of=AsyncMock(return_value=None), check=AsyncMock()),
     )
     app.dependency_overrides[get_hitl_resume_service] = lambda: resume
     app.dependency_overrides[require_generate] = lambda: None
+    # Set when the app starts, which it doesn't here.
+    monkeypatch.setattr(app.state, "send_routes", lambda _: None, raising=False)
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
             yield c, state
@@ -92,7 +97,7 @@ async def test_unknown_approval_returns_404(client, repository: MagicMock) -> No
     c, _ = client
     repository.get.return_value = None
 
-    response = await c.post(URL, json={"decision": "approve"})
+    response = await c.post(URL, json={"decision": "approve", "draft_fingerprint": "f" * 64})
 
     assert _error(response) == (404, "APPROVAL_NOT_FOUND")
 
@@ -102,7 +107,7 @@ async def test_expired_approval_returns_410(client, repository: MagicMock) -> No
     c, _ = client
     repository.get.return_value = _entity(status=ApprovalStatusEnum.WAITING, expired=True)
 
-    response = await c.post(URL, json={"decision": "approve"})
+    response = await c.post(URL, json={"decision": "approve", "draft_fingerprint": "f" * 64})
 
     assert _error(response) == (410, "APPROVAL_EXPIRED")
 
@@ -119,7 +124,7 @@ async def test_already_decided_approval_returns_409(
     c, _ = client
     repository.get.return_value = _entity(status=status)
 
-    response = await c.post(URL, json={"decision": decision})
+    response = await c.post(URL, json={"decision": decision, "draft_fingerprint": "f" * 64})
 
     assert _error(response) == (409, "APPROVAL_ALREADY_DECIDED")
 
@@ -140,7 +145,7 @@ async def test_non_owner_still_gets_403_before_state_checks(client, repository: 
         _entity(status=ApprovalStatusEnum.APPROVED),
     ):
         repository.get.return_value = entity
-        response = await c.post(URL, json={"decision": "approve"})
+        response = await c.post(URL, json={"decision": "approve", "draft_fingerprint": "f" * 64})
         assert _error(response) == (403, "FORBIDDEN")
 
 
@@ -153,7 +158,7 @@ async def test_an_approval_of_a_deleted_conversation_returns_409(
     repository.get.return_value = _entity(status=ApprovalStatusEnum.WAITING)
     repository.lock_active_conversation.return_value = False
 
-    response = await c.post(URL, json={"decision": decision})
+    response = await c.post(URL, json={"decision": decision, "draft_fingerprint": "f" * 64})
 
     assert _error(response) == (409, "APPROVAL_CONVERSATION_DELETED")
 
@@ -168,7 +173,7 @@ async def test_none_of_the_decision_errors_is_a_500(client, repository: MagicMoc
     ]
     for entity in cases:
         repository.get.return_value = entity
-        response = await c.post(URL, json={"decision": "approve"})
+        response = await c.post(URL, json={"decision": "approve", "draft_fingerprint": "f" * 64})
         assert response.status_code != 500
         assert response.json()["error"]["code"] != "AI_ERROR"
 

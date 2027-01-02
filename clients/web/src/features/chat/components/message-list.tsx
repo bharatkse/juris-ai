@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
+import type { ApprovalStep } from "@/features/approvals/api";
 import { ApprovalCard } from "@/features/approvals/components/approval-card";
 import { currentApproval } from "@/features/approvals/logic";
 import { AssistantMarkdown } from "@/features/chat/components/assistant-markdown";
@@ -479,7 +480,10 @@ function AssistantMessage({
       editedPayload?: Record<string, unknown>;
     },
   ) => Promise<void>;
-  onApprovalResume?: (approvalId: string) => Promise<void>;
+  onApprovalResume?: (
+    approvalId: string,
+    step: ApprovalStep,
+  ) => Promise<void>;
 }) {
   // With RAG off for this deployment there is no library to cite: the
   // citations panel is hidden (GET /capabilities), not shown empty.
@@ -562,7 +566,7 @@ function AssistantMessage({
             }
             onResume={
               onApprovalResume
-                ? () => onApprovalResume(messageApproval.approval_id)
+                ? (step) => onApprovalResume(messageApproval.approval_id, step)
                 : undefined
             }
           />
@@ -657,7 +661,10 @@ export function MessageList({
       editedPayload?: Record<string, unknown>;
     },
   ) => Promise<void>;
-  onApprovalResume?: (approvalId: string) => Promise<void>;
+  onApprovalResume?: (
+    approvalId: string,
+    step: ApprovalStep,
+  ) => Promise<void>;
   /** Re-send the user message of the latest failed turn (design decision 3). */
   onRetryTurn?: (userMessage: Message, files: File[]) => void;
   retryDisabled?: boolean;

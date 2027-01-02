@@ -9,7 +9,7 @@ version, and no retry.
 The token of a call that sends something also names the user's approval and
 what it covers, so the gateway sends exactly that, and once.
 
-A failed call has one of three outcomes (MCPCallOutcome). The gateway knows
+A call without a result has an outcome (MCPCallOutcome). The gateway knows
 which tools only read, so it says which one; if the connection to it is lost
 instead, a write may have run and is MCPOutcomeUnknownError, while a read has
 simply failed. Which is which comes from the gateway's tool list, and a tool
@@ -22,6 +22,7 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any, Protocol
 
 import httpx2
@@ -34,7 +35,12 @@ from adapters.clients.mcp.base import MCPClient
 from adapters.observability.logger import get_logger
 from adapters.security.gateway_token import ApprovalClaim
 from config.mcp_gateway import TOOL_LIST_TIMEOUT_S
-from core.dto.clients.mcp import MCPCallOutcome, MCPToolCallResult, MCPToolDescriptor
+from core.dto.clients.mcp import (
+    ApprovedSender,
+    MCPCallOutcome,
+    MCPToolCallResult,
+    MCPToolDescriptor,
+)
 from core.enums import NotSentReasonEnum
 from core.exceptions.mcp import MCPConnectionError, MCPOutcomeUnknownError, MCPToolCallError
 from core.request_context import current_acting_agent, current_request_context
@@ -58,7 +64,7 @@ _CLASSES_TTL_S = 300.0
 
 
 # The gateway's reasons that the user is told, as ours.
-_REASONS = {
+REASONS = {
     "approval_missing": NotSentReasonEnum.APPROVAL_MISSING,
     "approval_mismatch": NotSentReasonEnum.APPROVAL_MISMATCH,
     "approval_unavailable": NotSentReasonEnum.APPROVAL_UNAVAILABLE,
@@ -66,7 +72,26 @@ _REASONS = {
     "audit_unavailable": NotSentReasonEnum.APPROVAL_UNAVAILABLE,
     "sends_blocked": NotSentReasonEnum.SENDS_BLOCKED,
     "unauthenticated": NotSentReasonEnum.APPROVAL_TOKEN_REFUSED,
+    "connection_ended": NotSentReasonEnum.CONNECTION_ENDED,
+    "connection_changed": NotSentReasonEnum.CONNECTION_CHANGED,
+    "connection_unavailable": NotSentReasonEnum.CONNECTION_UNAVAILABLE,
+    "recipient_not_allowed": NotSentReasonEnum.RECIPIENT_NOT_ALLOWED,
+    "recipient_is_sender": NotSentReasonEnum.RECIPIENT_IS_SENDER,
+    "message_invalid": NotSentReasonEnum.MESSAGE_INVALID,
+    "vendor_day_limit": NotSentReasonEnum.PROVIDER_DAY_LIMIT,
+    "vendor_count_unavailable": NotSentReasonEnum.SEND_COUNT_UNAVAILABLE,
+    "confirmation_mismatch": NotSentReasonEnum.CONFIRMATION_MISMATCH,
+    "asked_again": NotSentReasonEnum.CONFIRMATION_REPEATED,
+    "vendor_blocked": NotSentReasonEnum.PROVIDER_BLOCKED,
+    "vendor_admin_blocked": NotSentReasonEnum.ADMIN_BLOCKED,
 }
+
+
+def _time(value: object) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
 
 
 class GatewayTokens(Protocol):
@@ -199,7 +224,12 @@ class GatewayMCPClient(MCPClient):
         ]
 
     async def call_tool(
-        self, *, name: str, arguments: dict[str, Any], approval_id: str | None = None
+        self,
+        *,
+        name: str,
+        arguments: dict[str, Any],
+        approval_id: str | None = None,
+        sender: ApprovedSender | None = None,
     ) -> MCPToolCallResult:
         approval = (
             ApprovalClaim(
@@ -207,6 +237,8 @@ class GatewayMCPClient(MCPClient):
                 server=self._gateway_server,
                 tool=name,
                 arguments_hash=arguments_hash(arguments),
+                connection=sender.connection if sender is not None else None,
+                account=sender.account if sender is not None else None,
             )
             if approval_id is not None
             else None
@@ -320,6 +352,7 @@ class GatewayMCPClient(MCPClient):
         self, tool: str, exc: Exception, refused: str | None
     ) -> MCPToolCallError | MCPOutcomeUnknownError:
         reason: str | None
+        data: dict[str, Any] = {}
         if refused is not None:
             outcome, reason = MCPCallOutcome.NOT_SENT, refused
         else:
@@ -343,7 +376,8 @@ class GatewayMCPClient(MCPClient):
         return MCPToolCallError(
             f"Tool call '{tool}' on server '{self._server_name}' failed.",
             outcome=outcome,
-            reason=_REASONS.get(reason or "") if outcome is MCPCallOutcome.NOT_SENT else None,
+            reason=REASONS.get(reason or "") if outcome is MCPCallOutcome.NOT_SENT else None,
+            retry_at=_time(data.get("retry_at")),
         )
 
     def _log_failure(

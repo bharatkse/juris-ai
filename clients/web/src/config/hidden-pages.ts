@@ -8,7 +8,6 @@
  */
 export const HIDDEN_SETTINGS_PAGE_IDS = [
   "notifications",
-  "integrations",
   "permissions",
   "api-keys",
 ] as const;

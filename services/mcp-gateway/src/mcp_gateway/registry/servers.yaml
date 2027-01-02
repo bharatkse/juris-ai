@@ -1,10 +1,12 @@
 # MCP servers this gateway may call. A server or tool not listed here does
 # not exist for callers.
 #
-#   sandbox:  true for a server that is not a real vendor connection. Writes
-#             run only on sandbox servers until Phase 4, and sandbox servers
-#             never run in production.
+#   sandbox:  true for a server that is not a real vendor connection. Sandbox
+#             servers never run in production. On any other server writes run
+#             only if MCP_GATEWAY_ENABLED_SERVERS names it.
 #   internal: run by us (true) or by a third party (false).
+#   integration: gmail for a server that is called with the user's own connection
+#             (vendors/). It is asked for its tools only when a call needs it.
 #   access:   read or write, decided here, never taken from the vendor's
 #             annotations. Left out, it means write.
 #   recipients: the arguments that name who receives something. The audit can
@@ -23,9 +25,21 @@ servers:
     tools:
       - name: send_message
         access: write
-        recipients: [to]
-        sha256: 1c06ce4cc21fbfe41a5626fb329d9c35d386dfd372beaa46092ecf8b18a52823
+        recipients: [to, cc, bcc]
+        sha256: 315ab655593755712e3d3f804a4ff3422cf35038f448728f5bc464dea3b721a3
       - name: chat_postMessage
         access: write
         recipients: [channel]
         sha256: 73f58073abbf6fe28fc4762f458ecb2efa7b43ba5fd0d4371115393dde558771
+
+  - name: google-gmail
+    # Google's own. It has 30 tools; the others don't exist for us.
+    url: https://gmailmcp.googleapis.com/mcp/v1
+    sandbox: false
+    internal: false
+    integration: gmail
+    tools:
+      - name: send_message
+        access: write
+        recipients: [to, cc, bcc]
+        sha256: efb41064a1f2ecbc99499508746a9dc835d130699f5eb6e6d554b2f6a4af820a

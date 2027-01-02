@@ -12,7 +12,8 @@ answer-quality gate.
 
 What's mocked: LLMClient.generate_structured() -- the planner's call
 (recorded, answered with a fixed one-step plan) and the agent's call (a
-FINAL answer). Retrieval finds nothing (empty_corpus); the answer content
+FINAL answer). MCPServerRegistry.is_available(), for the half with a gateway:
+this app runs without one. Retrieval finds nothing (empty_corpus); the answer content
 isn't what this test checks.
 """
 
@@ -25,6 +26,7 @@ from httpx import AsyncClient
 from sqlalchemy import update
 
 from adapters.clients.llm.base import LLMClient
+from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.persistence.sqlalchemy.models.user import User
 from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.decisions.decision import AgentDecisionType
@@ -86,20 +88,26 @@ async def test_the_planner_prompt_follows_the_flags_and_the_users_role(
     empty_corpus: list[str],
     hermetic_llm,
 ) -> None:
-    messaging = {"email", "slack", "email_send", "slack_post"}
+    messaging = {"email_send", "slack_post"}
     off = await _legal_tools(e2e_client, registered_user, conversation_id)
     assert {"retriever", "case_law_search"} <= off
     assert not off & messaging
 
-    # The next plan sees a changed flag, and a changed role.
+    # Allowed, but nothing could send it: without the gateway there is no route.
     async with legal_agent_may_send():
-        on = await _legal_tools(e2e_client, registered_user, conversation_id)
-        assert on == off | messaging
+        assert await _legal_tools(e2e_client, registered_user, conversation_id) == off
 
-        async with session_factory() as session:
-            await session.execute(
-                update(User).where(User.id == registered_user["user_id"]).values(role="reader")
-            )
-            await session.commit()
-        reader = await _legal_tools(e2e_client, registered_user, conversation_id)
-        assert reader == off | {"email", "slack"}
+    # The next plan sees a changed flag, and a changed role.
+    routes = patch.object(MCPServerRegistry, "is_available", lambda self, *, server_name: True)
+    async with legal_agent_may_send():
+        with routes:
+            on = await _legal_tools(e2e_client, registered_user, conversation_id)
+            assert on == off | messaging
+
+            async with session_factory() as session:
+                await session.execute(
+                    update(User).where(User.id == registered_user["user_id"]).values(role="reader")
+                )
+                await session.commit()
+            reader = await _legal_tools(e2e_client, registered_user, conversation_id)
+            assert reader == off

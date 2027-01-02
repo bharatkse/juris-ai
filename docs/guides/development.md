@@ -54,7 +54,7 @@ written for users; this part is for people running and changing the code.
 
 - **Retrieval-backed legal research** — hybrid vector + keyword retrieval over the legal corpus, reranked for relevance, with an answer-quality gate that scores answers against the retrieved evidence
 - **Contract review** — a dedicated contract agent analyzes contract text for risks, ambiguities, and obligations
-- **Human-in-the-loop approval for outbound messages** — sending an email or Slack message pauses execution for a human approval decision (LangGraph interrupt/resume); reading mail or a channel doesn't pause. Only the user who made the request can approve, reject or edit the draft, and it is sent at most once. Messaging is off by default: set `ENABLE_MESSAGING_TOOLS=true` and point `MCP_GMAIL_SERVER_URL` / `MCP_SLACK_SERVER_URL` at your messaging MCP servers
+- **Human-in-the-loop approval for outbound messages** — sending an email or Slack message pauses execution for a human approval decision (LangGraph interrupt/resume). Only the user who made the request can approve, reject or edit the draft, and it is sent at most once. Messaging is off by default: set `ENABLE_MESSAGING_TOOLS=true` and route them through the [MCP gateway](../../services/mcp-gateway/README.md)
 - **Input screening** — each chat message is checked for prompt attacks before any model acts on it (`INPUT_GUARD_ENABLED`, on by default): a heuristic layer rejects (422 `INPUT_REJECTED`), and a classifier on Groq flags; by default it only logs and counts (`INPUT_GUARD_CLASSIFIER_ACTION=monitor`, because it flags some pasted contract clauses). See [`services/juris-api/docs/configuration.md`](../../services/juris-api/docs/configuration.md)
 - **PII redaction stage** — a Presidio-based output review with custom Indian ID recognizers (PAN, Aadhaar)
 - **Tamper-proof audit trail** — every request and decision is logged in a way that can't be edited or deleted afterward, independent of your chat history
@@ -88,7 +88,7 @@ Under the hood, a multi-agent system plans, researches, and reasons before answe
 juris-ai/
 ├── services/
 │   ├── juris-api/              # FastAPI backend -- source, tests, Poetry project
-│   └── mcp-sandbox-messaging/  # Sandbox messaging MCP server for the live messaging tests
+│   └── mcp-sandbox-messaging/  # Sandbox messaging MCP server, behind the gateway in development
 ├── packages/
 │   └── rag/            # juris-rag: ingestion, embeddings, hybrid retrieval, rerank, evals
 ├── clients/

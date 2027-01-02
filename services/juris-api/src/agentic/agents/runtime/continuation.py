@@ -58,6 +58,7 @@ from agentic.evaluation.cut_off import CutOffSignal, find_cut_off, find_short_li
 from agentic.evaluation.evidence_coverage import EvidenceCoverageJudge
 from agentic.policy.guard import AgentPolicyGuard
 from agentic.tools.messaging.describe import MessageDescriber
+from agentic.tools.messaging.draft import not_prepared_text
 from agentic.tools.messaging.recipients import recipients_of
 from agentic.tools.result import ALREADY_SENT_KEY, OUTCOME_UNKNOWN_KEY, ToolResult
 from agentic.tools.retrieval import NON_EVIDENCE_CONTENT
@@ -152,6 +153,22 @@ class _Proposals:
 
     count: int = 0
     answered: set[str] = field(default_factory=set)
+    # The last draft, if the tool's rules refused it: nothing was proposed since.
+    refused: ToolResult | None = None
+
+
+# Ends of a turn whose own text says what happened, whatever became of a draft.
+_EXPLAINED_ENDS = frozenset(
+    {
+        TerminationReason.COMPLETED,
+        TerminationReason.PARTIAL_TIMEOUT,
+        TerminationReason.OUTCOME_UNKNOWN,
+        TerminationReason.ALREADY_SENT,
+        TerminationReason.FAILED_LLM,
+        TerminationReason.USER_INPUT_REQUIRED,
+        TerminationReason.CANCELLED,
+    }
+)
 
 
 # Broadened relative to RetrieverTool's own default (top_k=5) for a
@@ -386,9 +403,36 @@ class AgentContinuationService:
         or produces a non-internal action for the outer execution layer.
         """
 
+        proposals = _Proposals()
+        result = await self._continue(
+            handle=handle, initial_result=initial_result, proposals=proposals
+        )
+        refused, state = proposals.refused, handle.lifecycle.state
+        if (
+            refused is None
+            or state.status is AgentExecutionStatus.RUNNING
+            or state.termination_reason in _EXPLAINED_ENDS
+        ):
+            return result
+
+        # The agent gave up on a message it couldn't draft. "The same step was
+        # repeating" would not tell the user what to change.
+        handle.lifecycle.set_partial_response(
+            not_prepared_text(
+                refused.tool_name, refused.execution_metadata.get("rejected_parameters", ())
+            )
+        )
+        return replace(result, result=handle.terminal_result())
+
+    async def _continue(
+        self,
+        *,
+        handle: AgentExecutionHandle,
+        initial_result: AgentExecutionResult,
+        proposals: _Proposals,
+    ) -> AgentContinuationResult:
         result = initial_result
         tool_results: list[ToolResult] = []
-        proposals = _Proposals()
         # Consecutive search-tool steps (retriever, web_research) that
         # found nothing usable. The seed retrieval is not counted: its
         # miss is decided before the first reasoning call (library_miss).
@@ -806,6 +850,7 @@ class AgentContinuationService:
             parameters=dict(action.parameters),
         )
 
+        proposals.refused = invalid
         if invalid is not None:
             return invalid
 

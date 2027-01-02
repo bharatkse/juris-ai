@@ -809,17 +809,45 @@ umem_3a2c9e8f1b7d4a5c9e0f2b8d6a4c1e7d
 
 ---
 
+### Connections
+
+The signed-in user's own connections to integrations, such as the Gmail account
+approved emails go out from. The MCP gateway keeps them
+([Integrations](../../mcp-gateway/README.md#integrations)); no token of a vendor
+passes through this API. Needs a role that may send (`403` otherwise).
+`{integration}` is its name: `gmail`.
+
+| Method | Endpoint | Description |
+| :----: | --- | --- |
+| `GET` | `/connections` | `integrations`: every one, as below. Empty while the gateway is off |
+| `GET` | `/connections/{integration}` | `integration`, `available` (is it set up here) and `connection`: `active`, `address`, `connected_at`. `active: false` has ended, and the user has to connect again |
+| `POST` | `/connections/{integration}/start` | `url` of the vendor's page and `flow`, a secret for the callback. Valid for 10 minutes |
+| `POST` | `/connections/{integration}/finish` | `{flow, state, code}`, from the vendor's POST to the callback address; no bearer token. `result`: `connected`, `permission_missing`, `expired`, `refused` or `unavailable` |
+| `DELETE` | `/connections/{integration}` | Disconnects. `revoked: false`: the vendor couldn't be told, and the user can remove the access on its page |
+
+`flow` proves that the browser that comes back is the one that started. A web client
+keeps it in an `HttpOnly` cookie for the callback address only, never in the page.
+
+`flow` is for the integration it was started for only.
+
+Disconnecting deletes the connection, and a message that waits for its confirmation
+isn't sent. `409` `ALREADY_CONNECTED`: disconnect first. `404`
+`INTEGRATION_NOT_AVAILABLE`: unknown, or not set up here. `503` `CONNECTIONS_UNAVAILABLE`: the gateway
+can't be asked.
+
 ### Approvals
 
 Human decisions on agent actions that paused for approval: calls to the
-send tools `email_send` and `slack_post`. The read tools `email` and
-`slack` never pause. Requires a bearer token. Only the user who made
+send tools `email_send` and `slack_post`. Requires a bearer token. Only the user who made
 the request that produced an approval can decide it or retry its resume.
 
 | Method | Endpoint                          | Description                                          |
 | :----: | --------------------------------- | ---------------------------------------------------- |
+| `GET`  | `/approvals/{approval_id}/draft`  | The message an approval is for, as it will be sent   |
 | `POST` | `/approvals/{approval_id}`        | Approve, reject or edit a pending approval           |
 | `POST` | `/approvals/{approval_id}/resume` | Retry resuming a decided approval that didn't finish |
+| `GET`, `POST` | `/approvals/{approval_id}/confirmation` | Google's question about an approved email, and the user's answer |
+| `POST` | `/approvals/{approval_id}/renew` | Review an email again whose Gmail connection ended or changed |
 
 #### Approval ID Format
 
@@ -835,6 +863,55 @@ of the chat response that paused. That response's text is: "This needs
 your approval before I can continue. Review the pending request to
 approve, edit or reject it."
 
+#### The Message to Approve
+
+Load the message, show it, and send its `fingerprint` back with the decision.
+
+`GET /approvals/{approval_id}/draft` (`200`, `Cache-Control: no-store`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "approval_id": "appr_474554ac1f5d410aaf7ca7da84a9f9a5",
+    "tool_name": "email_send",
+    "route": { "server": "sandbox-messaging", "sandbox": true, "needs_connection": false },
+    "fields": {
+      "to": "client@example.org",
+      "subject": "Case 84021: signature needed",
+      "body": "Please sign the agreement."
+    },
+    "invalid_fields": [],
+    "fingerprint": "7f7c71ad435a14426aed96d1e8757b2367650b819e7d0fcbe3ecc43b424d8940"
+  }
+}
+```
+
+- `fields` holds every field that would be sent. It is untrusted text: show it
+  as plain text, and list a field you don't know as well.
+- `route` is the server the message goes to; `null` means that sending isn't set
+  up. With `needs_connection` it goes out from the user's own
+  [Gmail](#connections): `sender` is its address, and without a `sender` the
+  message can't be approved (`409` `APPROVAL_CONNECTION_REQUIRED`). If the
+  connection can't be read, the answer is `503` `CONNECTIONS_UNAVAILABLE`.
+- `invalid_fields` names the fields the tool would refuse. Such a message can be
+  edited or rejected, not approved.
+- It answers while the approval waits, and after a decision for as long as a
+  retry would still send the message (then with the user's edits). Otherwise the
+  errors are those of a decision, listed below.
+
+#### Deciding
+
+```json
+{ "decision": "approve", "draft_fingerprint": "7f7c71ad..." }
+```
+
+`draft_fingerprint` is required for `approve` and `edit`; `reject` needs none.
+The server works it out again in the transaction that records the decision. If
+the message, its tool, its route or the Gmail account it goes out from is no longer the one that was loaded, the
+answer is `409` `APPROVAL_DRAFT_CHANGED`. Nothing is decided or sent then, and the
+approval still waits: load the message again.
+
 #### Behaviour
 
 - The decision is saved before anything acts on it, and it stands
@@ -844,7 +921,9 @@ approve, edit or reject it."
     parameters.
   - `edit`: the call runs once, with `edited_payload` merged over the
     proposed parameters (fields you leave out keep their proposed
-    values). The status becomes `edited`.
+    values). The status becomes `edited`. An edit that breaks the tool's rules
+    is refused with `422` `APPROVAL_DRAFT_INVALID`, whose `details.fields` names
+    the fields; the approval still waits.
   - `reject`: nothing runs; the agent is told the request was refused.
 - Before an approved or edited call runs, the user's current role is
   checked again. If the role no longer allows the action, for example
@@ -903,8 +982,8 @@ approve, edit or reject it."
 `cancelled` (its conversation was deleted before anything was sent).
 `resume_status` is `completed`, `failed`, or `in_progress` while a request
 is resuming the approval (only one request ever runs the approved call).
-(The enum also has `not_resumed`, which these endpoints no longer return,
-since every decision now resumes.)
+`not_resumed` means that the conversation waits for the user's answer to
+[Google's question](#emails-from-the-users-own-gmail).
 
 A completed resume carries `usage_warning`, as `/chat` does, when the
 resumed turn left a token quota window at 80% or more: the user's usage
@@ -921,11 +1000,12 @@ would do anything.
 
 | `send_outcome` | Meaning | `can_retry` |
 | --- | --- | --- |
+| `needs_confirmation` | Not sent yet: Google asks the user first. See [below](#emails-from-the-users-own-gmail) | no |
 | `sending` | A request is sending it now. Read the messages again until it settles | no |
 | `sent` | The server confirmed it | only if the conversation broke afterwards; nothing is sent again |
 | `not_sent` | It never started (the MCP gateway is unavailable, say) | within 24 hours of the decision (`HITL_SEND_WINDOW_HOURS`); it is then sent |
 | `refused` | The user's permission check or the server refused it; it did not run | only if the conversation broke afterwards; nothing is sent |
-| `unknown` | It may have been sent, and nothing confirms it. Tell the user to check | never |
+| `unknown` | It may have been sent, and nothing confirms it. Tell the user to check | never, but for an email from the user's own Gmail: then `/resume` asks how it ended and sends nothing |
 
 - Anything unclear once the call may have started is `unknown`, with the MCP
   gateway on or off. Only a record that proves the send never started gives
@@ -944,13 +1024,57 @@ would do anything.
   | `sends_blocked` | An administrator has [stopped sends](#send-switches) |
   | `approval_missing`, `approval_mismatch`, `approval_token_refused` | The MCP gateway did not accept the approval |
   | `approval_unavailable` | The gateway could not check or record the approval |
-  | `direct_send_refused` | The message would not have gone through the gateway |
+  | `direct_send_refused` | The server has no route through the MCP gateway |
+  | `connection_ended`, `connection_changed` | The Gmail connection the email was approved with has ended, or is another one by now. `can_renew` is true: `/renew` asks again |
+  | `connection_unavailable` | Google could not be asked about the connection |
+  | `recipient_not_allowed`, `recipient_is_sender` | The address isn't on the gateway's list, or is the user's own, which Gmail would send without asking |
+  | `message_invalid` | Something Gmail's server doesn't take, such as a copy to others |
+  | `provider_day_limit` | All users' requests to Google in 24 hours. `retry_at` as above |
+  | `confirmation_mismatch` | Google asked about something other than the approved email |
+  | `confirmation_repeated` | Google asked again after the user allowed it |
+  | `confirmation_expired` | The question wasn't answered in time |
+  | `provider_blocked`, `admin_blocked` | Google, or the user's Google administrator, doesn't allow it |
+  | `user_declined` | With `refused`: the user answered Google's question with no |
 
 - After `unknown`, asking for the message again creates a new approval with its
   own ID.
 - Within one turn, the assistant doesn't propose a message again once it is
   `sent`, as drafted or as edited. Asking for it in a new message creates a new
   approval.
+
+#### Emails from the user's own Gmail
+
+Google asks the user before it sends an email to someone else, so there are two
+steps. After the approval `send_outcome` is `needs_confirmation`: nothing has been
+sent.
+
+`GET /approvals/{approval_id}/confirmation` (`200`, `Cache-Control: no-store`)
+returns Google's question: `outcome`, `title`, `text` and `expires_at`. Show `title`
+and `text` as plain text next to the message. If `outcome` isn't
+`needs_confirmation`, the question isn't open any more: call `/resume`, which
+stores how it ended and sends nothing.
+
+`POST /approvals/{approval_id}/confirmation` with `{"allow": true}` or
+`{"allow": false}` passes the user's own answer on, once. The response is the
+approval response: `sent` after yes, `refused` after no. An answer that could not
+be passed on leaves `needs_confirmation`, with the reason in `not_sent_reason`. No
+client may answer by itself, and there is no "always allow".
+
+`POST /approvals/{approval_id}/renew`, when `can_renew` is true, cancels the
+approval and returns a new one for the same message, the user's edits included. It
+takes the old one's place on the card, waits for a decision and sends nothing.
+
+`from_own_account` is true for an email approved to go out from the user's Gmail.
+`sent` then means that Gmail accepted it; what can't be delivered comes back to the
+user's inbox.
+
+| Status | Description |
+| :----: | ----------- |
+| `403`, `404` | As for a decision |
+| `409`  | There is no open question, or it was answered before (`APPROVAL_NOTHING_TO_CONFIRM`) |
+| `409`  | `/renew`: this message needs no new approval (`APPROVAL_RENEWAL_NOT_ALLOWED`) |
+| `409`  | The conversation was deleted (`APPROVAL_CONVERSATION_DELETED`) |
+| `503`  | The MCP gateway can't be asked; the question stays open (`CONNECTIONS_UNAVAILABLE`) |
 
 #### Approval Status Codes
 
@@ -962,8 +1086,12 @@ would do anything.
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
 | `409`  | The approval has already been decided (error code `APPROVAL_ALREADY_DECIDED`; `details.current_status` gives its status) |
 | `409`  | Its conversation was deleted; nothing is decided or sent (error code `APPROVAL_CONVERSATION_DELETED`) |
+| `409`  | This is not the message that was loaded; nothing is decided or sent (error code `APPROVAL_DRAFT_CHANGED`) |
+| `409`  | The message goes out from the user's Gmail, which isn't connected; nothing is decided (error code `APPROVAL_CONNECTION_REQUIRED`) |
 | `410`  | The approval has expired (error code `APPROVAL_EXPIRED`) |
-| `422`  | Invalid body: unknown `decision` value or an unrecognized field |
+| `422`  | The message can't be sent like this; nothing is decided or sent (error code `APPROVAL_DRAFT_INVALID`, `details.fields`) |
+| `422`  | Invalid body: unknown `decision` value, an unrecognized field, or `approve` or `edit` without `draft_fingerprint` |
+| `503`  | The Gmail connection can't be read; nothing is decided (error code `CONNECTIONS_UNAVAILABLE`) |
 
 Ownership is checked first: a caller who isn't the requester receives
 `403` whatever the approval's state.
@@ -984,8 +1112,10 @@ never retried automatically.
 - An unsent call can be sent for 24 hours after the decision
   (`HITL_SEND_WINDOW_HOURS`), then the retry is refused with `409`
   `APPROVAL_SEND_EXPIRED`. `expires_at` applies only to deciding.
-- After `unknown` it is always refused with `409` `APPROVAL_OUTCOME_UNKNOWN`,
-  however old it is. There is no way to force it: any query parameter or body
+- After `unknown` it is refused with `409` `APPROVAL_OUTCOME_UNKNOWN`,
+  however old it is, unless `can_retry` is true (an email from the user's own
+  Gmail, for 24 hours): the MCP gateway is then asked how it ended, and nothing
+  is sent. There is no way to force it: any query parameter or body
   field, such as `force`, is `422` `VALIDATION_ERROR` and sends nothing.
 - Only one request resumes an approval at a time; while one does, a retry is
   refused with `409` `APPROVAL_RESUME_IN_PROGRESS`. If the server stopped after

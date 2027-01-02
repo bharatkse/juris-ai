@@ -131,7 +131,11 @@ def test_the_gateway_agrees_with_the_api(role: str, agent: str) -> None:
     on a flag it reports as not evaluated.
     """
 
-    authorizer = Authorizer(environment=Environment.DEVELOPMENT, engine=ENGINE)
+    authorizer = Authorizer(
+        environment=Environment.DEVELOPMENT,
+        engine=ENGINE,
+        enabled_servers=frozenset(server.name for server in REGISTRY.servers()),
+    )
     principal = Principal(user_id="u", role=role, agent=agent, issuer="i", token_id="t")
     flags = [name for name, a in ENGINE.policy.attributes.items() if a.api_only]
     assert set(flags) == set(ENGINE.policy.attributes), "a new attribute the gateway must send"
@@ -172,7 +176,9 @@ def _changed_policy(change: Any) -> PolicyEngine:
     [
         (lambda p: p["tools"]["email_send"].update(mcp=[]), "only in the registry"),
         (
-            lambda p: p["tools"]["email"].update(mcp=[{"server": "gmail", "tool": "search"}]),
+            lambda p: p["tools"]["case_law_search"].update(
+                mcp=[{"server": "gmail", "tool": "search"}]
+            ),
             "only in the access policy",
         ),
         (lambda p: p["tools"]["email_send"].update(action="read"), "reads in one"),

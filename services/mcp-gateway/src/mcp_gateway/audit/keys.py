@@ -29,9 +29,9 @@ class AuditKeys:
 
 def load_audit_keys(settings: GatewaySettings) -> AuditKeys:
     keys = AuditKeys(
-        content=_ring(settings, "AUDIT_CONTENT_KEYS", purpose="content"),
-        index=_ring(settings, "AUDIT_INDEX_KEYS", purpose="index"),
-        chain=_ring(settings, "AUDIT_CHAIN_KEYS", purpose="chain"),
+        content=load_ring(settings, "AUDIT_CONTENT_KEYS", purpose="content"),
+        index=load_ring(settings, "AUDIT_INDEX_KEYS", purpose="index"),
+        chain=load_ring(settings, "AUDIT_CHAIN_KEYS", purpose="chain"),
     )
     try:
         require_distinct(keys.content, keys.index, keys.chain)
@@ -58,7 +58,7 @@ def load_secret(settings: GatewaySettings, name: str) -> str:
     return text
 
 
-def _ring(settings: GatewaySettings, name: str, *, purpose: str) -> KeyRing:
+def load_ring(settings: GatewaySettings, name: str, *, purpose: str) -> KeyRing:
     file, value = _source(settings, name)
     try:
         ring = load_keyring(purpose=purpose, file=file, value=value)
@@ -84,7 +84,10 @@ def _source(settings: GatewaySettings, name: str) -> tuple[Path | None, str | No
 
 
 def _missing(name: str) -> AuditConfigurationError:
-    return AuditConfigurationError(
-        f"MCP_GATEWAY_{name}_FILE is not set. Every call is recorded, so the gateway"
-        " doesn't start without its audit keys and database (README.md, Audit)."
+    why = (
+        "Every call is recorded, so the gateway doesn't start without its audit keys and"
+        " database (README.md, Audit)."
+        if name.startswith("AUDIT_")
+        else "Gmail is enabled and needs it (README.md, Gmail)."
     )
+    return AuditConfigurationError(f"MCP_GATEWAY_{name}_FILE is not set. {why}")

@@ -65,7 +65,11 @@ async def cancel_unsent(*, session: AsyncSession, conversation_id: str) -> list[
 
         if outcome in (SendOutcomeEnum.SENDING, SendOutcomeEnum.UNKNOWN):
             unconfirmed.append(UnconfirmedSend(approval.id, action.tool_name, outcome))
-        elif approval.status is ApprovalStatusEnum.WAITING or outcome is SendOutcomeEnum.NOT_SENT:
+        elif approval.status is ApprovalStatusEnum.WAITING or outcome in (
+            SendOutcomeEnum.NOT_SENT,
+            # Nobody can answer Google's question any more.
+            SendOutcomeEnum.NEEDS_CONFIRMATION,
+        ):
             approval.status = ApprovalStatusEnum.CANCELLED
             action.status = AgentActionStatusEnum.EXPIRED
 

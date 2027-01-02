@@ -9,6 +9,7 @@ Messages hold no arguments, tokens or upstream text.
 
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar
 
@@ -20,6 +21,7 @@ from mcp.types import CallToolResult
 _REFUSED = -32010
 _UPSTREAM_FAILED = -32011
 _OUTCOME_UNKNOWN = -32012
+_NEEDS_CONFIRMATION = -32013
 
 
 class Outcome(StrEnum):
@@ -27,6 +29,8 @@ class Outcome(StrEnum):
     NOT_SENT = "not_sent"
     # The server answered with an error, or a read ran out of retries.
     FAILED = "failed"
+    # The server asks the user to confirm. The tool did not run.
+    NEEDS_CONFIRMATION = "needs_confirmation"
     # A write was sent and nothing confirms its result: it may have run.
     UNKNOWN = "unknown"
 
@@ -35,16 +39,15 @@ class GatewayError(Exception):
     """A call the gateway did not complete."""
 
     outcome: ClassVar[Outcome] = Outcome.NOT_SENT
-    reason: ClassVar[str]
+    reason: str
     code: ClassVar[int] = _REFUSED
     message: ClassVar[str]
 
     def __init__(self) -> None:
         super().__init__(self.message)
 
-    @classmethod
-    def data(cls) -> dict[str, str]:
-        return {"outcome": cls.outcome.value, "reason": cls.reason}
+    def data(self) -> dict[str, str]:
+        return {"outcome": self.outcome.value, "reason": self.reason}
 
     def to_mcp_error(self) -> MCPError:
         return MCPError(code=self.code, message=self.message, data=self.data())
@@ -172,3 +175,100 @@ class OutcomeUnknownError(GatewayError):
         super().__init__()
         # An error result, for the audit record. Never sent to the caller.
         self.answer = answer
+
+
+# --- Integrations. The reasons are the same for every vendor; juris-api has words
+# for each. All but the last three are found before anything is sent.
+
+
+class ConnectionMissingError(GatewayError):
+    """The approved connection was ended, by the user or by the vendor."""
+
+    reason = "connection_ended"
+    message = "The connection has ended, so the call was not sent."
+
+
+class ConnectionChangedError(GatewayError):
+    """The user has another connection than the one they approved."""
+
+    reason = "connection_changed"
+    message = "The connection changed since the approval, so the call was not sent."
+
+
+class ConnectionUnavailableError(GatewayError):
+    """The vendor's token service or our own store: nothing is wrong with the connection."""
+
+    reason = "connection_unavailable"
+    message = "The connection can't be used right now, so the call was not sent."
+
+
+class MessageInvalidError(GatewayError):
+    reason = "message_invalid"
+    message = "The message can't be sent like this."
+
+
+class RecipientNotAllowedError(GatewayError):
+    reason = "recipient_not_allowed"
+    message = "A recipient is not on the list of allowed addresses."
+
+
+class RecipientIsSenderError(GatewayError):
+    """Google sends these without asking, so they never get there."""
+
+    reason = "recipient_is_sender"
+    message = "The message is to the sending account itself."
+
+
+class RequestBudgetError(GatewayError):
+    reason = "vendor_day_limit"
+    message = "The daily limit of requests to the vendor is reached."
+
+    def __init__(self, retry_at: datetime) -> None:
+        super().__init__()
+        self.retry_at = retry_at
+
+    def data(self) -> dict[str, str]:
+        return {**super().data(), "retry_at": self.retry_at.isoformat()}
+
+
+class RequestCountError(GatewayError):
+    reason = "vendor_count_unavailable"
+    message = "Requests to the vendor can't be counted, so the call was not sent."
+
+
+class ConfirmationMismatchError(GatewayError):
+    """The vendor asked about something else than the approved message."""
+
+    reason = "confirmation_mismatch"
+    message = "The vendor's question doesn't match the approved message. Nothing was sent."
+
+
+class AskedAgainError(GatewayError):
+    reason = "asked_again"
+    message = "The vendor asked once more instead of sending."
+
+
+class DeclinedError(GatewayError):
+    """The vendor's documented answer to "no"."""
+
+    reason = "user_declined"
+    message = "The user declined. Nothing was sent."
+
+
+class AdminBlockedError(GatewayError):
+    """A rule of the user's own administrator at the vendor."""
+
+    reason = "vendor_admin_blocked"
+    message = "The user's administrator doesn't allow this. Nothing was sent."
+
+
+class VendorBlockedError(GatewayError):
+    reason = "vendor_blocked"
+    message = "The vendor blocked the call. Nothing was sent."
+
+
+class ConfirmationNeededError(GatewayError):
+    outcome = Outcome.NEEDS_CONFIRMATION
+    reason = "needs_confirmation"
+    code = _NEEDS_CONFIRMATION
+    message = "The vendor asks the user to confirm. Nothing has been sent yet."

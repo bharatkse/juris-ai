@@ -21,7 +21,7 @@ def _with(old: str, new: str) -> str:
     "text, message",
     [
         pytest.param(_with("id: legal-tools", "id: research"), "duplicate", id="rule ID twice"),
-        pytest.param(_with("  email: {", "  slack: {"), "given twice", id="tool twice"),
+        pytest.param(_with("  web_research: {", "  retriever: {"), "given twice", id="tool twice"),
         pytest.param(_with("agents: [legal, contract]", "agents: [legal, legal]"), "duplicate", id="agent twice"),
         pytest.param(_with("    effect: allow", "    effect: allow\n    note: x"), "note", id="unknown rule field"),
         pytest.param(_with("schema_version: 1", "schema_version: 1\nextra: 1"), "extra", id="unknown field"),
@@ -35,7 +35,7 @@ def _with(old: str, new: str) -> str:
         pytest.param(_with("when: { legal_web_research: true }", "when: { legal_web_research: 1 }"), "legal_web_research", id="condition not a boolean"),
         pytest.param(_with("effect: allow", "effect: permit"), "effect", id="unknown effect"),
         pytest.param(_with("messaging_tools: { api_only: true }", "messaging_tools: {}"), "api_only", id="api_only not stated"),
-        pytest.param(_with("    actions: [send]", "    actions: [send]\n    tools: [email]"), "needs either", id="both kinds in one rule"),
+        pytest.param(_with("    actions: [send]", "    actions: [send]\n    tools: [email_send]"), "needs either", id="both kinds in one rule"),
         pytest.param(_with("tool: chat_postMessage", "tool: send_message"), "duplicate", id="MCP tool twice"),
         pytest.param(_with("schema_version: 1", "schema_version: 2"), "schema_version", id="other schema"),
         pytest.param("", "invalid", id="empty file"),

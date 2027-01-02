@@ -9,7 +9,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict
 
 from mcp_gateway.errors import UnknownServerError, UnknownToolError
-from mcp_gateway.registry.models import ServerEntry, ToolEntry
+from mcp_gateway.registry.models import ServerEntry, ToolAccess, ToolEntry
 
 
 class _RegistryFile(BaseModel):
@@ -28,6 +28,10 @@ class ServerRegistry:
         for server in servers:
             if server.name in self._servers:
                 raise ValueError(f"MCP server '{server.name}' is registered twice.")
+            if server.integration is not None and any(
+                tool.access is ToolAccess.READ for tool in server.tools
+            ):
+                raise ValueError(f"'{server.name}' is for sending only.")
             self._servers[server.name] = server
             for tool in server.tools:
                 if (server.name, tool.name) in self._tools:

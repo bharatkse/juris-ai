@@ -392,7 +392,7 @@ async def test_only_one_cleanup_runs_at_a_time(scope: Scope, rows: Rows) -> None
 
     async with scope.cleanup()._lock.hold(scope.name) as held:
         assert held
-        assert not await scope.cleanup().run()
+        assert await scope.cleanup().run() is None
         assert await state_rows(thread) == FULL
     assert await scope.cleanup().run() == {"deleted": 1}
 

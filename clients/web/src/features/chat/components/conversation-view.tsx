@@ -9,13 +9,15 @@ import { Composer } from "@/features/chat/components/composer";
 import { ConversationHeader } from "@/features/chat/components/conversation-header";
 import { MessageList } from "@/features/chat/components/message-list";
 import { ChatErrorBanner } from "@/features/chat/components/quota-banner";
-import { chatErrorMessage, logChatError } from "@/features/chat/error-copy";
+import { logChatError } from "@/features/chat/error-copy";
 import { PAGE_GUTTER } from "@/components/layout/page-container";
 import { SidePanel } from "@/components/layout/side-panel";
 import { CitationDrawer } from "@/features/citations/components/citation-drawer";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LegalDisclaimer } from "@/components/legal-disclaimer";
+import type { ApprovalStep } from "@/features/approvals/api";
+import { approvalErrorText } from "@/features/approvals/logic";
 import {
   useApprovalDecision,
   useApprovalResume,
@@ -31,6 +33,7 @@ import {
   useConversationHistory,
 } from "@/features/conversations/queries";
 import { ICON_SIZES, ICON_STROKE } from "@/config/navigation";
+import { COPY } from "@/constants/copy";
 import { ApiError } from "@/lib/api/errors";
 import type { ApprovalDecision, Citation, Message, Source } from "@/types/api";
 import { cn } from "@/lib/utils";
@@ -169,6 +172,9 @@ export function ConversationView({
   useEffect(() => {
     if (approvalDecision.error) logChatError("approval decision failed", approvalDecision.error);
   }, [approvalDecision.error]);
+  useEffect(() => {
+    if (approvalResume.error) logChatError("approval retry failed", approvalResume.error);
+  }, [approvalResume.error]);
   const [userFiles, setUserFiles] = useState<Record<string, File[]>>({});
   const [recentMessages, setRecentMessages] = useState<Message[]>([]);
   const [citationPanel, setCitationPanel] = useState<CitationPanelState | null>(
@@ -226,23 +232,24 @@ export function ConversationView({
         files: send.variables.files,
       }
     : undefined;
-  const approvalError =
-    approvalDecision.error instanceof ApiError && approvalDecision.variables
+  // Of the last decision or retry made here; the card of its approval shows it.
+  const approvalRequest =
+    approvalResume.submittedAt > approvalDecision.submittedAt
+      ? approvalResume
+      : approvalDecision;
+  const approvalError = !approvalRequest.variables
+    ? null
+    : approvalRequest.error
       ? {
-          approvalId: approvalDecision.variables.approvalId,
-          message:
-            approvalDecision.error.httpStatus === 403
-              ? "You are not authorized to decide this approval."
-              : [409, 410, 422].includes(approvalDecision.error.httpStatus)
-                ? "This approval can no longer be processed. Refresh the conversation."
-                : approvalDecision.error.requestId
-                  ? `${chatErrorMessage(approvalDecision.error.code)} Request ID ${approvalDecision.error.requestId}.`
-                  : chatErrorMessage(approvalDecision.error.code),
+          approvalId: approvalRequest.variables.approvalId,
+          message: approvalErrorText(approvalRequest.error),
         }
-      : approvalDecision.error && approvalDecision.variables
+      : approvalRequest === approvalResume &&
+          approvalResume.variables?.step.kind === "retry" &&
+          approvalResume.data?.can_retry
         ? {
-            approvalId: approvalDecision.variables.approvalId,
-            message: "Could not process this approval. Please try again.",
+            approvalId: approvalRequest.variables.approvalId,
+            message: COPY.approvalRetryFailed,
           }
         : null;
 
@@ -323,6 +330,7 @@ export function ConversationView({
     options?: {
       reason?: string;
       editedPayload?: Record<string, unknown>;
+      draftFingerprint?: string;
     },
   ) {
     try {
@@ -331,6 +339,7 @@ export function ConversationView({
         decision,
         decisionReason: options?.reason,
         editedPayload: options?.editedPayload,
+        draftFingerprint: options?.draftFingerprint,
       });
       void history.refetch();
     } catch {
@@ -338,9 +347,9 @@ export function ConversationView({
     }
   }
 
-  async function resumeApproval(approvalId: string) {
+  async function resumeApproval(approvalId: string, step: ApprovalStep) {
     try {
-      await approvalResume.mutateAsync({ approvalId });
+      await approvalResume.mutateAsync({ approvalId, step });
       void history.refetch();
     } catch {
       // Card shows the mutation error via approvalError when ids match.

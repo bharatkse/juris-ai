@@ -1,6 +1,6 @@
 """
 Byte-for-byte response goldens: one case per /api/v1 route, two for the
-conversation delete (55).
+conversation delete (63).
 
 Each case calls the real app (router, dependencies, middleware, exception
 handlers) with its services replaced by fixed fixtures and every volatile
@@ -49,18 +49,23 @@ from agentic.orchestration.schemas.response import (
     ResponseTokenUsage,
     Source,
 )
-from api.dependencies.approval import get_approval_lifecycle_service
+from api.dependencies.approval import get_approval_draft_service, get_approval_lifecycle_service
 from api.dependencies.auth import get_authentication_service, get_current_user
 from api.dependencies.authorization import bind_library_acl, require_generate
 from api.dependencies.chat import get_chat_service, get_message_service
 from api.dependencies.context import get_request_context
 from api.dependencies.conversation import get_conversation_service
-from api.dependencies.hitl_resume import get_hitl_resume_service
+from api.dependencies.hitl_resume import (
+    get_hitl_resume_service,
+    get_send_confirmation_service,
+)
 from api.dependencies.mcp_gateway import (
+    get_connections,
     get_gateway_jwks,
     get_mcp_audit_service,
     get_send_switches_service,
     require_audit_reader,
+    require_sender,
     require_sends_manager,
 )
 from api.dependencies.rate_limit import enforce_usage_limits
@@ -101,6 +106,13 @@ from application.services.user_llm_settings import (
 from config.llm_providers import default_llm_providers
 from config.settings import get_settings
 from core.credentials import ProviderKeyStatus
+from core.dto.approval import ApprovalDraftDTO, SendRouteDTO
+from core.dto.clients.connection import (
+    ConnectionDTO,
+    ConnectionStatusDTO,
+    QuestionDTO,
+    StartedSignInDTO,
+)
 from core.dto.clients.mcp_audit import AuditedCall, AuditedCallPage, AuditOpening, OpenedCall
 from core.dto.clients.send_switches import SendSwitchDTO, SendSwitchesDTO
 from core.enums import (
@@ -156,8 +168,10 @@ INTENDED_CHANGES: dict[str, str] = {
     ),
     # MCP gateway: what happened to the approved message, apart from whether
     # the conversation went on, and whether a retry is possible (additive).
-    "approvals_decide": "send_outcome and can_retry added",
-    "approvals_resume": "send_outcome and can_retry added",
+    # Sending from the user's own Gmail: whether an unsent message can be
+    # reviewed again, and the account it goes out from (additive).
+    "approvals_decide": "send_outcome, can_retry, can_renew and from_own_account added",
+    "approvals_resume": "send_outcome, can_retry, can_renew and from_own_account added",
     # feature/JA-121: each call records which key it used (global | env).
     "admin_usage_query": "calls[].key_source added",
     # feature/JA-122: Settings -> Models picks a provider, then one of its
@@ -479,6 +493,7 @@ def _approval_services() -> tuple[MagicMock, MagicMock]:
     lifecycle = MagicMock()
     lifecycle.process = AsyncMock(return_value=_approval())
     lifecycle.get = AsyncMock(return_value=_approval(status=ApprovalStatusEnum.APPROVED))
+    lifecycle.renew = AsyncMock(return_value=_approval(status=ApprovalStatusEnum.WAITING))
     resume = MagicMock()
     resume.resume_after_decision = AsyncMock(
         return_value=HitlResumeResult(
@@ -966,11 +981,60 @@ def _users() -> dict[Callable[..., Any], Any]:
 
 def _approvals() -> dict[Callable[..., Any], Any]:
     lifecycle, resume = _approval_services()
+    confirmations = MagicMock()
+    confirmations.show = AsyncMock(
+        return_value=QuestionDTO(
+            outcome="needs_confirmation", title="Allow?", text="To: a\nSubject: b", expires_at=LATER
+        )
+    )
+    confirmations.answer = AsyncMock(return_value=resume.retry.return_value)
+    confirmations.settle = AsyncMock(return_value=None)
     return {
         get_current_user: lambda: _user(role="member"),
         require_generate: lambda: None,
         get_approval_lifecycle_service: lambda: lifecycle,
         get_hitl_resume_service: lambda: resume,
+        get_send_confirmation_service: lambda: confirmations,
+    }
+
+
+def _approval_draft() -> dict[Callable[..., Any], Any]:
+    draft = ApprovalDraftDTO(
+        approval_id=APPROVAL_ID,
+        tool_name="email_send",
+        route=SendRouteDTO(server="sandbox-messaging", sandbox=True),
+        fields={"to": "client@example.org", "subject": "Hello", "body": "One\nTwo"},
+        invalid_fields=(),
+        fingerprint="f" * 64,
+    )
+    service = MagicMock()
+    service.for_user = AsyncMock(return_value=draft)
+    return _approvals() | {get_approval_draft_service: lambda: service}
+
+
+def _connections() -> dict[Callable[..., Any], Any]:
+    connections = MagicMock()
+    status = ConnectionStatusDTO(
+        integration="gmail",
+        available=True,
+        connection=ConnectionDTO(
+            id="c" * 32,
+            active=True,
+            address="me@example.org",
+            account="hash",
+            connected_at=FROZEN,
+        ),
+    )
+    connections.status = AsyncMock(return_value=status)
+    connections.all = AsyncMock(return_value=(status,))
+    connections.start = AsyncMock(
+        return_value=StartedSignInDTO(url="https://accounts.example/o", browser="b" * 43)
+    )
+    connections.finish = AsyncMock(return_value="connected")
+    connections.disconnect = AsyncMock(return_value=True)
+    return {
+        require_sender: lambda: _user(role="member"),
+        get_connections: lambda: connections,
     }
 
 
@@ -1251,12 +1315,19 @@ CASES: list[Case] = [
         _memory_routes,
     ),
     Case(
+        "approvals_draft",
+        "GET",
+        f"/api/v1/approvals/{APPROVAL_ID}/draft",
+        "/api/v1/approvals/{approval_id}/draft",
+        _approval_draft,
+    ),
+    Case(
         "approvals_decide",
         "POST",
         f"/api/v1/approvals/{APPROVAL_ID}",
         "/api/v1/approvals/{approval_id}",
         _approvals,
-        {"json": {"decision": "approve"}},
+        {"json": {"decision": "approve", "draft_fingerprint": "f" * 64}},
     ),
     Case(
         "approvals_resume",
@@ -1264,6 +1335,58 @@ CASES: list[Case] = [
         f"/api/v1/approvals/{APPROVAL_ID}/resume",
         "/api/v1/approvals/{approval_id}/resume",
         _approvals,
+    ),
+    Case(
+        "approvals_question",
+        "GET",
+        f"/api/v1/approvals/{APPROVAL_ID}/confirmation",
+        "/api/v1/approvals/{approval_id}/confirmation",
+        _approvals,
+    ),
+    Case(
+        "approvals_answer",
+        "POST",
+        f"/api/v1/approvals/{APPROVAL_ID}/confirmation",
+        "/api/v1/approvals/{approval_id}/confirmation",
+        _approvals,
+        {"json": {"allow": True}},
+    ),
+    Case(
+        "approvals_renew",
+        "POST",
+        f"/api/v1/approvals/{APPROVAL_ID}/renew",
+        "/api/v1/approvals/{approval_id}/renew",
+        _approvals,
+    ),
+    Case("connections_list", "GET", "/api/v1/connections", "/api/v1/connections", _connections),
+    Case(
+        "connections_status",
+        "GET",
+        "/api/v1/connections/gmail",
+        "/api/v1/connections/{integration}",
+        _connections,
+    ),
+    Case(
+        "connections_start",
+        "POST",
+        "/api/v1/connections/gmail/start",
+        "/api/v1/connections/{integration}/start",
+        _connections,
+    ),
+    Case(
+        "connections_finish",
+        "POST",
+        "/api/v1/connections/gmail/finish",
+        "/api/v1/connections/{integration}/finish",
+        _connections,
+        {"json": {"flow": "expired", "state": "s", "code": "c"}},
+    ),
+    Case(
+        "connections_disconnect",
+        "DELETE",
+        "/api/v1/connections/gmail",
+        "/api/v1/connections/{integration}",
+        _connections,
     ),
     Case("capabilities", "GET", "/api/v1/capabilities", "/api/v1/capabilities", _capabilities),
     Case("admin_settings_list", "GET", "/api/v1/admin/settings", "/api/v1/admin/settings", _admin),
@@ -1492,6 +1615,8 @@ def _frozen(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr("core.models.response.datetime", _FrozenDatetime)
     app_settings = get_settings().app
     monkeypatch.setattr(app_settings, "APP_NAME", "Juris AI")
+    # Signed, and with the time in it.
+    monkeypatch.setattr("api.v1.endpoints.connections.issue_flow", lambda **_: "signed-flow")
     monkeypatch.setattr(app_settings, "APP_VERSION", "0.0.0-golden")
     monkeypatch.setattr(app_settings, "ENVIRONMENT", "development")
     yield
@@ -1528,7 +1653,7 @@ def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
     # One per route, and a second for the delete that has a body.
-    assert len(CASES) == 55
+    assert len(CASES) == 64
     assert covered == set(_api_routes())
 
 

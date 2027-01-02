@@ -32,7 +32,7 @@ beforeEach(() => {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       requests.push(`${init?.method ?? "GET"} ${url}`);
-      if (url.includes("/resume")) return resume();
+      if (/\/(?:resume|renew)$/u.test(url)) return resume();
       return json({
         success: true,
         data: {
@@ -129,12 +129,53 @@ describe("retrying", () => {
 
     await act(async () => {
       await result.current.resume
-        .mutateAsync({ approvalId: "appr_1" })
+        .mutateAsync({ approvalId: "appr_1", step: { kind: "retry" } })
         .catch(() => undefined);
     });
 
     await waitFor(() => expect(outcome()).toBe("unknown"));
     expect(requests).toContain("POST /api/backend/approvals/appr_1/resume");
+  });
+
+  it("waits longer than an approved send and its answer may take", async () => {
+    stored = { send_outcome: "not_sent", can_retry: true };
+    resume = () => json({ success: true, data: { approval_id: "appr_1" } });
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const { result, outcome } = setup();
+    await waitFor(() => expect(outcome()).toBe("not_sent"));
+    timeout.mockClear();
+
+    await act(async () => {
+      await result.current.resume.mutateAsync({ approvalId: "appr_1", step: { kind: "retry" } });
+    });
+
+    expect(timeout.mock.calls[0]).toEqual([600_000]);
+    timeout.mockRestore();
+  });
+
+  it("drops the reason of an earlier try", async () => {
+    stored = {
+      send_outcome: "not_sent",
+      can_retry: true,
+      not_sent_reason: "sends_blocked",
+    };
+    resume = () => {
+      vi.mocked(fetch).mockImplementation(() => new Promise(() => undefined));
+      return json({
+        success: true,
+        data: { approval_id: "appr_1", status: "approved", send_outcome: "sent" },
+      });
+    };
+    const { result, outcome } = setup();
+    await waitFor(() => expect(outcome()).toBe("not_sent"));
+
+    await act(async () => {
+      await result.current.resume.mutateAsync({ approvalId: "appr_1", step: { kind: "retry" } });
+    });
+
+    await waitFor(() => expect(outcome()).toBe("sent"));
+    const [message] = flattenConversationMessages(result.current.history.data);
+    expect(message?.metadata.approval?.not_sent_reason).toBeNull();
   });
 
   it("shows the answer at once, before the messages are reloaded", async () => {
@@ -160,11 +201,40 @@ describe("retrying", () => {
     await waitFor(() => expect(outcome()).toBe("not_sent"));
 
     await act(async () => {
-      await result.current.resume.mutateAsync({ approvalId: "appr_1" });
+      await result.current.resume.mutateAsync({ approvalId: "appr_1", step: { kind: "retry" } });
     });
 
     // React Query tells the card in a timer of its own. The reload can't be
     // what shows it: the stubbed fetch above never answers.
     await waitFor(() => expect(outcome()).toBe("sent"));
+  });
+
+  it("puts a renewed approval on the same card", async () => {
+    stored = { send_outcome: "not_sent", can_renew: true };
+    resume = () => {
+      vi.mocked(fetch).mockImplementation(() => new Promise(() => undefined));
+      return json({
+        success: true,
+        data: { approval_id: "appr_2", status: "waiting" },
+      });
+    };
+    const { result, outcome } = setup();
+    await waitFor(() => expect(outcome()).toBe("not_sent"));
+
+    await act(async () => {
+      await result.current.resume.mutateAsync({
+        approvalId: "appr_1",
+        step: { kind: "renew" },
+      });
+    });
+
+    await waitFor(() => {
+      const [message] = flattenConversationMessages(result.current.history.data);
+      expect(message?.metadata.approval).toMatchObject({
+        approval_id: "appr_2",
+        status: "waiting",
+      });
+      expect(message?.metadata.approval?.send_outcome).toBeUndefined();
+    });
   });
 });

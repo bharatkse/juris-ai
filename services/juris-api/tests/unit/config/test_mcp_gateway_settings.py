@@ -100,18 +100,6 @@ def test_a_key_file_that_cannot_be_used_fails_startup(
     assert "SECRET-NOT-A-KEY" not in " ".join(item["msg"] for item in error.value.errors())
 
 
-def test_direct_sends_are_off_by_default_and_name_origins() -> None:
-    assert MCPGatewaySettings().MCP_DIRECT_SEND_ORIGINS == frozenset()
-    settings = MCPGatewaySettings(MCP_DIRECT_SEND_ORIGINS="http://LOCALHOST:8020, http://sandbox/,")
-    assert settings.MCP_DIRECT_SEND_ORIGINS == {"http://localhost:8020", "http://sandbox:80"}
-
-
-@pytest.mark.parametrize("value", ["localhost", "*", "http://host/mcp", "http://user:pw@host"])
-def test_a_direct_send_origin_must_be_one(value: str) -> None:
-    with pytest.raises(ValidationError):
-        MCPGatewaySettings(MCP_DIRECT_SEND_ORIGINS=value)
-
-
 @pytest.mark.parametrize("environment", ["staging", "production"])
 @pytest.mark.parametrize(
     ("changes", "message"),
@@ -119,9 +107,8 @@ def test_a_direct_send_origin_must_be_one(value: str) -> None:
         ({}, None),
         ({"MCP_GATEWAY_SIGNING_KEY_FILE": None}, "MCP_GATEWAY_SIGNING_KEY_FILE is required"),
         ({"MCP_GATEWAY_SIGNING_KEY": "inline"}, "MCP_GATEWAY_SIGNING_KEY is for development"),
-        ({"MCP_DIRECT_SEND_ORIGINS": "http://localhost:8020"}, "is for development only"),
     ],
-    ids=["ok", "no_file", "inline_key", "direct_sends"],
+    ids=["ok", "no_file", "inline_key"],
 )
 def test_outside_development(
     tmp_path: Path, environment: str, changes: dict[str, Any], message: str | None

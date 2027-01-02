@@ -1,0 +1,269 @@
+{
+ "annotations": {
+  "destructiveHint": false,
+  "idempotentHint": false,
+  "openWorldHint": true,
+  "readOnlyHint": false,
+  "title": "Send email message"
+ },
+ "description": "Sends a new email message immediately from the authenticated user's Gmail account.\n\nTo send an existing draft message, provide the `draftId`. To send a new message, provide recipients in `to`, `cc`, or `bcc`, a `subject`, and message content in `body` or `htmlBody` (plain text in `body`, rich HTML in `htmlBody`; do NOT format `body` with Markdown). To thread the message under an existing thread or conversation, provide `replyThreadId` (preferred for send-only clients) or `replyToMessageId`. If sending a new message, attachments can be included via the `attachments` field, but the combined size cannot exceed 25MB. Set `includeSignature` to true to append the user's configured Gmail web signature when sending a new message (ignored if `draftId` is provided).\n\nReturns a Message object with the `id`, `threadId`, and `viewUrl` (if available) fields populated (plus `labelIds` when `draftId` is provided).\n",
+ "inputSchema": {
+  "$defs": {
+   "Attachment": {
+    "description": "Represents an attachment to be included in an email.",
+    "properties": {
+     "content": {
+      "description": "Required. The base64-encoded content of the attachment.",
+      "format": "byte",
+      "type": "string"
+     },
+     "filename": {
+      "description": "Optional. The name of the file to be attached, e.g. \"invoice.pdf\". Email clients show this name to recipients for both regular and inline attachments. If not provided, the attachment may be received with no name.",
+      "type": "string"
+     },
+     "id": {
+      "description": "Output only. When present, contains the ID of an external attachment.",
+      "readOnly": true,
+      "type": "string"
+     },
+     "inline": {
+      "description": "Optional. If `true`, this attachment is handled as inline. An inline attachment is content, such as an image, that is displayed within the body of an HTML email instead of being listed as a separate file for download. To display an inline attachment, add an `img` element to `htmlBody` whose `src` is `cid:attN`, where N is the attachment's zero-based position in `attachments`, counting all attachments. For example, if `attachments` contains a PDF followed by an inline PNG, set `src=\"cid:att1\"` on the PNG's `img` element. Don't reference inline attachments by `filename`. Other images in `htmlBody` are removed. If `false` or absent, defaults to `false`, and it's treated as a regular attachment.",
+      "type": "boolean"
+     },
+     "mimeType": {
+      "description": "Optional. The field representing a content or media type must use IANA MIME type, https://www.iana.org/assignments/media-types/media-types.xhtml. If not provided, defaults to \"application/octet-stream\".",
+      "type": "string"
+     }
+    },
+    "required": [
+     "content"
+    ],
+    "type": "object"
+   }
+  },
+  "description": "Request message for Send RPC.",
+  "properties": {
+   "attachments": {
+    "description": "Optional. The attachments to include in the email. The combined size of attachments in the message cannot exceed 25MB. If you need to send files larger than 25MB, upload the file to Drive first and then insert the Drive link into `body` or `htmlBody`.",
+    "items": {
+     "$ref": "#/$defs/Attachment"
+    },
+    "type": "array"
+   },
+   "bcc": {
+    "description": "Optional. The blind carbon copy recipients of the email. Each string MUST be a valid plain email address (e.g., \"user@example.com\").",
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "body": {
+    "description": "Optional. The plain text body content of the email. Do NOT format this field with Markdown (such as headers `#`, bold `**`, bullet points `*`, or tables `|`). If formatted rich text is desired, use `htmlBody` instead. If `htmlBody` is also provided, this field is treated as the plain-text alternative.",
+    "type": "string"
+   },
+   "cc": {
+    "description": "Optional. The carbon copy recipients of the email. Each string MUST be a valid plain email address (e.g., \"user@example.com\").",
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "draftId": {
+    "description": "Optional. The unique identifier of an existing draft to send. If provided, the other fields (`to`, `cc`, `bcc`, `subject`, `body`, `htmlBody`, `attachments`, `replyToMessageId`, `replyThreadId`, `includeSignature`) are ignored, and the specified draft is sent as is.",
+    "type": "string"
+   },
+   "htmlBody": {
+    "description": "Optional. The HTML content of the email. If provided, this will be used as the rich-text version of the email. Use this field (with valid HTML tags such as `p`, `b`, `ul`, `li`, `h1`) whenever rich text formatting is needed. When providing body content, pass only one of `body` or `htmlBody` (if both are provided, `body` is sent as the plain-text alternative). To display an inline image, use an `img` element with `src=\"cid:attN\"` where N is the zero-based index in `attachments` of an entry with `inline` set to `true` (don't reference inline attachments by `filename`); other `img` elements are removed.",
+    "type": "string"
+   },
+   "includeSignature": {
+    "description": "Optional. Whether to append the user's configured Gmail web signature to the email. Ignored if `draftId` is provided. Defaults to false.",
+    "type": "boolean"
+   },
+   "replyThreadId": {
+    "description": "Optional. The unique identifier of the thread to send this message in. If provided, the sent message will be threaded under the specified thread. Compatible with all scopes including send-only (gmail.send).",
+    "type": "string"
+   },
+   "replyToMessageId": {
+    "description": "Optional. The unique identifier of the message to reply to. If provided, this message will be threaded in reply to the specified message. Note: Resolving a message by ID requires read permissions (e.g., 'gmail.modify' or 'gmail.compose'). If the caller only has send-only permissions ('gmail.send'), use `replyThreadId` instead.",
+    "type": "string"
+   },
+   "subject": {
+    "description": "Optional. The subject line of the email.",
+    "type": "string"
+   },
+   "to": {
+    "description": "Optional. The primary recipients of the email. When `draftId` is not provided, at least one recipient across `to`, `cc`, or `bcc` is required. Each string MUST be a valid plain email address (e.g., \"user@example.com\").",
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   }
+  },
+  "type": "object"
+ },
+ "name": "send_message",
+ "outputSchema": {
+  "$defs": {
+   "AddressDisplayName": {
+    "description": "Represents a display name parsed from an RFC 5322 address header, for example `Alice Smith` from a `From` header that pairs `Alice Smith` with the bracketed address `alice@example.com`.",
+    "properties": {
+     "displayName": {
+      "description": "Output only. Specifies the display name exactly as it appears in the header, for example `Alice Smith`.",
+      "readOnly": true,
+      "type": "string"
+     },
+     "emailAddress": {
+      "description": "Output only. Specifies the email address, matching a value in `sender`, `toRecipients`, `ccRecipients`, or `bccRecipients`.",
+      "readOnly": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "AttachmentMetadata": {
+    "description": "Represents an attachment associated with a message.",
+    "properties": {
+     "filename": {
+      "description": "The filename of the attachment.",
+      "type": "string"
+     },
+     "id": {
+      "description": "Output only. The ID of the attachment.",
+      "readOnly": true,
+      "type": "string"
+     },
+     "mimeType": {
+      "description": "The MIME type of the attachment.",
+      "type": "string"
+     },
+     "partId": {
+      "description": "Output only. The MIME part ID of the attachment (e.g., \"1\", \"0.1\"). This represents the 0-indexed hierarchical position of the part within the email MIME tree. The root message container is omitted, so direct top-level parts are indexed as \"0\", \"1\", etc. (they do not start with a \"0.\" prefix). Nested multipart children append their sub-index (e.g., \"0.1\", \"0.2\").",
+      "readOnly": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "description": "Message within a thread.",
+  "properties": {
+   "addressDisplayNames": {
+    "description": "Output only. Contains display names from the `From`, `To`, `Cc`, and `Bcc` headers, with one entry for each address in `sender`, `toRecipients`, `ccRecipients`, or `bccRecipients` whose header includes a display name. Addresses whose header has no display name are omitted. Use these names verbatim when referring to people instead of inferring a name from an email address.",
+    "items": {
+     "$ref": "#/$defs/AddressDisplayName"
+    },
+    "readOnly": true,
+    "type": "array"
+   },
+   "attachmentIds": {
+    "description": "Output only. The attachment ids, only populated if MessageFormat was FULL_CONTENT or PLAIN_TEXT.",
+    "items": {
+     "type": "string"
+    },
+    "readOnly": true,
+    "type": "array"
+   },
+   "attachments": {
+    "description": "Output only. The attachments, only populated if MessageFormat was FULL_CONTENT or PLAIN_TEXT.",
+    "items": {
+     "$ref": "#/$defs/AttachmentMetadata"
+    },
+    "readOnly": true,
+    "type": "array"
+   },
+   "bccRecipients": {
+    "description": "BCC recipient email addresses.",
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "ccRecipients": {
+    "description": "CC recipient email addresses.",
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "date": {
+    "description": "Date of the message in RFC 3339 UTC timestamp format (YYYY-MM-DDTHH:MM:SSZ).",
+    "type": "string"
+   },
+   "historyId": {
+    "description": "Output only. The ID of the last history record that modified this message.",
+    "readOnly": true,
+    "type": "string"
+   },
+   "htmlBody": {
+    "description": "The HTML content of the email, only populated if MessageFormat was FULL_CONTENT.",
+    "type": "string"
+   },
+   "id": {
+    "description": "The unique identifier of the message.",
+    "type": "string"
+   },
+   "internalDate": {
+    "description": "Output only. The internal message creation timestamp (epoch ms).",
+    "readOnly": true,
+    "type": "string"
+   },
+   "labelIds": {
+    "description": "The ids of the labels attached to the message. Includes ids of user labels and standard system labels limited to `INBOX`, `TRASH`, `UNREAD`, `STARRED`, `IMPORTANT`, `SENT`, `DRAFT`, `CHAT`, and the inbox category labels `CATEGORY_PERSONAL` (Primary tab), `CATEGORY_SOCIAL`, `CATEGORY_PROMOTIONS`, `CATEGORY_UPDATES`, `CATEGORY_FORUMS`.",
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "originalMessageId": {
+    "description": "Optional. Output only. The unique identifier of the original message that was forwarded. Only populated for forwarded messages.",
+    "readOnly": true,
+    "type": "string"
+   },
+   "plaintextBody": {
+    "description": "Full body content, only populated if MessageFormat was FULL_CONTENT or PLAIN_TEXT.",
+    "type": "string"
+   },
+   "raw": {
+    "description": "The raw MIME message content, only populated if MessageFormat was RAW.",
+    "type": "string"
+   },
+   "sender": {
+    "description": "Sender email address.",
+    "type": "string"
+   },
+   "sizeEstimate": {
+    "description": "Output only. Estimated size in bytes of the message.",
+    "format": "int32",
+    "readOnly": true,
+    "type": "integer"
+   },
+   "snippet": {
+    "description": "Snippet of the message body.",
+    "type": "string"
+   },
+   "subject": {
+    "description": "The message subject extracted from headers.",
+    "type": "string"
+   },
+   "threadId": {
+    "description": "Output only. The ID of the thread this message belongs to.",
+    "readOnly": true,
+    "type": "string"
+   },
+   "toRecipients": {
+    "description": "To recipient email addresses.",
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "viewUrl": {
+    "description": "Output only. Web URL to view the message in the Gmail Web UI.",
+    "readOnly": true,
+    "type": "string"
+   }
+  },
+  "type": "object"
+ }
+}

@@ -17,17 +17,16 @@ import pytest
 from agentic.registry.tool import ToolRegistry
 from agentic.tools.constants import GATED_TOOLS
 from agentic.tools.messaging.base import DenyAllApprovalVerifier
-from agentic.tools.messaging.email import EmailSendTool, EmailTool
-from agentic.tools.messaging.slack import SlackPostTool, SlackTool
+from agentic.tools.messaging.email import EmailSendTool
+from agentic.tools.messaging.slack import SlackPostTool
 from agentic.tools.result import NOT_SENT_KEY, OUTCOME_UNKNOWN_KEY, REFUSED_KEY
 from agentic.tools.runtime.invocation import ToolExecutionService
 from core.constants import NOT_SENT_REASON_KEY
-from core.dto.clients.mcp import MCPCallOutcome, MCPToolCallResult
+from core.dto.clients.mcp import ApprovedSender, MCPCallOutcome, MCPToolCallResult
 from core.enums import NotSentReasonEnum
 from core.exceptions.mcp import (
     MCPConnectionError,
     MCPOutcomeUnknownError,
-    MCPServerNotConfiguredError,
     MCPToolCallError,
 )
 
@@ -42,7 +41,8 @@ def _mcp_registry() -> MagicMock:
         server_name,
         tool_name,
         arguments,
-        approval_id=None: MCPToolCallResult(
+        approval_id=None,
+        sender=None: MCPToolCallResult(
             tool_name=tool_name,
             server_name=server_name,
             is_error=False,
@@ -55,36 +55,20 @@ def _mcp_registry() -> MagicMock:
 class ExactPayloadVerifier:
     """Approves TOKEN for one tool and one payload only."""
 
-    def __init__(self, *, action: str, payload: dict) -> None:
+    def __init__(self, *, action: str, payload: dict, sender: ApprovedSender | None = None) -> None:
         self.action = action
         self.payload = payload
+        self.sender = sender
 
     async def is_approved(self, *, token: str, action: str, payload: dict) -> bool:
         return token == TOKEN and action == self.action and payload == self.payload
 
+    async def sender_of(self, *, token: str) -> ApprovedSender | None:
+        return self.sender
+
 
 def test_only_the_send_tools_are_gated() -> None:
     assert GATED_TOOLS == frozenset({"email_send", "slack_post"})
-
-
-async def test_email_read_tool_only_searches() -> None:
-    registry = _mcp_registry()
-
-    await EmailTool(mcp_registry=registry).execute(query="case 84021", limit=5)
-
-    registry.call_tool.assert_awaited_once_with(
-        server_name="gmail",
-        tool_name="search_messages",
-        arguments={"query": "case 84021", "max_results": 5},
-    )
-
-
-async def test_slack_read_tool_only_reads() -> None:
-    registry = _mcp_registry()
-
-    await SlackTool(mcp_registry=registry).execute(channel="#legal")
-
-    assert registry.call_tool.await_args.kwargs["tool_name"] == "conversations_history"
 
 
 @pytest.mark.parametrize("token", ["", "any-token", TOKEN])
@@ -121,8 +105,9 @@ async def test_approved_email_is_sent_exactly_as_approved() -> None:
     registry.call_tool.assert_awaited_once_with(
         server_name="gmail",
         tool_name="send_message",
-        arguments=DRAFT,
+        arguments={**DRAFT, "to": [DRAFT["to"]]},
         approval_id=TOKEN,
+        sender=None,
     )
 
 
@@ -141,6 +126,7 @@ async def test_approved_slack_message_is_posted() -> None:
         tool_name="chat_postMessage",
         arguments=message,
         approval_id=TOKEN,
+        sender=None,
     )
 
 
@@ -149,7 +135,6 @@ async def test_approved_slack_message_is_posted() -> None:
     [
         # Nothing reached the server.
         (MCPConnectionError(message="refused"), NOT_SENT_KEY),
-        (MCPServerNotConfiguredError(message="gmail"), NOT_SENT_KEY),
         (MCPToolCallError("down", outcome=MCPCallOutcome.NOT_SENT), NOT_SENT_KEY),
         # The gateway is sure; a server called directly never is.
         (MCPToolCallError("no such tool", outcome=MCPCallOutcome.FAILED), REFUSED_KEY),
@@ -195,13 +180,6 @@ async def test_the_reason_it_was_held_back_is_passed_on(reason: NotSentReasonEnu
     result = await service.execute(tool_name="email_send", parameters=DRAFT, approval_token=TOKEN)
 
     assert result.execution_metadata.get(NOT_SENT_REASON_KEY) == (reason.value if reason else None)
-
-
-async def test_a_read_that_answers_with_an_error_is_unchanged() -> None:
-    error = MCPToolCallResult(tool_name="t", server_name="s", is_error=True, content=[])
-    registry = MagicMock(call_tool=AsyncMock(return_value=error))
-
-    assert await EmailTool(mcp_registry=registry).execute(query="x") == "Email search failed."
 
 
 async def test_a_changed_draft_is_not_sent() -> None:
@@ -304,9 +282,7 @@ async def test_no_recipient_channel_or_text_in_the_logs(
             mcp_registry=registry,
             approval_service=ExactPayloadVerifier(action="slack_post", payload=post),
         ).execute(**post, approval_token=TOKEN)
-        await SlackTool(mcp_registry=registry).execute(channel="@asha.rao")
-        await EmailTool(mcp_registry=registry).execute(query="from:client@example.org")
 
-    assert registry.call_tool.await_count == 4
+    assert registry.call_tool.await_count == 2
     for value in ("example.org", "asha.rao", "Hearing", DRAFT["subject"], DRAFT["body"]):
         assert value not in caplog.text

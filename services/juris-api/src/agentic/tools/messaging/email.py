@@ -1,7 +1,6 @@
 """
 Email tools.
 
-``email`` reads mail and is ungated (same treatment as search tools).
 ``email_send`` sends one email and is gated: it is in GATED_TOOLS, so an
 agent's call pauses for human approval, and the parameters the agent
 proposed are the draft the human reviews (and may edit). After approval,
@@ -12,59 +11,66 @@ tools/messaging/base.py, GatedMCPTool).
 
 from __future__ import annotations
 
-from pydantic import Field
+import unicodedata
+from typing import Annotated
+
+from pydantic import AfterValidator, Field, StringConstraints
 
 from adapters.observability.logger import get_logger
 from agentic.tools.base import Tool, ToolParams
-from agentic.tools.messaging.base import GatedMCPTool, MCPMessagingTool
+from agentic.tools.messaging.base import GatedMCPTool
 
 log = get_logger(__name__)
 
 GMAIL_SERVER_NAME = "gmail"
 
-# Deliberately loose (one "@", a dot in the domain, no whitespace) and a
-# plain str, not EmailStr: the approved draft is compared to the sent one
-# field by field, so the address must not be normalized in between.
-_EMAIL_ADDRESS = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+# The same rule as the MCP gateway's (mcp_gateway/vendors/google/oauth.py): plain ASCII,
+# so no look-alike letter and no display name. A plain str, not EmailStr: the
+# approved draft is compared to the sent one field by field, so the address must
+# not be normalized in between.
+_DOMAIN_PART = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+_EMAIL_ADDRESS = rf"^[A-Za-z0-9.!#$%&'*+/=?^_`{{|}}~-]+@{_DOMAIN_PART}(?:\.{_DOMAIN_PART})+$"
+_MAX_COPIES = 10
+_CONTROLS = frozenset({"Cc", "Zl", "Zp", "Cs"})
+
+# Read by the model with the schema, and again when it gets one wrong.
+_PLAIN = "plain address such as name@example.org, without a display name"
+
+EmailAddress = Annotated[str, StringConstraints(pattern=_EMAIL_ADDRESS, max_length=254)]
 
 
-class EmailParams(ToolParams):
-    query: str = Field(min_length=1, description="Which emails to read (mail search query).")
-    limit: int = Field(default=10, ge=1, le=20, description="How many emails to return.")
+def _no_controls(text: str) -> str:
+    """A line break in a subject could add a header."""
+
+    if any(unicodedata.category(char) in _CONTROLS for char in text):
+        raise ValueError("has a line break or a control character")
+    return text
+
+
+def _only_line_breaks(text: str) -> str:
+    if any(unicodedata.category(char) in _CONTROLS and char not in "\n\t" for char in text):
+        raise ValueError("has a control character")
+    return text
 
 
 class EmailSendParams(ToolParams):
-    to: str = Field(
-        pattern=_EMAIL_ADDRESS,
-        max_length=254,
-        description="Recipient email address.",
+    to: EmailAddress = Field(description=f"The recipient: one {_PLAIN}.")
+    cc: list[EmailAddress] = Field(
+        default_factory=list,
+        max_length=_MAX_COPIES,
+        description=f"Who gets a copy, each a {_PLAIN}. Only if the user asked for it.",
     )
-    subject: str = Field(min_length=1, max_length=200, description="Subject line.")
-    body: str = Field(min_length=1, max_length=10000, description="Plain-text message body.")
-
-
-class EmailTool(Tool, MCPMessagingTool):
-    """
-    Read email via the Gmail MCP server.
-    """
-
-    name = "email"
-    description = "Search and read the user's email. Does not send."
-
-    params_model = EmailParams
-
-    async def read(self, *, query: str, limit: int = 10) -> str:
-        log.debug("EmailTool.read(limit=%d, query_length=%d).", limit, len(query))
-
-        return await self._call_mcp(
-            server_name=GMAIL_SERVER_NAME,
-            tool_name="search_messages",
-            arguments={"query": query, "max_results": limit},
-            failure_message="Email search failed.",
-        )
-
-    async def execute(self, *, query: str, limit: int = 10) -> str:
-        return await self.read(query=query, limit=limit)
+    bcc: list[EmailAddress] = Field(
+        default_factory=list,
+        max_length=_MAX_COPIES,
+        description=f"Who gets a hidden copy, each a {_PLAIN}. Only if the user asked for it.",
+    )
+    subject: Annotated[str, AfterValidator(_no_controls)] = Field(
+        min_length=1, max_length=200, description="Subject line."
+    )
+    body: Annotated[str, AfterValidator(_only_line_breaks)] = Field(
+        min_length=1, max_length=10000, description="Plain-text message body."
+    )
 
 
 class EmailSendTool(Tool, GatedMCPTool):
@@ -86,11 +92,14 @@ class EmailSendTool(Tool, GatedMCPTool):
         subject: str,
         body: str,
         approval_token: str = "",
+        **copies: list[str],
     ) -> str:
+        """``copies``: cc and bcc, each only if it is part of the approved draft."""
+
         await self._ensure_approved(
             approval_token=approval_token,
             action=self.name,
-            payload={"to": to, "subject": subject, "body": body},
+            payload={"to": to, "subject": subject, "body": body, **copies},
         )
 
         # Never the recipient: an address is personal data.
@@ -99,6 +108,12 @@ class EmailSendTool(Tool, GatedMCPTool):
         return await self._send(
             server_name=GMAIL_SERVER_NAME,
             tool_name="send_message",
-            arguments={"to": to, "subject": subject, "body": body},
+            # As Google's server takes them.
+            arguments={
+                "to": [to],
+                "subject": subject,
+                "body": body,
+                **{name: addresses for name, addresses in copies.items() if addresses},
+            },
             approval_id=approval_token,
         )

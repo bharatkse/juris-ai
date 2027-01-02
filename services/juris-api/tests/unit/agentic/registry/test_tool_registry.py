@@ -64,7 +64,7 @@ def test_describe_of_no_names_is_empty() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["retriever", "web_research", "case_law_search", "library_lookup", "email", "slack"],
+    ["retriever", "web_research", "case_law_search", "library_lookup"],
 )
 def test_params_model_matches_the_tools_execute_signature(name: str) -> None:
     """
@@ -103,8 +103,6 @@ def test_every_registered_tool_is_either_described_or_server_side_only() -> None
         ("retriever", "top_k", 1, 10),
         ("web_research", "limit", 1, 5),
         ("case_law_search", "limit", 1, 10),
-        ("email", "limit", 1, 20),
-        ("slack", "limit", 1, 20),
         ("library_lookup", "limit", 1, 20),
     ],
 )

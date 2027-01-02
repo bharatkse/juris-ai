@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from typing import Any
 
@@ -43,12 +43,15 @@ from starlette.routing import Route
 from starlette.types import Message, Receive, Scope, Send
 
 from mcp_gateway.api.audit import AUDIT_AUDIENCE_SUFFIX, audit_routes
+from mcp_gateway.api.connections import CONNECTIONS_AUDIENCE_SUFFIX, connection_routes
 from mcp_gateway.api.health import health_route
 from mcp_gateway.api.metadata import metadata_route, metadata_url
 from mcp_gateway.api.switches import SWITCHES_AUDIENCE_SUFFIX, switch_routes
 from mcp_gateway.audit.build import build_audit
 from mcp_gateway.audit.recorder import Recorder
 from mcp_gateway.config import GatewaySettings
+from mcp_gateway.connections.build import Builder, build_integrations
+from mcp_gateway.connections.upkeep import keep_clean
 from mcp_gateway.errors import (
     GatewayError,
     Outcome,
@@ -72,6 +75,7 @@ from mcp_gateway.sends.build import build_switches
 from mcp_gateway.sends.store import ApprovalStore, keep_uses_short
 from mcp_gateway.upstream.client import LiveToolCatalog, UpstreamClient
 from mcp_gateway.upstream.egress import assert_egress_allowed
+from mcp_gateway.vendors import INTEGRATIONS
 
 logger = logging.getLogger(__name__)
 
@@ -297,18 +301,28 @@ def _mcp_server(runner: PipelineRunner) -> Server[Any]:
     return Server("juris-mcp-gateway", on_list_tools=list_tools, on_call_tool=call_tool)
 
 
-def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> Starlette:
+def create_app(
+    settings: GatewaySettings,
+    *,
+    policy: Policy | None = None,
+    builders: Mapping[str, Builder] = INTEGRATIONS,
+) -> Starlette:
     """
-    Composition root: builds every part from the settings. ``policy`` is for
-    tests; it is otherwise the one in packages/authz.
+    Composition root: builds every part from the settings. ``policy`` and
+    ``builders`` are for tests; they are otherwise the policy in packages/authz
+    and the integrations in vendors/.
     """
 
     engine = PolicyEngine(policy or load_policy())
     registry = load_registry(settings.REGISTRY_PATH).with_urls(settings.UPSTREAM_URLS)
     assert_registry_matches_policy(registry=registry, engine=engine)
+    for name in settings.ENABLED_SERVERS:
+        registry.server(name)  # raises for a name that isn't registered
     for server in registry.servers():
-        # A server that could never be called is a configuration mistake.
-        assert_egress_allowed(server.url, allowed=settings.EGRESS_ALLOWLIST)
+        # A server that could never be called is a configuration mistake. One
+        # of an integration is checked when it is enabled.
+        if server.integration is None:
+            assert_egress_allowed(server.url, allowed=settings.EGRESS_ALLOWLIST)
 
     audit = build_audit(settings)
     recorder = audit.recorder
@@ -326,9 +340,21 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
         ttl_s=settings.TOOL_CACHE_TTL_S,
         failure_ttl_s=settings.TOOL_CACHE_FAILURE_TTL_S,
     )
+    integrations = build_integrations(
+        settings,
+        builders=builders,
+        registry=registry,
+        operator=audit.operator_engine,
+        writer=audit.writer_engine,
+        approvals=approvals,
+    )
     runner = PipelineRunner(
         registry=registry,
-        authorizer=Authorizer(environment=settings.ENVIRONMENT, engine=engine),
+        authorizer=Authorizer(
+            environment=settings.ENVIRONMENT,
+            engine=engine,
+            enabled_servers=settings.ENABLED_SERVERS,
+        ),
         proxy=Proxy(
             client=upstream,
             catalog=catalog,
@@ -337,6 +363,7 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
         ),
         recorder=recorder,
         approvals=approvals,
+        integrations=integrations,
     )
     sessions = StreamableHTTPSessionManager(
         _mcp_server(runner),
@@ -384,6 +411,8 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
     @asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncIterator[None]:
         for server in registry.servers():
+            if server.integration is not None:
+                continue
             try:
                 verified = await catalog.verified_tools(server)
                 fields: dict[str, Any] = {"available": True, "verified_tools": sorted(verified)}
@@ -398,6 +427,10 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
             asyncio.create_task(audit.eraser.run(interval_s=settings.AUDIT_ERASE_INTERVAL_S)),
             asyncio.create_task(
                 keep_uses_short(audit.operator_engine, interval_s=settings.AUDIT_ERASE_INTERVAL_S)
+            ),
+            # Also while no integration is enabled: what one left must go all the same.
+            asyncio.create_task(
+                keep_clean(audit.operator_engine, interval_s=settings.AUDIT_ERASE_INTERVAL_S)
             ),
         ]
         try:
@@ -420,6 +453,8 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
                 recorder=recorder,
                 eraser=audit.eraser,
                 block_writes=settings.BLOCK_WRITES,
+                integrations=integrations,
+                operator=audit.operator_engine,
             ),
             metadata_route(
                 registry=registry,
@@ -435,6 +470,12 @@ def create_app(settings: GatewaySettings, *, policy: Policy | None = None) -> St
                 switches=build_switches(settings, engine=audit.operator_engine, registry=registry),
                 engine=engine,
                 authenticator=for_people(SWITCHES_AUDIENCE_SUFFIX),
+            ),
+            *connection_routes(
+                integrations=integrations,
+                runner=runner,
+                engine=engine,
+                authenticator=for_people(CONNECTIONS_AUDIENCE_SUFFIX),
             ),
             Route("/servers/{server}/mcp", endpoint),
         ],

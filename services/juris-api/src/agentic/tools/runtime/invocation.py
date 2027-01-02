@@ -43,13 +43,14 @@ from adapters.observability.logger import get_logger
 from agentic.registry.protocols import ToolRegistryProtocol
 from agentic.tools.base import Tool
 from agentic.tools.result import (
+    NEEDS_CONFIRMATION_KEY,
     NOT_SENT_KEY,
     OUTCOME_UNKNOWN_KEY,
     REFUSED_KEY,
     ToolEvidence,
     ToolResult,
 )
-from core.constants import NOT_SENT_REASON_KEY
+from core.constants import NOT_SENT_REASON_KEY, RETRY_AT_KEY
 from core.dto.clients.mcp import MCPCallOutcome
 from core.exceptions.mcp import MCPOutcomeUnknownError, MCPToolCallError
 
@@ -174,7 +175,10 @@ class ToolExecutionService:
                 tool_name,
                 exc.outcome.value if exc.outcome else None,
             )
-            not_sent = exc.outcome is MCPCallOutcome.NOT_SENT
+            not_sent = exc.outcome in (
+                MCPCallOutcome.NOT_SENT,
+                MCPCallOutcome.NEEDS_CONFIRMATION,
+            )
             failed = self._failed(
                 tool_name=tool_name,
                 error=(
@@ -185,8 +189,12 @@ class ToolExecutionService:
                 ),
                 error_type=type(exc).__name__,
             )
-            if not_sent:
+            if exc.outcome is MCPCallOutcome.NEEDS_CONFIRMATION:
+                failed.execution_metadata[NEEDS_CONFIRMATION_KEY] = True
+            elif not_sent:
                 failed.execution_metadata[NOT_SENT_KEY] = True
+                if exc.retry_at is not None:
+                    failed.execution_metadata[RETRY_AT_KEY] = exc.retry_at.isoformat()
                 if exc.reason is not None:
                     failed.execution_metadata[NOT_SENT_REASON_KEY] = exc.reason.value
             elif exc.outcome is MCPCallOutcome.FAILED:
@@ -286,7 +294,9 @@ class ToolExecutionService:
 
             failed = self._failed(
                 tool_name=tool_name,
-                error=_describe_invalid_parameters(tool_name=tool_name, error=exc),
+                error=_describe_invalid_parameters(
+                    tool_name=tool_name, params_model=tool.params_model, error=exc
+                ),
                 error_type="InvalidParameters",
             )
             failed.execution_metadata[REFUSED_KEY] = True
@@ -318,17 +328,20 @@ class ToolExecutionService:
         )
 
 
-def _describe_invalid_parameters(*, tool_name: str, error: ValidationError) -> str:
+def _describe_invalid_parameters(
+    *, tool_name: str, params_model: type[BaseModel], error: ValidationError
+) -> str:
     """
     One short, model-readable sentence per problem: the field and the
     constraint it broke. Never includes the rejected value, and repeats a
-    parameter name only if it looks like an identifier.
+    parameter name only if it looks like an identifier. Something in a list is
+    named by its list, and a text in the wrong form by what the field takes.
     """
 
     problems: list[str] = []
 
     for item in error.errors(include_input=False, include_url=False):
-        location = ".".join(str(part) for part in item["loc"])
+        location = ".".join(str(part) for part in item["loc"] if isinstance(part, str))
         field = location if _PARAMETER_NAME.match(location) else "a parameter"
         error_type = item["type"]
         context = item.get("ctx") or {}
@@ -350,7 +363,12 @@ def _describe_invalid_parameters(*, tool_name: str, error: ValidationError) -> s
             problems.append(f"'{field}' " + template.format(context.get(key, "the allowed limit")))
         elif error_type.endswith(("_type", "_parsing")):
             problems.append(f"'{field}' has the wrong type")
+        elif error_type == "string_pattern_mismatch" and field in params_model.model_fields:
+            expected = params_model.model_fields[field].description
+            problems.append(f"'{field}' is invalid. It takes: {expected}")
         else:
             problems.append(f"'{field}' is invalid")
 
+    # Two wrong addresses in a list are one problem.
+    problems = [problem.removesuffix(".") for problem in dict.fromkeys(problems)]
     return f"Invalid parameters for tool '{tool_name}': " + "; ".join(problems) + "."

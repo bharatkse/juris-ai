@@ -25,6 +25,33 @@ if the incident lasts.
 
 Allow sends again with `make gateway-sends-allow REASON="..."`.
 
+## Make a backup
+
+The database and the key files, **never in the same place**: with both, the backup
+opens everything the keys protect.
+
+```bash
+docker exec juris_ai_postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc --exclude-table-data=mcp_gateway.vendor_details juris_ai_db' > "$B"
+```
+
+`vendor_details` stays out: it holds what Google answered, which must be gone after
+30 days, and a backup would keep it.
+
+| File | Lost without it |
+|---|---|
+| In `docker/mcp-gateway/secrets/`: | |
+| `audit_content_keys`, `audit_index_keys`, `audit_chain_keys` | The audit's content, its search, and the proof that nothing was changed |
+| `connection_keys` | The Gmail connections: every user connects again |
+| `google_client_secret`, `gmail.env` | Nothing for good: both can be made again in the Google project |
+| `audit_database_url`, `audit_operator_database_url` | Nothing: delete them and run `make gateway-audit-setup` |
+| In the API's secrets and `services/juris-api/.env`: | |
+| `compliance_hash_keys`, `purge_chain_keys` | The proof in the compliance and purge records |
+| The signing key, `JWT_SECRET_KEY` and the other secrets | Sign-ins and the users' stored provider keys |
+
+Check a copy of the keys before you rely on it: put it in a folder of its own and run
+`MCP_GATEWAY_SECRETS_DIR=<folder> make gateway-audit-check-keys`. It opens every
+audit record and every Gmail connection.
+
 ## Restore a backup
 
 A backup doesn't know what was sent after it was made. Neither do its switches:
@@ -53,20 +80,24 @@ this order. `$B` is the backup; the names are those of the local setup.
    ```
 
 3. **Migrate.** Also needed if the backup seems up to date: it does nothing then.
-   The API has to run for its migration, and is stopped again so that nobody
-   approves anything before step 6.
+   The API and the gateway stay stopped: their code may need tables that the backup
+   doesn't have.
 
    ```bash
    make gateway-audit-setup
-   make gateway-run
-   until curl -sf localhost:8010/health >/dev/null; do sleep 2; done; curl -s localhost:8010/health; echo    # "writes_blocked": true, or stop here
-   make server-run
-   until curl -sf localhost:8001/api/v1/health >/dev/null; do sleep 2; done; echo up
    make alembic-upgrade
-   docker stop juris_api
    ```
 
-4. **Cancel** the unsent messages. The first command shows them and changes
+4. **Forget** the Gmail connections and Google's open questions. The backup may hold
+   a connection that its user has ended since, or a question that was answered. The
+   first command only counts. Users connect again afterwards:
+
+   ```bash
+   make gateway-connections-forget
+   make gateway-connections-forget-confirm
+   ```
+
+   **Cancel** the unsent messages. The first command shows them and changes
    nothing; the second asks for the database name:
 
    ```bash
@@ -83,6 +114,7 @@ this order. `$B` is the backup; the names are those of the local setup.
 
    ```bash
    make sends-after-restore                # Approved, not sent: 0
+   make gateway-connections-forget         # 0 of each, before anybody connects again
    make gateway-audit-check-keys
    make gateway-audit-verify
    make retention-verify

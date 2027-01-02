@@ -70,7 +70,10 @@ IN_RAG       := cd $(RAG_DIR) && PYTHONPATH=$(RAG_DIR)/src
 # dependencies, so it also uses the shared venv's tools. Same rule: only its
 # own src/ is importable, and never `poetry install --sync` from there.
 IN_GATEWAY      := cd $(GATEWAY_DIR) && PYTHONPATH=$(GATEWAY_DIR)/src
-GATEWAY_COMPOSE := docker compose -f docker/mcp-gateway/docker-compose.yml
+# Gmail is set up once its client secret is there (docs/runbooks/connect-gmail.md).
+GATEWAY_GMAIL := $(wildcard $(or $(MCP_GATEWAY_SECRETS_DIR),docker/mcp-gateway/secrets)/google_client_secret)
+GATEWAY_COMPOSE := docker compose -f docker/mcp-gateway/docker-compose.yml \
+	$(if $(GATEWAY_GMAIL),-f docker/mcp-gateway/docker-compose.gmail.yml)
 
 # packages/authz: the access policy both services depend on (path dependency,
 # installed editable in the shared venv). Same rule as packages/rag.
@@ -369,6 +372,7 @@ PROFILE_DIR := services/juris-api/profiles
 .PHONY: gateway-run gateway-stop gateway-logs gateway-key \
         gateway-audit-setup gateway-audit-verify gateway-audit-check-keys \
         gateway-audit-rotate gateway-alembic-revision \
+        gateway-connections-forget gateway-connections-forget-confirm gateway-connections-rotate \
         gateway-sends-status gateway-sends-block gateway-sends-allow
 
 # The database is DB_NAME in services/juris-api/.env unless AUDIT_DB_NAME says
@@ -406,11 +410,24 @@ gateway-sends-allow: ## Let them out again [REASON=... BY=... SERVER=... TOOL=..
 gateway-audit-verify: ## Check the gateway audit's chain; lists calls without an outcome [HEAD=<sequence>:<mac>]
 	@$(GATEWAY_AUDIT) verify $(if $(HEAD),--expect-head $(HEAD))
 
-gateway-audit-check-keys: ## Check that the loaded audit keys open every stored record (after a restore)
+gateway-audit-check-keys: ## Check that the loaded keys open every audit record and user connection (after a restore)
 	@$(GATEWAY_AUDIT) check-keys
+	$(if $(GATEWAY_GMAIL),@$(GATEWAY_CONNECTIONS) check-keys)
 
 gateway-audit-rotate: ## Move stored audit records to the first content and index key; run after changing one and restarting
 	@$(GATEWAY_AUDIT) rotate
+
+# The users' connections to all integrations. Forgetting them needs no key.
+GATEWAY_CONNECTIONS := $(GATEWAY_COMPOSE) run --rm --no-deps mcp-gateway python -m mcp_gateway.connections
+
+gateway-connections-forget: ## Show how many user connections a restored backup holds; changes nothing
+	@$(GATEWAY_CONNECTIONS) forget-all
+
+gateway-connections-forget-confirm: ## Delete all of them (after a restore); users connect again
+	@$(GATEWAY_CONNECTIONS) forget-all --confirm
+
+gateway-connections-rotate: ## Move the connections to the first connection key; run after changing it and restarting
+	@$(GATEWAY_CONNECTIONS) rotate-keys
 
 gateway-run: ## Build and start the MCP gateway (127.0.0.1:8010)
 	@$(GATEWAY_COMPOSE) up -d --build
@@ -678,8 +695,9 @@ install-hooks: ## Install pre-commit and pre-push git hooks (pre-push runs mypy)
         alembic-history alembic-heads alembic-stamp alembic-revision \
         alembic-revision-test-db
 
-alembic-upgrade: ## Apply all pending Alembic migrations
-	@$(SERVER_COMPOSE) exec -T $(API_SERVICE) $(ALEMBIC) upgrade head
+# In a container of its own: new code may need its tables before the API can start.
+alembic-upgrade: ## Apply all pending Alembic migrations, whether the API runs or not
+	@$(SERVER_COMPOSE) run --rm --no-deps --build -T $(API_SERVICE) $(ALEMBIC) upgrade head
 
 alembic-downgrade: ## Rollback last Alembic migration (prompts for confirmation)
 	@read -p "$(YELLOW)⚠  Downgrade database? [y/N] $(RESET)" and; \
@@ -1044,9 +1062,6 @@ test-e2e: test-db ## Run e2e tests, less the timing tests [TARGET=<path>]
 
 test-timing: test-db ## Run the timing e2e tests alone (wall-clock bounds; keep the machine idle)
 	@$(IN_SERVER) $(PYTEST_DB) tests/e2e -m timing -v
-
-test-live-messaging: test-db ## Live email/Slack send tests (sandbox up first; services/juris-api/docs/testing/messaging-live-test.md) [TARGET=<path>]
-	@$(IN_SERVER) RUN_LIVE_MESSAGING=1 $(PYTEST_DB) $(if $(TARGET),"$(TARGET)",tests/e2e/live_messaging) -m live_messaging -v
 
 slack-test-check: ## Check the Slack test bot, token and channel (services/juris-api/docs/testing/slack-test-workspace-setup.md)
 	@$(IN_SERVER) $(POETRY) run python scripts/python/slack_test_check.py

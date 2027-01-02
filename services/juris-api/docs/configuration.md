@@ -1219,10 +1219,11 @@ Routes: `api.md`, "LLM settings".
 
 ## MCP gateway
 
-With `MCP_GATEWAY_ENABLED=true`, MCP servers named in `MCP_GATEWAY_ROUTES` are
-called through [`services/mcp-gateway`](../../mcp-gateway/README.md) instead of
-at their own URL. Every other server is called directly, and then only to read
-unless it is listed in `MCP_DIRECT_SEND_ORIGINS`.
+The API calls MCP servers only through
+[`services/mcp-gateway`](../../mcp-gateway/README.md), and only those named in
+`MCP_GATEWAY_ROUTES`. There is no direct connection: without the gateway, or without
+a route, no message can be sent. `MCP_GMAIL_SERVER_URL`, `MCP_SLACK_SERVER_URL` and
+`MCP_DIRECT_SEND_ORIGINS` are ignored; one warning at startup names those still set.
 
 Environment variables only (`config/mcp_gateway.py`). They are deliberately not
 runtime settings.
@@ -1231,18 +1232,17 @@ runtime settings.
 |---|---|---|
 | `MCP_GATEWAY_ENABLED` | `false` | |
 | `MCP_GATEWAY_URL` | unset | e.g. `http://mcp-gateway:8010` |
-| `MCP_GATEWAY_ROUTES` | `{}` | `{"gmail": "sandbox-messaging"}`: our name (`gmail`, `slack`) to the gateway's. A name left out stays direct |
+| `MCP_GATEWAY_ROUTES` | `{}` | `{"gmail": "sandbox-messaging"}`, or `{"gmail": "google-gmail"}` for the users' own [Gmail](../../mcp-gateway/README.md#gmail): our name (`gmail`, `slack`) to the gateway's. A name left out can't be called |
 | `MCP_GATEWAY_SIGNING_KEY` | unset | P-256 private key (PEM, on one line with `\n`); `make gateway-key` prints one |
 | `MCP_GATEWAY_SIGNING_KEY_FILE` | unset | The same key in a file, which wins. **Required in staging and production**, where the variable is refused |
 | `MCP_GATEWAY_SECONDARY_KEY`, `MCP_GATEWAY_SECONDARY_KEY_FILE` | unset | Published but not used to sign, for rotation |
-| `MCP_DIRECT_SEND_ORIGINS` | empty: none | Origins (`http://localhost:8765`), comma separated, that the API may send to directly: local or sandbox servers. Development and testing only; refused elsewhere |
 | `MCP_GATEWAY_TOKEN_ISSUER` | `juris-api` | Must equal the gateway's `MCP_GATEWAY_ISSUER` |
 | `MCP_GATEWAY_TOKEN_TTL_S` | `60` | At most 300 |
 | `MCP_GATEWAY_TIMEOUT_S` | `60` | One whole call; keep it above the gateway's own timeouts |
 
 **Startup.** A mistake in these settings stops it: no URL, no routes, no valid
 signing key, an unknown server name, or in staging and production a key that is not
-in a file, or any direct send origin. The active routes are logged. A gateway
+in a file. The active routes are logged. A gateway
 that is down does not stop it.
 
 **Availability.** The API asks the gateway what is behind each route, at startup
@@ -1271,13 +1271,18 @@ the tool and a hash of the arguments. The gateway sends only what matches, and
 each approval [once](../../mcp-gateway/README.md#approvals). A retry gets a new
 token for the same approval.
 
-**Direct sends.** A direct call to anything but a tool known to only read is
-refused as `not_sent` (`direct_send_refused`) unless the server's origin is
-listed. In staging, production and any unknown environment it always is.
+**The users' own Gmail.** The gateway says for each server whether it sends from the
+user's own account. Then a message can be approved only with a connected account, and
+the token also names that connection and a keyed hash of its address: the gateway
+sends from no other. The state of a connection is read from the gateway each time and
+not stored here, but for the connection's ID and that hash on the approval. Routes:
+[api.md](api.md#connections).
+
+**No route.** A call to a server without a route is refused as `not_sent`
+(`direct_send_refused`), in every environment. Its tools are not offered to agents.
 
 **Audit.** The gateway records each call it gets
-([what and how](../../mcp-gateway/README.md#audit)); calls made directly are not
-recorded. The API reads its state with the routes and shows it as
+([what and how](../../mcp-gateway/README.md#audit)). The API reads its state with the routes and shows it as
 `juris_ai_mcp_audit_state{state}`. If the gateway keeps content longer than
 `CONVERSATION_PURGE_DAYS`, or doesn't say how long, the API logs a warning and
 promises no deletion date (`conversation_purge_days` in
@@ -1341,8 +1346,8 @@ nothing changes". Every other direct call behaves as before.
 LangGraph saves the state of every run (`checkpoints`, `checkpoint_blobs`,
 `checkpoint_writes`), chat text included. Each run has a row in `agent_runs`
 that names its conversation and user. The API deletes the state of deleted
-conversations at startup, every 10 minutes, and right after a delete. Only one
-process does it at a time.
+conversations at startup, every 10 minutes, and when one is deleted. The delete
+doesn't wait for it. Only one process does it at a time.
 
 **It deletes nothing on a database until its first run is confirmed there.** A
 new, empty database starts confirmed. Until then the API logs a warning at
@@ -1361,6 +1366,10 @@ make agent-state-cleanup-confirm [BY=<name>]  # first run: asks for the database
 - **When:** once the run has ended, or its time limit has passed (the graph's
   300 s or what was left of the turn, plus 60 s), and no approved message of it
   is being sent.
+- **How soon:** normally within seconds of the delete. If another process is at it,
+  this one tries again every 5 seconds for as long as that takes. If it fails, or
+  the run can't be taken yet (see "When"), a later turn takes it: at most 10
+  minutes after nothing is in its way, as long as an API process is running.
 - **Twice:** the row stays after the first pass. A second pass, after the time
   limit, deletes what a stalled worker wrote since; the row goes only when a pass
   finds nothing.

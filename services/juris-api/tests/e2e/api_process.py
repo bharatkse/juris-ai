@@ -46,6 +46,7 @@ async def _send(
     tool_name: str,
     arguments: dict[str, object],
     approval_id: str | None = None,
+    sender: object = None,
 ) -> MCPToolCallResult:
     with Path(os.environ["SENT_FILE"]).open("a") as sent:
         sent.write(f"{os.getpid()} {tool_name}\n")

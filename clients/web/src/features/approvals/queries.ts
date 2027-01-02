@@ -2,14 +2,18 @@
 
 import {
   useMutation,
+  useQuery,
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
 
 import {
+  continueApproval,
   decideApproval,
-  retryApprovalResume,
+  getApprovalDraft,
+  getGoogleQuestion,
   type ApprovalDecisionInput,
+  type ApprovalStep,
 } from "@/features/approvals/api";
 import { conversationKeys } from "@/features/conversations/queries";
 import { recordTurnUsage } from "@/features/usage/queries";
@@ -22,6 +26,39 @@ import type {
   Paginated,
 } from "@/types/api";
 
+export const approvalDraftKey = (approvalId: string) =>
+  ["approval-draft", approvalId] as const;
+
+/**
+ * The message of an approval. Kept only while its card is on the page, and
+ * loaded again only on request: it must not change under the reader's eyes.
+ */
+export function useApprovalDraft(approvalId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: approvalDraftKey(approvalId),
+    queryFn: ({ signal }) => getApprovalDraft(approvalId, signal),
+    enabled,
+    gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+/** Google's question. Like the draft, it doesn't change under the reader's eyes. */
+export function useGoogleQuestion(approvalId: string) {
+  return useQuery({
+    queryKey: ["google-question", approvalId],
+    queryFn: ({ signal }) => getGoogleQuestion(approvalId, signal),
+    gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
 function approvalMetadata(approval: ApprovalDecisionResponse): ApprovalMetadata {
   return {
     approval_id: approval.approval_id,
@@ -33,6 +70,11 @@ function approvalMetadata(approval: ApprovalDecisionResponse): ApprovalMetadata 
     resume_status: approval.resume_status,
     send_outcome: approval.send_outcome,
     can_retry: approval.can_retry,
+    // Also when absent: an earlier reason no longer holds.
+    not_sent_reason: approval.not_sent_reason ?? null,
+    retry_at: approval.retry_at ?? null,
+    can_renew: approval.can_renew,
+    from_own_account: approval.from_own_account,
   };
 }
 
@@ -40,6 +82,8 @@ function writeApproval(
   queryClient: ReturnType<typeof useQueryClient>,
   conversationId: string,
   metadata: ApprovalMetadata,
+  /** The approval whose card it takes over; by default its own. */
+  replaces = metadata.approval_id,
 ) {
   queryClient.setQueryData<ConversationApprovalCache>(
     conversationKeys.approvals(conversationId),
@@ -58,7 +102,7 @@ function writeApproval(
         pages: history.pages.map((page) => ({
           ...page,
           items: page.items.map((message) =>
-            message.metadata.approval?.approval_id === metadata.approval_id
+            message.metadata.approval?.approval_id === replaces
               ? {
                   ...message,
                   metadata: {
@@ -112,6 +156,12 @@ export function useApprovalDecision(conversationId: string) {
           }),
         );
       }
+      // Not the message that was shown, or none was: show the current one.
+      if (error instanceof ApiError && [409, 422].includes(error.httpStatus)) {
+        void queryClient.invalidateQueries({
+          queryKey: approvalDraftKey(input.approvalId),
+        });
+      }
       // The decision may have been recorded although its answer got lost.
       refreshHistory(queryClient, conversationId);
     },
@@ -122,10 +172,20 @@ export function useApprovalResume(conversationId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ approvalId }: { approvalId: string }) =>
-      retryApprovalResume(approvalId),
-    onSuccess: (response) => {
-      writeApproval(queryClient, conversationId, approvalMetadata(response));
+    mutationFn: ({
+      approvalId,
+      step,
+    }: {
+      approvalId: string;
+      step: ApprovalStep;
+    }) => continueApproval(approvalId, step),
+    onSuccess: (response, { approvalId }) => {
+      writeApproval(
+        queryClient,
+        conversationId,
+        approvalMetadata(response),
+        approvalId,
+      );
       // A decision that resumed the paused turn spent tokens on it.
       if (response.resume_status) {
         recordTurnUsage(queryClient, response.usage_warning);

@@ -65,6 +65,31 @@ class GatewaySettings(BaseSettings):
     # the database: for a restore, or a leaked key (README.md, "Stopping sends").
     BLOCK_WRITES: bool = False
 
+    # --- Gmail through Google's MCP server (README.md, "Gmail"). Off unless
+    # its server is enabled here; then everything below is required.
+    # Real servers that writes may go to in this environment, comma separated.
+    ENABLED_SERVERS: Annotated[frozenset[str], NoDecode] = frozenset()
+    # Who can be written to through a real server: whole addresses, comma
+    # separated. Empty: nobody.
+    RECIPIENT_ALLOWLIST: Annotated[frozenset[str], NoDecode] = frozenset()
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET_FILE: Path | None = None
+    GOOGLE_CLIENT_SECRET: SecretStr | None = None
+    # Where Google sends the browser back to, exactly as registered there.
+    GOOGLE_REDIRECT_URI: str = ""
+    # Encrypts refresh tokens, open questions and vendors' error details.
+    CONNECTION_KEYS_FILE: Path | None = None
+    CONNECTION_KEYS: SecretStr | None = None
+    # Requests to Google's MCP server in any 24 hours, all users together. The
+    # free tier allows 5,000 a day.
+    GOOGLE_REQUEST_BUDGET: int = Field(default=4500, ge=2, le=5000)
+    GOOGLE_TOOL_CACHE_TTL_S: float = Field(default=3600, gt=0)
+    GOOGLE_TIMEOUT_S: float = Field(default=10, gt=0, le=60)
+    GOOGLE_AUTHORIZE_URL: str = "https://accounts.google.com/o/oauth2/v2/auth"
+    GOOGLE_TOKEN_URL: str = "https://oauth2.googleapis.com/token"
+    GOOGLE_REVOKE_URL: str = "https://oauth2.googleapis.com/revoke"
+    GOOGLE_KEYS_URL: str = "https://www.googleapis.com/oauth2/v3/certs"
+
     # --- Audit (README.md "Audit"). Every call is recorded before it runs, so
     # all of these are required; audit/keys.py says which one is missing.
     # Each secret comes from a file (a Docker secret). The variable without
@@ -100,7 +125,7 @@ class GatewaySettings(BaseSettings):
 
     LOG_LEVEL: str = "INFO"
 
-    @field_validator("EGRESS_ALLOWLIST", mode="before")
+    @field_validator("EGRESS_ALLOWLIST", "ENABLED_SERVERS", "RECIPIENT_ALLOWLIST", mode="before")
     @classmethod
     def _split(cls, value: object) -> object:
         if isinstance(value, str):

@@ -1,5 +1,5 @@
 """
-Check the Slack test bot and channel used by the live messaging suite
+Check the Slack test bot and channel for the sandbox messaging server
 (make slack-test-check; services/juris-api/docs/testing/slack-test-workspace-setup.md).
 
 Reads SLACK_TEST_BOT_TOKEN and SLACK_TEST_CHANNEL_ID from the environment,
@@ -139,7 +139,7 @@ def run_check(*, env: Mapping[str, str | None], client: httpx.Client, out: Out =
         out(f"Setup check failed; see the troubleshooting table in {GUIDE}.")
         return 1
 
-    out("Slack test setup is ready: run make test-live-messaging.")
+    out("Slack test setup is ready.")
     return 0
 
 

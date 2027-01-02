@@ -16,6 +16,7 @@ from api.v1.endpoints import (
     auth,
     capabilities,
     chat,
+    connections,
     conversations,
     health,
     jwks,
@@ -45,6 +46,7 @@ api_router.include_router(capabilities.router)
 api_router.include_router(llm_settings.router)
 api_router.include_router(mcp_audit.router)
 api_router.include_router(send_switches.router)
+api_router.include_router(connections.router)
 api_router.include_router(system_settings.router)
 api_router.include_router(token_usage.router)
 api_router.include_router(user_llm_settings.router)
