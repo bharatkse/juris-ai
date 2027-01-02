@@ -5,7 +5,7 @@
 # -------------------------------------------------
 [project]
 name = "backend"
-version = "0.1.0"
+version = "0.2.0"
 description = "Juris AI is a modern backend service for AI-powered legal assistance."
 authors = [{ name = "Bharat Kumar", email = "kumar.bhart28@gmail.com" }]
 readme = "README.md"
