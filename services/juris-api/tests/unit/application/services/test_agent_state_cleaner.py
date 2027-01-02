@@ -6,20 +6,28 @@ tests/e2e/test_agent_state_cleanup.py and test_conversation_purge.py.
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import AsyncIterator
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
 
-from application.services.agent_state_cleanup import CLEANUP_INTERVAL_S, AgentStateCleaner
+from adapters.observability.metrics import metrics
+from application.services.agent_state_cleanup import (
+    BUSY_RETRY_S,
+    CLEANUP_INTERVAL_S,
+    AgentStateCleaner,
+)
 from application.services.conversation_purge import PurgePlan
 
 
 @pytest.fixture
 def cleanup() -> MagicMock:
     return MagicMock(
-        confirm_new_database=AsyncMock(), is_confirmed=AsyncMock(return_value=True), run=AsyncMock()
+        confirm_new_database=AsyncMock(),
+        is_confirmed=AsyncMock(return_value=True),
+        run=AsyncMock(return_value=Counter()),
     )
 
 
@@ -61,7 +69,12 @@ async def test_it_runs_every_interval_and_survives_a_failure(
     cleanup: MagicMock, purge: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     cleanup.confirm_new_database.side_effect = ConnectionError("down")
-    cleanup.run.side_effect = [ConnectionError("down"), None, None, asyncio.CancelledError]
+    cleanup.run.side_effect = [
+        ConnectionError("down"),
+        Counter(),
+        Counter(),
+        asyncio.CancelledError,
+    ]
     purge.run.side_effect = [ConnectionError("down"), None, None]
     cleaner = AgentStateCleaner(cleanup=cleanup, purge=purge, interval_s=0.01)
 
@@ -74,6 +87,43 @@ async def test_it_runs_every_interval_and_survives_a_failure(
     # Neither one's failure stops the other.
     assert purge.run.await_count == 3
     assert "Purging conversations failed; it is tried again later." in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_it_tries_again_soon_while_another_process_is_at_it(
+    cleanup: MagicMock, purge: MagicMock
+) -> None:
+    assert BUSY_RETRY_S == 5
+
+    cleanup.run.side_effect = [None, None, Counter(), AssertionError("too early")]
+    cleaner = AgentStateCleaner(cleanup=cleanup, purge=purge, busy_retry_s=0.01)
+    await cleaner.start()
+    await asyncio.sleep(0.2)
+    await cleaner.stop()
+
+    # Until it had its turn; with nothing to do, it waits for the whole interval.
+    assert cleanup.run.await_count == 3
+    # The purge keeps to its interval.
+    assert purge.run.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_retry_that_fails_is_counted_and_left_to_the_scheduled_turn(
+    cleanup: MagicMock, purge: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    cleanup.run.side_effect = [None, ConnectionError("down"), Counter(deleted=1), Counter()]
+    cleaner = AgentStateCleaner(cleanup=cleanup, purge=purge, interval_s=0.2, busy_retry_s=0.01)
+
+    with patch.object(metrics, "record_agent_state_cleanup") as counted:
+        await cleaner.start()
+        await asyncio.sleep(0.1)
+        assert cleanup.run.await_count == 2
+        counted.assert_called_once_with(result="failed")
+        assert "Agent state cleanup failed; it is tried again later." in caplog.text
+
+        await asyncio.sleep(0.2)
+        await cleaner.stop()
+    assert cleanup.run.await_count == 3
 
 
 @pytest.mark.asyncio

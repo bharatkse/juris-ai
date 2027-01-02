@@ -1341,8 +1341,8 @@ nothing changes". Every other direct call behaves as before.
 LangGraph saves the state of every run (`checkpoints`, `checkpoint_blobs`,
 `checkpoint_writes`), chat text included. Each run has a row in `agent_runs`
 that names its conversation and user. The API deletes the state of deleted
-conversations at startup, every 10 minutes, and right after a delete. Only one
-process does it at a time.
+conversations at startup, every 10 minutes, and when one is deleted. The delete
+doesn't wait for it. Only one process does it at a time.
 
 **It deletes nothing on a database until its first run is confirmed there.** A
 new, empty database starts confirmed. Until then the API logs a warning at
@@ -1361,6 +1361,10 @@ make agent-state-cleanup-confirm [BY=<name>]  # first run: asks for the database
 - **When:** once the run has ended, or its time limit has passed (the graph's
   300 s or what was left of the turn, plus 60 s), and no approved message of it
   is being sent.
+- **How soon:** normally within seconds of the delete. If another process is at it,
+  this one tries again every 5 seconds for as long as that takes. If it fails, or
+  the run can't be taken yet (see "When"), a later turn takes it: at most 10
+  minutes after nothing is in its way, as long as an API process is running.
 - **Twice:** the row stays after the first pass. A second pass, after the time
   limit, deletes what a stalled worker wrote since; the row goes only when a pass
   finds nothing.

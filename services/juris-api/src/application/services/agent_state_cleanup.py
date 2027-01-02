@@ -46,6 +46,9 @@ logger = get_logger(__name__)
 
 CLEANUP_NAME = "agent_state"
 CLEANUP_INTERVAL_S = 600.0
+# When another process was at it: it may have looked before the delete that woke
+# this one, so this one looks again soon.
+BUSY_RETRY_S = 5.0
 
 
 class CleanupRefusedError(Exception):
@@ -151,14 +154,16 @@ class AgentStateCleanup:
             **{kind: tuple(found) for kind, found in sorted_runs.items()},
         )
 
-    async def run(self) -> Counter[str]:
+    async def run(self) -> Counter[str] | None:
         """
-        One cleanup, if confirmed and no other process is at it. What was done:
-        deleted, late_write, finished, failed.
+        One cleanup, if confirmed. What was done: deleted, late_write, finished,
+        failed. None: another process is at it, so nothing was looked at.
         """
 
         async with self._lock.hold(self._name) as held:
-            if not held or not await self.is_confirmed():
+            if not held:
+                return None
+            if not await self.is_confirmed():
                 return Counter()
             return await self._run(await self.plan(with_kept=False))
 
@@ -289,8 +294,9 @@ class AgentStateCleanup:
 
 class AgentStateCleaner:
     """
-    Runs the cleanup at startup, every CLEANUP_INTERVAL_S, and when woken, and
-    after it the purge of conversations deleted long ago, every CLEANUP_INTERVAL_S.
+    Runs the cleanup at startup, every CLEANUP_INTERVAL_S, and when woken, or
+    BUSY_RETRY_S later if another process was at it. After it, the purge of
+    conversations deleted long ago, every CLEANUP_INTERVAL_S.
     """
 
     def __init__(
@@ -299,10 +305,12 @@ class AgentStateCleaner:
         cleanup: AgentStateCleanup,
         purge: ConversationPurge,
         interval_s: float = CLEANUP_INTERVAL_S,
+        busy_retry_s: float = BUSY_RETRY_S,
     ) -> None:
         self._cleanup = cleanup
         self._purge = purge
         self._interval_s = interval_s
+        self._busy_retry_s = busy_retry_s
         self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
 
@@ -350,8 +358,9 @@ class AgentStateCleaner:
         next_purge = 0.0
         while True:
             self._wake.clear()
+            busy = False
             try:
-                await self._cleanup.run()
+                busy = await self._cleanup.run() is None
             except Exception:
                 metrics.record_agent_state_cleanup(result="failed")
                 logger.exception("Agent state cleanup failed; it is tried again later.")
@@ -364,5 +373,5 @@ class AgentStateCleaner:
                     metrics.record_conversation_purge(result="failed")
                     logger.exception("Purging conversations failed; it is tried again later.")
             with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(self._interval_s):
+                async with asyncio.timeout(self._busy_retry_s if busy else self._interval_s):
                     await self._wake.wait()
