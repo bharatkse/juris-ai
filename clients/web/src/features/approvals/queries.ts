@@ -33,6 +33,9 @@ function approvalMetadata(approval: ApprovalDecisionResponse): ApprovalMetadata 
     resume_status: approval.resume_status,
     send_outcome: approval.send_outcome,
     can_retry: approval.can_retry,
+    // Also when absent: an earlier reason no longer holds.
+    not_sent_reason: approval.not_sent_reason ?? null,
+    retry_at: approval.retry_at ?? null,
   };
 }
 

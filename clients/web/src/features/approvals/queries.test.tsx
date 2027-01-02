@@ -137,6 +137,47 @@ describe("retrying", () => {
     expect(requests).toContain("POST /api/backend/approvals/appr_1/resume");
   });
 
+  it("waits longer than an approved send and its answer may take", async () => {
+    stored = { send_outcome: "not_sent", can_retry: true };
+    resume = () => json({ success: true, data: { approval_id: "appr_1" } });
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const { result, outcome } = setup();
+    await waitFor(() => expect(outcome()).toBe("not_sent"));
+    timeout.mockClear();
+
+    await act(async () => {
+      await result.current.resume.mutateAsync({ approvalId: "appr_1" });
+    });
+
+    expect(timeout.mock.calls[0]).toEqual([600_000]);
+    timeout.mockRestore();
+  });
+
+  it("drops the reason of an earlier try", async () => {
+    stored = {
+      send_outcome: "not_sent",
+      can_retry: true,
+      not_sent_reason: "sends_blocked",
+    };
+    resume = () => {
+      vi.mocked(fetch).mockImplementation(() => new Promise(() => undefined));
+      return json({
+        success: true,
+        data: { approval_id: "appr_1", status: "approved", send_outcome: "sent" },
+      });
+    };
+    const { result, outcome } = setup();
+    await waitFor(() => expect(outcome()).toBe("not_sent"));
+
+    await act(async () => {
+      await result.current.resume.mutateAsync({ approvalId: "appr_1" });
+    });
+
+    await waitFor(() => expect(outcome()).toBe("sent"));
+    const [message] = flattenConversationMessages(result.current.history.data);
+    expect(message?.metadata.approval?.not_sent_reason).toBeNull();
+  });
+
   it("shows the answer at once, before the messages are reloaded", async () => {
     stored = { send_outcome: "not_sent", can_retry: true };
     resume = () => {

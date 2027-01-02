@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 
+import { AGENT_REQUEST_TIMEOUT_MS } from "@/lib/api/timeouts";
 import {
   ACCESS_TOKEN_COOKIE,
   authenticatedBackendFetch,
@@ -96,7 +97,9 @@ async function proxy(
       path: backendPath,
       accessToken,
       refreshToken,
-      timeoutMs: segments[0] === "chat" ? 600_000 : undefined,
+      timeoutMs: ["chat", "approvals"].includes(segments[0] ?? "")
+        ? AGENT_REQUEST_TIMEOUT_MS
+        : undefined,
       init: {
         method: request.method,
         headers: forwardedHeaders(request),

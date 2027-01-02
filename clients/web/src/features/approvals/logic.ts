@@ -1,5 +1,25 @@
 import { COPY } from "@/constants/copy";
-import type { ApprovalMetadata, ApprovalStatus } from "@/types/api";
+import { chatErrorMessage } from "@/features/chat/error-copy";
+import { formatResetTime } from "@/features/usage/format";
+import { ApiError } from "@/lib/api/errors";
+import type {
+  ApprovalMetadata,
+  ApprovalStatus,
+  NotSentReason,
+} from "@/types/api";
+
+const NOT_SENT_COPY: Record<NotSentReason, string> = {
+  user_hour_limit: COPY.approvalNotSentUserLimit,
+  user_day_limit: COPY.approvalNotSentUserLimit,
+  global_day_limit: COPY.approvalNotSentGlobalLimit,
+  send_count_unavailable: COPY.approvalNotSentUnchecked,
+  approval_unavailable: COPY.approvalNotSentUnchecked,
+  sends_blocked: COPY.approvalNotSentBlocked,
+  approval_missing: COPY.approvalNotSentUnconfirmed,
+  approval_mismatch: COPY.approvalNotSentUnconfirmed,
+  approval_token_refused: COPY.approvalNotSentUnconfirmed,
+  direct_send_refused: COPY.approvalNotSentSetup,
+};
 
 export function secondsUntilApprovalExpiry(
   expiresAt: string | undefined,
@@ -24,9 +44,32 @@ export function effectiveApprovalStatus(
   return approval.status;
 }
 
+/** Milliseconds until a send limit has room again; 0 when a retry may go out now. */
+export function approvalRetryWait(
+  approval: ApprovalMetadata,
+  now = Date.now(),
+): number {
+  const retryAt = new Date(approval.retry_at ?? "").getTime();
+  return approval.send_outcome === "not_sent" && Number.isFinite(retryAt)
+    ? Math.max(0, retryAt - now)
+    : 0;
+}
+
+/** Why an approved message that can still be sent was not. */
+function notSentText(approval: ApprovalMetadata, now: number): string {
+  const reason = approval.not_sent_reason;
+  // A reason this version doesn't know yet says no more than none.
+  const text = (reason && NOT_SENT_COPY[reason]) || COPY.approvalNotSent;
+  if (!approval.retry_at) return text;
+  return approvalRetryWait(approval, now) > 0
+    ? `${text} You can retry ${formatResetTime(approval.retry_at, new Date(now))}.`
+    : COPY.approvalNotSent;
+}
+
 /** How a decided approval went, when there is more to say than its status. */
 export function approvalOutcome(
   approval: ApprovalMetadata,
+  now = Date.now(),
 ): { text: string; tone: "done" | "busy" | "problem" } | null {
   if (approval.status === "cancelled") return null;
   switch (approval.send_outcome) {
@@ -39,7 +82,7 @@ export function approvalOutcome(
     case "not_sent":
       return {
         text: approval.can_retry
-          ? COPY.approvalNotSent
+          ? notSentText(approval, now)
           : COPY.approvalNotSentExpired,
         tone: "problem",
       };
@@ -65,6 +108,28 @@ export function currentApproval(
   return stored?.status === "waiting" && decidedHere
     ? { ...stored, ...decidedHere }
     : stored;
+}
+
+/**
+ * What the card says when a decision or a retry failed. Without an answer from
+ * the API nothing is known: the message may be on its way, so it isn't called
+ * a failure, and the stored state tells (the history is loaded again).
+ */
+export function approvalErrorText(error: unknown): string {
+  if (!(error instanceof ApiError)) return COPY.approvalAnswerLost;
+  if (error.httpStatus === 0 || [502, 503, 504].includes(error.httpStatus)) {
+    return COPY.approvalAnswerLost;
+  }
+  if (error.httpStatus === 403 && error.code === "FORBIDDEN") {
+    return "You are not authorized to decide this approval.";
+  }
+  if (error.httpStatus === 422) {
+    return "This approval can no longer be processed. Refresh the conversation.";
+  }
+  const text = chatErrorMessage(error.code);
+  return error.httpStatus >= 500 && error.requestId
+    ? `${text} Request ID ${error.requestId}.`
+    : text;
 }
 
 const SETTLING_REFRESH_MS = 3_000;

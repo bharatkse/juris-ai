@@ -1,4 +1,5 @@
 import { apiFetch, jsonRequest } from "@/lib/api/client";
+import { AGENT_REQUEST_TIMEOUT_MS } from "@/lib/api/timeouts";
 import type {
   ApprovalDecision,
   ApprovalDecisionResponse,
@@ -17,18 +18,21 @@ export async function decideApproval(
 ): Promise<ApprovalDecisionResponse> {
   return apiFetch<ApprovalDecisionResponse>(
     `/api/backend/approvals/${encodeURIComponent(input.approvalId)}`,
-    jsonRequest(
-      {
-        decision: input.decision,
-        ...(input.decisionReason
-          ? { decision_reason: input.decisionReason }
-          : {}),
-        ...(input.editedPayload
-          ? { edited_payload: input.editedPayload }
-          : {}),
-      },
-      { method: "POST" },
-    ),
+    {
+      timeoutMs: AGENT_REQUEST_TIMEOUT_MS,
+      ...jsonRequest(
+        {
+          decision: input.decision,
+          ...(input.decisionReason
+            ? { decision_reason: input.decisionReason }
+            : {}),
+          ...(input.editedPayload
+            ? { edited_payload: input.editedPayload }
+            : {}),
+        },
+        { method: "POST" },
+      ),
+    },
   );
 }
 
@@ -37,7 +41,7 @@ export async function retryApprovalResume(
 ): Promise<ApprovalDecisionResponse> {
   return apiFetch<ApprovalDecisionResponse>(
     `/api/backend/approvals/${encodeURIComponent(approvalId)}/resume`,
-    { method: "POST" },
+    { method: "POST", timeoutMs: AGENT_REQUEST_TIMEOUT_MS },
   );
 }
 

@@ -403,6 +403,101 @@ test("approves an inline action and appends the resumed message", async ({
   await expect(page.getByText("The approved action completed.")).toBeVisible();
 });
 
+test("a retry says when it failed, when its answer was lost, and when it was sent", async ({
+  page,
+}) => {
+  await authenticate(page);
+  let approval: Record<string, unknown> = {
+    approval_id: "approval_retry",
+    status: "approved",
+    expires_at: "2099-01-01T00:00:00Z",
+    resume_status: "failed",
+    send_outcome: "not_sent",
+    can_retry: true,
+    not_sent_reason: "sends_blocked",
+  };
+  let tries = 0;
+  await page.route("**/api/backend/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.replace(
+      "/api/backend",
+      "",
+    );
+    if (path === "/conversations") {
+      await fulfillJson(route, conversationPage([conversation]));
+      return;
+    }
+    if (path === `/conversations/${conversation.id}`) {
+      await fulfillJson(route, conversation);
+      return;
+    }
+    if (path === `/conversations/${conversation.id}/messages`) {
+      await fulfillJson(
+        route,
+        messagePage([
+          {
+            id: "msg_retry",
+            conversation_id: conversation.id,
+            parent_message_id: null,
+            role: "assistant",
+            status: "complete",
+            content: "I need your approval before taking this action.",
+            metadata: { approval },
+            citations: [],
+            sources: [],
+            created_at: "2026-09-15T10:02:00Z",
+          } as MessageResponse,
+        ]),
+      );
+      return;
+    }
+    if (path === "/approvals/approval_retry/resume") {
+      tries += 1;
+      if (tries === 2) {
+        await route.abort("connectionreset");
+        return;
+      }
+      if (tries === 3) {
+        approval = {
+          ...approval,
+          resume_status: "completed",
+          send_outcome: "sent",
+          can_retry: false,
+          not_sent_reason: null,
+        };
+      }
+      await fulfillJson(route, {
+        agent_action_id: "action_retry",
+        requested_by: user.id,
+        created_at: "2026-09-15T10:02:00Z",
+        ...approval,
+      });
+      return;
+    }
+    await route.fulfill({ status: 404, body: "Unhandled mock route" });
+  });
+
+  await page.goto(`/app/c/${conversation.id}`);
+  const card = page.getByRole("status").filter({ hasText: "Approved" });
+  const retry = card.getByRole("button", { name: "Retry" });
+  await expect(card).toContainText("an administrator has paused sending");
+  await expect(card.getByRole("alert")).toHaveCount(0);
+
+  await retry.click();
+  await expect(card.getByRole("alert")).toHaveText("That retry didn't work.");
+
+  await retry.click();
+  await expect(card.getByRole("alert")).toContainText(
+    "The connection was lost before we heard back.",
+  );
+  expect(tries).toBe(2);
+
+  await retry.click();
+  await expect(card).toContainText("Sent.");
+  await expect(card.getByRole("alert")).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+  expect(tries).toBe(3);
+});
+
 test("Stop ends a streaming turn, and the status line shows its progress", async ({
   page,
 }) => {

@@ -91,6 +91,7 @@ export type Message = Omit<
 
 export type ApprovalStatus = Schemas["ApprovalStatusEnum"];
 export type ApprovalDecision = Schemas["ApprovalDecisionEnum"];
+export type NotSentReason = Schemas["NotSentReasonEnum"];
 
 /** POST /approvals/{id} and /approvals/{id}/resume. */
 export type ApprovalDecisionResponse = Schemas["ApprovalResponse"];
@@ -111,6 +112,8 @@ export type ApprovalMetadata = Schemas["ChatStreamApproval"] &
       | "resume_status"
       | "send_outcome"
       | "can_retry"
+      | "not_sent_reason"
+      | "retry_at"
     >
   > & {
     payload?: Record<string, unknown> | null;

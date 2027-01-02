@@ -71,6 +71,21 @@ export const COPY = {
   approvalSentRetry:
     "Sent. The conversation couldn't continue. Retry to finish it; it won't be sent again.",
   approvalNotSent: "Not sent. Retry to send it.",
+  approvalNotSentUserLimit:
+    "Not sent: you've reached the limit on messages for now.",
+  approvalNotSentGlobalLimit:
+    "Not sent: the limit on messages from all users is reached for now.",
+  approvalNotSentUnchecked:
+    "Not sent: the checks before sending couldn't be completed. Retry in a moment.",
+  approvalNotSentBlocked:
+    "Not sent: an administrator has paused sending. Retry once it's allowed again.",
+  approvalNotSentUnconfirmed:
+    "Not sent: your approval couldn't be confirmed. Retry to send it.",
+  approvalNotSentSetup:
+    "Not sent: sending isn't set up correctly. Ask an administrator.",
+  approvalRetryFailed: "That retry didn't work.",
+  approvalAnswerLost:
+    "The connection was lost before we heard back. This card updates if it went through. Otherwise, try again.",
   approvalNotSentExpired:
     "Not sent. This approval has expired. Ask again to send it.",
   approvalRefused: "Not sent: the request was refused.",

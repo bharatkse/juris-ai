@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -89,6 +89,77 @@ describe("ApprovalCard", () => {
     expect(screen.getByRole("status")).toHaveTextContent(text);
     await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
     expect(onResume).toHaveBeenCalledOnce();
+  });
+
+  const notSent = {
+    ...failed,
+    send_outcome: "not_sent",
+    can_retry: true,
+  } as const;
+
+  it.each<[NonNullable<ApprovalMetadata["not_sent_reason"]>, string]>([
+    ["send_count_unavailable", "Not sent: the checks before sending couldn't be completed. Retry in a moment."],
+    ["approval_unavailable", "Not sent: the checks before sending couldn't be completed. Retry in a moment."],
+    ["sends_blocked", "Not sent: an administrator has paused sending. Retry once it's allowed again."],
+    ["approval_missing", "Not sent: your approval couldn't be confirmed. Retry to send it."],
+    ["approval_mismatch", "Not sent: your approval couldn't be confirmed. Retry to send it."],
+    ["approval_token_refused", "Not sent: your approval couldn't be confirmed. Retry to send it."],
+    ["direct_send_refused", "Not sent: sending isn't set up correctly. Ask an administrator."],
+  ])("not sent, %s: says why and offers a retry", (reason, text) => {
+    decided({ ...notSent, not_sent_reason: reason });
+
+    expect(screen.getByRole("status")).toHaveTextContent(text);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("says no more than before for a reason it doesn't know", () => {
+    decided({ ...notSent, not_sent_reason: "new_reason" as never });
+    expect(screen.getByRole("status")).toHaveTextContent("Not sent. Retry to send it.");
+  });
+
+  it.each<[NonNullable<ApprovalMetadata["not_sent_reason"]>, string]>([
+    ["user_hour_limit", "you've reached the limit on messages for now"],
+    ["user_day_limit", "you've reached the limit on messages for now"],
+    ["global_day_limit", "the limit on messages from all users is reached"],
+  ])("%s: offers the retry once there is room again", (reason, text) => {
+    vi.useFakeTimers({ now: new Date("2026-09-15T10:00:00Z") });
+    try {
+      decided({
+        ...notSent,
+        not_sent_reason: reason,
+        retry_at: "2026-09-15T10:20:00Z",
+      });
+      expect(screen.getByRole("status")).toHaveTextContent(text);
+      expect(screen.getByRole("status")).toHaveTextContent(/You can retry at /u);
+      expect(screen.queryByRole("button")).toBeNull();
+
+      act(() => void vi.advanceTimersByTime(20 * 60_000));
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("Not sent. Retry to send it.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the error of a retry, until the card has nothing left to retry", () => {
+    const card = (state: Partial<ApprovalMetadata>) => (
+      <ApprovalCard
+        approval={{
+          approval_id: "approval_3",
+          status: "approved",
+          expires_at: "2026-09-15T10:00:00Z",
+          ...state,
+        }}
+        error="That retry didn't work."
+        onDecision={vi.fn()}
+        onResume={vi.fn()}
+      />
+    );
+    const { rerender } = render(card(notSent));
+    expect(screen.getByRole("alert")).toHaveTextContent("That retry didn't work.");
+
+    rerender(card({ ...completed, send_outcome: "sent", can_retry: false }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it.each<[string, Partial<ApprovalMetadata>, string]>([

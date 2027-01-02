@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { approvalToolPayload } from "@/features/approvals/api";
 import {
   approvalOutcome,
+  approvalRetryWait,
   effectiveApprovalStatus,
   formatApprovalCountdown,
   secondsUntilApprovalExpiry,
@@ -101,6 +102,14 @@ export function ApprovalCard({
   const status = effectiveApprovalStatus(approval, now);
   const seconds = secondsUntilApprovalExpiry(approval.expires_at, now);
   const countdown = formatApprovalCountdown(seconds);
+  const retryWait = approvalRetryWait(approval, now);
+
+  // Offers the retry as soon as the send limit has room again.
+  useEffect(() => {
+    if (retryWait === 0) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), retryWait);
+    return () => window.clearTimeout(timer);
+  }, [retryWait]);
 
   useEffect(() => {
     const initialSeconds = secondsUntilApprovalExpiry(approval.expires_at);
@@ -117,7 +126,8 @@ export function ApprovalCard({
 
   if (status !== "waiting") {
     const config = statusConfig[status];
-    const outcome = approvalOutcome(approval);
+    const outcome = approvalOutcome(approval, now);
+    const canRetry = Boolean(onResume && approval.can_retry) && retryWait === 0;
     const problem = outcome?.tone === "problem";
     const Icon = problem
       ? TriangleAlert
@@ -152,14 +162,14 @@ export function ApprovalCard({
                     ? "Nothing was sent. The conversation was deleted first."
                     : "The approval was updated.")}
         </span>
-        {onResume && approval.can_retry ? (
+        {canRetry ? (
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="ml-auto"
             loading={pending}
-            onClick={() => void onResume()}
+            onClick={() => void onResume?.()}
           >
             <RefreshCw
               className={ICON_SIZES.chip}
@@ -168,6 +178,12 @@ export function ApprovalCard({
             />
             Retry
           </Button>
+        ) : null}
+        {/* Once the card can't be retried, its own text says how it went. */}
+        {error && canRetry && !pending ? (
+          <p className="basis-full text-caption leading-5" role="alert">
+            {error}
+          </p>
         ) : null}
       </div>
     );
