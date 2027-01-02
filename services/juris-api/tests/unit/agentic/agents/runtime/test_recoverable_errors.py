@@ -226,3 +226,86 @@ async def test_a_rejected_parameter_is_fed_back_and_corrected() -> None:
         "Invalid parameters for tool 'retriever': 'top_k' must be <= 10." in harness.prompt(1)
     )
     assert "100000" not in harness.prompt(1)
+
+
+NAMED, PLAIN = "Bharat <a@x.com>", "a@x.com"
+
+
+class _CardShown(BaseException):
+    """LangGraph's pause."""
+
+
+def _email(**fields: object) -> AgentDecision:
+    draft = {"to": PLAIN, "subject": "Case 84021", "body": "Please sign.", **fields}
+    return _tool_call("email_send", **draft)
+
+
+@pytest.fixture
+def cards(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    shown: list[dict] = []
+
+    def interrupt(payload: dict) -> None:
+        shown.append(payload["parameters"])
+        raise _CardShown
+
+    monkeypatch.setattr("langgraph.types.interrupt", interrupt)
+    monkeypatch.setattr(f"{__name__}.ALLOWED", ALLOWED | {"email_send"})
+    return shown
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("wrong", "right"),
+    [
+        ({"to": NAMED}, {"to": PLAIN}),
+        ({"cc": [NAMED]}, {"cc": [PLAIN]}),
+        ({"bcc": [NAMED]}, {"bcc": [PLAIN]}),
+        ({"cc": ["b@x.com", NAMED, "c@x.com"]}, {"cc": ["b@x.com", PLAIN, "c@x.com"]}),
+    ],
+    ids=["to", "cc", "bcc", "one of several"],
+)
+async def test_an_address_with_a_name_is_corrected_before_any_card(
+    cards: list[dict], wrong: dict, right: dict
+) -> None:
+    harness = Harness([_email(**wrong), _email(**right)])
+
+    with pytest.raises(_CardShown):
+        await harness.run()
+
+    assert cards == [_email(**right).tool_call.parameters]
+    (field,) = wrong
+    told = harness.prompt(1)
+    assert f"'{field}' is invalid. It takes: " in told
+    assert "plain address such as name@example.org, without a display name" in told
+    assert "Bharat" not in told
+    assert PLAIN not in told
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("wrong", "explained"),
+    [
+        ({"to": NAMED}, "an address wasn't valid. Nothing was sent. Please give me just the"),
+        ({"subject": "a\nb"}, "part of it wasn't valid. Nothing was sent. Please tell me again"),
+    ],
+)
+async def test_a_draft_that_never_gets_right_ends_with_what_to_change(
+    cards: list[dict], wrong: dict, explained: str
+) -> None:
+    harness = Harness([_email(**wrong)] * 8)
+
+    _handle, result = await harness.run()
+
+    assert cards == []
+    assert explained in (result.result.partial_response or "")
+    assert "Bharat" not in (result.result.partial_response or "")
+
+
+@pytest.mark.asyncio
+async def test_an_answer_after_a_refused_draft_is_kept(cards: list[dict]) -> None:
+    harness = Harness([_email(to=NAMED), _final()])
+
+    _handle, result = await harness.run()
+
+    assert result.result.decision.final_response == _final().final_response
+    assert cards == []

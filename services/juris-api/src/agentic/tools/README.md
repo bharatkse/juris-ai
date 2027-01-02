@@ -81,7 +81,7 @@ sequenceDiagram
     RT->>PG: check_tool(agent policy)
     alt tool_name in GATED_TOOLS (email_send, slack_post)
         RT->>CS: action_type = SEND
-        CS->>TES: check_parameters (a malformed draft is fed back, not sent for approval)
+        CS->>TES: check_parameters (a malformed draft is fed back with the field and what it takes, not sent for approval)
         CS->>CS: the same send already made this turn: the agent is told so, no approval
         CS->>CS: interrupt() -> approval (decided only by the requesting user);<br/>on approve/edit, HitlResumeService runs the tool with the approval token
     else any other tool

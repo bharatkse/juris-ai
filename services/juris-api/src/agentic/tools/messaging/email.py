@@ -33,6 +33,9 @@ _EMAIL_ADDRESS = rf"^[A-Za-z0-9.!#$%&'*+/=?^_`{{|}}~-]+@{_DOMAIN_PART}(?:\.{_DOM
 _MAX_COPIES = 10
 _CONTROLS = frozenset({"Cc", "Zl", "Zp", "Cs"})
 
+# Read by the model with the schema, and again when it gets one wrong.
+_PLAIN = "plain address such as name@example.org, without a display name"
+
 EmailAddress = Annotated[str, StringConstraints(pattern=_EMAIL_ADDRESS, max_length=254)]
 
 
@@ -51,16 +54,16 @@ def _only_line_breaks(text: str) -> str:
 
 
 class EmailSendParams(ToolParams):
-    to: EmailAddress = Field(description="Recipient email address.")
+    to: EmailAddress = Field(description=f"The recipient: one {_PLAIN}.")
     cc: list[EmailAddress] = Field(
         default_factory=list,
         max_length=_MAX_COPIES,
-        description="Addresses that get a copy. Only if the user asked for it.",
+        description=f"Who gets a copy, each a {_PLAIN}. Only if the user asked for it.",
     )
     bcc: list[EmailAddress] = Field(
         default_factory=list,
         max_length=_MAX_COPIES,
-        description="Addresses that get a hidden copy. Only if the user asked for it.",
+        description=f"Who gets a hidden copy, each a {_PLAIN}. Only if the user asked for it.",
     )
     subject: Annotated[str, AfterValidator(_no_controls)] = Field(
         min_length=1, max_length=200, description="Subject line."

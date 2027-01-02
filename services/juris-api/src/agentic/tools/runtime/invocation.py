@@ -294,7 +294,9 @@ class ToolExecutionService:
 
             failed = self._failed(
                 tool_name=tool_name,
-                error=_describe_invalid_parameters(tool_name=tool_name, error=exc),
+                error=_describe_invalid_parameters(
+                    tool_name=tool_name, params_model=tool.params_model, error=exc
+                ),
                 error_type="InvalidParameters",
             )
             failed.execution_metadata[REFUSED_KEY] = True
@@ -326,17 +328,20 @@ class ToolExecutionService:
         )
 
 
-def _describe_invalid_parameters(*, tool_name: str, error: ValidationError) -> str:
+def _describe_invalid_parameters(
+    *, tool_name: str, params_model: type[BaseModel], error: ValidationError
+) -> str:
     """
     One short, model-readable sentence per problem: the field and the
     constraint it broke. Never includes the rejected value, and repeats a
-    parameter name only if it looks like an identifier.
+    parameter name only if it looks like an identifier. Something in a list is
+    named by its list, and a text in the wrong form by what the field takes.
     """
 
     problems: list[str] = []
 
     for item in error.errors(include_input=False, include_url=False):
-        location = ".".join(str(part) for part in item["loc"])
+        location = ".".join(str(part) for part in item["loc"] if isinstance(part, str))
         field = location if _PARAMETER_NAME.match(location) else "a parameter"
         error_type = item["type"]
         context = item.get("ctx") or {}
@@ -358,7 +363,12 @@ def _describe_invalid_parameters(*, tool_name: str, error: ValidationError) -> s
             problems.append(f"'{field}' " + template.format(context.get(key, "the allowed limit")))
         elif error_type.endswith(("_type", "_parsing")):
             problems.append(f"'{field}' has the wrong type")
+        elif error_type == "string_pattern_mismatch" and field in params_model.model_fields:
+            expected = params_model.model_fields[field].description
+            problems.append(f"'{field}' is invalid. It takes: {expected}")
         else:
             problems.append(f"'{field}' is invalid")
 
+    # Two wrong addresses in a list are one problem.
+    problems = [problem.removesuffix(".") for problem in dict.fromkeys(problems)]
     return f"Invalid parameters for tool '{tool_name}': " + "; ".join(problems) + "."

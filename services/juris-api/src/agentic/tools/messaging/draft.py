@@ -5,7 +5,7 @@ still fits its tool's rules. For the person who approves it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from pydantic import ValidationError
@@ -19,6 +19,23 @@ _MESSAGES: dict[str, tuple[str, type[ToolParams]]] = {
     "email_send": (GMAIL_SERVER_NAME, EmailSendParams),
     "slack_post": (SLACK_SERVER_NAME, SlackPostParams),
 }
+
+
+_ADDRESSES = frozenset({"to", "cc", "bcc"})
+
+
+def not_prepared_text(tool_name: str, fields: Collection[str]) -> str:
+    """For the user, when the agent never got the draft right: which part was wrong."""
+
+    if tool_name == "email_send" and _ADDRESSES & set(fields):
+        return (
+            "I couldn't prepare the email because an address wasn't valid. Nothing was sent. "
+            "Please give me just the address, without a name."
+        )
+    return (
+        "I couldn't prepare the message because part of it wasn't valid. Nothing was sent. "
+        "Please tell me again who it is for and what it should say."
+    )
 
 
 def server_of(tool_name: str) -> str | None:
