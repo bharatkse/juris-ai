@@ -160,7 +160,9 @@ async def test_a_policy_change_reaches_the_planner_prompt_without_editing_planni
         _catalog(_policies(legal={"retriever", "case_law_search"}, contract={"retriever"})),
     )
     after = await _planner_prompt(
-        _catalog(_policies(legal={"retriever", "web_research"}, contract={"retriever", "email"})),
+        _catalog(
+            _policies(legal={"retriever", "web_research"}, contract={"retriever", "email_send"})
+        ),
     )
 
     legal_before, legal_after = _agent_section(before, "legal"), _agent_section(after, "legal")
@@ -169,8 +171,8 @@ async def test_a_policy_change_reaches_the_planner_prompt_without_editing_planni
 
     contract_before = _agent_section(before, "contract")
     contract_after = _agent_section(after, "contract")
-    assert "`email`" not in contract_before
-    assert "`email`" in contract_after
+    assert "`email_send`" not in contract_before
+    assert "`email_send`" in contract_after
 
     # Same template both times: only the generated block differs.
     template = PlanningPromptBuilder.load_template(PlanningPromptBuilder.template_name)
@@ -203,7 +205,7 @@ async def test_with_the_flags_off_no_agent_is_offered_a_messaging_tool() -> None
     }
     prompt = await _planner_prompt(_catalog(_policies(**allowed)))
 
-    assert "`email`" not in prompt
+    assert "`email_send`" not in prompt
     assert "`slack`" not in prompt
     assert "no other agents or tools exist" in prompt
     assert "`retriever`" in _agent_section(prompt, "legal")

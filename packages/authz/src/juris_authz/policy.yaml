@@ -38,8 +38,6 @@ tools:
   # Searches the public web, also while web_research is off.
   case_law_search: { action: read }
   web_research: { action: read }
-  email: { action: read }
-  slack: { action: read }
   # Every send also needs the user's approval of that exact message.
   email_send:
     action: send
@@ -98,5 +96,5 @@ rules:
   - id: messaging-tools
     effect: allow
     agents: [legal, contract]
-    tools: [email, slack, email_send, slack_post]
+    tools: [email_send, slack_post]
     when: { messaging_tools: true }

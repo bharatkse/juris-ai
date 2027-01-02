@@ -695,8 +695,9 @@ install-hooks: ## Install pre-commit and pre-push git hooks (pre-push runs mypy)
         alembic-history alembic-heads alembic-stamp alembic-revision \
         alembic-revision-test-db
 
-alembic-upgrade: ## Apply all pending Alembic migrations
-	@$(SERVER_COMPOSE) exec -T $(API_SERVICE) $(ALEMBIC) upgrade head
+# In a container of its own: new code may need its tables before the API can start.
+alembic-upgrade: ## Apply all pending Alembic migrations, whether the API runs or not
+	@$(SERVER_COMPOSE) run --rm --no-deps --build -T $(API_SERVICE) $(ALEMBIC) upgrade head
 
 alembic-downgrade: ## Rollback last Alembic migration (prompts for confirmation)
 	@read -p "$(YELLOW)⚠  Downgrade database? [y/N] $(RESET)" and; \
@@ -1061,9 +1062,6 @@ test-e2e: test-db ## Run e2e tests, less the timing tests [TARGET=<path>]
 
 test-timing: test-db ## Run the timing e2e tests alone (wall-clock bounds; keep the machine idle)
 	@$(IN_SERVER) $(PYTEST_DB) tests/e2e -m timing -v
-
-test-live-messaging: test-db ## Live email/Slack send tests (sandbox up first; services/juris-api/docs/testing/messaging-live-test.md) [TARGET=<path>]
-	@$(IN_SERVER) RUN_LIVE_MESSAGING=1 $(PYTEST_DB) $(if $(TARGET),"$(TARGET)",tests/e2e/live_messaging) -m live_messaging -v
 
 slack-test-check: ## Check the Slack test bot, token and channel (services/juris-api/docs/testing/slack-test-workspace-setup.md)
 	@$(IN_SERVER) $(POETRY) run python scripts/python/slack_test_check.py

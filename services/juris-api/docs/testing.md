@@ -1,7 +1,6 @@
 # Test environment
 
-What each test suite reads from the environment. Live messaging tests have
-their own page: [`testing/messaging-live-test.md`](testing/messaging-live-test.md).
+What each test suite reads from the environment.
 
 ## Unit tests never read `.env`
 
@@ -29,7 +28,7 @@ test that needs a key or a setting passes it explicitly.
 ## Suites with a database still read `.env`
 
 `make test`, `test-smoke`, `test-e2e`, `test-timing`,
-`test-rag-off`, `test-path` and `test-live-messaging` run pytest with
+`test-rag-off` and `test-path` run pytest with
 `TEST_READS_DOTENV=1` (`PYTEST_DB` in the Makefile): the isolation above is
 skipped and `.env` supplies what the command line doesn't. Locally that is
 the DB credentials (`DB_USER`, `DB_PASSWORD`, `APP_DB_USER`,

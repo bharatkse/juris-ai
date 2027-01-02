@@ -833,8 +833,7 @@ can't be asked.
 ### Approvals
 
 Human decisions on agent actions that paused for approval: calls to the
-send tools `email_send` and `slack_post`. The read tools `email` and
-`slack` never pause. Requires a bearer token. Only the user who made
+send tools `email_send` and `slack_post`. Requires a bearer token. Only the user who made
 the request that produced an approval can decide it or retry its resume.
 
 | Method | Endpoint                          | Description                                          |
@@ -1020,7 +1019,7 @@ would do anything.
   | `sends_blocked` | An administrator has [stopped sends](#send-switches) |
   | `approval_missing`, `approval_mismatch`, `approval_token_refused` | The MCP gateway did not accept the approval |
   | `approval_unavailable` | The gateway could not check or record the approval |
-  | `direct_send_refused` | The message would not have gone through the gateway |
+  | `direct_send_refused` | The server has no route through the MCP gateway |
   | `connection_ended`, `connection_changed` | The Gmail connection the email was approved with has ended, or is another one by now. `can_renew` is true: `/renew` asks again |
   | `connection_unavailable` | Google could not be asked about the connection |
   | `recipient_not_allowed`, `recipient_is_sender` | The address isn't on the gateway's list, or is the user's own, which Gmail would send without asking |

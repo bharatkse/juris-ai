@@ -114,7 +114,7 @@ async def test_action_is_refused(rbac: RBACService, call: AuthorizationRequestDT
 
 
 async def test_tools_of_an_agent(rbac: RBACService, facts: Facts) -> None:
-    messaging = {"email", "slack", "email_send", "slack_post"}
+    messaging = {"email_send", "slack_post"}
     tools = await rbac.allowed_tools(user_id=USER, agent_id="legal")
     assert tools == {"retriever", "case_law_search", "web_research"} | messaging
 

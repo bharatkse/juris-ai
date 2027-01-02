@@ -44,6 +44,7 @@ from agentic.agents.runtime.continuation import (
 from agentic.execution.executor import Executor
 from agentic.execution.session import ExecutionSession
 from agentic.orchestration.orchestrator import AIOrchestrator
+from agentic.tools.search_engine.case_law_search import CaseLawSearchTool
 from application.services.action_workflow import ActionWorkflowService
 from application.services.message import MessageService
 from core.enums import AgentActionStatusEnum
@@ -153,7 +154,14 @@ async def turn(
                 turn.told.append("\n".join(str(item) for item in context))
                 return await scripted_reason(self, request=request, context=context)
 
-            with patch.object(BaseAgent, "_reason", reason):
+            async def search(self: CaseLawSearchTool, *, query: str, **_: Any) -> str:
+                turn.calls.append({"tool_name": "search", "arguments": {"query": query}})
+                return "Nothing found."
+
+            with (
+                patch.object(BaseAgent, "_reason", reason),
+                patch.object(CaseLawSearchTool, "execute", search),
+            ):
                 yield turn
             assert turn.decisions == [], "the agent was asked less often than scripted"
 
@@ -411,7 +419,7 @@ async def test_no_tool_runs_twice_after_a_resume(turn: Turn) -> None:
     """Reads before, between and after two sends, each resumed in turn."""
 
     def read(query: str) -> Any:
-        return send_decision({"query": query, "limit": 5}, tool_name="email")
+        return send_decision({"query": query}, tool_name="case_law_search")
 
     turn.decisions.extend([read("one"), read("two"), send_decision(FIRST)])
     first = await turn.ask()
@@ -595,7 +603,7 @@ async def test_a_turn_paused_by_an_older_release_still_finishes(turn: Turn, deci
     """It asks the model again, which here decides the same."""
 
     def read(query: str) -> Any:
-        return send_decision({"query": query, "limit": 5}, tool_name="email")
+        return send_decision({"query": query}, tool_name="case_law_search")
 
     before_the_pause = [read("one"), read("two"), send_decision(FIRST)]
     with _older_release():

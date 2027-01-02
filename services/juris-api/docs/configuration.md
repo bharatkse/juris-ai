@@ -1219,10 +1219,11 @@ Routes: `api.md`, "LLM settings".
 
 ## MCP gateway
 
-With `MCP_GATEWAY_ENABLED=true`, MCP servers named in `MCP_GATEWAY_ROUTES` are
-called through [`services/mcp-gateway`](../../mcp-gateway/README.md) instead of
-at their own URL. Every other server is called directly, and then only to read
-unless it is listed in `MCP_DIRECT_SEND_ORIGINS`.
+The API calls MCP servers only through
+[`services/mcp-gateway`](../../mcp-gateway/README.md), and only those named in
+`MCP_GATEWAY_ROUTES`. There is no direct connection: without the gateway, or without
+a route, no message can be sent. `MCP_GMAIL_SERVER_URL`, `MCP_SLACK_SERVER_URL` and
+`MCP_DIRECT_SEND_ORIGINS` are ignored; one warning at startup names those still set.
 
 Environment variables only (`config/mcp_gateway.py`). They are deliberately not
 runtime settings.
@@ -1231,18 +1232,17 @@ runtime settings.
 |---|---|---|
 | `MCP_GATEWAY_ENABLED` | `false` | |
 | `MCP_GATEWAY_URL` | unset | e.g. `http://mcp-gateway:8010` |
-| `MCP_GATEWAY_ROUTES` | `{}` | `{"gmail": "sandbox-messaging"}`, or `{"gmail": "google-gmail"}` for the users' own [Gmail](../../mcp-gateway/README.md#gmail): our name (`gmail`, `slack`) to the gateway's. A name left out stays direct |
+| `MCP_GATEWAY_ROUTES` | `{}` | `{"gmail": "sandbox-messaging"}`, or `{"gmail": "google-gmail"}` for the users' own [Gmail](../../mcp-gateway/README.md#gmail): our name (`gmail`, `slack`) to the gateway's. A name left out can't be called |
 | `MCP_GATEWAY_SIGNING_KEY` | unset | P-256 private key (PEM, on one line with `\n`); `make gateway-key` prints one |
 | `MCP_GATEWAY_SIGNING_KEY_FILE` | unset | The same key in a file, which wins. **Required in staging and production**, where the variable is refused |
 | `MCP_GATEWAY_SECONDARY_KEY`, `MCP_GATEWAY_SECONDARY_KEY_FILE` | unset | Published but not used to sign, for rotation |
-| `MCP_DIRECT_SEND_ORIGINS` | empty: none | Origins (`http://localhost:8765`), comma separated, that the API may send to directly: local or sandbox servers. Development and testing only; refused elsewhere |
 | `MCP_GATEWAY_TOKEN_ISSUER` | `juris-api` | Must equal the gateway's `MCP_GATEWAY_ISSUER` |
 | `MCP_GATEWAY_TOKEN_TTL_S` | `60` | At most 300 |
 | `MCP_GATEWAY_TIMEOUT_S` | `60` | One whole call; keep it above the gateway's own timeouts |
 
 **Startup.** A mistake in these settings stops it: no URL, no routes, no valid
 signing key, an unknown server name, or in staging and production a key that is not
-in a file, or any direct send origin. The active routes are logged. A gateway
+in a file. The active routes are logged. A gateway
 that is down does not stop it.
 
 **Availability.** The API asks the gateway what is behind each route, at startup
@@ -1278,13 +1278,11 @@ sends from no other. The state of a connection is read from the gateway each tim
 not stored here, but for the connection's ID and that hash on the approval. Routes:
 [api.md](api.md#gmail-connection).
 
-**Direct sends.** A direct call to anything but a tool known to only read is
-refused as `not_sent` (`direct_send_refused`) unless the server's origin is
-listed. In staging, production and any unknown environment it always is.
+**No route.** A call to a server without a route is refused as `not_sent`
+(`direct_send_refused`), in every environment. Its tools are not offered to agents.
 
 **Audit.** The gateway records each call it gets
-([what and how](../../mcp-gateway/README.md#audit)); calls made directly are not
-recorded. The API reads its state with the routes and shows it as
+([what and how](../../mcp-gateway/README.md#audit)). The API reads its state with the routes and shows it as
 `juris_ai_mcp_audit_state{state}`. If the gateway keeps content longer than
 `CONVERSATION_PURGE_DAYS`, or doesn't say how long, the API logs a warning and
 promises no deletion date (`conversation_purge_days` in

@@ -409,7 +409,7 @@ class NotSentReasonEnum(StrEnum):
     APPROVAL_UNAVAILABLE = "approval_unavailable"
     # Sends are switched off in the gateway: all, this server's or this tool's.
     SENDS_BLOCKED = "sends_blocked"
-    # The server is called directly, which is for local test servers only.
+    # The server has no route through the MCP gateway; there is no other way.
     DIRECT_SEND_REFUSED = "direct_send_refused"
     # The user's Gmail connection: ended, another one than they approved with, or
     # Google could not be asked about it.

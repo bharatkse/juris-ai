@@ -17,10 +17,9 @@ class AgentPolicySettings(BaseAppSettings):
     # capability with no production track record yet.
     ENABLE_WEB_RESEARCH_FOR_LEGAL: bool = False
 
-    # The messaging tools (email, slack to read; email_send, slack_post to
-    # send) for the legal and contract agents. Default OFF: sending is a
-    # different class of capability from research, needs the Gmail/Slack MCP
-    # servers configured (config/llm.py), and every send still pauses for the
+    # The messaging tools (email_send, slack_post) for the legal and contract agents. Default OFF: sending is a
+    # different class of capability from research, needs the MCP gateway with a
+    # route to the server (config/mcp_gateway.py), and every send still pauses for the
     # user's own approval (GATED_TOOLS). Switched off after an approval, the
     # approved send is refused.
     ENABLE_MESSAGING_TOOLS: bool = False

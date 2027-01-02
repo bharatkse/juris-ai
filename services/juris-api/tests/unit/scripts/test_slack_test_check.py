@@ -1,6 +1,6 @@
 """
 scripts/python/slack_test_check.py (make slack-test-check): checks the Slack test
-bot and channel the live messaging suite uses, with Slack's API mocked.
+bot and channel for the sandbox messaging server, with Slack's API mocked.
 """
 
 from __future__ import annotations

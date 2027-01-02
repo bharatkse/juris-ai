@@ -1,7 +1,6 @@
 """
 Email tools.
 
-``email`` reads mail and is ungated (same treatment as search tools).
 ``email_send`` sends one email and is gated: it is in GATED_TOOLS, so an
 agent's call pauses for human approval, and the parameters the agent
 proposed are the draft the human reviews (and may edit). After approval,
@@ -19,7 +18,7 @@ from pydantic import AfterValidator, Field, StringConstraints
 
 from adapters.observability.logger import get_logger
 from agentic.tools.base import Tool, ToolParams
-from agentic.tools.messaging.base import GatedMCPTool, MCPMessagingTool
+from agentic.tools.messaging.base import GatedMCPTool
 
 log = get_logger(__name__)
 
@@ -51,11 +50,6 @@ def _only_line_breaks(text: str) -> str:
     return text
 
 
-class EmailParams(ToolParams):
-    query: str = Field(min_length=1, description="Which emails to read (mail search query).")
-    limit: int = Field(default=10, ge=1, le=20, description="How many emails to return.")
-
-
 class EmailSendParams(ToolParams):
     to: EmailAddress = Field(description="Recipient email address.")
     cc: list[EmailAddress] = Field(
@@ -74,30 +68,6 @@ class EmailSendParams(ToolParams):
     body: Annotated[str, AfterValidator(_only_line_breaks)] = Field(
         min_length=1, max_length=10000, description="Plain-text message body."
     )
-
-
-class EmailTool(Tool, MCPMessagingTool):
-    """
-    Read email via the Gmail MCP server.
-    """
-
-    name = "email"
-    description = "Search and read the user's email. Does not send."
-
-    params_model = EmailParams
-
-    async def read(self, *, query: str, limit: int = 10) -> str:
-        log.debug("EmailTool.read(limit=%d, query_length=%d).", limit, len(query))
-
-        return await self._call_mcp(
-            server_name=GMAIL_SERVER_NAME,
-            tool_name="search_messages",
-            arguments={"query": query, "max_results": limit},
-            failure_message="Email search failed.",
-        )
-
-    async def execute(self, *, query: str, limit: int = 10) -> str:
-        return await self.read(query=query, limit=limit)
 
 
 class EmailSendTool(Tool, GatedMCPTool):

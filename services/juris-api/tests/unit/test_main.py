@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -510,5 +511,46 @@ def test_no_deprecated_names_logs_nothing() -> None:
         patch.object(main, "logger") as log,
     ):
         main.log_deprecated_settings()
+
+    log.warning.assert_not_called()
+
+
+@pytest.mark.parametrize("in_file", [False, True], ids=["environment", "env file"])
+def test_settings_for_direct_servers_are_named_once_without_their_value(
+    in_file: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    values = {
+        "MCP_GMAIL_SERVER_URL": "http://user:secret-1@gmail.test/mcp",
+        "MCP_DIRECT_SEND_ORIGINS": "http://secret-2.test",
+    }
+    env_file = tmp_path / ".env"
+    env_file.write_text("".join(f"{k}={v}\n" for k, v in values.items()) if in_file else "")
+    monkeypatch.setenv("SETTINGS_ENV_FILE", str(env_file))
+    monkeypatch.setenv("MCP_SLACK_SERVER_URL", "")
+    for name, value in values.items():
+        monkeypatch.delenv(name, raising=False)
+        if not in_file:
+            monkeypatch.setenv(name, value)
+
+    with patch.object(main, "logger") as log:
+        main.warn_of_ignored_settings()
+
+    log.warning.assert_called_once()
+    logged = str(log.warning.call_args)
+    assert log.warning.call_args.kwargs["extra"]["ignored_settings"] == list(values)
+    assert all(name in log.warning.call_args.args[0] for name in values)
+    assert "MCP_SLACK_SERVER_URL" not in logged
+    assert "secret" not in logged
+
+
+def test_without_settings_for_direct_servers_nothing_is_logged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SETTINGS_ENV_FILE", "")
+    for name in main.IGNORED_SETTINGS:
+        monkeypatch.delenv(name, raising=False)
+
+    with patch.object(main, "logger") as log:
+        main.warn_of_ignored_settings()
 
     log.warning.assert_not_called()

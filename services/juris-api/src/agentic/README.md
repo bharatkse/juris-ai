@@ -245,16 +245,13 @@ once `web_research` has been observed under real traffic.
 **Messaging feature flag**: `settings.agent_policy
 .ENABLE_MESSAGING_TOOLS` (default `False`, env var
 `ENABLE_MESSAGING_TOOLS`, `config/agent_policy.py`) adds
-`MESSAGING_TOOLS` (`email`, `email_send`, `slack`, `slack_post`) to both
-the `legal` and `contract` default policies. The read tools (`email`,
-`slack`) run directly. The send tools (`email_send`, `slack_post`) are
-in `GATED_TOOLS`, so every call pauses for the user's approval. They
-also need a role that grants `send` (the default `member` role does;
-`reader` doesn't). The flag alone doesn't make the tools work:
-`MCP_GMAIL_SERVER_URL` / `MCP_SLACK_SERVER_URL` (`config/llm.py`) must
-point at the messaging MCP servers, or `MCP_GATEWAY_ROUTES` must send them
-through the MCP gateway (`services/mcp-gateway`). Otherwise every call fails cleanly
-with "unknown MCP server".
+the send tools (`email_send`, `slack_post`) to both the `legal` and
+`contract` agents. They are in `GATED_TOOLS`, so every call pauses for the
+user's approval. They also need a role that grants `send` (the default
+`member` role does; `reader` doesn't). The flag alone doesn't make the tools
+work: `MCP_GATEWAY_ROUTES` must send them through the MCP gateway
+(`services/mcp-gateway`). Without a route they are not offered to an agent,
+and a send is refused. No tool reads mail or a Slack channel.
 
 This is a first-cut seed, not derived from a specification — treat it
 as a starting point to adjust, not a settled design.

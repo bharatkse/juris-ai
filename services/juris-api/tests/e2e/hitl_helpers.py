@@ -11,8 +11,8 @@ boundary, not application logic:
     judge call. Always accepts.
   - MCPServerRegistry.call_tool(): the outbound Gmail MCP hop. Every call
     is recorded, so a test can assert exactly what was sent, and how many
-    times. Not patched for the live messaging suite (tests/e2e/
-    live_messaging/), which sends for real.
+    times. mcp_calls=None
+    leaves it real, for the tests with a running gateway.
 
 RBAC is real (the default "member" role): the former "user-1" stub had
 to be patched out for any of this to run.
@@ -112,7 +112,7 @@ def scripted_boundaries(
     Patch the LLM, judge and MCP boundaries. decisions is consumed in
     order; running out fails the test (an unexpected extra reasoning call,
     e.g. a resume that re-ran a finished turn). mcp_calls=None leaves the
-    MCP hop real (the live messaging suite).
+    MCP hop real, for the tests with a running gateway.
     """
 
     plan = ExecutionPlanDTO(

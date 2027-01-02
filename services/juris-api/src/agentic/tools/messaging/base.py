@@ -1,12 +1,10 @@
 """
 Shared base for gated messaging tools.
 
-Reading and sending are separate tools: ``email``/``slack`` only read
-(ungated, MCPMessagingTool), ``email_send``/``slack_post`` only send
-(GatedMCPTool, listed in GATED_TOOLS). A send tool runs only with an
+They only send, and are listed in GATED_TOOLS. A send tool runs only with an
 approval token that an ApprovalTokenVerifier accepts for that exact
-payload, so reaching its execute() through an ordinary tool call can
-never send anything.
+payload, so reaching its execute() through an ordinary tool call can never
+send anything.
 """
 
 from __future__ import annotations
@@ -18,9 +16,7 @@ from adapters.observability.logger import get_logger
 from core.dto.clients.mcp import ApprovedSender, MCPCallOutcome
 from core.exceptions.mcp import (
     MCPConnectionError,
-    MCPError,
     MCPOutcomeUnknownError,
-    MCPServerNotConfiguredError,
     MCPToolCallError,
 )
 
@@ -68,56 +64,7 @@ class DenyAllApprovalVerifier:
         return None
 
 
-class MCPMessagingTool:
-    """
-    Mixin for tools backed by a messaging MCP server (Gmail, Slack).
-
-    Not itself a Tool subclass -- mix in alongside Tool:
-
-        class EmailTool(Tool, MCPMessagingTool):
-            ...
-    """
-
-    def __init__(
-        self,
-        *,
-        mcp_registry: MCPServerRegistry,
-    ) -> None:
-        self._mcp_registry = mcp_registry
-
-    async def _call_mcp(
-        self,
-        *,
-        server_name: str,
-        tool_name: str,
-        arguments: dict[str, object],
-        failure_message: str,
-    ) -> str:
-        """Call a reading MCP tool with consistent logging and error handling."""
-
-        try:
-            result = await self._mcp_registry.call_tool(
-                server_name=server_name,
-                tool_name=tool_name,
-                arguments=arguments,
-            )
-
-        except MCPError:
-            log.exception("MCP call failed: server=%s tool=%s.", server_name, tool_name)
-            raise
-
-        if result.is_error:
-            log.warning(
-                "MCP call returned an error result: server=%s tool=%s.",
-                server_name,
-                tool_name,
-            )
-            return failure_message
-
-        return result.as_text()
-
-
-class GatedMCPTool(MCPMessagingTool):
+class GatedMCPTool:
     """
     Mixin for a side-effecting messaging tool: it runs only once
     _ensure_approved() accepts its approval token for the exact payload
@@ -131,7 +78,7 @@ class GatedMCPTool(MCPMessagingTool):
         mcp_registry: MCPServerRegistry,
         approval_service: ApprovalTokenVerifier,
     ) -> None:
-        super().__init__(mcp_registry=mcp_registry)
+        self._mcp_registry = mcp_registry
         self._approval_service = approval_service
 
     async def _ensure_approved(
@@ -173,8 +120,7 @@ class GatedMCPTool(MCPMessagingTool):
         Make the approved call, once. A failure is an MCPToolCallError with
         its outcome when it proves the message was not sent; anything else is
         MCPOutcomeUnknownError, so it is never sent again. The MCP gateway
-        says which. A server called directly doesn't, so there only a failure
-        to connect counts as proof.
+        says which.
         """
 
         sender = await self._approval_service.sender_of(token=approval_id)
@@ -190,7 +136,7 @@ class GatedMCPTool(MCPMessagingTool):
         except MCPOutcomeUnknownError:
             raise
 
-        except (MCPConnectionError, MCPServerNotConfiguredError) as exc:
+        except MCPConnectionError as exc:
             log.warning("Not sent: MCP server '%s' could not be reached.", server_name)
             raise MCPToolCallError(
                 f"MCP server '{server_name}' could not be reached.",

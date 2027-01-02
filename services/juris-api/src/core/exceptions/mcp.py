@@ -22,13 +22,6 @@ class MCPError(AppError):
     """
 
 
-class MCPServerNotConfiguredError(MCPError):
-    """
-    Raised when resolving an MCP server name that has no registered
-    configuration.
-    """
-
-
 class MCPConnectionError(MCPError):
     """
     Raised when a transport-level connection to an MCP server fails.

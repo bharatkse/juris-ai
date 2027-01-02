@@ -29,24 +29,20 @@ no prompt and `ToolExecutionService` refuses to run it for an agent.
 | `web_research` | `tools/search_engine/web_research.py` | Self-hosted **SearXNG** (`SearxngClient`) + `ContentFetcher` (httpx + trafilatura) | Public web | legal, only with `ENABLE_WEB_RESEARCH_FOR_LEGAL` |
 | `library_lookup` | `tools/library/file_lookup.py` (`LibraryLookupTool`) | `LibraryRepository` via a session factory | Per-user: reads `allowed_library_ids` from the request context at execute-time; fails closed if it was never resolved | contract |
 | `parser` | `tools/library/parser.py` | PDF/DOCX/text/Markdown parsing in a worker thread | Server-side only: the Executor parses files attached to a chat message into the agent's starting context (`execution/attachments.py`) | none (not agent-callable) |
-| `email` | `tools/messaging/email.py` (`EmailTool`) | Gmail via MCP (`search_messages`), read only | — | none by default (`ENABLE_MESSAGING_TOOLS`) |
 | `email_send` | `tools/messaging/email.py` (`EmailSendTool`) | Gmail via MCP (`send_message`) | Gated: pauses for the user's approval; runs only with an approval token that covers the exact draft | none by default (`ENABLE_MESSAGING_TOOLS`) |
-| `slack` | `tools/messaging/slack.py` (`SlackTool`) | Slack via MCP (`conversations_history`), read only | — | none by default (`ENABLE_MESSAGING_TOOLS`) |
 | `slack_post` | `tools/messaging/slack.py` (`SlackPostTool`) | Slack via MCP (`chat_postMessage`) | Gated, as `email_send` | none by default (`ENABLE_MESSAGING_TOOLS`) |
 
 Notes:
-- **Messaging:** reading and sending are separate tools. Only the send
-  tools are in `GATED_TOOLS`: an agent's call pauses, the proposed
+- **Messaging:** the tools only send, and are in `GATED_TOOLS`:
+  an agent's call pauses, the proposed
   parameters are the draft the user approves or edits, and on approval
   `HitlResumeService` runs the tool with the approval id as its token.
   The tool sends only if `ApprovalRecordVerifier`
   (`application/authorization/approval_lifecycle/verifier.py`) accepts
-  that token for the exact payload, once. The Gmail/Slack MCP servers
-  are registered only when `MCP_GMAIL_SERVER_URL` / `MCP_SLACK_SERVER_URL`
-  are set, or when `MCP_GATEWAY_ROUTES` sends them through the MCP gateway
+  that token for the exact payload, once. The servers are
+  called only through the MCP gateway, by `MCP_GATEWAY_ROUTES`
   (`docs/configuration.md`, "MCP gateway"). A send whose result was
-  never confirmed (`MCPOutcomeUnknownError`), through the gateway or
-  directly, comes back marked
+  never confirmed (`MCPOutcomeUnknownError`) comes back marked
   `outcome_unknown`; the runtime ends the step and never retries it. After
   any other failure the agent carries on. Behind a gateway that is down, the
   tools are not offered and calls are refused. Recipients, channels and

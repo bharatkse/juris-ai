@@ -158,7 +158,7 @@ async def test_a_denied_tool_is_explained_and_the_second_attempt_succeeds() -> N
 
 @pytest.mark.asyncio
 async def test_repeated_denial_ends_with_failed_policy_after_the_budget() -> None:
-    harness = Harness([_tool_call("web_research"), _tool_call("email"), _final()])
+    harness = Harness([_tool_call("web_research"), _tool_call("library_lookup"), _final()])
 
     handle, result = await harness.run()
 

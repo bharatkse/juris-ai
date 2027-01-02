@@ -23,19 +23,18 @@ ROLE_ACTIONS = {
     None: set(),
 }
 SENDS = {"email_send", "slack_post"}
-MESSAGING = {"email", "slack"} | SENDS
 ALWAYS = {
     "legal": {"retriever", "case_law_search"},
     "contract": {"retriever", "library_lookup"},
     "no-such-agent": set(),
 }
-TOOLS = {"retriever", "library_lookup", "case_law_search", "web_research", *MESSAGING}
+TOOLS = {"retriever", "library_lookup", "case_law_search", "web_research", *SENDS}
 
 
 def _expected(role: str | None, agent: str, tool: str, messaging: bool, web: bool) -> bool:
     tools = set(ALWAYS[agent])
     if messaging and agent in ("legal", "contract"):
-        tools |= MESSAGING
+        tools |= SENDS
     if web and agent == "legal":
         tools.add("web_research")
     return tool in tools and ("send" if tool in SENDS else "read") in ROLE_ACTIONS[role]

@@ -9,8 +9,7 @@ framework.
 
 Read-only vs. side-effecting is NOT distinguished by the type system
 here on purpose. A side-effecting action is its own tool (e.g.
-messaging/email.py's EmailSendTool, separate from the read-only
-EmailTool), listed in GATED_TOOLS so an agent's call to it pauses for
+messaging/email.py's EmailSendTool), listed in GATED_TOOLS so an agent's call to it pauses for
 human approval, and it refuses to run without an approval token its
 verifier accepts for the exact payload (messaging/base.py, GatedMCPTool).
 RBACService (check_action) authorizes the resulting action.

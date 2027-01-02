@@ -3,7 +3,7 @@ E2E: the signed-in user and the acting agent are known wherever an MCP tool runs
 
 The MCP gateway client signs each call for the two it finds in
 core/request_context.py and refuses a call without them, so
-every path that can reach MCPServerRegistry.call_tool() is covered: a tool
+every path that can run a tool is covered: one
 called inside the graph (on /chat, and on /chat/stream, whose pump is a
 background task), an approved send after the interrupt, and a retried resume.
 """
@@ -22,6 +22,7 @@ from httpx import AsyncClient
 from adapters.clients.mcp.registry import MCPServerRegistry
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision, AgentToolCall
+from agentic.tools.search_engine.case_law_search import CaseLawSearchTool
 from application.services.hitl_resume import HitlResumeService
 from core.dto.clients.mcp import MCPToolCallResult
 from core.request_context import current_acting_agent, current_request_context
@@ -61,12 +62,6 @@ async def may_send() -> AsyncIterator[None]:
         yield
 
 
-@pytest_asyncio.fixture
-async def may_read_mail() -> AsyncIterator[None]:
-    async with legal_agent_may_send():
-        yield
-
-
 async def _chat(client: AsyncClient, path: str, user: dict, conversation_id: str) -> dict[str, Any]:
     """One turn on either route; returns the assistant message's metadata."""
 
@@ -96,19 +91,25 @@ async def test_tool_called_inside_the_graph(
     e2e_client: AsyncClient,
     registered_user: dict,
     conversation_id: str,
-    may_read_mail: None,
+    monkeypatch: pytest.MonkeyPatch,
     seen: SeenCalls,
     path: str,
 ) -> None:
-    read_mail = AgentDecision(
+    async def search(self: CaseLawSearchTool, **_: Any) -> str:
+        context = current_request_context()
+        seen.append(("search", context.user_id if context else None, current_acting_agent()))
+        return "Nothing found."
+
+    monkeypatch.setattr(CaseLawSearchTool, "execute", search)
+    look_it_up = AgentDecision(
         decision_type=AgentDecisionType.TOOL_CALL,
-        reason="Look for earlier mail.",
-        tool_call=AgentToolCall(tool_name="email", parameters={"query": "case 84021"}),
+        reason="Look for earlier cases.",
+        tool_call=AgentToolCall(tool_name="case_law_search", parameters={"query": "case 84021"}),
     )
-    with scripted_boundaries([read_mail, final_decision()], None):
+    with scripted_boundaries([look_it_up, final_decision()], None):
         await _chat(e2e_client, path, registered_user, conversation_id)
 
-    assert seen == [("search_messages", registered_user["user_id"], "legal")]
+    assert seen == [("search", registered_user["user_id"], "legal")]
 
 
 @pytest.mark.parametrize("path", ["chat", "chat/stream"])

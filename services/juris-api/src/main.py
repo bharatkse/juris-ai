@@ -37,6 +37,7 @@ from application.services.conversation_deletion import (
     ConversationDeletions,
 )
 from application.services.user_roles import UserRoleService
+from config.base import env_value
 from config.settings import get_settings
 from core.constants import API_DESCRIPTION, API_TITLE
 from core.enums import CacheBackendEnum
@@ -77,6 +78,9 @@ logger = get_logger(__name__)
 settings = get_settings()
 
 REDIS_CHECK_TIMEOUT_SECONDS = 5
+
+# Direct message servers, which no longer exist.
+IGNORED_SETTINGS = ("MCP_GMAIL_SERVER_URL", "MCP_SLACK_SERVER_URL", "MCP_DIRECT_SEND_ORIGINS")
 
 # How long shutdown waits for in-flight memory extraction runs before
 # cancelling them. Cancelling is safe (see MemoryExtractionScheduler).
@@ -204,6 +208,22 @@ def log_deprecated_settings() -> None:
         )
 
 
+def warn_of_ignored_settings() -> None:
+    """
+    Name the settings for direct message servers that are still set: nothing
+    reads them, and whoever set them expects messages to go out. Names only,
+    since an address may hold a secret.
+    """
+
+    names = [name for name in IGNORED_SETTINGS if env_value(name)]
+    if names:
+        logger.warning(
+            f"Ignored, remove from the environment: {', '.join(names)}. Messages go out "
+            "only through the MCP gateway (MCP_GATEWAY_ROUTES).",
+            extra={"operation": "startup", "ignored_settings": names},
+        )
+
+
 async def warn_without_active_admin() -> None:
     """
     Global settings, provider keys and quotas can be changed only by an admin.
@@ -264,6 +284,7 @@ async def startup() -> None:
     )
 
     log_deprecated_settings()
+    warn_of_ignored_settings()
 
     initialize_storage()
     initialize_observability()
@@ -363,9 +384,7 @@ async def lifespan(
                 credentials=credential_store,
                 mcp_gateway=mcp_gateway,
             )
-            app.state.send_routes = build_send_routes(
-                registry=clients.mcp_registry, mcp_gateway=mcp_gateway
-            )
+            app.state.send_routes = build_send_routes(mcp_gateway=mcp_gateway)
             # Provider keys and user models: the store keys are written
             # through, the P-256 key the browser encrypts a key to (derived
             # from JWT_SECRET_KEY), and the model checker (also key tests).

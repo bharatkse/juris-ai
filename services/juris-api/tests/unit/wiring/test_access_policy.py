@@ -106,7 +106,7 @@ async def test_unknown_agent_has_no_policy() -> None:
 
 # --- compare_authz -----------------------------------------------------------
 
-MESSAGING = {"email", "slack", "email_send", "slack_post"}
+MESSAGING = {"email_send", "slack_post"}
 
 
 def _old(**changes: object) -> OldPolicy:

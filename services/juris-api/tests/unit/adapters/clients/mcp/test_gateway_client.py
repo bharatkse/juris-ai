@@ -11,7 +11,6 @@ import json
 import logging
 from collections.abc import Callable, Iterator
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
 
 import httpx2
 import pytest
@@ -21,7 +20,7 @@ from adapters.clients.mcp import gateway_client
 from adapters.clients.mcp.gateway_client import GatewayMCPClient, ReadToolNames
 from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.security.gateway_token import ApprovalClaim
-from core.dto.clients.mcp import MCPCallOutcome, MCPServerConfig, MCPTransport
+from core.dto.clients.mcp import MCPCallOutcome
 from core.enums import NotSentReasonEnum
 from core.exceptions.mcp import MCPConnectionError, MCPOutcomeUnknownError, MCPToolCallError
 from core.request_context import RequestContext, acting_agent, bind_request_context
@@ -415,16 +414,9 @@ async def test_token_is_not_logged_by_the_libraries_either(
 # --- The registry -------------------------------------------------------------
 
 
-def _direct(name: str) -> MCPServerConfig:
-    return MCPServerConfig(
-        name=name, transport=MCPTransport.STREAMABLE_HTTP, url=f"http://{name}/mcp"
-    )
-
-
 async def test_registry_sends_a_routed_server_through_the_gateway() -> None:
     gateway = Gateway(_ok)
     registry = MCPServerRegistry(
-        servers={"slack": _direct("slack")},
         gateway_clients={"gmail": gateway.client},
         gateway_ready=lambda name: True,
     )
@@ -432,15 +424,12 @@ async def test_registry_sends_a_routed_server_through_the_gateway() -> None:
     await registry.call_tool(server_name="gmail", tool_name="send_message", arguments={})
 
     assert len(gateway.requests) == 1
-    assert registry.supports(server_name="gmail")
-    assert not isinstance(registry.client_for(server_name="slack"), GatewayMCPClient)
 
 
 async def test_registry_refuses_a_routed_server_until_it_is_ready() -> None:
     gateway = Gateway(_ok)
     ready = False
     registry = MCPServerRegistry(
-        servers={"slack": _direct("slack")},
         gateway_clients={"gmail": gateway.client},
         gateway_ready=lambda name: ready,
     )
@@ -451,7 +440,6 @@ async def test_registry_refuses_a_routed_server_until_it_is_ready() -> None:
     assert gateway.requests == []
     assert gateway.tokens.issued == []
     assert not registry.is_available(server_name="gmail")
-    assert registry.is_available(server_name="slack")
 
     ready = True
     await registry.call_tool(server_name="gmail", tool_name="send_message", arguments={})
@@ -459,51 +447,23 @@ async def test_registry_refuses_a_routed_server_until_it_is_ready() -> None:
 
 
 @pytest.mark.parametrize("approval_id", [None, "appr_1"])
-@pytest.mark.parametrize("tool", ["send_message", "a_tool_added_later"])
-async def test_a_direct_server_is_not_sent_to(
-    monkeypatch: pytest.MonkeyPatch, approval_id: str | None, tool: str
-) -> None:
-    client = MagicMock()
-    monkeypatch.setattr("adapters.clients.mcp.registry.MCPClientImpl", client)
-    registry = MCPServerRegistry(servers={"gmail": _direct("gmail")}, direct_sends={"slack"})
+@pytest.mark.parametrize("tool", ["send_message", "search_messages", "a_tool_added_later"])
+async def test_a_server_without_a_route_is_never_called(approval_id: str | None, tool: str) -> None:
+    gateway = Gateway(_ok)
+    registry = MCPServerRegistry(
+        gateway_clients={"gmail": gateway.client}, gateway_ready=lambda name: True
+    )
 
     with pytest.raises(MCPToolCallError) as error:
         await registry.call_tool(
-            server_name="gmail", tool_name=tool, arguments={}, approval_id=approval_id
+            server_name="slack", tool_name=tool, arguments={}, approval_id=approval_id
         )
 
     assert error.value.outcome is MCPCallOutcome.NOT_SENT
     assert error.value.reason is NotSentReasonEnum.DIRECT_SEND_REFUSED
-    client.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("server", "tool", "direct_sends"),
-    [
-        ("gmail", "send_message", {"gmail"}),
-        ("gmail", "search_messages", set()),
-        ("slack", "conversations_history", set()),
-    ],
-)
-async def test_a_listed_server_and_a_read_go_directly(
-    monkeypatch: pytest.MonkeyPatch, server: str, tool: str, direct_sends: set[str]
-) -> None:
-    client = MagicMock()
-    client.return_value.__aenter__ = AsyncMock(return_value=client)
-    client.call_tool = AsyncMock()
-    monkeypatch.setattr("adapters.clients.mcp.registry.MCPClientImpl", client)
-    registry = MCPServerRegistry(servers={server: _direct(server)}, direct_sends=direct_sends)
-
-    await registry.call_tool(server_name=server, tool_name=tool, arguments={})
-
-    client.call_tool.assert_awaited_once()
-
-
-def test_a_server_is_never_both_direct_and_routed() -> None:
-    with pytest.raises(ValueError, match="gmail"):
-        MCPServerRegistry(
-            servers={"gmail": _direct("gmail")}, gateway_clients={"gmail": Gateway(_ok).client}
-        )
+    assert not registry.is_available(server_name="slack")
+    assert gateway.requests == []
+    assert gateway.tokens.issued == []
 
 
 def test_private_sdk_http_helpers_are_not_used() -> None:

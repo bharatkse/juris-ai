@@ -176,7 +176,9 @@ def _changed_policy(change: Any) -> PolicyEngine:
     [
         (lambda p: p["tools"]["email_send"].update(mcp=[]), "only in the registry"),
         (
-            lambda p: p["tools"]["email"].update(mcp=[{"server": "gmail", "tool": "search"}]),
+            lambda p: p["tools"]["case_law_search"].update(
+                mcp=[{"server": "gmail", "tool": "search"}]
+            ),
             "only in the access policy",
         ),
         (lambda p: p["tools"]["email_send"].update(action="read"), "reads in one"),

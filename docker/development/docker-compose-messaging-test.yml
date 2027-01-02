@@ -1,4 +1,4 @@
-# Live messaging test sandbox (services/juris-api/docs/testing/messaging-live-test.md).
+# Messaging sandbox behind the MCP gateway (services/mcp-gateway/README.md).
 #
 # Every service is in the `messaging-test` profile, so nothing here starts
 # unless that profile is asked for, and setup.sh never starts this file:

@@ -114,7 +114,7 @@ async def test_prompt_lists_exactly_the_policy_allowed_tools_with_their_schemas(
     assert listed == ["case_law_search", "retriever"]
 
     # Every registered tool the policy doesn't grant stays out.
-    for name in ("web_research", "library_lookup", "parser", "email", "slack"):
+    for name in ("web_research", "library_lookup", "parser", "email_send", "slack_post"):
         assert f"`{name}`" not in block
 
     # Each tool's schema is in the prompt, bounds included.
