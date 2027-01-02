@@ -24,6 +24,7 @@ from core.dto.approval import (
 )
 from core.enums import ApprovalDecisionEnum, ApprovalStatusEnum
 from core.exceptions.approval import (
+    ApprovalConversationDeletedError,
     ApprovalError,
     ApprovalExpiredError,
     ApprovalForbiddenError,
@@ -576,6 +577,12 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
 
             self._ensure_owner(entity, user_id)
 
+            # Locked until the decision commits (save_decision() checks again).
+            if not await self._repository.lock_active_conversation(approval_id):
+                raise ApprovalConversationDeletedError(
+                    "This conversation was deleted, so its approvals can't be decided.",
+                )
+
             if entity.is_expired:
                 await self._expire(
                     entity,
@@ -596,6 +603,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
         except (
             ApprovalNotFoundError,
             ApprovalForbiddenError,
+            ApprovalConversationDeletedError,
             ApprovalExpiredError,
             ApprovalNotActionableError,
         ):

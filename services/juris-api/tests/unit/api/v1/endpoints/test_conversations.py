@@ -23,6 +23,8 @@ from api.v1.endpoints.conversations import (
     list_conversation_messages,
     router,
 )
+from application.services.conversation_deletion import UnconfirmedSend
+from core.enums import SendOutcomeEnum
 from core.exceptions.httpx import ConversationInactiveError
 from core.exceptions.httpx import NotFoundError as ConversationNotFoundError
 from tests.builders.api.schemas import build_create_conversation_request
@@ -174,7 +176,7 @@ async def test_archive_conversation() -> None:
 
     service = MagicMock()
     service.archive = AsyncMock(
-        return_value=conversation,
+        return_value=[],
     )
 
     response = await archive_conversation(
@@ -192,6 +194,27 @@ async def test_archive_conversation() -> None:
         conversation_id=conversation.id,
         user_id=current_user.id,
     )
+
+
+@pytest.mark.asyncio
+async def test_archive_conversation_tells_of_a_message_that_may_have_gone_out() -> None:
+    service = MagicMock()
+    service.archive = AsyncMock(
+        return_value=[UnconfirmedSend("appr_1", "email_send", SendOutcomeEnum.UNKNOWN)]
+    )
+
+    response = await archive_conversation(
+        conversation_id="conv_1234567890abcdef1234567890abcdef",
+        current_user=MagicMock(),
+        service=service,
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert json.loads(response.body)["data"] == {
+        "unconfirmed_sends": [
+            {"approval_id": "appr_1", "tool_name": "email_send", "send_outcome": "unknown"}
+        ]
+    }
 
 
 @pytest.mark.asyncio

@@ -24,6 +24,9 @@ class ToolEntry(BaseModel):
     name: str = Field(min_length=1)
     # A tool nobody classified counts as a write.
     access: ToolAccess = ToolAccess.WRITE
+    # Arguments that name who receives something. A call can be found in the
+    # audit by them; every other argument is only stored encrypted.
+    recipients: tuple[str, ...] = ()
     # tool_schema_hash() of the definition that was reviewed.
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 

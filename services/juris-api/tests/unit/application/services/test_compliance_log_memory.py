@@ -20,6 +20,7 @@ from core.enums import (
     ComplianceEventTypeEnum,
     UserMemoryOperationEnum,
 )
+from wiring.factories.retention import create_compliance_hasher
 
 _ALLOWED_PARAMETERS = {
     "self",
@@ -41,7 +42,9 @@ def _service() -> tuple[ComplianceLogService, MagicMock]:
     repository = MagicMock()
     repository.create = AsyncMock(side_effect=lambda entry: entry)
 
-    return ComplianceLogService(session=MagicMock(), repository=repository), repository
+    return ComplianceLogService(
+        session=MagicMock(), repository=repository, hasher=create_compliance_hasher()
+    ), repository
 
 
 def test_the_method_has_no_parameter_that_could_carry_memory_text() -> None:
@@ -72,7 +75,7 @@ async def test_payload_holds_only_the_operation_and_the_supplied_identifiers() -
     assert entry.payload == {
         "operation": "stored",
         "memory_id": "umem_1",
-        "content_hash": "ab" * 32,
+        **create_compliance_hasher().of_sha256("ab" * 32, field="content_hash"),
         "kind": "preference",
     }
     assert entry.resource_type == "user_memory"

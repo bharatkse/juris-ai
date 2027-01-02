@@ -71,6 +71,7 @@ from adapters.persistence.sqlalchemy.repositories.user import UserRepository
 from adapters.persistence.sqlalchemy.repositories.user_memory import (
     UserMemoryRepository,
 )
+from application.services.compliance_hash import ComplianceHasher
 from application.services.compliance_log import ComplianceLogService
 from application.services.user_memory import UserMemoryService
 from config.settings import get_settings
@@ -286,6 +287,7 @@ class UserMemoryExtractor:
         embedding_provider: EmbeddingProviderProtocol,
         llm_client_factory: Callable[[], LLMClient],
         guard: MemoryContentGuard,
+        compliance_hasher: ComplianceHasher,
         inference_policy: InferencePolicy | None = None,
         rag_available: Callable[[], bool] = lambda: True,
     ) -> None:
@@ -296,6 +298,7 @@ class UserMemoryExtractor:
         self._embedding_provider = embedding_provider
         self._llm_client_factory = llm_client_factory
         self._guard = guard
+        self._compliance_hasher = compliance_hasher
         self._inference_policy = inference_policy or InferencePolicy()
 
     async def run(
@@ -682,6 +685,7 @@ class UserMemoryExtractor:
             compliance_log=ComplianceLogService(
                 session=session,
                 repository=ComplianceLogRepository(session=session),
+                hasher=self._compliance_hasher,
             ),
         )
 

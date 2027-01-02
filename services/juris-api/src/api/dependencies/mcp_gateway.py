@@ -1,12 +1,21 @@
 """
-Dependencies that read the MCP gateway client built at startup.
+Dependencies that read the MCP gateway client built at startup, and who may
+read its audit.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Request
+from fastapi import Depends, Request
+
+from adapters.persistence.sqlalchemy.models.user import User
+from api.dependencies.auth import get_current_user
+from api.dependencies.authorization import get_authorization_service
+from application.authorization.service import AuthorizationService
+from application.services.mcp_audit import McpAuditService
+from core.enums import ActionTypeEnum
+from core.exceptions.httpx import ForbiddenError
 
 if TYPE_CHECKING:
     from wiring.mcp_gateway import McpGateway
@@ -28,3 +37,21 @@ def get_gateway_status(request: Request) -> dict[str, str] | None:
 
     gateway = _gateway(request)
     return gateway.status() if gateway is not None else None
+
+
+async def require_audit_reader(
+    current_user: User = Depends(get_current_user),
+    authorization: AuthorizationService = Depends(get_authorization_service),
+) -> User:
+    """The caller, if their role may read the audit; 403 otherwise."""
+
+    if not await authorization.has_permission(
+        user_id=current_user.id, permission=ActionTypeEnum.READ_AUDIT
+    ):
+        raise ForbiddenError(message="Only administrators can read the audit of tool calls.")
+    return current_user
+
+
+def get_mcp_audit_service(request: Request) -> McpAuditService:
+    gateway = _gateway(request)
+    return McpAuditService(audit=gateway.audit if gateway is not None else None)

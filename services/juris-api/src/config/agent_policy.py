@@ -7,27 +7,22 @@ from config.base import BaseAppSettings
 
 class AgentPolicySettings(BaseAppSettings):
     """
-    Feature flags gating what DEFAULT_AGENT_POLICIES grants by default,
-    and the plan size limit.
+    Feature flags the access policy asks for (packages/authz policy.yaml,
+    ``attributes``), and the plan size limit.
 
-    Kept separate from the seed data itself (wiring/factories/
-    agent_policies.py) so a capability can be toggled via env var
-    without editing/redeploying the seed module.
+    A flag never grants anything by itself: a rule there says what it opens.
     """
 
-    # web_research was only wired into the live graph-execution path
-    # this session (previously dead code behind an always-crashing
-    # policy resolution) -- it has no production track record yet.
-    # Default OFF for the legal agent until it's been observed under
-    # real traffic; flip to True (or grant per-agent directly in
-    # DEFAULT_AGENT_POLICIES) once it has.
+    # web_research for the legal agent. Default OFF: a broad, open-internet
+    # capability with no production track record yet.
     ENABLE_WEB_RESEARCH_FOR_LEGAL: bool = False
 
-    # Grants the messaging tools (email, slack to read; email_send,
-    # slack_post to send) to the legal and contract agents. Default OFF:
-    # sending is a different class of capability from research, needs
-    # the Gmail/Slack MCP servers configured (config/llm.py), and every
-    # send still pauses for the user's own approval (GATED_TOOLS).
+    # The messaging tools (email, slack to read; email_send, slack_post to
+    # send) for the legal and contract agents. Default OFF: sending is a
+    # different class of capability from research, needs the Gmail/Slack MCP
+    # servers configured (config/llm.py), and every send still pauses for the
+    # user's own approval (GATED_TOOLS). Switched off after an approval, the
+    # approved send is refused.
     ENABLE_MESSAGING_TOOLS: bool = False
 
     # Most steps one execution plan may have (review A7). Each step is a

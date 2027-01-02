@@ -120,7 +120,8 @@ def approval_state(
         status=status,
         resume_status=resume_status,
         send_outcome=send_outcome,
-        can_retry=can_retry(
+        can_retry=action.status is not AgentActionStatusEnum.EXPIRED
+        and can_retry(
             resume_status=resume_status,
             send_outcome=send_outcome,
             decided_at=decided_at,
@@ -140,6 +141,10 @@ def _send_outcome(
     stored = result.get(TOOL_RESULT_KEY)
     if stored is not None:
         return SendOutcomeEnum(recorded) if recorded is not None else _old_outcome(stored)
+
+    # Cancelled with its conversation, before anything was sent.
+    if action.status is AgentActionStatusEnum.EXPIRED:
+        return SendOutcomeEnum.NOT_SENT
 
     # Before looking at "not_sent", which an earlier attempt may have left.
     if action.status is AgentActionStatusEnum.EXECUTING:

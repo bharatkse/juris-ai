@@ -16,15 +16,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import jwt
 import pytest
-from jose import jwt
 
 from adapters.persistence.sqlalchemy.models.refresh_token import RefreshToken
 from application.services.auth import AuthenticationService
 from core.constants import REFRESH_TOKEN_REUSE_GRACE_SECONDS
 from tests.unit.factories.user import UserFactory
 
-SECRET = "unit-test-secret"
+SECRET = "unit-test-secret-of-at-least-32-bytes"
 TTL = 7 * 24 * 60 * 60
 
 
@@ -150,7 +150,8 @@ def service(
 
 
 def _claims(token: str) -> dict:
-    return jwt.decode(token, SECRET, algorithms=["HS256"])
+    # Some tests issue tokens at a later time than now.
+    return jwt.decode(token, SECRET, algorithms=["HS256"], options={"verify_iat": False})
 
 
 @pytest.mark.asyncio

@@ -108,12 +108,9 @@ replaced with the refusal; the request itself doesn't fail.
 
 - `authorize_request` runs a TF-IDF capability analysis of the message and,
   when capabilities are found, an RBAC intent check
-  (`application/authorization/`). The user's permissions come from the
-  database: `users.role` → `roles` → `role_permission_grants`,
-  read by `DatabaseRolePermissionProvider`
-  (`application/authorization/rbac/roles.py`). A missing or disabled role
-  grants nothing. `rbac/policy.py` holds only the agent → tool → action
-  permissions. A refused request raises `AuthorizationError` (400) before
+  (`application/authorization/`). The user's role is `users.role`, read for
+  each request; what it may do is in the access policy (`packages/authz`). An
+  unknown role may do nothing. A refused request raises `AuthorizationError` (400) before
   planning; for example, a `reader` asking for a send.
 - When execution returns no FINAL/NEED_INPUT agent response, `handle()`,
   `stream()` and `resume()` fall back to a fixed message. If execution

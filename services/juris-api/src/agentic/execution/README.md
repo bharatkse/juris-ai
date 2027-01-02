@@ -56,6 +56,12 @@ graph node) — this file is the layer in between.
   `_call_replay_safe()`'s checkpointing fix for ordinary (ungated)
   tool calls in the same turn.
 
+Every run and resume goes through `RunTracker.track()` (`runs.py`; implemented
+by `application/services/agent_runs.py`): it commits an `agent_runs` row naming
+the conversation before the graph writes any checkpoint, refuses a deleted
+conversation, and stops the run with `ConversationDeletedError` when the
+conversation is deleted meanwhile.
+
 ## Request flow
 
 ```mermaid

@@ -239,10 +239,26 @@ async def test_get_returns_conversation(
     )
 
 
+@pytest.fixture
+def cancel_unsent(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    cancel = AsyncMock(return_value=[])
+    monkeypatch.setattr("application.services.conversation.cancel_unsent", cancel)
+    return cancel
+
+
+@pytest.fixture
+def deletions(conversation_service: ConversationService) -> MagicMock:
+    listener = MagicMock(announce=AsyncMock())
+    conversation_service._deletions = listener
+    return listener
+
+
 @pytest.mark.asyncio
 async def test_archive_archives_conversation(
     conversation_service: ConversationService,
     mock_conversation_repository: MagicMock,
+    cancel_unsent: AsyncMock,
+    deletions: MagicMock,
 ) -> None:
     """
     It should archive a conversation.
@@ -251,7 +267,7 @@ async def test_archive_archives_conversation(
     conversation = ConversationFactory.build()
 
     mock_conversation_repository.get.return_value = conversation
-    mock_conversation_repository.update.return_value = conversation
+    mock_conversation_repository.lock_to_delete.return_value = conversation
 
     conversation_service.commit = AsyncMock()
     conversation_service.rollback = AsyncMock()
@@ -261,7 +277,11 @@ async def test_archive_archives_conversation(
         user_id=conversation.user_id,
     )
 
-    assert result is conversation
+    assert result == []
+    cancel_unsent.assert_awaited_once_with(
+        session=conversation_service._session, conversation_id=conversation.id
+    )
+    deletions.announce.assert_awaited_once_with(conversation.id)
     assert conversation.is_active is False
 
     mock_conversation_repository.get.assert_awaited_once_with(
@@ -269,8 +289,9 @@ async def test_archive_archives_conversation(
         user_id=conversation.user_id,
     )
 
-    mock_conversation_repository.update.assert_awaited_once_with(
-        conversation,
+    mock_conversation_repository.lock_to_delete.assert_awaited_once_with(
+        conversation_id=conversation.id,
+        user_id=conversation.user_id,
     )
 
     conversation_service.commit.assert_awaited_once_with()
@@ -281,6 +302,8 @@ async def test_archive_archives_conversation(
 async def test_archive_rolls_back_when_repository_fails(
     conversation_service: ConversationService,
     mock_conversation_repository: MagicMock,
+    cancel_unsent: AsyncMock,
+    deletions: MagicMock,
 ) -> None:
     """
     It should roll back when archiving fails.
@@ -290,7 +313,7 @@ async def test_archive_rolls_back_when_repository_fails(
 
     mock_conversation_repository.get.return_value = conversation
 
-    mock_conversation_repository.update.side_effect = SQLAlchemyError(
+    mock_conversation_repository.lock_to_delete.side_effect = SQLAlchemyError(
         "Archive failed",
     )
 
@@ -308,11 +331,14 @@ async def test_archive_rolls_back_when_repository_fails(
         user_id=conversation.user_id,
     )
 
-    mock_conversation_repository.update.assert_awaited_once_with(
-        conversation,
+    mock_conversation_repository.lock_to_delete.assert_awaited_once_with(
+        conversation_id=conversation.id,
+        user_id=conversation.user_id,
     )
 
     conversation_service.rollback.assert_awaited_once_with()
+    # Nobody is told of a delete that didn't happen.
+    deletions.announce.assert_not_awaited()
     conversation_service.commit.assert_not_awaited()
 
 
@@ -320,6 +346,8 @@ async def test_archive_rolls_back_when_repository_fails(
 async def test_archive_rolls_back_when_commit_fails(
     conversation_service: ConversationService,
     mock_conversation_repository: MagicMock,
+    cancel_unsent: AsyncMock,
+    deletions: MagicMock,
 ) -> None:
     """
     It should roll back when committing the archive fails.
@@ -328,7 +356,7 @@ async def test_archive_rolls_back_when_commit_fails(
     conversation = ConversationFactory.build()
 
     mock_conversation_repository.get.return_value = conversation
-    mock_conversation_repository.update.return_value = conversation
+    mock_conversation_repository.lock_to_delete.return_value = conversation
 
     conversation_service.commit = AsyncMock(
         side_effect=SQLAlchemyError(
@@ -344,9 +372,12 @@ async def test_archive_rolls_back_when_commit_fails(
             user_id=conversation.user_id,
         )
 
-    mock_conversation_repository.update.assert_awaited_once_with(
-        conversation,
+    mock_conversation_repository.lock_to_delete.assert_awaited_once_with(
+        conversation_id=conversation.id,
+        user_id=conversation.user_id,
     )
 
     conversation_service.commit.assert_awaited_once_with()
     conversation_service.rollback.assert_awaited_once_with()
+    # Nobody is told of a delete that didn't happen.
+    deletions.announce.assert_not_awaited()

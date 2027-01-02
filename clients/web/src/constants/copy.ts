@@ -46,6 +46,17 @@ export function starterConversationTitle(starter: StarterPrompt): string {
   return starter.title;
 }
 
+/**
+ * The question before a chat is deleted. `purgeDays` is the server's; without it
+ * (off, not confirmed there, or not loaded) no date is promised.
+ */
+export function deleteChatDescription(purgeDays?: number | null): string {
+  const purge = purgeDays
+    ? ` It will be deleted from Juris AI after ${purgeDays} ${purgeDays === 1 ? "day" : "days"}.`
+    : "";
+  return `It leaves your sidebar now, and you can't reopen it.${purge} Memories saved from it are kept. You can delete them in Settings → Memory.`;
+}
+
 export const COPY = {
   legalDisclaimer:
     "Juris AI is a research assistant, not a lawyer. It does not create an attorney–client relationship. Verify citations against the source text before relying on them.",
@@ -65,6 +76,8 @@ export const COPY = {
   approvalRefused: "Not sent: the request was refused.",
   approvalOutcomeUnknown:
     "This may already have been sent, but nothing confirmed it. Check whether it arrived before you ask for it again.",
+  deletedChatMaySend:
+    "A message from this chat may have been sent. Check whether it arrived.",
   approvalResumeFailed:
     "The conversation couldn't continue after your decision. Retry to finish it.",
   preferencesStorage:

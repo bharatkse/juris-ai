@@ -1,5 +1,6 @@
 """
-Byte-for-byte response goldens: one case per /api/v1 route (50).
+Byte-for-byte response goldens: one case per /api/v1 route, two for the
+conversation delete (50).
 
 Each case calls the real app (router, dependencies, middleware, exception
 handlers) with its services replaced by fixed fixtures and every volatile
@@ -55,7 +56,11 @@ from api.dependencies.chat import get_chat_service, get_message_service
 from api.dependencies.context import get_request_context
 from api.dependencies.conversation import get_conversation_service
 from api.dependencies.hitl_resume import get_hitl_resume_service
-from api.dependencies.mcp_gateway import get_gateway_jwks
+from api.dependencies.mcp_gateway import (
+    get_gateway_jwks,
+    get_mcp_audit_service,
+    require_audit_reader,
+)
 from api.dependencies.rate_limit import enforce_usage_limits
 from api.dependencies.system_settings import (
     get_capabilities_service,
@@ -72,6 +77,7 @@ from api.dependencies.user import get_user_service
 from api.dependencies.user_memory import get_user_memory_service
 from application.services.auth import TokenPair
 from application.services.capabilities import Capabilities
+from application.services.conversation_deletion import UnconfirmedSend
 from application.services.hitl_resume import HitlResumeResult
 from application.services.llm_credentials import KeyTestResult, ProviderView, TransportKeyView
 from application.services.llm_models import (
@@ -93,6 +99,7 @@ from application.services.user_llm_settings import (
 from config.llm_providers import default_llm_providers
 from config.settings import get_settings
 from core.credentials import ProviderKeyStatus
+from core.dto.clients.mcp_audit import AuditedCall, AuditedCallPage, AuditOpening, OpenedCall
 from core.enums import (
     ApprovalStatusEnum,
     HitlResumeStatusEnum,
@@ -138,7 +145,12 @@ INTENDED_CHANGES: dict[str, str] = {
     # feature/JA-122: llm_user_overrides added (additive), so the web client
     # shows a user's model settings only while an admin allows them. Keys are
     # one shared key per provider (no user keys), so there is no key flag.
-    "capabilities": "answer_provider is the query role's provider; llm_user_overrides added",
+    # MSG-7: conversation_purge_days added (additive): what the delete dialog
+    # may promise.
+    "capabilities": (
+        "answer_provider is the query role's provider; llm_user_overrides and "
+        "conversation_purge_days added"
+    ),
     # MCP gateway: what happened to the approved message, apart from whether
     # the conversation went on, and whether a retry is possible (additive).
     "approvals_decide": "send_outcome and can_retry added",
@@ -382,7 +394,7 @@ def _conversation_service() -> MagicMock:
     service.create = AsyncMock(return_value=_conversation())
     service.list = AsyncMock(return_value=([_conversation()], 41))
     service.get_or_raise = AsyncMock(return_value=_conversation())
-    service.archive = AsyncMock(return_value=None)
+    service.archive = AsyncMock(return_value=[])
     service.set_memory_disabled = AsyncMock(
         return_value=_conversation(memory_disabled=True),
     )
@@ -892,6 +904,7 @@ def _capabilities_service() -> MagicMock:
             memory=True,
             can_manage_settings=False,
             llm_user_overrides=True,
+            conversation_purge_days=30,
         ),
     )
     return service
@@ -913,6 +926,14 @@ def _conversations() -> dict[Callable[..., Any], Any]:
         get_conversation_service: lambda: service,
         get_message_service: lambda: messages,
     }
+
+
+def _conversations_with_an_unconfirmed_send() -> dict[Callable[..., Any], Any]:
+    service = _conversation_service()
+    service.archive.return_value = [
+        UnconfirmedSend(APPROVAL_ID, "email_send", SendOutcomeEnum.UNKNOWN)
+    ]
+    return _signed_in()() | {get_conversation_service: lambda: service}
 
 
 def _memory_routes() -> dict[Callable[..., Any], Any]:
@@ -953,6 +974,49 @@ def _admin() -> dict[Callable[..., Any], Any]:
     return {
         require_settings_admin: lambda: _user(),
         get_system_settings_service: lambda: service,
+    }
+
+
+def _mcp_audit() -> dict[Callable[..., Any], Any]:
+    call = {
+        "call_id": "8" * 32,
+        "received_at": FROZEN,
+        "finished_at": LATER,
+        "user_id": USER_ID,
+        "role": "member",
+        "agent": "legal",
+        "server": "sandbox-messaging",
+        "tool": "send_message",
+        "outcome": "completed",
+        "reason": "ok",
+        "rule": "messaging-tools",
+        "latency_ms": 120,
+        "content": "kept",
+    }
+    # Received, and nothing more is known.
+    unfinished = AuditedCall(
+        call_id="9" * 32,
+        received_at=FROZEN,
+        user_id=USER_ID,
+        outcome="unfinished",
+        content="erased",
+    )
+    page = AuditedCallPage(items=[AuditedCall(**call), unfinished], total=22)
+    service = MagicMock()
+    service.list_calls = AsyncMock(return_value=page)
+    service.search_calls = AsyncMock(return_value=page)
+    service.open_call = AsyncMock(
+        return_value=OpenedCall(
+            **call,
+            # Null arguments are left out, like every null in our answers.
+            request={"tool": "send_message", "arguments": {"to": "a@example.com", "cc": None}},
+            result={"result": {"content": [{"type": "text", "text": "sent"}]}},
+            opened=[AuditOpening(user_id=USER_ID, at=LATER)],
+        )
+    )
+    return {
+        require_audit_reader: lambda: _user(),
+        get_mcp_audit_service: lambda: service,
     }
 
 
@@ -1081,6 +1145,13 @@ CASES: list[Case] = [
         f"/api/v1/conversations/{CONV_ID}",
         "/api/v1/conversations/{conversation_id}",
         _conversations,
+    ),
+    Case(
+        "conversations_archive_unconfirmed_send",
+        "DELETE",
+        f"/api/v1/conversations/{CONV_ID}",
+        "/api/v1/conversations/{conversation_id}",
+        _conversations_with_an_unconfirmed_send,
     ),
     Case(
         "conversations_memory",
@@ -1308,6 +1379,29 @@ CASES: list[Case] = [
         _token_usage,
     ),
     Case(
+        "admin_mcp_calls_list",
+        "GET",
+        "/api/v1/admin/mcp-calls?outcome=completed&since=2026-01-01T00:00:00Z&limit=2",
+        "/api/v1/admin/mcp-calls",
+        _mcp_audit,
+    ),
+    Case(
+        "admin_mcp_calls_search",
+        "POST",
+        "/api/v1/admin/mcp-calls/search",
+        "/api/v1/admin/mcp-calls/search",
+        _mcp_audit,
+        {"json": {"recipient": "a@example.com", "reason": "Complaint 4711"}},
+    ),
+    Case(
+        "admin_mcp_calls_open",
+        "POST",
+        f"/api/v1/admin/mcp-calls/{'8' * 32}/open",
+        "/api/v1/admin/mcp-calls/{call_id}/open",
+        _mcp_audit,
+        {"json": {"reason": "Complaint 4711"}},
+    ),
+    Case(
         "admin_settings_get",
         "GET",
         "/api/v1/admin/settings/rag.enabled",
@@ -1383,7 +1477,8 @@ def _api_routes() -> dict[tuple[str, str], APIRoute]:
 def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
-    assert len(CASES) == 49
+    # One per route, and a second for the delete that has a body.
+    assert len(CASES) == 53
     assert covered == set(_api_routes())
 
 

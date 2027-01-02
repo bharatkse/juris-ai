@@ -22,7 +22,7 @@ from config.settings import get_settings
 from core.constants import TOOL_RESULT_KEY
 from core.enums import AgentActionStatusEnum
 from tests.e2e.conftest import register_and_login
-from tests.e2e.hitl_helpers import FINAL_ANSWER, legal_agent_may_send, start_pending_send
+from tests.e2e.hitl_helpers import FINAL_ANSWER, start_pending_send
 from tests.e2e.processes import free_port, python_process, wait_for_port
 from tests.e2e.test_hitl_resume_concurrency import (
     commit_decision_only,
@@ -63,6 +63,7 @@ class ApiProcesses:
                     **os.environ,
                     "PYTHONPATH": f"src{os.pathsep}.",
                     "RAG_ENABLED": "false",
+                    "ENABLE_MESSAGING_TOOLS": "true",
                     "SENT_FILE": str(self.sent_file),
                     "DECISIONS": decisions,
                     "ANSWER_DELAY_S": str(answer_delay_s),
@@ -112,7 +113,7 @@ async def _messages(client: AsyncClient, user: dict, conversation_id: str) -> li
 async def test_a_process_killed_after_the_send_never_sends_again(tmp_path: Path) -> None:
     async with ApiProcesses(tmp_path) as apis:
         process, client = await apis.start(decisions="send,send,final", answer_delay_s=600)
-        async with client, legal_agent_may_send():
+        async with client:
             user, conversation_id, approval_id = await _pending(client)
             approving = asyncio.create_task(
                 client.post(
@@ -176,7 +177,7 @@ async def test_two_processes_resuming_one_approval_send_once(tmp_path: Path) -> 
             apis.start(decisions="send,send,final", answer_delay_s=0.5),
             apis.start(decisions="send,final", answer_delay_s=0.5),
         )
-        async with first, second, legal_agent_may_send():
+        async with first, second:
             user, conversation_id, approval_id = await _pending(first)
             await commit_decision_only(approval_id, user["user_id"])
 
@@ -213,7 +214,7 @@ async def test_a_restart_between_send_and_resume_does_not_lead_to_a_second_card(
 
     async with ApiProcesses(tmp_path) as apis:
         process, client = await apis.start(decisions="send,send", resume_delay_s=600, tool=tool)
-        async with client, legal_agent_may_send(tool):
+        async with client:
             user, conversation_id, approval_id = await _pending(client)
             approving = asyncio.create_task(
                 client.post(
@@ -232,7 +233,7 @@ async def test_a_restart_between_send_and_resume_does_not_lead_to_a_second_card(
 
         # The replayed proposal, the repeat, the answer.
         _, client = await apis.start(decisions="send,send,final", tool=tool)
-        async with client, legal_agent_may_send(tool):
+        async with client:
             await set_action(approval_id, updated_at=datetime.now(UTC) - timedelta(hours=1))
             resumed = await client.post(
                 f"/api/v1/approvals/{approval_id}/resume", headers=user["headers"]

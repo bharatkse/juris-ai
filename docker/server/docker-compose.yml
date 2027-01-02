@@ -13,7 +13,7 @@ services:
   # -----------------------------------------------------
   api:
     # Context: the repo root. The image needs services/juris-api and the
-    # packages/rag package it depends on. dockerfile is relative
+    # packages it depends on (packages/rag, packages/authz, packages/crypto). dockerfile is relative
     # to the context.
     build:
       context: ../..
@@ -40,17 +40,26 @@ services:
       # doesn't download them again: on 2026-12-06 that download ran
       # inside the first chat turn (~2 MB/s) and ended it at the deadline.
       HF_HOME: /juris_api/data/cache/huggingface
+      # Files that `make retention-keys-setup` creates (services/juris-api/docs/
+      # configuration.md). The API starts without them, but then purges nothing.
+      COMPLIANCE_HASH_KEYS_FILE: /run/juris-secrets/compliance_hash_keys
+      PURGE_CHAIN_KEYS_FILE: /run/juris-secrets/purge_chain_keys
 
     volumes:
       - ../../services/juris-api/src:/juris_api/src
       # juris_rag is installed editable from /packages/rag/src.
       - ../../packages/rag/src:/packages/rag/src
+      # juris_authz likewise, with the access policy.
+      - ../../packages/authz/src:/packages/authz/src
+      - ../../packages/crypto/src:/packages/crypto/src
       - ../../services/juris-api/.env:/juris_api/.env:ro
       - ../../services/juris-api/alembic.ini:/juris_api/alembic.ini:ro
       # data/cache exists in the image, owned by appuser, so the new
       # volume starts with that ownership. Removed by
       # ./setup.sh --uninstall --bundle server.
       - model_cache:/juris_api/data/cache
+      # The directory, not the files: it may be empty.
+      - ./secrets:/run/juris-secrets:ro
 
     command: >
       poetry run uvicorn
@@ -60,6 +69,8 @@ services:
       --reload
       --reload-dir /juris_api/src
       --reload-dir /packages/rag/src
+      --reload-dir /packages/authz/src
+      --reload-dir /packages/crypto/src
 
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]

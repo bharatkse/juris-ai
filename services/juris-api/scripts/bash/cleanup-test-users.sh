@@ -6,13 +6,17 @@
 #   bash services/juris-api/scripts/bash/cleanup-test-users.sh                 # dry run
 #   bash services/juris-api/scripts/bash/cleanup-test-users.sh --apply         # delete
 #   bash services/juris-api/scripts/bash/cleanup-test-users.sh --pattern 'x-%@example.com' [--apply]
+#   ... --database juris_ai_db_test           # another database than the dev one
 #   ... --expect 'users=3,conversations=5'    # roll back unless the counts are exactly these
 #
 # Default patterns: debugmode-%@example.com and rtsettings-%@example.com
 # (the real-stack checks' users). Deletes, in foreign-key order: approvals,
 # agent actions, messages, conversations (library rows cascade), then the
 # users (refresh tokens, token usage, quota and rate counters, and memories
-# cascade). Settings-audit rows are kept, with their user cleared, and so are
+# cascade), and the saved agent state of their runs (agent_runs and LangGraph's
+# checkpoint tables; a run without an agent_runs row is matched by its request
+# ID, and left when that ID also belongs to a user who stays). Settings-audit
+# rows are kept, with their user cleared, and so are
 # compliance_log rows, which are append-only by design.
 #
 # --expect takes the names and counts a dry run printed, without the notes in
@@ -24,12 +28,14 @@ set -euo pipefail
 
 apply=false
 expect=""
+database=""
 patterns=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --apply) apply=true ;;
     --pattern) patterns+=("$2"); shift ;;
     --expect) expect="$2"; shift ;;
+    --database) database="$2"; shift ;;
     -h|--help) sed -n '2,/^$/p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -50,6 +56,12 @@ if [[ -n "$expect" && ! "$expect" =~ ^[a-z_]+=[0-9]+(,[a-z_]+=[0-9]+)*$ ]]; then
   echo "Refusing --expect '$expect': use name=count,name=count." >&2
   exit 2
 fi
+
+if [[ -n "$database" && ! "$database" =~ ^[a-z0-9_]+$ ]]; then
+  echo "Refusing database name '$database'." >&2
+  exit 2
+fi
+database="${database:-$(docker exec juris_ai_postgres printenv POSTGRES_DB)}"
 
 where=""
 for pattern in "${patterns[@]}"; do
@@ -91,6 +103,24 @@ create temp table doomed_actions on commit drop as
   select id from agent_actions
   where user_id in (select id from doomed_users)
      or message_id in (select id from doomed_messages);
+-- Their runs: recorded ones, and older ones by the request ID in the thread ID.
+create temp table request_owners on commit drop as
+  select m.request_id::text as request_id, c.user_id
+    from messages m join conversations c on c.id = m.conversation_id
+  union select l.request_id::text, l.user_id from compliance_log l where l.request_id is not null;
+create temp table doomed_requests on commit drop as
+  select request_id from request_owners group by request_id
+  having bool_and(coalesce(user_id in (select id from doomed_users), false));
+create temp table doomed_threads on commit drop as
+  select thread_id from agent_runs where user_id in (select id from doomed_users)
+  union
+  select s.thread_id from (
+    select thread_id from checkpoints union select thread_id from checkpoint_blobs
+    union select thread_id from checkpoint_writes
+  ) s
+  where split_part(s.thread_id, ':', 1) in (select request_id from doomed_requests)
+    and s.thread_id ~ '^[0-9a-f-]{36}(:guardrail-retry-[0-9]+)?\$'
+    and not exists (select 1 from agent_runs r where r.thread_id = s.thread_id);
 
 create temp table audit_total on commit drop as select count(*) as n from system_settings_audit;
 create temp table found on commit drop as
@@ -107,12 +137,20 @@ union all select 7, 'refresh_tokens', 'cascade', count(*) from refresh_tokens wh
 union all select 8, 'llm_call_token_usage', 'cascade', count(*) from llm_call_token_usage where user_id in (select id from doomed_users)
 union all select 9, 'user_token_quota_usage', 'cascade', count(*) from user_token_quota_usage where user_id in (select id from doomed_users)
 union all select 10, 'user_request_rate_counters', 'cascade', count(*) from user_request_rate_counters where user_id in (select id from doomed_users)
-union all select 11, 'user_memories', 'cascade', count(*) from user_memories where user_id in (select id from doomed_users);
+union all select 11, 'user_memories', 'cascade', count(*) from user_memories where user_id in (select id from doomed_users)
+union all select 12, 'agent_runs', '', count(*) from agent_runs where thread_id in (select thread_id from doomed_threads)
+union all select 13, 'checkpoints', '', count(*) from checkpoints where thread_id in (select thread_id from doomed_threads)
+union all select 14, 'checkpoint_blobs', '', count(*) from checkpoint_blobs where thread_id in (select thread_id from doomed_threads)
+union all select 15, 'checkpoint_writes', '', count(*) from checkpoint_writes where thread_id in (select thread_id from doomed_threads);
 
 \\echo '== Before'
 select name || case when note = '' then '' else ' (' || note || ')' end as table_name, n as count
 from found order by line;
 ${check}
+delete from checkpoint_writes where thread_id in (select thread_id from doomed_threads);
+delete from checkpoint_blobs where thread_id in (select thread_id from doomed_threads);
+delete from checkpoints where thread_id in (select thread_id from doomed_threads);
+delete from agent_runs where thread_id in (select thread_id from doomed_threads);
 delete from approvals
   where agent_action_id in (select id from doomed_actions)
      or requested_by in (select id from doomed_users) or approved_by in (select id from doomed_users);
@@ -135,9 +173,10 @@ SQL
 )
 
 echo "Mode: $([[ "$apply" == true ]] && echo APPLY || echo 'DRY RUN (rolled back)')"
+echo "Database: $database"
 echo "Patterns: ${patterns[*]}"
-docker exec -i juris_ai_postgres sh -c 'psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<<"$sql"
+docker exec -i juris_ai_postgres sh -c 'psql -q -U "$POSTGRES_USER" -d "$1"' sh "$database" <<<"$sql"
 
 echo "== After (committed state)"
-docker exec juris_ai_postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -tAc \"select count(*) from users where ${where}\"" \
+docker exec juris_ai_postgres sh -c "psql -U \"\$POSTGRES_USER\" -d $database -tAc \"select count(*) from users where ${where}\"" \
   | sed 's/^/users matching: /'

@@ -419,8 +419,7 @@ the previous values stay in effect.
 (Database / Environment / Default), Locked and Restart-required notes, and
 a Reset to default action; turning RAG off or changing routing asks first.
 
-**API** (the caller must pass the `manage_settings` check: their role
-grants it, or `SETTINGS_OPEN_TO_ALL_USERS` is on):
+**API** (admins only: the caller's role must allow `manage_settings`):
 
 ```bash
 GET    /api/v1/admin/settings                         # every key, effective value, source, version
@@ -439,35 +438,30 @@ admin per minute (429 `SETTINGS_RATE_LIMITED`, per worker). Every write
 appends a row to `system_settings_audit` (key, old and new value, who,
 when, request id) and logs one `system_setting_write` line.
 
-**Admins**: the `admin` role (research, send, `manage_settings`) is seeded;
-nobody has it by default. Grant it with:
+**Admins.** Nobody is an admin by default, and no route changes a role. An
+operator does it, for someone who has registered:
 
-```sql
-update users set role = 'admin' where email = 'you@example.com';
+```bash
+make admin-create-first EMAIL=you@example.com               # refused once there is an active admin
+make admin-create-first EMAIL=... ADDITIONAL=1              # another one
+make user-set-role EMAIL=... ROLE=reader|member|admin REASON="..."
 ```
 
-**Roles and grants.** A role's permissions are its rows in
-`role_permission_grants` (one `ActionTypeEnum` value each: `read`,
-`analyze`, `generate`, `send`, `manage_settings`). At every startup the
-seeder (`wiring/factories/roles.py`) creates any missing default role
-(`member`, `reader`, `admin`) and adds any missing default grant, so a
-permission added to a default role in code reaches existing databases with
-no data migration. It never removes a grant or re-enables a role. The
-defaults are a minimum: a default grant revoked in the database comes back
-at the next start. A stored permission the code no longer knows grants
-nothing (logged).
+Both show the account and what changes, and ask you to type its user ID. **An
+admin has no token limits.** Each change is recorded in `user_role_changes`
+(who, when, old role, new role, reason; `BY=` replaces your login name). The
+last active admin can't lose the role. A change applies to the user's next
+request, with no new login.
 
-**`SETTINGS_OPEN_TO_ALL_USERS` (temporary, default `true`).** Until the web
-app has role-based settings access, every signed-in user passes the
-`manage_settings` check, so everyone can use every settings feature: system
-settings, default models, shared and users' API keys, what users may
-choose, usage limits, every user's usage and its reset. One check decides it
-(`application/authorization/settings_access.py`, behind
-`require_settings_admin` and `/capabilities` `can_manage_settings`); no other
-permission changes. The API logs a warning at startup while it is on, and
-**refuses to start** with it on and `ENVIRONMENT=production`. Set it to
-`false` once role-based settings UI exists: then only roles granting
-`manage_settings` pass.
+Without an active admin the API starts, logs a warning, and settings, provider
+keys and quotas stay as they are.
+
+**Roles.** What `reader`, `member` and `admin` may do, and which tools each agent
+may use, is in one file, [`policy.yaml`](../../../packages/authz/src/juris_authz/policy.yaml)
+([README](../../../packages/authz/README.md)), which the MCP gateway uses too.
+Anything it doesn't allow is denied, an unknown role included. The tables
+`roles`, `role_permission_grants` and `agent_policies` are no longer read;
+`make authz-compare` compares what they allowed with the policy.
 
 **SQL** (when the API is unavailable): delete the row to fall back to
 env/default, then let the workers' TTL or a restart pick it up:
@@ -1230,8 +1224,7 @@ called through [`services/mcp-gateway`](../../mcp-gateway/README.md) instead of
 at their own URL. Off (the default), every server is called directly.
 
 Environment variables only (`config/mcp_gateway.py`). They are deliberately not
-runtime settings, which any signed-in user can edit while
-`SETTINGS_OPEN_TO_ALL_USERS` is on.
+runtime settings.
 
 | Variable | Default | |
 |---|---|---|
@@ -1258,12 +1251,24 @@ earlier, is refused without being sent. `GET /health` shows each route under
 |---|---|
 | `ready` | Confirmed; calls go through |
 | `unavailable` | The gateway is down or doesn't know the server. Picked up again without a restart |
+| `policy_mismatch` | The gateway has another version of the access policy (`packages/authz`). Deploy both from the same version; picked up without a restart |
 | `refused` | A sandbox server in production. Never used; found at startup, it stops the start |
 
-**Tokens.** Each call carries a new ES256 token for the signed-in user
+**Tokens.** Each call carries a new ES256 token for the signed-in user, their
+role, the agent whose call it is and the version of the access policy
 (`adapters/security/gateway_token.py`), checked against
-`GET /api/v1/.well-known/jwks.json`. A call without a signed-in user is refused.
+`GET /api/v1/.well-known/jwks.json`. All of it comes from the server, never from
+the model or a tool's arguments; for an approved send, the agent stored with the
+action. A call without a user, role or agent is refused.
 The users' own access tokens are never sent to the gateway.
+
+**Audit.** The gateway records each call it gets
+([what and how](../../mcp-gateway/README.md#audit)); calls made directly are not
+recorded. The API reads its state with the routes and shows it as
+`juris_ai_mcp_audit_state{state}`. If the gateway keeps content longer than
+`CONVERSATION_PURGE_DAYS`, or doesn't say how long, the API logs a warning and
+promises no deletion date (`conversation_purge_days` in
+[`/capabilities`](api.md#capabilities) is left out).
 
 **Failed calls.** The gateway says what is known about one
 ([outcomes](../../mcp-gateway/README.md#what-a-failed-call-says)): `not_sent`,
@@ -1293,6 +1298,146 @@ take `MCP_GATEWAY_TIMEOUT_S` plus 10 seconds (70 by default), and is shown as
 approved sends only: anything unclear once the call has started is `unknown` and
 is never sent again. This is the one approved exception to "with the flag off,
 nothing changes". Every other direct call behaves as before.
+
+## Saved agent state of deleted conversations
+
+LangGraph saves the state of every run (`checkpoints`, `checkpoint_blobs`,
+`checkpoint_writes`), chat text included. Each run has a row in `agent_runs`
+that names its conversation and user. The API deletes the state of deleted
+conversations at startup, every 10 minutes, and right after a delete. Only one
+process does it at a time.
+
+**It deletes nothing on a database until its first run is confirmed there.** A
+new, empty database starts confirmed. Until then the API logs a warning at
+startup.
+
+```bash
+make agent-state-cleanup                      # what would be deleted; changes nothing
+make agent-state-cleanup-confirm [BY=<name>]  # first run: asks for the database name
+```
+
+- **What is deleted:** the state of a run whose record names a conversation that
+  is deleted or missing. A run from before `agent_runs` existed is matched by
+  its request ID, and only when every message and compliance row of that request
+  names one conversation and one user. Anything else is `unclear`: it is counted
+  and left.
+- **When:** once the run has ended, or its time limit has passed (the graph's
+  300 s or what was left of the turn, plus 60 s), and no approved message of it
+  is being sent.
+- **Twice:** the row stays after the first pass. A second pass, after the time
+  limit, deletes what a stalled worker wrote since; the row goes only when a pass
+  finds nothing.
+- **Failures** are logged (`operation=agent_state_cleanup`) and counted in
+  `juris_ai_agent_state_cleanup_total{result="failed"}`; the next pass tries
+  again. A run's state is deleted whole or not at all.
+- **A delete tells the other processes** through Postgres `NOTIFY`
+  (`conversation_deleted`). If that fails, the delete still succeeds: the run
+  can't save anything, and cleanup waits for its time limit.
+- **Restoring** a conversation isn't a feature. If `deleted_at` is cleared by
+  hand, its messages come back and its cancelled approvals stay cancelled. State
+  that was deleted is gone, so a paused turn can't go on; state that wasn't yet
+  stays.
+- **Downgrading** the migration turns `cancelled` approvals into `expired`. Their
+  actions are `EXPIRED` too, which older code never claims for a send.
+
+State of finished turns in conversations that are kept is not deleted.
+
+## Deleting conversations for good
+
+A conversation its user deleted is only hidden at first. After
+`CONVERSATION_PURGE_DAYS` the API deletes it for good: its messages, agent
+actions, approvals, library rows, title and summary. It checks at startup and
+every 10 minutes, one process at a time, at most 100 conversations each time.
+
+| Variable | Default | |
+|---|---|---|
+| `CONVERSATION_PURGE_DAYS` | `30` | A whole number from 1 to 36500; empty turns purging off. Anything else stops the API from starting. Environment only, not a runtime setting |
+
+**It purges nothing on a database until that was confirmed there**, for this
+period or a shorter one. A new, empty database starts confirmed. If the period
+becomes shorter than the confirmed one, purging stops until it is confirmed
+again; a longer one needs nothing. Until then the API logs a warning at startup.
+
+```bash
+make conversation-purge                      # what would be deleted, what is stuck; changes nothing
+make conversation-purge-confirm [BY=<name>]  # asks for the database name, then deletes
+```
+
+- **When:** the period has passed by the database's clock, and nothing still
+  needs the conversation: its saved agent state and run records are gone (see
+  above, so that cleanup must be confirmed too), no approved message of it is
+  being sent, and it has no stored file (nothing deletes the files themselves
+  yet). A send whose outcome is `unknown` doesn't wait: its record goes too.
+- **How:** one transaction per conversation, all of it or nothing. Everything is
+  checked again under the conversation's lock, so one that was brought back
+  (`deleted_at` cleared by hand) stays.
+- **What stays:** the user's memories, without their link to the conversation,
+  and the compliance log and token usage, which hold no text. The MCP gateway
+  erases its own encrypted copies of tool calls. Backups, LangSmith traces sent
+  by older versions and messages already sent are out of its reach.
+- **Its record:** each purge adds one row to `retention_records` in the same
+  transaction: IDs, dates and counts. See [below](#retention-keys-and-records).
+- **Failures** don't stop the others. They are logged
+  (`operation=conversation_purge`, IDs only), counted in
+  `juris_ai_conversation_purge_total{result="failed"}` and tried again, after the
+  other conversations.
+- **Stuck conversations:** more than 7 days overdue. The dry run lists them, and
+  the gauge `juris_ai_conversation_purge_overdue` counts them by `reason`:
+  `agent_state`, `run_record`, `sending`, `stored_files`, `not_blocked` (it
+  failed, the backlog is long, or purging isn't confirmed), or `no_key` (a
+  retention key is missing; every due conversation counts at once). Every API process
+  reports the same number: use `max`, not `sum`.
+
+**There is no undo.** After a purge only a database backup has the conversation.
+
+## Retention keys and records
+
+Two keys of the API, each in a file of its own:
+
+| Variable | Used for |
+|---|---|
+| `COMPLIANCE_HASH_KEYS_FILE` | The hashes that stand for messages, answers and memories in the compliance log. Without the key nobody can confirm a guessed text from its hash |
+| `PURGE_CHAIN_KEYS_FILE` | The MACs of `retention_records`, which tie each record to the one before |
+
+```bash
+make retention-keys-setup            # creates the files in docker/server/secrets, keeps existing ones
+make retention-verify [HEAD=<sequence>:<mac>]   # checks retention_records
+```
+
+- The containers and the `make` targets use those files without a setting. In
+  development the keys can also be variables (`COMPLIANCE_HASH_KEYS`,
+  `PURGE_CHAIN_KEYS`), if the file isn't there. There are no default keys, and
+  the two must differ.
+- **If one is missing or unusable** the API starts and logs an error. Without the
+  hash key, hashes are left out of the compliance log. Without either, **nothing
+  is purged**: due conversations show as overdue (`no_key`) in the gauge and
+  `make conversation-purge`, and users are promised no date.
+- **Back them up apart from the database.** Lost keys can't be replaced: old
+  hashes can no longer be compared and old records no longer verified.
+- **Rotation:** put a new line first (`make crypto-new-key KEY_ID=<name>`) and
+  restart. Keep the old lines for as long as rows made with them exist: their
+  hashes can't be made again, since the text isn't kept, and the chain is
+  verified across the change with both keys.
+- Rows of `retention_records` are only added: the app's role may not change
+  them, a trigger refuses it for every role, and a migration that would drop them
+  stops. Rows cut off at the end are found only with a head kept elsewhere
+  (`HEAD=`, printed by `retention-verify`).
+
+### Old compliance hashes
+
+Rows from before the hash key have a plain SHA-256. Convert them once per
+database:
+
+```bash
+make compliance-hashes                                   # how many; changes nothing
+docker exec juris_ai_postgres pg_dump -Fc -U <DB_USER> <DB_NAME> > <file>
+make compliance-hashes-convert BACKUP=<file> [BY=<name>] # asks for the database name
+```
+
+It refuses a backup that is older than 24 hours, of another database, or lacks
+one of the rows. All rows change in one transaction, which also adds their counts
+to `retention_records`. The backup still has the plain hashes: delete it when you
+no longer need it.
 
 ## Tests
 

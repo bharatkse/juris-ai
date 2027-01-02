@@ -31,6 +31,7 @@ def test_create_engine(
     mock_create_async_engine.assert_called_once_with(
         url="postgresql+asyncpg://u:p@host/db",
         echo=session.settings.app.DEBUG,
+        hide_parameters=True,
         pool_pre_ping=True,
         pool_size=session.settings.database.DATABASE_POOL_SIZE,
         max_overflow=session.settings.database.DATABASE_MAX_OVERFLOW,

@@ -298,6 +298,8 @@ class ActionTypeEnum(StrEnum):
     # A user permission, not an agent action: change runtime settings
     # (system_settings, the admin settings API). Granted by the admin role.
     MANAGE_SETTINGS = "manage_settings"
+    # Another one: read the MCP gateway's audit of tool calls.
+    READ_AUDIT = "read_audit"
     SUBMIT = "submit"
     EXTERNAL = "external"
     AGENT_CALL = "agent_call"
@@ -336,6 +338,8 @@ class ApprovalStatusEnum(StrEnum):
     REJECTED = "rejected"
     EDITED = "edited"
     EXPIRED = "expired"
+    # Its conversation was deleted before anything was sent. Final.
+    CANCELLED = "cancelled"
 
 
 class ApprovalDecisionEnum(StrEnum):
@@ -426,6 +430,30 @@ class ComplianceEventTypeEnum(StrEnum):
     # event type rather than one per operation: a native Postgres enum
     # value can never be removed, so this stays minimal.
     MEMORY_OPERATION = "memory_operation"
+
+
+# ============================================================================
+# Conversation purge
+# ============================================================================
+
+
+class RetentionRecordKindEnum(StrEnum):
+    """What a row of retention_records says was done."""
+
+    CONVERSATION_PURGED = "conversation_purged"
+    COMPLIANCE_HASHES_CONVERTED = "compliance_hashes_converted"
+
+
+class PurgeBlockerEnum(StrEnum):
+    """What a deleted conversation still waits for before it is purged."""
+
+    # Saved by LangGraph; the agent state cleanup deletes it.
+    AGENT_STATE = "agent_state"
+    # The state is gone, but the cleanup hasn't looked a second time.
+    RUN_RECORD = "run_record"
+    SENDING = "sending"
+    # Nothing deletes the files themselves yet.
+    STORED_FILES = "stored_files"
 
 
 # ============================================================================

@@ -12,10 +12,12 @@ from api.dependencies.auth import get_current_user
 from api.dependencies.chat import get_message_service
 from api.dependencies.conversation import get_conversation_service
 from api.schemas.conversation import (
+    ConversationDeletedResponse,
     ConversationListResponse,
     ConversationMessageListResponse,
     ConversationResponse,
     CreateConversationRequest,
+    UnconfirmedSendResponse,
     UpdateConversationMemoryRequest,
 )
 from api.schemas.message import MessageResponse, approval_id_of
@@ -239,7 +241,13 @@ async def list_conversation_messages(
     response_model=None,
     response_class=Response,
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Archive a conversation",
+    responses={
+        status.HTTP_200_OK: {
+            "model": ApiResponseModel[ConversationDeletedResponse],
+            "description": "Deleted, and an approved message may have gone out",
+        }
+    },
+    summary="Delete a conversation",
 )
 async def archive_conversation(
     conversation_id: ConversationId,
@@ -249,7 +257,12 @@ async def archive_conversation(
     ),
 ) -> Response:
     """
-    Archive a conversation.
+    Delete a conversation. It is hidden at once, its running turns are stopped,
+    and approvals that sent nothing are cancelled for good. Its saved agent state
+    is deleted once its runs have ended; its messages are deleted after CONVERSATION_PURGE_DAYS.
+
+    204, or 200 with ``unconfirmed_sends`` when an approved message is still
+    being sent or its outcome is unknown. Such a message is never sent again.
     """
 
     logger.info(
@@ -261,10 +274,21 @@ async def archive_conversation(
         },
     )
 
-    await service.archive(
+    unconfirmed = await service.archive(
         conversation_id=conversation_id,
         user_id=current_user.id,
     )
+
+    if unconfirmed:
+        return ApiResponse(
+            data=ConversationDeletedResponse(
+                unconfirmed_sends=[
+                    UnconfirmedSendResponse.model_validate(send) for send in unconfirmed
+                ]
+            ),
+            message="Conversation deleted.",
+            status_code=status.HTTP_200_OK,
+        )
 
     # 204 carries no body (RFC 9110 §15.3.5). This used to send a JSON
     # envelope with the 204, which no client read.

@@ -10,7 +10,7 @@ import httpx2
 import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
-from harness import Gateway, JwksServer, Signer, running_gateway
+from harness import POLICY, Gateway, JwksServer, Signer, running_gateway
 
 from mcp_gateway.pipeline.authenticate import JwksCache, JwksUnavailableError
 
@@ -56,6 +56,11 @@ def _invalid_tokens(signer: Signer) -> dict[str, str | None]:
         "empty_subject": signer.token(sub=""),
         "no_token_id": signer.token(jti=None),
         "no_issued_at": signer.token(iat=None),
+        "no_role": signer.token(role=None),
+        "empty_role": signer.token(role=""),
+        "role_not_text": signer.token(role=["member"]),
+        "no_agent": signer.token(agent=None),
+        "no_policy_version": signer.token(policy_version=None),
         "longer_than_five_minutes": signer.token(iat=now, exp=now + 301),
     }
 
@@ -87,6 +92,7 @@ async def test_metadata_is_public_and_does_not_offer_oauth(gateway: Gateway) -> 
     body = response.json()
     assert body["resource"] == "https://gateway.example/servers/test-server/mcp"
     assert body["juris_sandbox"] is True
+    assert body["juris_policy_version"] == POLICY.version
     assert "authorization_servers" not in body
     assert unknown.status_code == 404
 

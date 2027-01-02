@@ -5,7 +5,7 @@ Conversation ORM model.
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, false
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, false, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from adapters.persistence.sqlalchemy.base import Base
@@ -35,6 +35,15 @@ class Conversation(
 
     __tablename__ = "conversations"
     _id_prefix = "conv"
+
+    # The purge looks for conversations deleted long enough ago.
+    __table_args__ = (
+        Index(
+            "ix_conversations_deleted_at",
+            "deleted_at",
+            postgresql_where=text("deleted_at IS NOT NULL"),
+        ),
+    )
 
     title: Mapped[str] = mapped_column(
         String(255),

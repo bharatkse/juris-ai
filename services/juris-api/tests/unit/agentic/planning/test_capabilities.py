@@ -11,6 +11,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from juris_authz import PolicyEngine, load_policy
 
 from agentic.agents.contract import ContractAgent
 from agentic.agents.legal import LegalAgent
@@ -29,7 +30,6 @@ from core.dto.planning import AgentCapabilityDTO, PlanningRequestDTO
 from core.enums import AgentTypeEnum
 from tests.builders.agentic.planning import build_execution_plan_response
 from wiring.containers import RegistryContainer
-from wiring.factories.agent_policies import _build_default_agent_policies
 from wiring.factories.tools import register_tools
 
 
@@ -194,8 +194,14 @@ def test_planning_md_names_no_agent_or_tool_itself() -> None:
 
 
 @pytest.mark.asyncio
-async def test_with_the_default_policies_no_agent_is_offered_a_messaging_tool() -> None:
-    prompt = await _planner_prompt(_catalog(_policies(**_build_default_agent_policies())))
+async def test_with_the_flags_off_no_agent_is_offered_a_messaging_tool() -> None:
+    access_policy = PolicyEngine(load_policy())
+    flags_off = dict.fromkeys(access_policy.policy.attributes, False)
+    allowed = {
+        agent: set(access_policy.allowed_tools(role="member", agent=agent, attributes=flags_off))
+        for agent in access_policy.policy.agents
+    }
+    prompt = await _planner_prompt(_catalog(_policies(**allowed)))
 
     assert "`email`" not in prompt
     assert "`slack`" not in prompt

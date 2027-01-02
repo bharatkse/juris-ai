@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import CursorResult, exists, func, select, update
+from sqlalchemy import CursorResult, exists, func, or_, select, update
 
 from adapters.persistence.sqlalchemy.models.conversation import Conversation
 from adapters.persistence.sqlalchemy.repositories.base import BaseRepository
@@ -86,6 +86,44 @@ class ConversationRepository(
             ),
         )
 
+    async def lock_active(self, *, conversation_id: ConversationId) -> bool:
+        """
+        Whether the conversation exists and isn't deleted, and keep it that way
+        until this transaction ends: a delete waits, and this waits for one that
+        is under way. FOR SHARE, so callers don't block each other.
+
+        Take it before any lock on approvals, agent actions or agent runs (one
+        order everywhere), and never hold it during a send or an LLM call.
+        """
+
+        statement = (
+            select(self._model.deleted_at)
+            .where(self._model.id == conversation_id)
+            .with_for_update(read=True)
+        )
+        row = (await self._session.execute(statement)).one_or_none()
+
+        return row is not None and row.deleted_at is None
+
+    async def lock_to_delete(
+        self, *, conversation_id: ConversationId, user_id: UserId
+    ) -> Conversation | None:
+        """
+        The conversation as it is now, locked for its delete; None when it isn't
+        there any more. Waits for a decision, a claim or a save under way, which
+        hold lock_active(). FOR NO KEY UPDATE: it doesn't wait for a turn that
+        only inserted messages.
+        """
+
+        result = await self._session.execute(
+            self.active_select()
+            .where(self._model.id == conversation_id, self._model.user_id == user_id)
+            .with_for_update(key_share=True),
+            execution_options={"populate_existing": True},
+        )
+
+        return cast(Conversation | None, result.scalar_one_or_none())
+
     async def list(
         self,
         *,
@@ -147,6 +185,24 @@ class ConversationRepository(
         )
 
         return conversation
+
+    async def store_summary(
+        self, *, conversation_id: ConversationId, summary: str, through: datetime
+    ) -> None:
+        """Write the rolling summary, unless one that covers more is stored."""
+
+        stored_through = self._model.rolling_summary_through_created_at
+
+        await self._session.execute(
+            update(self._model)
+            .where(
+                self._model.id == conversation_id,
+                self._model.deleted_at.is_(None),
+                or_(stored_through.is_(None), stored_through < through),
+            )
+            .values(rolling_summary=summary, rolling_summary_through_created_at=through)
+            .execution_options(synchronize_session=False)
+        )
 
     async def get_memory_disabled(
         self,

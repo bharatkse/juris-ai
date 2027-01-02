@@ -50,6 +50,7 @@ from adapters.persistence.sqlalchemy.repositories.compliance_log import (
     ComplianceLogRepository,
 )
 from adapters.persistence.sqlalchemy.session import admin_session_factory as session_factory
+from application.services.compliance_hash import ComplianceHasher
 from application.services.compliance_log import ComplianceLogService
 from config.settings import get_settings
 
@@ -84,7 +85,9 @@ async def main(*, confirmed: bool) -> int:
 
     async with session_factory() as session:
         repository = ComplianceLogRepository(session=session)
-        service = ComplianceLogService(session=session, repository=repository)
+        service = ComplianceLogService(
+            session=session, repository=repository, hasher=ComplianceHasher(None)
+        )
 
         # The DB-level immutability trigger (migration
         # 48e4b24358b7_add_compliance_log_immutability_.py) blocks

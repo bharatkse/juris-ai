@@ -88,6 +88,7 @@ def repository() -> MagicMock:
     repository.get = AsyncMock()
     repository.save = AsyncMock()
     repository.save_decision = AsyncMock(return_value=True)
+    repository.lock_active_conversation = AsyncMock(return_value=True)
 
     return repository
 

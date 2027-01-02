@@ -66,7 +66,7 @@ authentication.
 
 While `MCP_GATEWAY_ENABLED` is on, `data.mcp_gateway` gives the state of each
 MCP server called through the gateway, e.g. `{"gmail": "ready"}`: `ready`,
-`unavailable` or `refused` (`configuration.md`, "MCP gateway"). None of them
+`unavailable`, `policy_mismatch` or `refused` (`configuration.md`, "MCP gateway"). None of them
 changes `status` or the HTTP status.
 
 ---
@@ -194,7 +194,7 @@ conversations.
 |  `GET`   | `/conversations`                          | List the caller's conversations (paginated)                    |
 |  `GET`   | `/conversations/{conversation_id}`        | Retrieve a conversation                                        |
 |  `GET`   | `/conversations/{conversation_id}/messages` | List the conversation's stored messages, oldest first (paginated) |
-| `DELETE` | `/conversations/{conversation_id}`        | Archive a conversation (`204`, no body)                         |
+| `DELETE` | `/conversations/{conversation_id}`        | [Delete a conversation](#deleting-a-conversation) (`204`, or `200` when a message may have gone out) |
 |  `PUT`   | `/conversations/{conversation_id}/memory` | Turn "don't remember this" on or off for this conversation (see [Memory](#memory)) |
 
 #### Conversation ID Format
@@ -252,6 +252,39 @@ bounds, or a non-integer, returns `422`.
 }
 ```
 
+#### Deleting a conversation
+
+`DELETE /conversations/{conversation_id}` hides the conversation at once. In
+the same transaction, every approval that sent nothing becomes `cancelled`,
+for good. Turns that are still running are stopped: the request that started
+one ends with `409` `CONVERSATION_DELETED` (an `error` event on
+`/chat/stream`), and nothing of it is saved. The saved agent state of its
+turns is deleted once they have ended. The messages stay stored, unreachable
+through the API, until the conversation is
+[deleted for good](configuration.md#deleting-conversations-for-good), 30 days
+later by default. Memories saved from it are kept.
+
+`204` with no body, unless an approved message is still being sent or nobody
+knows whether it went out. Then `200`, and the message is never sent again:
+
+```json
+{
+  "success": true,
+  "data": {
+    "unconfirmed_sends": [
+      {
+        "approval_id": "appr_474554ac1f5d410aaf7ca7da84a9f9a5",
+        "tool_name": "email_send",
+        "send_outcome": "unknown"
+      }
+    ]
+  }
+}
+```
+
+`send_outcome` is `sending` or `unknown`. Tell the user to check whether the
+message arrived; its recipient and text are not in the response.
+
 #### Conversation Messages
 
 `GET /conversations/{conversation_id}/messages` returns the messages
@@ -263,7 +296,7 @@ Query parameters: `offset` (integer, default `0`, at least `0`) and
 `limit` (integer, default `20`, `1` to `100`); a value outside these
 returns `422`. The same ownership check as
 `GET /conversations/{conversation_id}` applies: another user's
-conversation returns `404`, and an archived one fails the same way it
+conversation returns `404`, and a deleted one fails the same way it
 does there.
 
 Each item:
@@ -854,7 +887,8 @@ approve, edit or reject it."
 }
 ```
 
-`status` is one of `waiting`, `approved`, `rejected`, `edited`, `expired`.
+`status` is one of `waiting`, `approved`, `rejected`, `edited`, `expired`,
+`cancelled` (its conversation was deleted before anything was sent).
 `resume_status` is `completed`, `failed`, or `in_progress` while a request
 is resuming the approval (only one request ever runs the approved call).
 (The enum also has `not_resumed`, which these endpoints no longer return,
@@ -902,6 +936,7 @@ would do anything.
 | `403`  | The caller is not the user who requested this approval, or the caller's account is inactive (`FORBIDDEN`) |
 | `404`  | No approval with this ID (error code `APPROVAL_NOT_FOUND`) |
 | `409`  | The approval has already been decided (error code `APPROVAL_ALREADY_DECIDED`; `details.current_status` gives its status) |
+| `409`  | Its conversation was deleted; nothing is decided or sent (error code `APPROVAL_CONVERSATION_DELETED`) |
 | `410`  | The approval has expired (error code `APPROVAL_EXPIRED`) |
 | `422`  | Invalid body: unknown `decision` value or an unrecognized field |
 
@@ -943,6 +978,7 @@ never retried automatically.
 | `409`  | Another request is resuming it (error code `APPROVAL_RESUME_IN_PROGRESS`) |
 | `409`  | The call may already have run (error code `APPROVAL_OUTCOME_UNKNOWN`) |
 | `409`  | It was never sent, and was decided more than 24 hours ago (error code `APPROVAL_SEND_EXPIRED`) |
+| `409`  | Its conversation was deleted; nothing is sent (error code `APPROVAL_CONVERSATION_DELETED`) |
 
 Error responses from the application use the standard envelope:
 
@@ -983,7 +1019,7 @@ secrets.
 
 | Method | Endpoint        | Description |
 | :----: | --------------- | ----------- |
-| `GET`  | `/capabilities` | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides}` |
+| `GET`  | `/capabilities` | `{rag, routing_provider, answer_provider, memory, can_manage_settings, llm_user_overrides, conversation_purge_days}` |
 
 `rag` is `enabled`, `initializing` (switched on, models still loading),
 `unavailable` (switched on, models failed to load) or `disabled`.
@@ -994,6 +1030,11 @@ secrets.
 (`llm.user_overrides_enabled`); while it is off, `GET /me/settings/llm`
 shows the defaults only and a pick returns `403`
 `LLM_USER_SETTINGS_DISABLED`.
+`conversation_purge_days` is after how many days a deleted conversation is
+deleted for good. It is left out when that can't be promised: purging is off, it
+or the cleanup of saved agent state isn't confirmed on this database, a
+retention key is missing, or the MCP gateway is on and keeps content longer or
+doesn't say how long. Then don't show a date.
 `can_manage_settings` is whether the caller passes the `manage_settings`
 check (below); clients gate every admin feature on it, never on a role
 name.
@@ -1001,10 +1042,8 @@ name.
 ### Admin settings
 
 Runtime settings (`system_settings`), changed without a restart. Admin
-only: the caller must pass the `manage_settings` check (`403` otherwise,
-`401` without a token): their role grants it, or, temporarily,
-`SETTINGS_OPEN_TO_ALL_USERS` is on (the default until role-based settings
-access exists), which lets every signed-in user pass. Every route marked
+only: the caller's role must allow `manage_settings` (`403` otherwise, `401`
+without a token). Every route marked
 `manage_settings` in this document uses the same check. Keys, types, precedence and behaviour:
 [`services/juris-api/docs/configuration.md`](configuration.md).
 
@@ -1143,6 +1182,27 @@ none (a local call, or a call that found no key). `role` is `routing` (planner),
 `internal` (judges, guardrails, summarization). A failed call has
 `status` `error` and no token counts.
 
+### Audit of tool calls
+
+The calls the MCP gateway recorded ([what it records](../../mcp-gateway/README.md#audit)).
+Needs the `read_audit` action, which only the role `admin` has. Tool calls the
+API makes without the gateway are not in it.
+
+| Method | Endpoint | Description |
+| :----: | -------- | ----------- |
+| `GET` | `/admin/mcp-calls?user_id&server&tool&outcome&since&until&offset&limit` | Calls, newest first, without content: `{call_id, received_at, finished_at?, user_id, role?, agent?, server?, tool?, outcome, reason?, rule?, latency_ms?, content}`, paginated |
+| `POST` | `/admin/mcp-calls/search` | Body `{recipient, reason, offset?, limit?}`: calls that named this whole address or channel, while their content is kept |
+| `POST` | `/admin/mcp-calls/{call_id}/open` | Body `{reason}`: the call plus `request`, `result` (writes only) and `opened`, who opened it and when |
+
+`outcome` is `completed`, `not_sent`, `failed`, `unknown` (a write that may have
+been made) or `unfinished` (no outcome was recorded). `content` is `kept`,
+`erased` or `none`. Arguments that were null are left out.
+
+`reason` has 10 to 500 characters. Opening and searching are recorded, with the
+reason, before anything is returned; if that fails, nothing is. Errors: `503`
+`MCP_AUDIT_UNAVAILABLE` (the gateway is off, down or can't record the access),
+`404` `MCP_CALL_NOT_FOUND`.
+
 ---
 
 ## Request Models
@@ -1271,12 +1331,12 @@ validation, uses the standard envelope (`ErrorResponse` in OpenAPI):
 | :----: | ------------------------------ |
 | `200`  | Request completed successfully |
 | `201`  | Resource created successfully  |
-| `204`  | Resource archived or deleted; no body |
+| `204`  | Resource deleted; no body |
 | `400`  | Invalid request                |
 | `401`  | Missing, invalid or expired bearer token (every endpoint that requires one) |
 | `403`  | Authenticated but not permitted (inactive account, or deciding another user's approval) |
 | `404`  | Resource not found             |
-| `409`  | Conflict with the resource's current state (e.g. an approval already decided, a stale settings `version`), or a feature that needs RAG while `rag.enabled=false` (`RAG_DISABLED`) |
+| `409`  | Conflict with the resource's current state (e.g. an approval already decided, a stale settings `version`, a conversation deleted during the turn: `CONVERSATION_DELETED`), or a feature that needs RAG while `rag.enabled=false` (`RAG_DISABLED`) |
 | `410`  | Resource no longer available (e.g. an expired approval) |
 | `413`  | An uploaded file is over the size limit (`UPLOAD_TOO_LARGE`), or the request would use more tokens than one request may (`REQUEST_TOKEN_QUOTA_EXCEEDED`) |
 | `422`  | Request validation failed, too many files uploaded (`TOO_MANY_UPLOADS`), a file of an unsupported type (`UPLOAD_UNSUPPORTED_TYPE`), or a message refused by input screening (`INPUT_REJECTED`) |

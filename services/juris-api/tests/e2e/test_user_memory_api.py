@@ -39,6 +39,7 @@ from application.services.compliance_log import ComplianceLogService
 from application.services.user_memory import UserMemoryService, expiry_from, hash_content
 from core.embeddings import EmbeddingMetadata
 from core.enums import ComplianceEventTypeEnum, UserMemoryKindEnum
+from wiring.factories.retention import create_compliance_hasher
 
 # Saved memory needs embeddings, which exist only with RAG on; the RAG-off
 # behaviour (turning memory on is 409 RAG_DISABLED) is in
@@ -422,6 +423,7 @@ async def test_expired_memory_is_excluded_from_retrieval_and_removed_by_a_purgin
             compliance_log=ComplianceLogService(
                 session=session,
                 repository=ComplianceLogRepository(session=session),
+                hasher=create_compliance_hasher(),
             ),
         )
         items = await service.retrieve_for_prompt(
@@ -530,7 +532,8 @@ async def test_memory_operations_are_audited_without_ever_logging_memory_text(
     assert deleted.resource_type == "user_memory"
     assert deleted.resource_id == deleted_id
     assert deleted.payload["memory_id"] == deleted_id
-    assert deleted.payload["content_hash"] == hash_content(_SECRET_TEXT)
+    stored = create_compliance_hasher().of_sha256(hash_content(_SECRET_TEXT), field="content_hash")
+    assert stored.items() <= deleted.payload.items()
 
     # One memory was left when consent was withdrawn.
     assert by_operation["consent_withdrawn"].payload["count"] == 1
@@ -540,7 +543,14 @@ async def test_memory_operations_are_audited_without_ever_logging_memory_text(
     for row in rows:
         assert "acme" not in str(row.payload).lower()
         assert _SECRET_TEXT not in str(row.payload)
-        assert set(row.payload) <= {"operation", "memory_id", "content_hash", "kind", "count"}
+        assert set(row.payload) <= {
+            "operation",
+            "memory_id",
+            "content_hash",
+            "hash_key_id",
+            "kind",
+            "count",
+        }
 
 
 async def test_a_purge_is_audited_with_a_count_and_no_content(

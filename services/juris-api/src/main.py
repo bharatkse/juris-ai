@@ -30,6 +30,13 @@ from api.middleware.request_context import RequestContextMiddleware
 from api.openapi import build_openapi
 from api.utilities.api_response import ApiResponse
 from api.v1.routers import api_router
+from application.services.agent_runs import AgentRunTracker
+from application.services.agent_state_cleanup import AgentStateCleaner
+from application.services.conversation_deletion import (
+    CONVERSATION_DELETED_CHANNEL,
+    ConversationDeletions,
+)
+from application.services.user_roles import UserRoleService
 from config.settings import get_settings
 from core.constants import API_DESCRIPTION, API_TITLE
 from core.enums import CacheBackendEnum
@@ -37,7 +44,11 @@ from core.runtime_config import RuntimeConfig
 from core.token_usage import install_token_usage_sink
 from core.utils.file_system import ensure_dir
 from wiring.composition import create_ai_orchestrator
-from wiring.factories.agent_policies import seed_default_agent_policies
+from wiring.factories.access_policy import create_rbac, get_policy_engine
+from wiring.factories.agent_state import (
+    create_agent_state_cleanup,
+    create_conversation_purge,
+)
 from wiring.factories.clients import (
     LocalModelWarmer,
     close_clients,
@@ -52,7 +63,6 @@ from wiring.factories.llm_resolver import (
     build_transport_key,
     hosted_providers_in_use,
 )
-from wiring.factories.roles import seed_default_roles
 from wiring.factories.user_memory import (
     create_memory_content_guard,
     create_memory_extraction_scheduler,
@@ -193,19 +203,22 @@ def log_deprecated_settings() -> None:
         )
 
 
-def warn_if_settings_open_to_all_users() -> None:
+async def warn_without_active_admin() -> None:
     """
-    Warn once at startup while SETTINGS_OPEN_TO_ALL_USERS is on (temporary,
-    until role-based settings UI exists): every signed-in user may manage
-    settings, keys and quotas. Refused in production (config/settings.py).
+    Global settings, provider keys and quotas can be changed only by an admin.
+    Without one the API runs, and they stay as they are.
     """
 
-    if settings.security.SETTINGS_OPEN_TO_ALL_USERS:
+    async with session_factory() as session:
+        admins = await UserRoleService(
+            session=session, roles=get_policy_engine().policy.roles
+        ).active_admins()
+
+    if not admins:
         logger.warning(
-            "Settings are open to all users: every signed-in user may manage settings, "
-            "provider keys and usage quotas (SETTINGS_OPEN_TO_ALL_USERS=true). Set it to "
-            "false once role-based settings access exists.",
-            extra={"operation": "startup", "setting": "SETTINGS_OPEN_TO_ALL_USERS"},
+            "There is no active admin: global settings, provider keys and quotas are "
+            "locked. Create one with: make admin-create-first EMAIL=<a registered user>",
+            extra={"operation": "startup"},
         )
 
 
@@ -250,7 +263,6 @@ async def startup() -> None:
     )
 
     log_deprecated_settings()
-    warn_if_settings_open_to_all_users()
 
     initialize_storage()
     initialize_observability()
@@ -282,8 +294,7 @@ async def lifespan(
     await startup()
 
     try:
-        await seed_default_agent_policies()
-        await seed_default_roles()
+        await warn_without_active_admin()
 
         async with AsyncPostgresSaver.from_conn_string(
             settings.langgraph_database_url,
@@ -306,6 +317,24 @@ async def lifespan(
             # and dropped when any worker changes it.
             model_catalog = ModelCatalogCache(session_factory=session_factory)
             runtime_settings.on_notify(LLM_MODELS_CHANNEL, model_catalog.invalidate)
+            # Which conversation each run belongs to, stopping the runs of a
+            # deleted one in every process, and deleting their saved state.
+            run_tracker = AgentRunTracker(session_factory=session_factory)
+            conversation_purge = create_conversation_purge()
+            app.state.conversation_purge = conversation_purge
+            agent_state_cleaner = AgentStateCleaner(
+                cleanup=create_agent_state_cleanup(), purge=conversation_purge
+            )
+            run_tracker.on_stopped = agent_state_cleaner.wake
+            conversation_deletions = ConversationDeletions(
+                session_factory=session_factory,
+                runs=run_tracker,
+                wake_cleanup=agent_state_cleaner.wake,
+            )
+            app.state.conversation_deletions = conversation_deletions
+            runtime_settings.on_notify(
+                CONVERSATION_DELETED_CHANNEL, conversation_deletions.on_notify
+            )
             await runtime_settings.start()
             app.state.runtime_settings = runtime_settings
             log_feature_configuration(runtime_settings.current())
@@ -319,7 +348,7 @@ async def lifespan(
             # A gateway that is down doesn't stop the start: its servers stay
             # unavailable until it confirms them. Before create_clients(),
             # and read by the JWKS and health routes.
-            mcp_gateway = build_mcp_gateway(settings=settings)
+            mcp_gateway = build_mcp_gateway(settings=settings, access=create_rbac())
             app.state.mcp_gateway = mcp_gateway
             if mcp_gateway is not None:
                 await mcp_gateway.start()
@@ -373,6 +402,10 @@ async def lifespan(
             install_token_usage_sink(token_usage_recorder.record)
             token_usage_recorder.start()
 
+            # Before the background tasks below: it waits for the database, and
+            # they would run ahead of the rest of startup meanwhile.
+            await agent_state_cleaner.start()
+
             # Each provider's model list, then its unchecked models (also
             # those a worker that stopped mid-check left), in the background
             # with no user: after the usage sink, so the checks are recorded.
@@ -400,6 +433,7 @@ async def lifespan(
 
             app.state.ai_orchestrator = create_ai_orchestrator(
                 checkpointer=checkpointer,
+                run_tracker=run_tracker,
                 clients=clients,
                 # The global snapshot with the user's own LLM roles merged in.
                 runtime_config=UserTurnConfig(
@@ -434,6 +468,7 @@ async def lifespan(
                 yield
 
             finally:
+                await agent_state_cleaner.stop()
                 await memory_extraction_scheduler.shutdown(
                     timeout_seconds=MEMORY_EXTRACTION_SHUTDOWN_TIMEOUT_SECONDS,
                 )

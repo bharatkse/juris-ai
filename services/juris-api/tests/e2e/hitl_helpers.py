@@ -26,16 +26,13 @@ from typing import Any
 from unittest.mock import patch
 
 from adapters.clients.mcp.registry import MCPServerRegistry
-from adapters.persistence.sqlalchemy.repositories.agent_policy import (
-    AgentPolicyRepository,
-)
-from adapters.persistence.sqlalchemy.session import session_factory
 from agentic.agents.base import BaseAgent
 from agentic.agents.runtime.continuation import AgentContinuationService
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision, AgentToolCall
 from agentic.evaluation.answer import AnswerEvaluationSummary
 from agentic.planning.llm_planner import LLMPlanGenerator
+from config.settings import get_settings
 from core.dto.clients.mcp import MCPToolCallResult
 from core.dto.planning import ExecutionPlanDTO, ExecutionStepDTO
 from core.enums import AgentTypeEnum, ExecutionModeEnum, IntentEnum
@@ -94,29 +91,11 @@ def approve_then_final_script() -> list[AgentDecision]:
 
 
 @asynccontextmanager
-async def legal_agent_may_send(tool_name: str = "email_send") -> AsyncIterator[None]:
-    """
-    Temporarily grant the legal agent a send tool (email_send by default;
-    no agent has one by default, ENABLE_MESSAGING_TOOLS grants them),
-    restoring the policy after.
-    """
+async def legal_agent_may_send() -> AsyncIterator[None]:
+    """ENABLE_MESSAGING_TOOLS, off by default, for the app in this process."""
 
-    async with session_factory() as session:
-        repository = AgentPolicyRepository(session=session)
-        original = await repository.get_by_agent_id(agent_id="legal")
-        original_tools = (
-            list(original.allowed_tools) if original else ["retriever", "case_law_search"]
-        )
-        await repository.upsert(agent_id="legal", allowed_tools=[*original_tools, tool_name])
-        await session.commit()
-
-    try:
+    with patch.object(get_settings().agent_policy, "ENABLE_MESSAGING_TOOLS", True):
         yield
-    finally:
-        async with session_factory() as session:
-            repository = AgentPolicyRepository(session=session)
-            await repository.upsert(agent_id="legal", allowed_tools=original_tools)
-            await session.commit()
 
 
 @contextmanager

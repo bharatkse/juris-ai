@@ -62,6 +62,9 @@ class Approval(
         nullable=False,
         default=ApprovalStatusEnum.WAITING,
         index=True,
+        # What a downgrade turns the label into (migrations/enum_labels.py).
+        # An expired approval can't be decided or sent either.
+        info={"downgrade_labels": {"CANCELLED": "EXPIRED"}},
     )
 
     # ------------------------------------------------------------------

@@ -8,7 +8,7 @@ metadata to AIOrchestrator's compliance-log write (see
 application/services/compliance_log.py, agentic/evaluation/answer.py).
 
 What's real: FastAPI routing/middleware/DI, JWT auth, Postgres (users,
-conversations, agent_policies, compliance_log), the real Postgres-
+conversations, compliance_log), the real Postgres-
 backed LangGraph checkpointer, the real execution graph,
 AgentContinuationService._gate_final() itself (UNPATCHED, unlike
 test_hitl_approval_flow.py -- that test's whole point is the HITL
@@ -50,9 +50,9 @@ from agentic.agents.base import BaseAgent
 from agentic.decisions.decision import AgentDecisionType
 from agentic.decisions.schemas import AgentDecision
 from agentic.planning.llm_planner import LLMPlanGenerator
-from application.services.compliance_log import _hash
 from core.dto.planning import ExecutionPlanDTO, ExecutionStepDTO
 from core.enums import AgentTypeEnum, ComplianceEventTypeEnum, ExecutionModeEnum, IntentEnum
+from wiring.factories.retention import create_compliance_hasher
 
 CHAT_MESSAGE = "What does section 2(1)(ta) of the IT Act 2000 define?"
 
@@ -324,4 +324,5 @@ async def test_unverified_answer_is_replaced_and_logged_unverified(
         )
 
     assert len(response_rows) == 1
-    assert response_rows[0].payload["content_hash"] == _hash(UNVERIFIED_ANSWER_MESSAGE)
+    stored = create_compliance_hasher().of_text(UNVERIFIED_ANSWER_MESSAGE, field="content_hash")
+    assert stored.items() <= response_rows[0].payload.items()

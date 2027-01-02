@@ -1,7 +1,9 @@
 """
 Tokens for the MCP gateway.
 
-Short-lived ES256 JWTs that say which user a tool call is for. The gateway
+Short-lived ES256 JWTs that say who a tool call is for: the user, their role,
+the agent acting for them, and the version of the access policy (packages/authz)
+the API decided with. The gateway
 checks them against the public keys served by /api/v1/.well-known/jwks.json.
 Separate from the users' own access tokens (jwt.py), which stay HS256 and are
 never sent to the gateway.
@@ -22,6 +24,8 @@ from jwt.algorithms import ECAlgorithm
 
 ALGORITHM = "ES256"
 AUDIENCE = "mcp-gateway"
+# Tokens for reading the gateway's audit. Neither kind works for the other.
+AUDIT_AUDIENCE = "mcp-gateway-audit"
 MAX_TTL_S = 300
 
 
@@ -60,17 +64,28 @@ class GatewayTokenIssuer:
         self._ttl_s = ttl_s
         self._keys = [_public_jwk(key) for key in (signing_key, secondary_key) if key is not None]
 
-    def issue(self, *, user_id: str) -> str:
-        """A new token, with its own id, for one call by ``user_id``."""
+    def issue(self, *, user_id: str, role: str, agent: str, policy_version: str) -> str:
+        """A new token, with its own id, for one call."""
 
-        if not user_id:
-            raise ValueError("A gateway token needs a user.")
+        if not (user_id and role and agent and policy_version):
+            raise ValueError("A gateway token needs a user, role, agent and policy version.")
+        return self._sign(
+            aud=AUDIENCE, sub=user_id, role=role, agent=agent, policy_version=policy_version
+        )
+
+    def issue_for_audit(self, *, user_id: str, role: str, policy_version: str) -> str:
+        """For one request of a person to the gateway's audit."""
+
+        if not (user_id and role and policy_version):
+            raise ValueError("An audit token needs a user, role and policy version.")
+        return self._sign(aud=AUDIT_AUDIENCE, sub=user_id, role=role, policy_version=policy_version)
+
+    def _sign(self, **claims: str) -> str:
         now = int(time.time())
         return jwt.encode(
             {
                 "iss": self._issuer,
-                "aud": AUDIENCE,
-                "sub": user_id,
+                **claims,
                 "iat": now,
                 "exp": now + self._ttl_s,
                 "jti": str(uuid4()),

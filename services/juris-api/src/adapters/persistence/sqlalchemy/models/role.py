@@ -1,27 +1,9 @@
 """
 User role and permission persistence models.
 
-The source of truth for what each user role may do (application/
-authorization/rbac/roles.py, DatabaseRolePermissionProvider):
-
-    users.role --(name)--> roles --(role_id)--> role_permission_grants
-
-A permission is one ActionTypeEnum value (read, analyze, generate, send,
-manage_settings, ...), defined in code: there is no permission catalog
-table. What a role grants is its role_permission_grants rows, so a grant
-is a data change, not a deploy -- the same approach as agent_policies for
-agent tool access.
-
-role_permission_grants.permission is a plain string with no CHECK: values
-are checked against ActionTypeEnum when written (RoleRepository), and a
-stored value the enum no longer has is logged and ignored when read, so a
-check still fails closed instead of erroring. A new enum value needs no
-migration.
-
-users.role deliberately has no foreign key to roles: a user whose role
-has no row (or a disabled one) simply has no permissions, which is the
-fail-closed outcome, and the column can be added to existing users before
-the default roles are seeded at startup (wiring/factories/roles.py).
+NOT USED any more: packages/authz/src/juris_authz/policy.yaml replaced it. The
+rows are kept as they were for `make authz-compare`; a later migration drops
+the table, and this file with it.
 """
 
 from __future__ import annotations

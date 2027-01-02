@@ -4,6 +4,7 @@ MCP client exceptions.
 
 from __future__ import annotations
 
+from core.constants import HTTP_404_NOT_FOUND, HTTP_503_SERVICE_UNAVAILABLE
 from core.dto.clients.mcp import MCPCallOutcome
 from core.exceptions.base import AppError
 
@@ -48,3 +49,18 @@ class MCPOutcomeUnknownError(MCPError):
     may have run. Never retry it: the step ends and the user is told
     (TerminationReason.OUTCOME_UNKNOWN).
     """
+
+
+class MCPAuditUnavailableError(MCPError):
+    """The audit of MCP calls can't be read, or the reading not be recorded."""
+
+    status_code = HTTP_503_SERVICE_UNAVAILABLE
+    error_code = "MCP_AUDIT_UNAVAILABLE"
+    default_message = "The audit of tool calls is unavailable right now."
+    expose_message = True
+
+
+class MCPCallNotFoundError(MCPError):
+    status_code = HTTP_404_NOT_FOUND
+    error_code = "MCP_CALL_NOT_FOUND"
+    default_message = "There is no such tool call in the audit."

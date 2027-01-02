@@ -29,3 +29,33 @@ groups:
             10% of all classifier calls over 10 minutes. Check Groq status and
             whether INPUT_GUARD_MODEL is still served (it is a preview model),
             then INPUT_GUARD_TIMEOUT_S. See docs/runbooks/monitoring.md.
+
+  - name: juris-ai-mcp-audit
+    rules:
+      # A tool call was made and neither the audit's database nor its outbox
+      # could save the outcome. It is only in the gateway's memory: don't
+      # restart the gateway before its storage works again.
+      - alert: McpAuditOutcomeNotSaved
+        expr: max(juris_ai_mcp_audit_state{state="failing"}) == 1
+        labels:
+          severity: critical
+        annotations:
+          summary: "The MCP gateway can't save the outcome of a call; writes are refused"
+          description: >-
+            juris_ai_mcp_audit_state{state="failing"} is 1. Bring back the audit
+            database or space for the outbox; the gateway then saves the outcome
+            and accepts writes again. Restarting it first loses the outcome: the
+            call stays unfinished in the audit (make gateway-audit-verify).
+            See docs/runbooks/monitoring.md.
+
+      - alert: McpAuditDegraded
+        expr: max(juris_ai_mcp_audit_state{state=~"degraded|unknown"}) == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The MCP gateway's audit has been degraded for 10 minutes"
+          description: >-
+            Records wait in the outbox because the audit database can't be
+            reached (writes are refused meanwhile), or the gateway doesn't
+            answer. See docs/runbooks/monitoring.md.

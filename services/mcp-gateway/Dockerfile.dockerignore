@@ -1,0 +1,19 @@
+# Build context: the repo root (see the Dockerfile's header). Allowlist: only
+# what the image copies.
+*
+
+!services/mcp-gateway/pyproject.toml
+!services/mcp-gateway/poetry.lock
+!services/mcp-gateway/alembic.ini
+!services/mcp-gateway/src
+
+!packages/authz/pyproject.toml
+!packages/authz/README.md
+!packages/authz/src
+
+!packages/crypto/pyproject.toml
+!packages/crypto/README.md
+!packages/crypto/src
+
+**/__pycache__
+**/*.py[cod]

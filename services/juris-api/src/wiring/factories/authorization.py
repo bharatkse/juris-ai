@@ -11,10 +11,8 @@ from __future__ import annotations
 from adapters.persistence.sqlalchemy.session import session_factory
 from application.authorization.capability.analyzer import DefaultCapabilityAnalyzer
 from application.authorization.rbac.execute_gate import RBACExecuteGate
-from application.authorization.rbac.policy import RBACPolicy
-from application.authorization.rbac.resolver import RBACService
-from application.authorization.rbac.roles import DatabaseRolePermissionProvider
 from application.authorization.service import AuthorizationService
+from wiring.factories.access_policy import create_rbac
 
 
 def create_authorization() -> AuthorizationService:
@@ -23,14 +21,7 @@ def create_authorization() -> AuthorizationService:
     """
 
     capability_analyzer = DefaultCapabilityAnalyzer()
-    rbac_policy = RBACPolicy.default()
-
-    rbac = RBACService(
-        policy=rbac_policy,
-        role_permissions=DatabaseRolePermissionProvider(
-            session_factory=session_factory,
-        ),
-    )
+    rbac = create_rbac()
 
     execute_gate = RBACExecuteGate(
         rbac=rbac,

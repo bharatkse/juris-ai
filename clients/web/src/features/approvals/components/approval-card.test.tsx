@@ -129,6 +129,11 @@ describe("ApprovalCard", () => {
       "The external action was not authorized.",
     ],
     ["expired", { status: "waiting" }, "Send a new message to request this action again."],
+    [
+      "cancelled with its conversation",
+      { status: "cancelled", send_outcome: "not_sent" },
+      "Nothing was sent. The conversation was deleted first.",
+    ],
   ])("%s: says so and offers no retry", (_name, state, text) => {
     decided(state);
 
