@@ -82,7 +82,8 @@ class MessageResponse(BaseModel):
             "What was stored with the message. An assistant answer carries the "
             "agents and workflow that produced it, plus `approval` when it asked "
             "for one (its `status`, `resume_status`, `send_outcome`, `can_retry`, "
-            "`not_sent_reason` and `retry_at` are current, as in the approvals API) and `guardrail` when a guardrail acted. An answer saved "
+            "`not_sent_reason`, `retry_at`, `can_renew` and `from_own_account` are current, as in "
+            "the approvals API) and `guardrail` when a guardrail acted. An answer saved "
             "after an approval carries `resumed_agent_action_id`."
         ),
     )

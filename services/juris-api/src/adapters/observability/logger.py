@@ -156,6 +156,10 @@ def setup_logging(
     logging.getLogger("httpx").setLevel(logging.WARNING)
     # One line per request, and the MCP gateway is checked every 15 s.
     logging.getLogger("httpx2").setLevel(logging.WARNING)
+    # At DEBUG the MCP client logs whole messages, recipient and text included,
+    # and the HTTP transport its headers.
+    for name in ("mcp", "httpcore", "httpcore2"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def get_logger(name: str) -> logging.Logger:

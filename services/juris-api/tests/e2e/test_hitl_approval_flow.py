@@ -48,6 +48,7 @@ from tests.e2e.hitl_helpers import (
     approve_then_final_script,
     legal_agent_may_send,
     scripted_boundaries,
+    sent_arguments,
     start_pending_send,
 )
 from wiring.factories.access_policy import get_policy_engine
@@ -124,7 +125,9 @@ async def test_approved_draft_is_sent_exactly_once(
 
     # Sent, exactly once, exactly as proposed -- despite the replayed
     # reasoning call on resume.
-    assert mcp_calls == [{"server_name": "gmail", "tool_name": "send_message", "arguments": DRAFT}]
+    assert mcp_calls == [
+        {"server_name": "gmail", "tool_name": "send_message", "arguments": sent_arguments(DRAFT)}
+    ]
 
     resumed = await _resumed_events(conversation_id)
     assert len(resumed) == 1
@@ -163,7 +166,7 @@ async def test_edited_draft_is_sent_as_edited(
         {
             "server_name": "gmail",
             "tool_name": "send_message",
-            "arguments": {**DRAFT, "body": edited_body},
+            "arguments": sent_arguments({**DRAFT, "body": edited_body}),
         }
     ]
     assert len(await _resumed_events(conversation_id)) == 1

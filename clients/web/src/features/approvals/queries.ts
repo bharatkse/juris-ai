@@ -8,10 +8,12 @@ import {
 } from "@tanstack/react-query";
 
 import {
+  continueApproval,
   decideApproval,
   getApprovalDraft,
-  retryApprovalResume,
+  getGoogleQuestion,
   type ApprovalDecisionInput,
+  type ApprovalStep,
 } from "@/features/approvals/api";
 import { conversationKeys } from "@/features/conversations/queries";
 import { recordTurnUsage } from "@/features/usage/queries";
@@ -44,6 +46,19 @@ export function useApprovalDraft(approvalId: string, enabled: boolean) {
   });
 }
 
+/** Google's question. Like the draft, it doesn't change under the reader's eyes. */
+export function useGoogleQuestion(approvalId: string) {
+  return useQuery({
+    queryKey: ["google-question", approvalId],
+    queryFn: ({ signal }) => getGoogleQuestion(approvalId, signal),
+    gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
 function approvalMetadata(approval: ApprovalDecisionResponse): ApprovalMetadata {
   return {
     approval_id: approval.approval_id,
@@ -58,6 +73,8 @@ function approvalMetadata(approval: ApprovalDecisionResponse): ApprovalMetadata 
     // Also when absent: an earlier reason no longer holds.
     not_sent_reason: approval.not_sent_reason ?? null,
     retry_at: approval.retry_at ?? null,
+    can_renew: approval.can_renew,
+    from_own_account: approval.from_own_account,
   };
 }
 
@@ -65,6 +82,8 @@ function writeApproval(
   queryClient: ReturnType<typeof useQueryClient>,
   conversationId: string,
   metadata: ApprovalMetadata,
+  /** The approval whose card it takes over; by default its own. */
+  replaces = metadata.approval_id,
 ) {
   queryClient.setQueryData<ConversationApprovalCache>(
     conversationKeys.approvals(conversationId),
@@ -83,7 +102,7 @@ function writeApproval(
         pages: history.pages.map((page) => ({
           ...page,
           items: page.items.map((message) =>
-            message.metadata.approval?.approval_id === metadata.approval_id
+            message.metadata.approval?.approval_id === replaces
               ? {
                   ...message,
                   metadata: {
@@ -153,10 +172,20 @@ export function useApprovalResume(conversationId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ approvalId }: { approvalId: string }) =>
-      retryApprovalResume(approvalId),
-    onSuccess: (response) => {
-      writeApproval(queryClient, conversationId, approvalMetadata(response));
+    mutationFn: ({
+      approvalId,
+      step,
+    }: {
+      approvalId: string;
+      step: ApprovalStep;
+    }) => continueApproval(approvalId, step),
+    onSuccess: (response, { approvalId }) => {
+      writeApproval(
+        queryClient,
+        conversationId,
+        approvalMetadata(response),
+        approvalId,
+      );
       // A decision that resumed the paused turn spent tokens on it.
       if (response.resume_status) {
         recordTurnUsage(queryClient, response.usage_warning);

@@ -25,8 +25,19 @@ class MCPCallOutcome(str, Enum):
     NOT_SENT = "not_sent"
     # A definite error, or a read that failed.
     FAILED = "failed"
+    # Nothing was sent: the vendor waits for the user's confirmation.
+    NEEDS_CONFIRMATION = "needs_confirmation"
     # A write was sent and nothing confirms its result: it may have run.
     UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovedSender:
+    """The user's own account an approval is for, as the MCP gateway names it."""
+
+    connection: str
+    # A keyed hash of its address.
+    account: str
 
 
 @dataclass(frozen=True, slots=True)

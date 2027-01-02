@@ -1190,6 +1190,158 @@
         }
       }
     },
+    "/approvals/{approval_id}/confirmation": {
+      "get": {
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Show Google's question about an approved email",
+        "description": "Google asks the user before it sends an email to someone else. Only for the\nuser who approved it, as long as `send_outcome` is `needs_confirmation`\n(409 APPROVAL_NOTHING_TO_CONFIRM otherwise). 503 CONNECTIONS_UNAVAILABLE\nif it can't be loaded right now.",
+        "operationId": "get_approval_confirmation",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Approval Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_ApprovalQuestionResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Answer Google's question about an approved email",
+        "description": "The user's own answer, counted once: 409 APPROVAL_NOTHING_TO_CONFIRM for a\nsecond one. After \"allow\" the email is sent and the conversation goes on;\n`send_outcome` says how it went, and stays `needs_confirmation` when the\nanswer could not be passed on, with the reason.",
+        "operationId": "answer_approval_confirmation",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Approval Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalAnswerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_ApprovalResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/approvals/{approval_id}/renew": {
+      "post": {
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Review an unsent email again with a new approval",
+        "description": "For a message that wasn't sent because its Gmail connection ended or changed\n(`can_renew`). The answer is a new approval of the same message, which waits\nfor a decision; the old one is cancelled. Sends nothing. 409\nAPPROVAL_RENEWAL_NOT_ALLOWED for any other.",
+        "operationId": "renew_approval",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Approval Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_ApprovalResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/approvals/{approval_id}": {
       "post": {
         "tags": [
@@ -1254,7 +1406,7 @@
           "Approvals"
         ],
         "summary": "Retry resuming a decided approval",
-        "description": "Retry the resume of an approval that was decided but whose\nconversation never continued (the resume failed, or the server\nstopped before it finished).\n\nOnly the approval's requester may retry (403 otherwise, 404 for an\nunknown id). An approved message that was never sent is sent now; one\nthat was sent is not sent again, only the conversation continues.\n\n409, sending nothing:\nAPPROVAL_OUTCOME_UNKNOWN: the message may already have been sent.\nAPPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.\nAPPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.\nAPPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.\nAPPROVAL_CONVERSATION_DELETED: its conversation was deleted.\n\n422 for any parameter: there is no way to force it.",
+        "description": "Retry the resume of an approval that was decided but whose\nconversation never continued (the resume failed, or the server\nstopped before it finished). For an email from the user's own Gmail whose\nend isn't known it asks the gateway how it ended, and sends nothing.\n\nOnly the approval's requester may retry (403 otherwise, 404 for an\nunknown id). An approved message that was never sent is sent now; one\nthat was sent is not sent again, only the conversation continues.\n\n409, sending nothing:\nAPPROVAL_OUTCOME_UNKNOWN: the message may already have been sent.\nAPPROVAL_RESUME_IN_PROGRESS: it is being sent or resumed right now.\nAPPROVAL_SEND_EXPIRED: it was never sent, and was approved too long ago.\nAPPROVAL_RESUME_NOT_ALLOWED: not decided yet, or already finished.\nAPPROVAL_CONVERSATION_DELETED: its conversation was deleted.\n\n422 for any parameter: there is no way to force it.",
         "operationId": "retry_approval_resume",
         "security": [
           {
@@ -2066,6 +2218,126 @@
             "OAuth2PasswordBearer": []
           }
         ]
+      }
+    },
+    "/connections/gmail": {
+      "get": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Whether Gmail is connected, and which address",
+        "operationId": "get_gmail_connection",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_GmailStatusResponse_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Disconnect Gmail",
+        "description": "Deletes the connection and everything kept with it. Emails that wait for a\nconfirmation are not sent.",
+        "operationId": "disconnect_gmail",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_GmailDisconnectedResponse_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/connections/gmail/start": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Start connecting Gmail",
+        "description": "409 ALREADY_CONNECTED while Gmail is connected. Ends after 10 minutes.",
+        "operationId": "start_gmail_sign_in",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_GmailSignInResponse_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/connections/gmail/finish": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Finish connecting Gmail with what Google sent back",
+        "description": "Without an access token: Google's POST doesn't bring the session along. The\n`flow` from `/start` says who it is for. It works once.",
+        "operationId": "finish_gmail_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GmailSignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_GmailSignInResultResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/admin/settings": {
@@ -2972,6 +3244,55 @@
         ],
         "title": "ApiResponseModel[ApprovalDraftResponse]"
       },
+      "ApiResponseModel_ApprovalQuestionResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalQuestionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ApprovalQuestionResponse]"
+      },
       "ApiResponseModel_ApprovalResponse_": {
         "properties": {
           "success": {
@@ -3314,6 +3635,202 @@
           "metadata"
         ],
         "title": "ApiResponseModel[ConversationResponse]"
+      },
+      "ApiResponseModel_GmailDisconnectedResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GmailDisconnectedResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[GmailDisconnectedResponse]"
+      },
+      "ApiResponseModel_GmailSignInResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GmailSignInResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[GmailSignInResponse]"
+      },
+      "ApiResponseModel_GmailSignInResultResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GmailSignInResultResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[GmailSignInResultResponse]"
+      },
+      "ApiResponseModel_GmailStatusResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GmailStatusResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[GmailStatusResponse]"
       },
       "ApiResponseModel_HealthResponse_": {
         "properties": {
@@ -4499,6 +5016,22 @@
         ],
         "title": "ApiResponseModel[list[SystemSettingResponse]]"
       },
+      "ApprovalAnswerRequest": {
+        "properties": {
+          "allow": {
+            "type": "boolean",
+            "title": "Allow",
+            "description": "True sends the email, once. False ends it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "allow"
+        ],
+        "title": "ApprovalAnswerRequest",
+        "description": "The user's answer to Google's question, given on the card by a click."
+      },
       "ApprovalDecisionEnum": {
         "type": "string",
         "enum": [
@@ -4581,6 +5114,18 @@
             ],
             "description": "Where the message goes. Absent: sending isn't set up."
           },
+          "sender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender",
+            "description": "The user's own address the message goes out from. Absent with `route.needs_connection`: Gmail isn't connected, so it can't be approved."
+          },
           "fields": {
             "additionalProperties": true,
             "type": "object",
@@ -4611,6 +5156,60 @@
         ],
         "title": "ApprovalDraftResponse",
         "description": "The message an approval is for, exactly as it would be sent."
+      },
+      "ApprovalQuestionResponse": {
+        "properties": {
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SendOutcomeEnum"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`needs_confirmation` while the question is open. Anything else: it isn't any more; `POST /approvals/{id}/resume` stores how the send ended and sends nothing."
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "Google's words. Show it as plain text."
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "The message as Google shows it. Show it as plain text."
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "title": "ApprovalQuestionResponse",
+        "description": "Google's question before it sends the approved email."
       },
       "ApprovalResponse": {
         "properties": {
@@ -4659,7 +5258,7 @@
                 "type": "null"
               }
             ],
-            "description": "What happened to the approved message. `not_sent`: proven not to have started. `unknown`: it may have been sent, and is never sent again. Absent for a rejection."
+            "description": "What happened to the approved message. `not_sent`: proven not to have started. `needs_confirmation`: not sent yet, Google asks the user first (`GET /approvals/{id}/confirmation`). `unknown`: it may have been sent, and is never sent again. Absent for a rejection."
           },
           "can_retry": {
             "type": "boolean",
@@ -4676,7 +5275,7 @@
                 "type": "null"
               }
             ],
-            "description": "With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, the sends could not be counted, the MCP gateway did not accept the approval or could not check it, sending is switched off, or the server may not be sent to directly. Absent when it simply could not be sent."
+            "description": "With `send_outcome` `not_sent`: why the message was held back. The user's or everyone's send limit, the sends could not be counted, the MCP gateway did not accept the approval or could not check it, sending is switched off, or the server may not be sent to directly; or, from the user's own Gmail, a reason of the connection, the recipient, Google's question or Google itself. Absent when it simply could not be sent. With `needs_confirmation`: why the last answer could not be passed on. With `refused`: `user_declined` if the user answered Google's question with no."
           },
           "retry_at": {
             "anyOf": [
@@ -4690,6 +5289,18 @@
             ],
             "title": "Retry At",
             "description": "When the limit in `not_sent_reason` has room again; nothing retries by itself."
+          },
+          "can_renew": {
+            "type": "boolean",
+            "title": "Can Renew",
+            "description": "Whether `POST /approvals/{id}/renew` would be accepted: the message wasn't sent because its Gmail connection ended or changed.",
+            "default": false
+          },
+          "from_own_account": {
+            "type": "boolean",
+            "title": "From Own Account",
+            "description": "Whether the message was approved to go out from the user's own Gmail.",
+            "default": false
           },
           "usage_warning": {
             "anyOf": [
@@ -4710,7 +5321,9 @@
           "status",
           "created_at",
           "expires_at",
-          "can_retry"
+          "can_retry",
+          "can_renew",
+          "from_own_account"
         ],
         "title": "ApprovalResponse",
         "description": "Approval request returned by the API.\n\nField names mirror ApprovalResponseDTO (core/dto/approval.py)\nexactly -- ApprovalLifecycleService.process() returns that DTO\n(via the persisted Approval entity's to_dto()), and this schema is\nbuilt from it with from_attributes=True, so a name here that\ndoesn't exist on the DTO fails validation on every call. Previously\nnamed `action_id`/`action_fingerprint`, neither a real attribute on\nthe DTO (it has `agent_action_id`, no fingerprint field at all --\nthat lives on AgentAction, not Approval) -- this endpoint 500'd on\nevery decision, after the decision itself was already durably\nrecorded. Found while building the HITL approve-flow E2E test\n(tests/e2e/test_hitl_approval_flow.py), which exercises this\nresponse shape for real."
@@ -5723,6 +6336,151 @@
         ],
         "title": "GenderEnum"
       },
+      "GmailConnection": {
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "description": "False: it has ended, and the user has to connect again."
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address",
+            "description": "Emails go out from it. Absent once the connection ended."
+          },
+          "connected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Connected At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "active",
+          "connected_at"
+        ],
+        "title": "GmailConnection"
+      },
+      "GmailDisconnectedResponse": {
+        "properties": {
+          "revoked": {
+            "type": "boolean",
+            "title": "Revoked",
+            "description": "Whether Google was told as well. If not, the user can remove the access on Google's own page. The connection is deleted here either way."
+          }
+        },
+        "type": "object",
+        "required": [
+          "revoked"
+        ],
+        "title": "GmailDisconnectedResponse"
+      },
+      "GmailSignInRequest": {
+        "properties": {
+          "flow": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Flow"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "State"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "flow",
+          "state",
+          "code"
+        ],
+        "title": "GmailSignInRequest",
+        "description": "What Google posted to the callback address, with the cookie's `flow`."
+      },
+      "GmailSignInResponse": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "Google's page. Send the browser there."
+          },
+          "flow": {
+            "type": "string",
+            "title": "Flow",
+            "description": "A secret that proves who comes back from Google. Keep it in an HttpOnly cookie for the callback address only."
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "flow"
+        ],
+        "title": "GmailSignInResponse"
+      },
+      "GmailSignInResult": {
+        "type": "string",
+        "enum": [
+          "connected",
+          "sending_not_allowed",
+          "expired",
+          "refused",
+          "unavailable"
+        ],
+        "title": "GmailSignInResult"
+      },
+      "GmailSignInResultResponse": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/GmailSignInResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "GmailSignInResultResponse"
+      },
+      "GmailStatusResponse": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "Whether sending from Gmail is set up here."
+          },
+          "connection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GmailConnection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent: the user hasn't connected Gmail."
+          }
+        },
+        "type": "object",
+        "required": [
+          "available"
+        ],
+        "title": "GmailStatusResponse"
+      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -6716,7 +7474,7 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Metadata",
-            "description": "What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one (its `status`, `resume_status`, `send_outcome`, `can_retry`, `not_sent_reason` and `retry_at` are current, as in the approvals API) and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`."
+            "description": "What was stored with the message. An assistant answer carries the agents and workflow that produced it, plus `approval` when it asked for one (its `status`, `resume_status`, `send_outcome`, `can_retry`, `not_sent_reason`, `retry_at`, `can_renew` and `from_own_account` are current, as in the approvals API) and `guardrail` when a guardrail acted. An answer saved after an approval carries `resumed_agent_action_id`."
           },
           "answer_basis": {
             "anyOf": [
@@ -6895,7 +7653,20 @@
           "approval_token_refused",
           "approval_unavailable",
           "sends_blocked",
-          "direct_send_refused"
+          "direct_send_refused",
+          "connection_ended",
+          "connection_changed",
+          "connection_unavailable",
+          "recipient_not_allowed",
+          "recipient_is_sender",
+          "message_invalid",
+          "provider_day_limit",
+          "confirmation_mismatch",
+          "confirmation_repeated",
+          "confirmation_expired",
+          "provider_blocked",
+          "admin_blocked",
+          "user_declined"
         ],
         "title": "NotSentReasonEnum",
         "description": "Why an approved message was held back. Absent when it simply failed to go out."
@@ -7882,6 +8653,7 @@
           "sent",
           "not_sent",
           "refused",
+          "needs_confirmation",
           "unknown"
         ],
         "title": "SendOutcomeEnum",
@@ -7904,6 +8676,18 @@
             ],
             "title": "Sandbox",
             "description": "Whether it is a test server that delivers nothing. Absent: not known right now."
+          },
+          "needs_connection": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs Connection",
+            "description": "Whether it sends from the user's own Gmail, which has to be connected first."
           }
         },
         "type": "object",

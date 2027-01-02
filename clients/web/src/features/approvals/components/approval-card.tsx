@@ -15,7 +15,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApprovalDraftView } from "@/features/approvals/components/approval-draft";
+import type { ApprovalStep } from "@/features/approvals/api";
+import {
+  ApprovalDraftView,
+  IntegrationsLink,
+  needsConnection,
+} from "@/features/approvals/components/approval-draft";
+import { GoogleQuestion } from "@/features/approvals/components/google-question";
 import { draftFields, editedPayload } from "@/features/approvals/draft";
 import {
   approvalDraftErrorText,
@@ -84,7 +90,7 @@ export function ApprovalCard({
       draftFingerprint?: string;
     },
   ) => Promise<void>;
-  onResume?: () => Promise<void>;
+  onResume?: (step: ApprovalStep) => Promise<void>;
 }) {
   const [reason, setReason] = useState("");
   // The edited texts, and the message they started from: a newer one drops them.
@@ -99,11 +105,14 @@ export function ApprovalCard({
   const retryWait = approvalRetryWait(approval, now);
   // A retry of a message that wasn't sent sends it, so it is shown as well.
   const retrySends = approval.send_outcome === "not_sent" && approval.can_retry;
+  const confirming = approval.send_outcome === "needs_confirmation";
+  const shown = Boolean(retrySends) || confirming;
   const message = useApprovalDraft(
     approval.approval_id,
-    status === "waiting" || Boolean(retrySends),
+    status === "waiting" || shown,
   );
   const draft = message.isFetching || message.isError ? undefined : message.data;
+  const canApprove = Boolean(draft?.route) && !needsConnection(draft!);
   const editing = draft && edit?.fingerprint === draft.fingerprint ? edit : null;
   const changes =
     draft && editing ? editedPayload(draftFields(draft), editing.values) : {};
@@ -132,6 +141,7 @@ export function ApprovalCard({
     const config = statusConfig[status];
     const outcome = approvalOutcome(approval, now);
     const canRetry = Boolean(onResume && approval.can_retry) && retryWait === 0;
+    const canRenew = Boolean(onResume && approval.can_renew);
     const problem = outcome?.tone === "problem";
     const Icon = problem
       ? TriangleAlert
@@ -144,7 +154,9 @@ export function ApprovalCard({
           "mt-5 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2.5 font-sans text-body",
           problem
             ? "border-warning/30 bg-warning/15 text-warning"
-            : config.className,
+            : confirming
+              ? "border-primary/35 bg-citation/30 text-foreground"
+              : config.className,
         )}
         role="status"
       >
@@ -153,7 +165,9 @@ export function ApprovalCard({
           strokeWidth={ICON_STROKE}
           aria-hidden="true"
         />
-        <span className="font-semibold">{config.label}</span>
+        <span className="font-semibold">
+          {confirming ? "Confirm with Google" : config.label}
+        </span>
         <span className="text-caption opacity-80">
           {outcome?.text ??
             (status === "approved"
@@ -173,25 +187,53 @@ export function ApprovalCard({
             size="sm"
             className="ml-auto"
             loading={pending}
-            onClick={() => void onResume?.()}
+            onClick={() => void onResume?.({ kind: "retry" })}
           >
             <RefreshCw
               className={ICON_SIZES.chip}
               strokeWidth={ICON_STROKE}
               aria-hidden="true"
             />
-            Retry
+            {approval.send_outcome === "unknown" ? "Check again" : "Retry"}
           </Button>
         ) : null}
+        {canRenew ? (
+          <span className="ml-auto flex items-center gap-3 text-caption">
+            {approval.not_sent_reason === "connection_ended" ? (
+              <IntegrationsLink />
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={pending}
+              onClick={() => void onResume?.({ kind: "renew" })}
+            >
+              Review again
+            </Button>
+          </span>
+        ) : null}
         {/* Once the card can't be retried, its own text says how it went. */}
-        {error && canRetry && !pending ? (
+        {error && (canRetry || canRenew || confirming) && !pending ? (
           <p className="basis-full text-caption leading-5" role="alert">
             {error}
           </p>
         ) : null}
-        {retrySends && draft ? (
+        {shown && draft ? (
           <div className="basis-full">
             <ApprovalDraftView id={`approval-${approval.approval_id}`} draft={draft} />
+          </div>
+        ) : null}
+        {confirming && onResume ? (
+          <div className="basis-full">
+            <GoogleQuestion
+              key={approval.approval_id}
+              approvalId={approval.approval_id}
+              pending={pending}
+              draftShown={Boolean(draft)}
+              onAnswer={(allow) => void onResume({ kind: "answer", allow })}
+              onEnded={() => void onResume({ kind: "retry" })}
+            />
           </div>
         ) : null}
       </div>
@@ -311,7 +353,7 @@ export function ApprovalCard({
             variant="primary"
             size="sm"
             loading={pending}
-            disabled={!draft?.route || draft.invalid_fields.length > 0}
+            disabled={!canApprove || draft!.invalid_fields.length > 0}
             onClick={() =>
               void onDecision("approve", {
                 reason: reason.trim() || undefined,
@@ -328,7 +370,7 @@ export function ApprovalCard({
             variant="primary"
             size="sm"
             loading={pending}
-            disabled={!draft?.route || Object.keys(changes).length === 0}
+            disabled={!canApprove || Object.keys(changes).length === 0}
             onClick={() =>
               void onDecision("edit", {
                 reason: reason.trim() || undefined,

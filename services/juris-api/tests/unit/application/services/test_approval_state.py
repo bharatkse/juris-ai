@@ -23,6 +23,7 @@ from core.enums import AgentActionStatusEnum as Action
 from core.enums import ApprovalDecisionEnum as Decision
 from core.enums import ApprovalStatusEnum as Status
 from core.enums import HitlResumeStatusEnum as Resume
+from core.enums import NotSentReasonEnum as Reason
 from core.enums import SendOutcomeEnum as Send
 
 NOW = datetime(2026, 12, 27, 12, 0, tzinfo=UTC)
@@ -240,3 +241,58 @@ def test_a_message_cancelled_with_its_conversation_was_not_sent_and_has_no_retry
         Send.NOT_SENT,
         False,
     )
+
+
+# --- From the user's own Gmail ----------------------------------------------------
+
+ASKED = {"send_outcome": "needs_confirmation"}
+
+
+@pytest.mark.parametrize(
+    ("decided_ago", "outcome"),
+    [(WINDOW - MOMENT, Send.NEEDS_CONFIRMATION), (WINDOW, Send.NOT_SENT)],
+)
+def test_googles_question_is_open_for_as_long_as_a_send_may_start(
+    decided_ago: timedelta, outcome: Send
+) -> None:
+    state = _state(Action.EXECUTING, ASKED, decided_ago=decided_ago, updated_ago=decided_ago)
+    assert state.send_outcome is outcome
+    assert (state.can_retry, state.can_renew) == (False, False)
+    assert (state.not_sent_reason is Reason.CONFIRMATION_EXPIRED) is (outcome is Send.NOT_SENT)
+
+
+@pytest.mark.parametrize("reason", list(Reason))
+def test_only_a_connection_that_ended_or_changed_needs_a_new_approval(reason: Reason) -> None:
+    state = _state(Action.FAILED, {"send_outcome": "not_sent", "not_sent_reason": reason.value})
+    renewable = reason in (Reason.CONNECTION_ENDED, Reason.CONNECTION_CHANGED)
+    assert (state.can_renew, state.can_retry) == (renewable, not renewable)
+
+
+@pytest.mark.parametrize(
+    ("status", "connection", "decided_ago", "can_ask"),
+    [
+        (Action.EXECUTING, "c1", MOMENT + SENDING, True),
+        (Action.EXECUTING, None, MOMENT + SENDING, False),
+        (Action.EXECUTING, "c1", WINDOW, False),
+        # Cancelled after a restore.
+        (Action.FAILED, "c1", MOMENT + SENDING, False),
+    ],
+)
+def test_the_gateway_is_asked_only_about_a_send_it_still_knows(
+    status: Action, connection: str | None, decided_ago: timedelta, can_ask: bool
+) -> None:
+    state = approval_state(
+        status=Status.APPROVED,
+        decision_type=Decision.APPROVE,
+        decided_at=NOW - decided_ago,
+        action=SimpleNamespace(status=status, result=None, updated_at=NOW - decided_ago),  # type: ignore[arg-type]
+        limits=ApprovalTimeLimits.at(NOW),
+        connection_id=connection,
+    )
+    assert (state.send_outcome, state.can_retry) == (Send.UNKNOWN, can_ask)
+
+
+def test_a_replaced_approval_can_do_nothing() -> None:
+    state = _state(Action.PENDING_APPROVAL, approval_status=Status.CANCELLED)
+    assert _shown(state) == (Resume.FAILED, Send.NOT_SENT, False)
+    assert state.can_renew is False

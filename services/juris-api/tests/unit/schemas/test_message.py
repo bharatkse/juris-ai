@@ -174,6 +174,8 @@ def test_an_approval_is_shown_with_its_current_state(stored: dict) -> None:
         "can_retry": True,
         "not_sent_reason": None,
         "retry_at": None,
+        "can_renew": False,
+        "from_own_account": False,
     }
     assert message.message_metadata == {"approval": stored}
 

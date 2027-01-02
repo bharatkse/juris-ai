@@ -29,7 +29,6 @@ describe("settings navigation", () => {
     }).map((item) => item.id);
     for (const hidden of [
       "notifications",
-      "integrations",
       "permissions",
       "api-keys",
     ] as const) {
@@ -93,6 +92,6 @@ describe("profile menu items", () => {
     );
     expect(ids).toContain("admin");
     expect(ids).not.toContain("permissions");
-    expect(ids).not.toContain("integrations");
+    expect(ids).toContain("integrations");
   });
 });

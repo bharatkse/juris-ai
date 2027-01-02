@@ -32,7 +32,7 @@ beforeEach(() => {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       requests.push(`${init?.method ?? "GET"} ${url}`);
-      if (url.includes("/resume")) return resume();
+      if (/\/(?:resume|renew)$/u.test(url)) return resume();
       return json({
         success: true,
         data: {
@@ -129,7 +129,7 @@ describe("retrying", () => {
 
     await act(async () => {
       await result.current.resume
-        .mutateAsync({ approvalId: "appr_1" })
+        .mutateAsync({ approvalId: "appr_1", step: { kind: "retry" } })
         .catch(() => undefined);
     });
 
@@ -146,7 +146,7 @@ describe("retrying", () => {
     timeout.mockClear();
 
     await act(async () => {
-      await result.current.resume.mutateAsync({ approvalId: "appr_1" });
+      await result.current.resume.mutateAsync({ approvalId: "appr_1", step: { kind: "retry" } });
     });
 
     expect(timeout.mock.calls[0]).toEqual([600_000]);
@@ -170,7 +170,7 @@ describe("retrying", () => {
     await waitFor(() => expect(outcome()).toBe("not_sent"));
 
     await act(async () => {
-      await result.current.resume.mutateAsync({ approvalId: "appr_1" });
+      await result.current.resume.mutateAsync({ approvalId: "appr_1", step: { kind: "retry" } });
     });
 
     await waitFor(() => expect(outcome()).toBe("sent"));
@@ -201,11 +201,40 @@ describe("retrying", () => {
     await waitFor(() => expect(outcome()).toBe("not_sent"));
 
     await act(async () => {
-      await result.current.resume.mutateAsync({ approvalId: "appr_1" });
+      await result.current.resume.mutateAsync({ approvalId: "appr_1", step: { kind: "retry" } });
     });
 
     // React Query tells the card in a timer of its own. The reload can't be
     // what shows it: the stubbed fetch above never answers.
     await waitFor(() => expect(outcome()).toBe("sent"));
+  });
+
+  it("puts a renewed approval on the same card", async () => {
+    stored = { send_outcome: "not_sent", can_renew: true };
+    resume = () => {
+      vi.mocked(fetch).mockImplementation(() => new Promise(() => undefined));
+      return json({
+        success: true,
+        data: { approval_id: "appr_2", status: "waiting" },
+      });
+    };
+    const { result, outcome } = setup();
+    await waitFor(() => expect(outcome()).toBe("not_sent"));
+
+    await act(async () => {
+      await result.current.resume.mutateAsync({
+        approvalId: "appr_1",
+        step: { kind: "renew" },
+      });
+    });
+
+    await waitFor(() => {
+      const [message] = flattenConversationMessages(result.current.history.data);
+      expect(message?.metadata.approval).toMatchObject({
+        approval_id: "appr_2",
+        status: "waiting",
+      });
+      expect(message?.metadata.approval?.send_outcome).toBeUndefined();
+    });
   });
 });

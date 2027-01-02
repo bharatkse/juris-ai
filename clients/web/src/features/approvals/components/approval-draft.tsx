@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { TriangleAlert } from "lucide-react";
 
@@ -90,8 +91,27 @@ function FieldText({ field, value }: { field: DraftField; value: string }) {
 function routeText(draft: ApprovalDraft): string {
   if (!draft.route) return COPY.approvalNoRoute;
   return `Goes out through: ${
-    draft.route.sandbox ? "Test server (sandbox)" : draft.route.server
+    draft.route.sandbox
+      ? "Test server (sandbox)"
+      : draft.route.needs_connection
+        ? "your Gmail account"
+        : draft.route.server
   }`;
+}
+
+/** Whether it can't be approved until the user connects Gmail. */
+export const needsConnection = (draft: ApprovalDraft) =>
+  Boolean(draft.route?.needs_connection) && !draft.sender;
+
+export function IntegrationsLink() {
+  return (
+    <Link
+      href="/settings/integrations"
+      className="underline underline-offset-4"
+    >
+      Open Integrations
+    </Link>
+  );
 }
 
 /** The message an approval is for, as it will be sent. */
@@ -113,6 +133,16 @@ export function ApprovalDraftView({
   return (
     <div className="space-y-3 rounded-md border border-border bg-surface p-3 text-body leading-6 text-foreground">
       <p className="text-caption text-muted-foreground">{routeText(draft)}</p>
+      {draft.sender ? (
+        <p data-field="sender" className="text-caption text-muted-foreground">
+          From: <span className="font-mono">{draft.sender}</span>
+        </p>
+      ) : null}
+      {needsConnection(draft) ? (
+        <p role="note" className="text-caption leading-5 text-warning">
+          {COPY.approvalNotConnected} <IntegrationsLink />
+        </p>
+      ) : null}
       <dl className="space-y-3">
         {draftFields(draft).map((field) => {
           const inputId = `${id}-${field.name}`;

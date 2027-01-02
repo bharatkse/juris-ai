@@ -99,6 +99,16 @@ export type ApprovalDecisionResponse = Schemas["ApprovalResponse"];
 /** GET /approvals/{id}/draft: the message, as it will be sent. */
 export type ApprovalDraft = Schemas["ApprovalDraftResponse"];
 
+/** GET /approvals/{id}/confirmation: Google's question about an approved email. */
+export type ApprovalQuestion = Schemas["ApprovalQuestionResponse"];
+
+// --- Connections -------------------------------------------------------------
+
+export type GmailStatus = Schemas["GmailStatusResponse"];
+export type GmailDisconnected = Schemas["GmailDisconnectedResponse"];
+export type GmailSignInResult =
+  Schemas["GmailSignInResultResponse"]["result"];
+
 /**
  * Client-side: what the web knows about one approval, merged from the
  * message metadata / `complete` event (`ChatStreamApproval`) and later
@@ -116,6 +126,8 @@ export type ApprovalMetadata = Schemas["ChatStreamApproval"] &
       | "can_retry"
       | "not_sent_reason"
       | "retry_at"
+      | "can_renew"
+      | "from_own_account"
     >
   >;
 

@@ -41,10 +41,6 @@ export const featureBackends = {
     process.env.NEXT_PUBLIC_FEATURE_NOTIFICATIONS_BACKEND,
     "local",
   ),
-  integrations: backend(
-    process.env.NEXT_PUBLIC_FEATURE_INTEGRATIONS_BACKEND,
-    "local",
-  ),
   apiKeys: backend(process.env.NEXT_PUBLIC_FEATURE_API_KEYS_BACKEND, "local"),
   titles: backend(
     process.env.NEXT_PUBLIC_FEATURE_CONVERSATION_TITLES_BACKEND,

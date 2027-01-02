@@ -38,6 +38,7 @@ from tests.e2e.hitl_helpers import (
     legal_agent_may_send,
     scripted_boundaries,
     send_decision,
+    sent_arguments,
     start_pending_send,
 )
 from tests.e2e.test_hitl_resume_concurrency import commit_decision_only, fetch_action
@@ -130,7 +131,11 @@ async def test_the_fields_shown_are_the_fields_sent(
             assert loaded.status_code == 200, loaded.text
             assert loaded.headers["cache-control"] == "no-store"
             draft = loaded.json()["data"]
-            assert draft["route"] == {"server": "sandbox-messaging", "sandbox": True}
+            assert draft["route"] == {
+                "server": "sandbox-messaging",
+                "sandbox": True,
+                "needs_connection": False,
+            }
             assert mcp_calls == []
 
             decided = await _decide(
@@ -141,7 +146,8 @@ async def test_the_fields_shown_are_the_fields_sent(
                 draft_fingerprint=draft["fingerprint"],
             )
     assert decided.status_code == 200, decided.text
-    assert [call["arguments"] for call in mcp_calls] == [draft["fields"]] == [DRAFTS[tool_name]]
+    assert [call["arguments"] for call in mcp_calls] == [sent_arguments(DRAFTS[tool_name])]
+    assert draft["fields"] == DRAFTS[tool_name]
 
 
 @pytest.mark.parametrize("decision", ["approve", "edit"])
@@ -149,7 +155,7 @@ async def test_the_fields_shown_are_the_fields_sent(
     ("fingerprint", "status", "code"),
     [
         (None, 422, "VALIDATION_ERROR"),
-        ("short", 422, "VALIDATION_ERROR"),
+        ("short", 409, "APPROVAL_DRAFT_CHANGED"),
         ("0" * 64, 409, "APPROVAL_DRAFT_CHANGED"),
     ],
 )
@@ -246,7 +252,7 @@ async def test_two_approvals_at_once_send_once(
         )
     )
     assert sorted(answer.status_code for answer in answers) == [200, 409]
-    assert [call["arguments"] for call in mcp_calls] == [DRAFT]
+    assert [call["arguments"] for call in mcp_calls] == [sent_arguments(DRAFT)]
 
 
 async def test_an_edit_that_breaks_the_rules_leaves_the_approval_open(
@@ -270,7 +276,9 @@ async def test_an_edit_that_breaks_the_rules_leaves_the_approval_open(
         edited_payload={"subject": "Case 84021, second notice"},
     )
     assert good.status_code == 200, good.text
-    assert mcp_calls[0]["arguments"] == {**DRAFT, "subject": "Case 84021, second notice"}
+    assert mcp_calls[0]["arguments"] == sent_arguments(
+        {**DRAFT, "subject": "Case 84021, second notice"}
+    )
 
 
 async def test_an_old_draft_that_no_longer_fits_can_only_be_rejected(
@@ -326,7 +334,9 @@ async def test_it_can_be_loaded_while_a_retry_would_still_send_it(
         f"/api/v1/approvals/{approval_id}/resume", headers=registered_user["headers"]
     )
     assert resumed.status_code == 200, resumed.text
-    assert [call["arguments"] for call in mcp_calls] == [loaded.json()["data"]["fields"]]
+    assert [call["arguments"] for call in mcp_calls] == [
+        sent_arguments(loaded.json()["data"]["fields"])
+    ]
     gone = await _load(e2e_client, approval_id, registered_user)
     assert (gone.status_code, gone.json()["error"]["code"]) == (409, "APPROVAL_ALREADY_DECIDED")
 

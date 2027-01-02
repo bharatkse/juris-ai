@@ -1231,7 +1231,7 @@ runtime settings.
 |---|---|---|
 | `MCP_GATEWAY_ENABLED` | `false` | |
 | `MCP_GATEWAY_URL` | unset | e.g. `http://mcp-gateway:8010` |
-| `MCP_GATEWAY_ROUTES` | `{}` | `{"gmail": "sandbox-messaging"}`: our name (`gmail`, `slack`) to the gateway's. A name left out stays direct |
+| `MCP_GATEWAY_ROUTES` | `{}` | `{"gmail": "sandbox-messaging"}`, or `{"gmail": "google-gmail"}` for the users' own [Gmail](../../mcp-gateway/README.md#gmail): our name (`gmail`, `slack`) to the gateway's. A name left out stays direct |
 | `MCP_GATEWAY_SIGNING_KEY` | unset | P-256 private key (PEM, on one line with `\n`); `make gateway-key` prints one |
 | `MCP_GATEWAY_SIGNING_KEY_FILE` | unset | The same key in a file, which wins. **Required in staging and production**, where the variable is refused |
 | `MCP_GATEWAY_SECONDARY_KEY`, `MCP_GATEWAY_SECONDARY_KEY_FILE` | unset | Published but not used to sign, for rotation |
@@ -1270,6 +1270,13 @@ The users' own access tokens are never sent to the gateway.
 the tool and a hash of the arguments. The gateway sends only what matches, and
 each approval [once](../../mcp-gateway/README.md#approvals). A retry gets a new
 token for the same approval.
+
+**The users' own Gmail.** The gateway says for each server whether it sends from the
+user's own account. Then a message can be approved only with a connected account, and
+the token also names that connection and a keyed hash of its address: the gateway
+sends from no other. The state of a connection is read from the gateway each time and
+not stored here, but for the connection's ID and that hash on the approval. Routes:
+[api.md](api.md#gmail-connection).
 
 **Direct sends.** A direct call to anything but a tool known to only read is
 refused as `not_sent` (`direct_send_refused`) unless the server's origin is

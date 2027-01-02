@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from api.schemas.chat import UsageWarning
 from core.enums import (
@@ -62,6 +62,11 @@ class SendRoute(BaseModel):
         description="Whether it is a test server that delivers nothing. Absent: not known right now.",
     )
 
+    needs_connection: bool | None = Field(
+        default=None,
+        description="Whether it sends from the user's own Gmail, which has to be connected first.",
+    )
+
 
 class ApprovalDraftResponse(BaseModel):
     """The message an approval is for, exactly as it would be sent."""
@@ -75,6 +80,14 @@ class ApprovalDraftResponse(BaseModel):
     route: SendRoute | None = Field(
         default=None,
         description="Where the message goes. Absent: sending isn't set up.",
+    )
+
+    sender: str | None = Field(
+        default=None,
+        description=(
+            "The user's own address the message goes out from. Absent with "
+            "`route.needs_connection`: Gmail isn't connected, so it can't be approved."
+        ),
     )
 
     fields: dict[str, Any] = Field(
@@ -91,6 +104,36 @@ class ApprovalDraftResponse(BaseModel):
     fingerprint: str = Field(
         description="Send it back as `draft_fingerprint` to approve or edit this message.",
     )
+
+
+class ApprovalQuestionResponse(BaseModel):
+    """Google's question before it sends the approved email."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    outcome: SendOutcomeEnum | None = Field(
+        default=None,
+        description=(
+            "`needs_confirmation` while the question is open. Anything else: it isn't any "
+            "more; `POST /approvals/{id}/resume` stores how the send ended and sends nothing."
+        ),
+    )
+
+    title: str | None = Field(default=None, description="Google's words. Show it as plain text.")
+
+    text: str | None = Field(
+        default=None, description="The message as Google shows it. Show it as plain text."
+    )
+
+    expires_at: datetime | None = None
+
+
+class ApprovalAnswerRequest(BaseModel):
+    """The user's answer to Google's question, given on the card by a click."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    allow: StrictBool = Field(description="True sends the email, once. False ends it.")
 
 
 class ApprovalResumeRequest(BaseModel):
@@ -149,7 +192,9 @@ class ApprovalResponse(BaseModel):
         default=None,
         description=(
             "What happened to the approved message. `not_sent`: proven not to have "
-            "started. `unknown`: it may have been sent, and is never sent again. "
+            "started. `needs_confirmation`: not sent yet, Google asks the user first "
+            "(`GET /approvals/{id}/confirmation`). "
+            "`unknown`: it may have been sent, and is never sent again. "
             "Absent for a rejection."
         ),
     )
@@ -168,13 +213,29 @@ class ApprovalResponse(BaseModel):
             "With `send_outcome` `not_sent`: why the message was held back. The user's or "
             "everyone's send limit, the sends could not be counted, the MCP gateway did "
             "not accept the approval or could not check it, sending is switched off, or the server may not be sent "
-            "to directly. Absent when it simply could not be sent."
+            "to directly; or, from the user's own Gmail, a reason of the connection, the "
+            "recipient, Google's question or Google itself. Absent when it simply could not be "
+            "sent. With `needs_confirmation`: why the last answer could not be passed on. "
+            "With `refused`: `user_declined` if the user answered Google's question with no."
         ),
     )
 
     retry_at: datetime | None = Field(
         default=None,
         description="When the limit in `not_sent_reason` has room again; nothing retries by itself.",
+    )
+
+    can_renew: bool = Field(
+        default=False,
+        description=(
+            "Whether `POST /approvals/{id}/renew` would be accepted: the message wasn't sent "
+            "because its Gmail connection ended or changed."
+        ),
+    )
+
+    from_own_account: bool = Field(
+        default=False,
+        description="Whether the message was approved to go out from the user's own Gmail.",
     )
 
     # As on /chat: the resumed turn left a token quota window at 80% or

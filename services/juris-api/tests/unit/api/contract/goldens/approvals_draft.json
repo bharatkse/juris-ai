@@ -1,5 +1,5 @@
 {
   "status": 200,
   "content_type": "application/json",
-  "body": "{\"success\":true,\"data\":{\"approval_id\":\"appr_66666666666666666666666666666666\",\"tool_name\":\"email_send\",\"route\":{\"server\":\"sandbox-messaging\",\"sandbox\":true},\"fields\":{\"to\":\"client@example.org\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"},\"invalid_fields\":[],\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
+  "body": "{\"success\":true,\"data\":{\"approval_id\":\"appr_66666666666666666666666666666666\",\"tool_name\":\"email_send\",\"route\":{\"server\":\"sandbox-messaging\",\"sandbox\":true,\"needs_connection\":false},\"fields\":{\"to\":\"client@example.org\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"},\"invalid_fields\":[],\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"},\"metadata\":{\"timestamp\":\"2026-01-02T03:04:05.678901Z\"}}"
 }

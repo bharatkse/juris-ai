@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
 from adapters.persistence.sqlalchemy.session import get_db_session
 from api.dependencies.compliance_log import get_compliance_log_service
+from api.dependencies.mcp_gateway import get_gmail_connections
 from application.services.approval_draft import ApprovalDraftService
 from application.services.approval_lifecycle import ApprovalLifecycleService
 from application.services.approval_state import ApprovalStateService
@@ -50,7 +51,11 @@ def get_approval_draft_service(
     Create the service that shows and checks the message of an approval.
     """
 
-    return ApprovalDraftService(repository=repository, routes=request.app.state.send_routes)
+    return ApprovalDraftService(
+        repository=repository,
+        routes=request.app.state.send_routes,
+        accounts=get_gmail_connections(request),
+    )
 
 
 def get_approval_lifecycle_service(

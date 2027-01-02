@@ -60,6 +60,7 @@ from tests.e2e.hitl_helpers import (
     legal_agent_may_send,
     scripted_boundaries,
     send_decision,
+    sent_arguments,
     start_pending_send,
 )
 from tests.e2e.test_hitl_resume_concurrency import fetch_action
@@ -182,7 +183,7 @@ async def _finishes_with(turn: Turn, approval_id: str, draft: dict[str, str]) ->
     turn.will_decide(None)
     done = await turn.approve(approval_id)
     assert (done["resume_status"], done["send_outcome"]) == ("completed", "sent")
-    assert turn.sent == [*before, draft]
+    assert turn.sent == [*before, sent_arguments(draft)]
     assert (await turn.last())["content"] == FINAL_ANSWER
 
 
@@ -264,7 +265,7 @@ async def test_the_decision_is_not_made_again_after_an_approval(turn: Turn) -> N
 
     assert (done["resume_status"], done["send_outcome"]) == ("completed", "sent")
     assert len(turn.seen) == 2, "one LLM call for the send, one for the answer"
-    assert turn.sent == [FIRST]
+    assert turn.sent == [sent_arguments(FIRST)]
     assert (await turn.last())["content"] == FINAL_ANSWER
 
 
@@ -356,7 +357,7 @@ async def test_a_resume_that_fails_in_the_graph_does_not_answer_the_second_propo
     ):
         broken = await turn.approve(first)
     assert (broken["resume_status"], broken["send_outcome"]) == ("failed", "sent")
-    assert turn.sent == [FIRST]
+    assert turn.sent == [sent_arguments(FIRST)]
 
     # Also to the recipient it has just written to: this is a new message.
     turn.will_decide(REWORDED)
@@ -375,7 +376,7 @@ async def test_a_retry_with_the_same_proposal_still_finishes(turn: Turn) -> None
     turn.will_decide(None)
     await _completes(turn, first)
     assert (await turn.last())["content"] == FINAL_ANSWER
-    assert turn.sent == [FIRST]
+    assert turn.sent == [sent_arguments(FIRST)]
 
 
 async def test_two_people_get_two_cards_and_two_messages(turn: Turn) -> None:
@@ -385,10 +386,10 @@ async def test_two_people_get_two_cards_and_two_messages(turn: Turn) -> None:
     turn.will_decide(SECOND)
     await turn.approve(first)
     second = await turn.new_card(after=first)
-    assert turn.sent == [FIRST]
+    assert turn.sent == [sent_arguments(FIRST)]
 
     await _finishes_with(turn, second, SECOND)
-    assert turn.sent == [FIRST, SECOND]
+    assert turn.sent == [sent_arguments(FIRST), sent_arguments(SECOND)]
 
 
 async def test_one_person_can_get_two_different_messages_in_a_turn(turn: Turn) -> None:
@@ -400,10 +401,10 @@ async def test_one_person_can_get_two_different_messages_in_a_turn(turn: Turn) -
     turn.will_decide(REWORDED)
     await turn.approve(first)
     second = await turn.new_card(after=first)
-    assert turn.sent == [FIRST]
+    assert turn.sent == [sent_arguments(FIRST)]
 
     await _finishes_with(turn, second, REWORDED)
-    assert turn.sent == [FIRST, REWORDED]
+    assert turn.sent == [sent_arguments(FIRST), sent_arguments(REWORDED)]
 
 
 async def test_no_tool_runs_twice_after_a_resume(turn: Turn) -> None:
@@ -424,9 +425,9 @@ async def test_no_tool_runs_twice_after_a_resume(turn: Turn) -> None:
     assert [call["arguments"].get("query") or call["arguments"]["to"] for call in turn.calls] == [
         "one",
         "two",
-        FIRST["to"],
+        [FIRST["to"]],
         "three",
-        SECOND["to"],
+        [SECOND["to"]],
         "four",
     ]
     assert len(turn.seen) == 7
@@ -442,7 +443,7 @@ async def test_a_failed_model_call_before_the_pause_does_not_shift_the_decisions
     turn.will_decide(None)
     done = await turn.approve(approval_id)
     assert (done["resume_status"], done["send_outcome"]) == ("completed", "sent")
-    assert turn.sent == [FIRST]
+    assert turn.sent == [sent_arguments(FIRST)]
 
 
 async def test_the_agent_is_told_what_an_edited_draft_became(turn: Turn) -> None:
@@ -453,7 +454,7 @@ async def test_the_agent_is_told_what_an_edited_draft_became(turn: Turn) -> None
     turn.will_decide(None)
     await turn.decide(approval_id, decision="edit", edited_payload=edit)
 
-    assert turn.sent == [{**FIRST, **edit}]
+    assert turn.sent == [sent_arguments({**FIRST, **edit})]
     assert SENT_TEXT in turn.seen[-1]
     assert EDITED_NOTE in turn.told[-1]
     assert canonical_json({**FIRST, **edit}) in turn.told[-1]
@@ -484,7 +485,7 @@ async def test_a_reworded_message_to_the_same_recipient_ends_the_step(
     last = await turn.last()
     assert "approval" not in last["metadata"]
     assert last["content"] == SENT_BEFORE_MESSAGE.format(message=f'email "{FIRST["subject"]}"')
-    assert turn.sent == [FIRST]
+    assert turn.sent == [sent_arguments(FIRST)]
 
 
 async def test_the_same_person_written_differently_is_the_same_recipient(turn: Turn) -> None:
@@ -493,8 +494,8 @@ async def test_the_same_person_written_differently_is_the_same_recipient(turn: T
         first = await turn.ask()
         await _breaks_after_the_send(turn, first, AIOrchestrator, "resume")
 
-    # No space: email_send takes no address with one.
-    turn.will_decide({**REWORDED, "to": "Bharat<A@x.com>"})
+    # Only the case can differ: email_send takes no address with a name.
+    turn.will_decide({**REWORDED, "to": "A@X.com"})
     await _completes(turn, first)
 
     last = await turn.last()
@@ -535,7 +536,7 @@ async def test_the_message_named_is_the_one_the_user_sent(turn: Turn) -> None:
     last = await turn.last()
     assert "approval" not in last["metadata"]
     assert last["content"] == SENT_BEFORE_MESSAGE.format(message='email "Changed"')
-    assert turn.sent == [{**SECOND, "subject": "Changed"}]
+    assert turn.sent == [sent_arguments({**SECOND, "subject": "Changed"})]
 
 
 @pytest.mark.parametrize("pauses", [_decisions_not_saved, _older_release])
@@ -558,7 +559,7 @@ async def test_a_reworded_message_after_an_unknown_send_ends_the_step(
     last = await turn.last()
     assert "approval" not in last["metadata"]
     assert last["content"] == MAY_BE_SENT_MESSAGE.format(message=f'email "{FIRST["subject"]}"')
-    assert turn.sent == [FIRST]
+    assert turn.sent == [sent_arguments(FIRST)]
 
 
 @pytest.mark.parametrize("pauses", [_decisions_not_saved, _older_release])
@@ -609,7 +610,7 @@ async def test_a_turn_paused_by_an_older_release_still_finishes(turn: Turn, deci
 
     assert done["resume_status"] == "completed"
     sends = [call for call in turn.sent if "to" in call]
-    assert sends == ([FIRST] if decision == "approve" else [])
+    assert sends == ([sent_arguments(FIRST)] if decision == "approve" else [])
     assert "approval" not in (await turn.last())["metadata"]
     if decision == "approve":
         assert (await turn.last())["content"] == FINAL_ANSWER

@@ -50,10 +50,13 @@ from tests.e2e.hitl_helpers import (
     approve_then_final_script,
     legal_agent_may_send,
     scripted_boundaries,
+    sent_arguments,
     start_pending_send,
 )
 
-SENT_ONCE = [{"server_name": "gmail", "tool_name": "send_message", "arguments": DRAFT}]
+SENT_ONCE = [
+    {"server_name": "gmail", "tool_name": "send_message", "arguments": sent_arguments(DRAFT)}
+]
 
 
 @pytest.fixture

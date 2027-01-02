@@ -71,7 +71,7 @@ async def client(repository: MagicMock) -> AsyncIterator[tuple[AsyncClient, dict
         session=session,
         repository=repository,
         compliance_log_service=compliance_log,
-        drafts=MagicMock(),
+        drafts=MagicMock(connection_of=AsyncMock(return_value=None), check=AsyncMock()),
     )
     app.dependency_overrides[get_hitl_resume_service] = lambda: resume
     app.dependency_overrides[require_generate] = lambda: None

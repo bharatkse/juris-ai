@@ -20,6 +20,19 @@ const NOT_SENT_COPY: Record<NotSentReason, string> = {
   approval_mismatch: COPY.approvalNotSentUnconfirmed,
   approval_token_refused: COPY.approvalNotSentUnconfirmed,
   direct_send_refused: COPY.approvalNotSentSetup,
+  connection_ended: COPY.approvalNotSentConnectionEnded,
+  connection_changed: COPY.approvalNotSentConnectionChanged,
+  connection_unavailable: COPY.approvalNotSentGmailUnavailable,
+  recipient_not_allowed: COPY.approvalNotSentRecipient,
+  recipient_is_sender: COPY.approvalNotSentToSelf,
+  message_invalid: COPY.approvalNotSentInvalid,
+  provider_day_limit: COPY.approvalNotSentGoogleLimit,
+  confirmation_mismatch: COPY.approvalNotSentMismatch,
+  confirmation_repeated: COPY.approvalNotSentRepeated,
+  confirmation_expired: COPY.approvalNotSentUnanswered,
+  provider_blocked: COPY.approvalNotSentGoogle,
+  admin_blocked: COPY.approvalNotSentAdmin,
+  user_declined: COPY.approvalDeclined,
 };
 
 export function secondsUntilApprovalExpiry(
@@ -76,21 +89,44 @@ export function approvalOutcome(
   switch (approval.send_outcome) {
     case "sending":
       return { text: COPY.approvalSending, tone: "busy" };
+    case "needs_confirmation": {
+      const reason = approval.not_sent_reason;
+      return {
+        text:
+          (reason && NOT_SENT_COPY[reason]) || COPY.approvalNeedsConfirmation,
+        tone: "busy",
+      };
+    }
     case "sent":
       return approval.can_retry
         ? { text: COPY.approvalSentRetry, tone: "problem" }
-        : { text: COPY.approvalSent, tone: "done" };
+        : {
+            text: approval.from_own_account
+              ? COPY.approvalAcceptedByGmail
+              : COPY.approvalSent,
+            tone: "done",
+          };
     case "not_sent":
       return {
-        text: approval.can_retry
-          ? notSentText(approval, now)
-          : COPY.approvalNotSentExpired,
+        text:
+          approval.can_retry ||
+          approval.can_renew ||
+          approval.not_sent_reason === "confirmation_expired"
+            ? notSentText(approval, now)
+            : COPY.approvalNotSentExpired,
         tone: "problem",
       };
     case "refused":
-      return { text: COPY.approvalRefused, tone: "problem" };
+      return approval.not_sent_reason === "user_declined"
+        ? { text: COPY.approvalDeclined, tone: "done" }
+        : { text: COPY.approvalRefused, tone: "problem" };
     case "unknown":
-      return { text: COPY.approvalOutcomeUnknown, tone: "problem" };
+      return {
+        text: approval.can_retry
+          ? `${COPY.approvalOutcomeUnknown} ${COPY.approvalCheckAgain}`
+          : COPY.approvalOutcomeUnknown,
+        tone: "problem",
+      };
     default:
       return approval.can_retry
         ? { text: COPY.approvalResumeFailed, tone: "problem" }
@@ -118,6 +154,8 @@ export function currentApproval(
  */
 export function approvalErrorText(error: unknown): string {
   if (!(error instanceof ApiError)) return COPY.approvalAnswerLost;
+  // Before its status: the API did answer.
+  if (error.code === "CONNECTIONS_UNAVAILABLE") return COPY.gmailUnavailable;
   if (error.httpStatus === 0 || [502, 503, 504].includes(error.httpStatus)) {
     return COPY.approvalAnswerLost;
   }
@@ -139,11 +177,17 @@ export function approvalErrorText(error: unknown): string {
 }
 
 /** Why the message of an approval isn't shown. */
-export function approvalDraftErrorText(error: unknown): string {
+export function approvalDraftErrorText(
+  error: unknown,
+  otherwise: string = COPY.approvalDraftFailed,
+): string {
+  if (error instanceof ApiError && error.code === "CONNECTIONS_UNAVAILABLE") {
+    return COPY.gmailUnavailable;
+  }
   return error instanceof ApiError &&
     (error.code.startsWith("APPROVAL_") || error.code === "UNAUTHORIZED")
     ? chatErrorMessage(error.code)
-    : COPY.approvalDraftFailed;
+    : otherwise;
 }
 
 const SETTLING_REFRESH_MS = 3_000;

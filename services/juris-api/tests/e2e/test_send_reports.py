@@ -31,7 +31,13 @@ from agentic.orchestration.orchestrator import _GUARDRAIL_BLOCKED_MESSAGE, AIOrc
 from application.services.message import MessageService
 from core.dto.clients.mcp import MCPCallOutcome
 from core.exceptions.mcp import MCPOutcomeUnknownError, MCPToolCallError
-from tests.e2e.hitl_helpers import DRAFT, FINAL_ANSWER, final_decision, send_decision
+from tests.e2e.hitl_helpers import (
+    DRAFT,
+    FINAL_ANSWER,
+    final_decision,
+    send_decision,
+    sent_arguments,
+)
 from tests.e2e.test_resume_answers import (  # noqa: F401 -- fixtures
     SECOND,
     Turn,
@@ -366,7 +372,7 @@ async def test_two_cards_in_a_turn_report_each_send_once(turn: Turn) -> None:
     assert contents[-1] == FINAL_ANSWER
     assert _times_said(contents, SENT) == 1
     assert _times_said(contents, second_sent) == 1
-    assert turn.sent == [DRAFT, second_draft]
+    assert turn.sent == [sent_arguments(DRAFT), sent_arguments(second_draft)]
 
 
 async def test_the_sentence_names_the_message_as_the_user_edited_it(

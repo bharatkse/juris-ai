@@ -19,6 +19,8 @@ PUBLIC_ROUTES = {
     ("POST", "/api/v1/auth/access-token"),  # validated with the refresh token
     ("POST", "/api/v1/users"),  # registration
     ("GET", "/api/v1/.well-known/jwks.json"),  # public keys, read by the MCP gateway
+    # Google's answer comes without a session: the signed flow says who it is for.
+    ("POST", "/api/v1/connections/gmail/finish"),
 }
 
 

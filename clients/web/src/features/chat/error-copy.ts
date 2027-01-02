@@ -59,6 +59,10 @@ export const CHAT_ERROR_COPY: Readonly<Record<string, string>> = {
   APPROVAL_SEND_EXPIRED: "This approval has expired. Ask again to send it.",
   APPROVAL_CONVERSATION_DELETED:
     "This conversation was deleted. Nothing more is sent from it.",
+  APPROVAL_CONNECTION_REQUIRED:
+    "Gmail isn't connected, so nothing was approved. Connect it in Settings first.",
+  APPROVAL_NOTHING_TO_CONFIRM: "This was already answered. Refresh the conversation.",
+  APPROVAL_RENEWAL_NOT_ALLOWED: "This can't be reviewed again. Refresh the conversation.",
   APPROVAL_RESUME_NOT_ALLOWED: "This approval can no longer be processed. Refresh the conversation.",
 };
 

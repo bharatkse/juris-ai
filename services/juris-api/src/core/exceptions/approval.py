@@ -80,6 +80,33 @@ class ApprovalDraftInvalidError(ApprovalError):
     error_code = "APPROVAL_DRAFT_INVALID"
 
 
+class ApprovalConnectionRequiredError(ApprovalError):
+    """
+    Raised when a message that goes out from the user's own account is approved
+    without one connected. Nothing is decided.
+    """
+
+    status_code = HTTP_409_CONFLICT
+    error_code = "APPROVAL_CONNECTION_REQUIRED"
+
+
+class ApprovalNotWaitingForConfirmationError(ApprovalError):
+    """Raised when the user answers a question that isn't open (any more)."""
+
+    status_code = HTTP_409_CONFLICT
+    error_code = "APPROVAL_NOTHING_TO_CONFIRM"
+
+
+class ApprovalRenewalNotAllowedError(ApprovalError):
+    """
+    Raised when a new approval is asked for a message that isn't proven unsent,
+    or that the old approval can still send.
+    """
+
+    status_code = HTTP_409_CONFLICT
+    error_code = "APPROVAL_RENEWAL_NOT_ALLOWED"
+
+
 class ApprovalValidationError(ApprovalError):
     """
     Raised when an approval cannot be validated for execution.

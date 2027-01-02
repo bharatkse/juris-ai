@@ -1,7 +1,10 @@
 import { cookies } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 
-import { AGENT_REQUEST_TIMEOUT_MS } from "@/lib/api/timeouts";
+import {
+  AGENT_REQUEST_TIMEOUT_MS,
+  CONNECTION_REQUEST_TIMEOUT_MS,
+} from "@/lib/api/timeouts";
 import {
   ACCESS_TOKEN_COOKIE,
   authenticatedBackendFetch,
@@ -16,6 +19,13 @@ import {
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 600;
+
+/** By the first part of the path; the rest wait the usual time. */
+const TIMEOUTS_MS: Partial<Record<string, number>> = {
+  chat: AGENT_REQUEST_TIMEOUT_MS,
+  approvals: AGENT_REQUEST_TIMEOUT_MS,
+  connections: CONNECTION_REQUEST_TIMEOUT_MS,
+};
 
 type RouteContext = {
   params: Promise<{ path: string[] }>;
@@ -41,6 +51,13 @@ function forwardedHeaders(request: NextRequest): Headers {
 
 function validPath(segments: string[]): boolean {
   if (!segments.length || segments[0]?.toLowerCase() === "auth") {
+    return false;
+  }
+
+  // Answered by app/api/connections/gmail: what it holds isn't for the page.
+  if (
+    /^connections\/gmail\/(?:start|finish)$/iu.test(segments.join("/"))
+  ) {
     return false;
   }
 
@@ -97,9 +114,7 @@ async function proxy(
       path: backendPath,
       accessToken,
       refreshToken,
-      timeoutMs: ["chat", "approvals"].includes(segments[0] ?? "")
-        ? AGENT_REQUEST_TIMEOUT_MS
-        : undefined,
+      timeoutMs: TIMEOUTS_MS[segments[0] ?? ""],
       init: {
         method: request.method,
         headers: forwardedHeaders(request),

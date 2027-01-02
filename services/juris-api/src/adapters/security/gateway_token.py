@@ -26,9 +26,11 @@ from jwt.algorithms import ECAlgorithm
 ALGORITHM = "ES256"
 AUDIENCE = "mcp-gateway"
 # For an administrator's request to the gateway's audit, or its send switches.
-# No kind works for another.
+# No kind of token works for another.
 AUDIT_AUDIENCE = "mcp-gateway-audit"
 SWITCHES_AUDIENCE = "mcp-gateway-switches"
+# For a user's request about their own Gmail connection and Google's questions.
+CONNECTIONS_AUDIENCE = "mcp-gateway-connections"
 MAX_TTL_S = 300
 
 
@@ -43,6 +45,17 @@ class ApprovalClaim:
     server: str
     tool: str
     arguments_hash: str
+    # The user's own account it is sent from, where there is one.
+    connection: str | None = None
+    account: str | None = None
+
+    def claims(self) -> dict[str, str]:
+        """Raises ValueError if it is incomplete."""
+
+        required = (self.id, self.server, self.tool, self.arguments_hash)
+        if not all(required) or bool(self.connection) != bool(self.account):
+            raise ValueError("An approval names its ID, server, tool and arguments.")
+        return {name: value for name, value in asdict(self).items() if value}
 
 
 def _public_jwk(key: ec.EllipticCurvePrivateKey) -> dict[str, Any]:
@@ -93,15 +106,13 @@ class GatewayTokenIssuer:
 
         if not (user_id and role and agent and policy_version):
             raise ValueError("A gateway token needs a user, role, agent and policy version.")
-        if approval is not None and not all(asdict(approval).values()):
-            raise ValueError("An approval names its ID, server, tool and arguments.")
         return self._sign(
             aud=AUDIENCE,
             sub=user_id,
             role=role,
             agent=agent,
             policy_version=policy_version,
-            **({"approval": asdict(approval)} if approval is not None else {}),
+            **({"approval": approval.claims()} if approval is not None else {}),
         )
 
     def issue_for_audit(self, *, user_id: str, role: str, policy_version: str) -> str:
@@ -114,9 +125,14 @@ class GatewayTokenIssuer:
 
         return self._for_a_person(SWITCHES_AUDIENCE, user_id, role, policy_version)
 
+    def issue_for_connections(self, *, user_id: str, role: str, policy_version: str) -> str:
+        """For one request of a user about their own connection."""
+
+        return self._for_a_person(CONNECTIONS_AUDIENCE, user_id, role, policy_version)
+
     def _for_a_person(self, audience: str, user_id: str, role: str, policy_version: str) -> str:
         if not (user_id and role and policy_version):
-            raise ValueError("An administrator's token needs a user, role and policy version.")
+            raise ValueError("A person's token needs a user, role and policy version.")
         return self._sign(aud=audience, sub=user_id, role=role, policy_version=policy_version)
 
     def _sign(self, **claims: Any) -> str:

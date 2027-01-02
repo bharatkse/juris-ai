@@ -53,6 +53,12 @@ DRAFTS = {
     "slack_post": {"channel": "#case-84021", "text": "Reminder: signature needed."},
 }
 
+
+def sent_arguments(fields: dict[str, Any]) -> dict[str, Any]:
+    """What the gateway gets for a shown message: an email's `to` becomes a list."""
+    return {**fields, "to": [fields["to"]]} if "to" in fields else dict(fields)
+
+
 FINAL_ANSWER = "I've sent the client a reminder to sign the agreement for case 84021."
 
 SENT_TEXT = "Message sent: id 42."
@@ -135,7 +141,9 @@ def scripted_boundaries(
     async def fake_gate_final(self, *, handle, result):
         return None, AnswerEvaluationSummary(groundedness=0.95, relevance=0.90)
 
-    async def fake_call_tool(self, *, server_name, tool_name, arguments, approval_id=None):
+    async def fake_call_tool(
+        self, *, server_name, tool_name, arguments, approval_id=None, sender=None
+    ):
         assert mcp_calls is not None
         mcp_calls.append(
             {"server_name": server_name, "tool_name": tool_name, "arguments": arguments}

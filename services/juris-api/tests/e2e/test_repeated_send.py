@@ -30,6 +30,7 @@ from tests.e2e.hitl_helpers import (
     legal_agent_may_send,
     scripted_boundaries,
     send_decision,
+    sent_arguments,
     start_pending_send,
 )
 from tests.e2e.test_hitl_resume_concurrency import fetch_action
@@ -134,7 +135,7 @@ async def test_an_identical_repeat_gets_no_second_card(turn: Turn) -> None:
     assert await turn.last_message() == FINAL_ANSWER
     assert turn.told, "the agent was not told that it was sent"
     assert [(call["tool_name"], call["arguments"]) for call in turn.sent] == [
-        (MCP_TOOLS[turn.tool], turn.draft)
+        (MCP_TOOLS[turn.tool], sent_arguments(turn.draft))
     ]
 
 
@@ -149,7 +150,7 @@ async def test_neither_the_original_draft_nor_the_edited_one_is_proposed_again(
 
     assert await turn.decide(approval_id, "edit", edited_payload=edit) is None
     assert await turn.last_message() == FINAL_ANSWER
-    assert [call["arguments"] for call in turn.sent] == [{**turn.draft, **edit}]
+    assert [call["arguments"] for call in turn.sent] == [sent_arguments({**turn.draft, **edit})]
 
 
 @pytest.mark.parametrize("changed", [0, 1], ids=["recipient", "content"])
@@ -165,7 +166,10 @@ async def test_another_recipient_or_content_is_still_proposed(turn: Turn, change
     # Repeats of both, neither proposed.
     turn.decisions.extend([turn.send(), turn.send(**other), final_decision()])
     assert await turn.decide(second) is None
-    assert [call["arguments"] for call in turn.sent] == [turn.draft, {**turn.draft, **other}]
+    assert [call["arguments"] for call in turn.sent] == [
+        sent_arguments(turn.draft),
+        sent_arguments({**turn.draft, **other}),
+    ]
 
 
 async def test_the_same_message_in_a_new_request_is_proposed(turn: Turn) -> None:
@@ -175,7 +179,7 @@ async def test_the_same_message_in_a_new_request_is_proposed(turn: Turn) -> None
         turn.decisions.append(final_decision())
         assert await turn.decide(approval_id) is None
 
-    assert [call["arguments"] for call in turn.sent] == [turn.draft, turn.draft]
+    assert [call["arguments"] for call in turn.sent] == [sent_arguments(turn.draft)] * 2
 
 
 async def test_a_refused_send_can_be_proposed_again(turn: Turn) -> None:

@@ -335,7 +335,7 @@ describe("ApprovalCard", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent(text);
     await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
-    expect(onResume).toHaveBeenCalledOnce();
+    expect(onResume).toHaveBeenCalledExactlyOnceWith({ kind: "retry" });
   });
 
   const notSent = {
@@ -457,5 +457,153 @@ describe("ApprovalCard", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent(text);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  describe("from the user's own Gmail", () => {
+    const GMAIL = { server: "google-gmail", sandbox: false, needs_connection: true };
+    const QUESTION = {
+      outcome: "needs_confirmation",
+      title: "Allow Juris AI to use send_message for this recipient?",
+      text: "To: client@example.org\nSubject: Case 84021\nBody:\n<b>Please</b> sign.",
+    };
+    const asking = {
+      resume_status: "not_resumed",
+      send_outcome: "needs_confirmation",
+      from_own_account: true,
+    } as const;
+
+    function serve(question: unknown, status = 200) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string) => {
+          loads.push(input);
+          return input.endsWith("/draft")
+            ? shows({ route: GMAIL, sender: "asha@example.org" })()
+            : Response.json(
+                status === 200
+                  ? { success: true, data: question }
+                  : { success: false, error: { code: "CONNECTIONS_UNAVAILABLE", message: "no" } },
+                { status },
+              );
+        }),
+      );
+    }
+
+    it("shows the sender", async () => {
+      answers = [shows({ route: GMAIL, sender: "asha@example.org" })];
+      waiting();
+      await waitFor(() => expect(button("Approve")).toBeEnabled());
+      expect(field("sender")).toHaveTextContent("From: asha@example.org");
+      expect(screen.getByText("Goes out through: your Gmail account")).toBeVisible();
+    });
+
+    it("can't be approved without a connection, and says where to connect", async () => {
+      answers = [shows({ route: GMAIL })];
+      waiting();
+      expect(
+        await screen.findByRole("link", { name: "Open Integrations" }),
+      ).toHaveAttribute("href", "/settings/integrations");
+      expect(button("Approve")).toBeDisabled();
+      await userEvent.setup().click(button("Edit"));
+      expect(button("Approve with changes")).toBeDisabled();
+    });
+
+    it("shows our message and Google's question as plain text", async () => {
+      serve(QUESTION);
+      decided(asking);
+      await waitFor(() => expect(button("Allow once")).toBeEnabled());
+
+      expect(screen.getAllByRole("status")[0]).toHaveTextContent(
+        "One more step: confirm with Google. Nothing has been sent yet.",
+      );
+      expect(field("google-question")?.textContent).toBe(QUESTION.text);
+      expect(document.querySelector("b")).toBeNull();
+      expect(field("body")).not.toBeNull();
+      expect(screen.queryByText(/always/iu)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    });
+
+    it.each([
+      ["Allow once", true],
+      ["Don't allow", false],
+    ])("%s is the user's own click", async (name, allow) => {
+      serve(QUESTION);
+      const onResume = decided(asking);
+      await waitFor(() => expect(button("Allow once")).toBeEnabled());
+      expect(onResume).not.toHaveBeenCalled();
+      await userEvent.setup().click(button(name));
+      expect(onResume).toHaveBeenCalledExactlyOnceWith({ kind: "answer", allow });
+    });
+
+    it("marks characters in the question that don't show", async () => {
+      serve({ ...QUESTION, text: "To: a\u202Eb@example.org" });
+      decided(asking);
+      await waitFor(() =>
+        expect(field("google-question")).toHaveTextContent("a[U+202E]b@example.org"),
+      );
+    });
+
+    it("can't be allowed unseen, but refused", async () => {
+      serve(null, 503);
+      const onResume = decided(asking);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Gmail couldn't be reached. Try again in a moment.",
+      );
+      expect(button("Allow once")).toBeDisabled();
+      await userEvent.setup().click(button("Don't allow"));
+      expect(onResume).toHaveBeenCalledExactlyOnceWith({ kind: "answer", allow: false });
+    });
+
+    it("asks how it ended, once, when the question is gone", async () => {
+      serve({ outcome: "not_sent" });
+      const onResume = decided(asking);
+      await waitFor(() =>
+        expect(onResume).toHaveBeenCalledExactlyOnceWith({ kind: "retry" }),
+      );
+      expect(button("Allow once")).toBeDisabled();
+    });
+
+    it.each([
+      ["connection_ended", "your Gmail connection has ended", 1],
+      ["connection_changed", "the Gmail connection changed since you approved this", 0],
+    ] as const)("%s: is reviewed again", async (reason, text, links) => {
+      const onResume = decided({
+        ...failed,
+        send_outcome: "not_sent",
+        can_renew: true,
+        not_sent_reason: reason,
+      });
+      expect(screen.getByRole("status")).toHaveTextContent(text);
+      expect(screen.queryAllByRole("link")).toHaveLength(links);
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      await userEvent.setup().click(button("Review again"));
+      expect(onResume).toHaveBeenCalledExactlyOnceWith({ kind: "renew" });
+    });
+
+    it("checks again how an unconfirmed send ended", async () => {
+      const onResume = decided({ ...failed, send_outcome: "unknown", can_retry: true });
+      expect(screen.getByRole("status")).toHaveTextContent("never sends it");
+      await userEvent.setup().click(button("Check again"));
+      expect(onResume).toHaveBeenCalledExactlyOnceWith({ kind: "retry" });
+      expect(loads).toEqual([]);
+    });
+
+    it.each<[Partial<ApprovalMetadata>, string]>([
+      [{ ...completed, send_outcome: "sent" }, "Accepted by Gmail. If it can't be delivered, Gmail tells you in your inbox."],
+      [{ ...completed, send_outcome: "refused", not_sent_reason: "user_declined" }, "Not sent: you didn't allow it."],
+      [{ ...failed, send_outcome: "not_sent", not_sent_reason: "confirmation_expired" }, "Google's question wasn't answered in time"],
+      [{ ...notSent, not_sent_reason: "recipient_not_allowed" }, "isn't on the list of people"],
+      [{ ...notSent, not_sent_reason: "recipient_is_sender" }, "this is your own address"],
+      [{ ...notSent, not_sent_reason: "message_invalid" }, "such as a copy to others"],
+      [{ ...notSent, not_sent_reason: "connection_unavailable" }, "Gmail couldn't be reached"],
+      [{ ...notSent, not_sent_reason: "confirmation_mismatch" }, "something other than the message you approved"],
+      [{ ...notSent, not_sent_reason: "confirmation_repeated" }, "Google asked again after you allowed it"],
+      [{ ...notSent, not_sent_reason: "provider_blocked" }, "Google doesn't allow it"],
+      [{ ...notSent, not_sent_reason: "admin_blocked" }, "your Google administrator"],
+      [{ ...notSent, not_sent_reason: "provider_day_limit" }, "the limit on requests to Google"],
+    ])("%o says so", (state, text) => {
+      decided({ from_own_account: true, ...state });
+      expect(screen.getByRole("status")).toHaveTextContent(text);
+    });
   });
 });

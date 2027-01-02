@@ -22,7 +22,7 @@ from agentic.tools.messaging.slack import SlackPostTool, SlackTool
 from agentic.tools.result import NOT_SENT_KEY, OUTCOME_UNKNOWN_KEY, REFUSED_KEY
 from agentic.tools.runtime.invocation import ToolExecutionService
 from core.constants import NOT_SENT_REASON_KEY
-from core.dto.clients.mcp import MCPCallOutcome, MCPToolCallResult
+from core.dto.clients.mcp import ApprovedSender, MCPCallOutcome, MCPToolCallResult
 from core.enums import NotSentReasonEnum
 from core.exceptions.mcp import (
     MCPConnectionError,
@@ -42,7 +42,8 @@ def _mcp_registry() -> MagicMock:
         server_name,
         tool_name,
         arguments,
-        approval_id=None: MCPToolCallResult(
+        approval_id=None,
+        sender=None: MCPToolCallResult(
             tool_name=tool_name,
             server_name=server_name,
             is_error=False,
@@ -55,12 +56,16 @@ def _mcp_registry() -> MagicMock:
 class ExactPayloadVerifier:
     """Approves TOKEN for one tool and one payload only."""
 
-    def __init__(self, *, action: str, payload: dict) -> None:
+    def __init__(self, *, action: str, payload: dict, sender: ApprovedSender | None = None) -> None:
         self.action = action
         self.payload = payload
+        self.sender = sender
 
     async def is_approved(self, *, token: str, action: str, payload: dict) -> bool:
         return token == TOKEN and action == self.action and payload == self.payload
+
+    async def sender_of(self, *, token: str) -> ApprovedSender | None:
+        return self.sender
 
 
 def test_only_the_send_tools_are_gated() -> None:
@@ -121,8 +126,9 @@ async def test_approved_email_is_sent_exactly_as_approved() -> None:
     registry.call_tool.assert_awaited_once_with(
         server_name="gmail",
         tool_name="send_message",
-        arguments=DRAFT,
+        arguments={**DRAFT, "to": [DRAFT["to"]]},
         approval_id=TOKEN,
+        sender=None,
     )
 
 
@@ -141,6 +147,7 @@ async def test_approved_slack_message_is_posted() -> None:
         tool_name="chat_postMessage",
         arguments=message,
         approval_id=TOKEN,
+        sender=None,
     )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -14,12 +15,15 @@ from agentic.tools.constants import GATED_TOOLS
 from agentic.tools.messaging.draft import invalid_fields, server_of
 from application.services.approval_draft import ApprovalDraftService
 from core.dto.approval import SendRouteDTO
+from core.dto.clients.gmail_connection import GmailConnectionDTO, GmailStatusDTO
+from core.dto.clients.mcp import ApprovedSender
 from core.enums import (
     AgentActionStatusEnum,
     ApprovalDecisionEnum,
     ApprovalStatusEnum,
 )
 from core.exceptions.approval import (
+    ApprovalConnectionRequiredError,
     ApprovalConversationDeletedError,
     ApprovalDraftChangedError,
     ApprovalDraftInvalidError,
@@ -28,6 +32,7 @@ from core.exceptions.approval import (
     ApprovalNotActionableError,
     ApprovalNotFoundError,
 )
+from core.exceptions.mcp import ConnectionsUnavailableError
 
 OWNER = "user_1"
 EMAIL = {"to": "ann@example.org", "subject": "Hello", "body": "First line\nSecond line"}
@@ -68,6 +73,14 @@ class World:
 
     async def draft(self) -> Any:
         return await self.service.for_user(approval_id="appr_1", user_id=OWNER)
+
+    async def check(self, fingerprint: str | None, edit: dict[str, Any] | None = None) -> Any:
+        return await self.service.check(
+            approval_id="appr_1",
+            fingerprint=fingerprint,
+            connection=await self.service.connection_of(OWNER),
+            edited_payload=edit,
+        )
 
     def decided(self, *, result: dict[str, Any] | None, **edit: Any) -> None:
         self.approval.status = ApprovalStatusEnum.EDITED if edit else ApprovalStatusEnum.APPROVED
@@ -140,12 +153,12 @@ async def test_the_fingerprint_changes_with_everything_that_is_approved(
     world: World, what: str
 ) -> None:
     seen = (await world.draft()).fingerprint
-    await world.service.check(approval_id="appr_1", fingerprint=seen)
+    await world.check(seen)
 
     _change(what)(world)
 
     with pytest.raises(ApprovalDraftChangedError):
-        await world.service.check(approval_id="appr_1", fingerprint=seen)
+        await world.check(seen)
 
 
 async def test_the_fingerprint_does_not_depend_on_what_the_gateway_says_now(world: World) -> None:
@@ -167,19 +180,15 @@ async def test_a_missing_or_wrong_fingerprint_is_refused(
     world: World, fingerprint: str | None
 ) -> None:
     with pytest.raises(ApprovalDraftChangedError):
-        await world.service.check(approval_id="appr_1", fingerprint=fingerprint)
+        await world.check(fingerprint)
 
 
 async def test_an_edit_is_checked_with_the_rules_of_the_tool(world: World) -> None:
     seen = (await world.draft()).fingerprint
 
-    await world.service.check(
-        approval_id="appr_1", fingerprint=seen, edited_payload={"subject": "New"}
-    )
+    await world.check(seen, {"subject": "New"})
     with pytest.raises(ApprovalDraftInvalidError) as refused:
-        await world.service.check(
-            approval_id="appr_1", fingerprint=seen, edited_payload={"to": "nobody", "x": 1}
-        )
+        await world.check(seen, {"to": "nobody", "x": 1})
 
     assert refused.value.details == {
         "fields": {"other": ["Invalid value."], "to": ["Invalid value."]}
@@ -193,7 +202,7 @@ async def test_a_draft_that_breaks_the_rules_cannot_be_approved(world: World) ->
 
     assert seen.invalid_fields == ("body", "subject")
     with pytest.raises(ApprovalDraftInvalidError):
-        await world.service.check(approval_id="appr_1", fingerprint=seen.fingerprint)
+        await world.check(seen.fingerprint)
 
 
 # --- Who, and when ------------------------------------------------------------
@@ -228,3 +237,108 @@ async def test_a_message_that_is_done_with_is_not_shown(world: World, outcome: s
     world.decided(result={"send_outcome": outcome, "tool_result": {"success": True}})
     with pytest.raises(ApprovalNotActionableError):
         await world.draft()
+
+
+# --- From the user's own Gmail ------------------------------------------------------
+
+CONNECTION = GmailConnectionDTO(
+    id="c1",
+    active=True,
+    address="me@example.org",
+    account="hash",
+    connected_at=datetime(2027, 1, 1, tzinfo=UTC),
+)
+
+
+@pytest.fixture
+def gmail(world: World) -> AsyncMock:
+    """The connection's status, as the gateway says it."""
+
+    status = AsyncMock(return_value=GmailStatusDTO(available=True, connection=CONNECTION))
+    world.route = SendRouteDTO(server="google-gmail", sandbox=False, needs_connection=True)
+    world.service = ApprovalDraftService(
+        repository=world.repository,
+        routes=lambda _name: world.route,
+        accounts=MagicMock(status=status),
+    )
+    return status
+
+
+async def test_the_draft_shows_the_sender_and_the_decision_is_bound_to_it(
+    world: World, gmail: AsyncMock
+) -> None:
+    draft = await world.draft()
+
+    assert draft.sender == "me@example.org"
+    assert await world.check(draft.fingerprint) == ApprovedSender(connection="c1", account="hash")
+
+
+@pytest.mark.parametrize("changes", [{"id": "c2"}, {"address": "other@example.org"}])
+async def test_another_connection_or_address_needs_a_new_look(
+    world: World, gmail: AsyncMock, changes: dict[str, str]
+) -> None:
+    seen = (await world.draft()).fingerprint
+    gmail.return_value = GmailStatusDTO(available=True, connection=replace(CONNECTION, **changes))
+    with pytest.raises(ApprovalDraftChangedError):
+        await world.check(seen)
+
+
+@pytest.mark.parametrize("connection", [None, replace(CONNECTION, active=False)])
+async def test_without_a_working_connection_it_is_shown_and_not_approved(
+    world: World, gmail: AsyncMock, connection: GmailConnectionDTO | None
+) -> None:
+    gmail.return_value = GmailStatusDTO(available=True, connection=connection)
+    draft = await world.draft()
+    assert draft.sender is None and draft.fields == EMAIL
+    with pytest.raises(ApprovalConnectionRequiredError):
+        await world.check(draft.fingerprint)
+
+
+@pytest.mark.parametrize("known", [True, False])
+async def test_when_the_gateway_cannot_be_asked_nothing_is_shown_or_approved(
+    world: World, gmail: AsyncMock, known: bool
+) -> None:
+    seen = (await world.draft()).fingerprint
+    if known:
+        gmail.side_effect = ConnectionsUnavailableError()
+    else:
+        world.route = SendRouteDTO(server="google-gmail", sandbox=None, needs_connection=None)
+    with pytest.raises(ConnectionsUnavailableError):
+        await world.draft()
+    with pytest.raises(ConnectionsUnavailableError):
+        await world.check(seen)
+
+
+@pytest.mark.parametrize("field", ["cc", "bcc"])
+async def test_from_gmail_copies_cannot_be_approved_yet(
+    world: World, gmail: AsyncMock, field: str
+) -> None:
+    world.action.parameters[field] = ["second@example.org"]
+    draft = await world.draft()
+    assert draft.invalid_fields == (field,)
+    with pytest.raises(ApprovalDraftInvalidError):
+        await world.check(draft.fingerprint)
+    await world.check(draft.fingerprint, {field: []})
+
+
+@pytest.mark.parametrize(
+    "to",
+    [
+        "\u0430nn@example.org",  # a Cyrillic letter
+        "ann@ex\u0430mple.org",
+        "Ann <ann@example.org>",
+        "ann@example.org, b@example.org",
+        "ann@example.org\nBcc: b@example.org",
+        "ann@example",
+    ],
+)
+def test_an_address_is_one_plain_address(to: str) -> None:
+    assert invalid_fields("email_send", {**EMAIL, "to": to}) == ("to",)
+
+
+def test_no_line_break_in_a_subject_and_no_hidden_character_in_a_text() -> None:
+    assert invalid_fields("email_send", {**EMAIL, "subject": "a\nBcc: b@example.org"}) == (
+        "subject",
+    )
+    assert invalid_fields("email_send", {**EMAIL, "body": "a\x00b"}) == ("body",)
+    assert invalid_fields("email_send", {**EMAIL, "body": "a\n\tb"}) == ()

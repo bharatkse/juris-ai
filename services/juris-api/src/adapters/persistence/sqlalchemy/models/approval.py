@@ -115,6 +115,22 @@ class Approval(
     )
 
     # ------------------------------------------------------------------
+    # Sending account: the user's own, where the message goes out from one.
+    # Set with the decision. The address itself is not stored, only the keyed
+    # hash by which the MCP gateway knows it.
+    # ------------------------------------------------------------------
+
+    connection_id: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+
+    account_hash: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+    )
+
+    # ------------------------------------------------------------------
     # Timing
     # ------------------------------------------------------------------
 
@@ -214,6 +230,7 @@ class Approval(
             expires_at=self.expires_at,
             created_at=self.created_at,
             decided_at=self.decided_at,
+            from_own_account=self.connection_id is not None,
         )
 
     @property

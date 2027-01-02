@@ -35,6 +35,7 @@ export const ROUTES: readonly RouteCase[] = [
   { path: "/settings/memory", name: "settings-memory" },
   { path: "/settings/memory/mem1", name: "settings-memory-item" },
   { path: "/settings/privacy", name: "settings-privacy" },
+  { path: "/settings/integrations", name: "settings-integrations" },
   { path: "/settings/usage", name: "settings-usage" },
   { path: "/settings/models", name: "settings-models", dark: true },
   { path: "/settings/system", name: "settings-system" },

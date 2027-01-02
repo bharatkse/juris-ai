@@ -25,8 +25,8 @@ servers:
     tools:
       - name: send_message
         access: write
-        recipients: [to]
-        sha256: 1c06ce4cc21fbfe41a5626fb329d9c35d386dfd372beaa46092ecf8b18a52823
+        recipients: [to, cc, bcc]
+        sha256: 315ab655593755712e3d3f804a4ff3422cf35038f448728f5bc464dea3b721a3
       - name: chat_postMessage
         access: write
         recipients: [channel]

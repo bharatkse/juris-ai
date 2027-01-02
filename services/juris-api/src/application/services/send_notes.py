@@ -32,6 +32,7 @@ SENT_MESSAGES_DESCRIPTION = (
 
 _NOTES = {
     SendOutcomeEnum.SENT: "sent",
+    SendOutcomeEnum.NEEDS_CONFIRMATION: "not sent yet; it waits for the user to confirm it",
     SendOutcomeEnum.UNKNOWN: "may have been sent; there was no confirmation",
     # Under way, or stopped a moment ago: nothing says yet that it arrived.
     SendOutcomeEnum.SENDING: "may have been sent; there was no confirmation",

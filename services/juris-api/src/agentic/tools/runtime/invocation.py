@@ -43,13 +43,14 @@ from adapters.observability.logger import get_logger
 from agentic.registry.protocols import ToolRegistryProtocol
 from agentic.tools.base import Tool
 from agentic.tools.result import (
+    NEEDS_CONFIRMATION_KEY,
     NOT_SENT_KEY,
     OUTCOME_UNKNOWN_KEY,
     REFUSED_KEY,
     ToolEvidence,
     ToolResult,
 )
-from core.constants import NOT_SENT_REASON_KEY
+from core.constants import NOT_SENT_REASON_KEY, RETRY_AT_KEY
 from core.dto.clients.mcp import MCPCallOutcome
 from core.exceptions.mcp import MCPOutcomeUnknownError, MCPToolCallError
 
@@ -174,7 +175,10 @@ class ToolExecutionService:
                 tool_name,
                 exc.outcome.value if exc.outcome else None,
             )
-            not_sent = exc.outcome is MCPCallOutcome.NOT_SENT
+            not_sent = exc.outcome in (
+                MCPCallOutcome.NOT_SENT,
+                MCPCallOutcome.NEEDS_CONFIRMATION,
+            )
             failed = self._failed(
                 tool_name=tool_name,
                 error=(
@@ -185,8 +189,12 @@ class ToolExecutionService:
                 ),
                 error_type=type(exc).__name__,
             )
-            if not_sent:
+            if exc.outcome is MCPCallOutcome.NEEDS_CONFIRMATION:
+                failed.execution_metadata[NEEDS_CONFIRMATION_KEY] = True
+            elif not_sent:
                 failed.execution_metadata[NOT_SENT_KEY] = True
+                if exc.retry_at is not None:
+                    failed.execution_metadata[RETRY_AT_KEY] = exc.retry_at.isoformat()
                 if exc.reason is not None:
                     failed.execution_metadata[NOT_SENT_REASON_KEY] = exc.reason.value
             elif exc.outcome is MCPCallOutcome.FAILED:

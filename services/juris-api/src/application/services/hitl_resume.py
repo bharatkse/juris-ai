@@ -31,7 +31,13 @@ from adapters.persistence.sqlalchemy.repositories.send_slot import (
     SendSlotRepository,
 )
 from agentic.tools.messaging.describe import MAY_BE_SENT_SENTENCE, SENT_SENTENCE
-from agentic.tools.result import NOT_SENT_KEY, OUTCOME_UNKNOWN_KEY, REFUSED_KEY, ToolResult
+from agentic.tools.result import (
+    NEEDS_CONFIRMATION_KEY,
+    NOT_SENT_KEY,
+    OUTCOME_UNKNOWN_KEY,
+    REFUSED_KEY,
+    ToolResult,
+)
 from application.authorization.approval_lifecycle.verifier import approved_parameters
 from application.services.approval_state import ApprovalTimeLimits, approval_state
 from application.services.base import BaseService
@@ -104,6 +110,8 @@ def _outcome_of(tool_result: ToolResult) -> SendOutcomeEnum:
         return SendOutcomeEnum.UNKNOWN
     if tool_result.success:
         return SendOutcomeEnum.SENT
+    if marks.get(NEEDS_CONFIRMATION_KEY):
+        return SendOutcomeEnum.NEEDS_CONFIRMATION
     if marks.get(NOT_SENT_KEY):
         return SendOutcomeEnum.NOT_SENT
     if marks.get(REFUSED_KEY):
@@ -130,6 +138,8 @@ class HitlResumeResult:
     # Why the message was held back, and when a retry can work.
     not_sent_reason: NotSentReasonEnum | None = None
     retry_at: datetime | None = None
+    # Whether the message can be reviewed again with a new approval.
+    can_renew: bool = False
     # False: another request holds the action or finished it, so this one did
     # nothing.
     claimed: bool = True
@@ -138,13 +148,14 @@ class HitlResumeResult:
     usage_warning: QuotaWindowStatus | None = None
 
 
-def _result(state: ApprovalStateDTO) -> HitlResumeResult:
+def result_of(state: ApprovalStateDTO) -> HitlResumeResult:
     return HitlResumeResult(
         status=state.resume_status or HitlResumeStatusEnum.NOT_RESUMED,
         send_outcome=state.send_outcome,
         can_retry=state.can_retry,
         not_sent_reason=state.not_sent_reason,
         retry_at=state.retry_at,
+        can_renew=state.can_renew,
     )
 
 
@@ -165,10 +176,16 @@ def _answered_proposal(
 class _ApprovedCallNotSentError(Exception):
     """The approved call never reached its tool; the approval is still unused."""
 
-    def __init__(self, reason: str | None = None) -> None:
+    def __init__(self, reason: str | None = None, retry_at: str | None = None) -> None:
         super().__init__()
-        # A NotSentReasonEnum value, when it was held back on purpose.
+        # A NotSentReasonEnum value, when it was held back on purpose, and when
+        # a retry can work (ISO).
         self.reason = reason
+        self.retry_at = retry_at
+
+
+class _ApprovedCallNeedsConfirmationError(Exception):
+    """Nothing was sent: Google asks the user first (SendConfirmationService)."""
 
 
 class _ApprovedCallNotRecordedError(Exception):
@@ -571,6 +588,25 @@ class HitlResumeService(BaseService):
                 agent_action_id=agent_action_id, approved=approved, shown=shown
             ) or unrecorded(send_outcome)
 
+        except _ApprovedCallNeedsConfirmationError:
+            await self.rollback()
+            try:
+                # The send's place in the limits is kept while it waits.
+                await self._agent_action_repository.set_needs_confirmation(
+                    agent_action_id, approval_id=approval_id
+                )
+                await self.commit()
+            except Exception:
+                # It then reads as unknown, and a retry asks the gateway.
+                await self.rollback()
+                logger.exception(
+                    "Could not store that an email waits for its confirmation.",
+                    extra={"approval_id": approval_id, "agent_action_id": agent_action_id},
+                )
+            return await self._read_state(agent_action_id, shown) or unrecorded(
+                SendOutcomeEnum.UNKNOWN
+            )
+
         except _ApprovedCallNotSentError as exc:
             await self.rollback()
 
@@ -589,6 +625,7 @@ class HitlResumeService(BaseService):
                 approved=approved,
                 error="not_sent",
                 not_sent_reason=exc.reason,
+                retry_at=exc.retry_at,
                 shown=shown,
             ) or unrecorded(SendOutcomeEnum.UNKNOWN)
 
@@ -727,7 +764,7 @@ class HitlResumeService(BaseService):
             limits=ApprovalTimeLimits.at(datetime.now(UTC)),
         )
         if not state.can_retry:
-            raise self._refusal(state.resume_status, state.send_outcome)
+            raise self.refusal(state.resume_status, state.send_outcome)
 
         logger.info(
             "Retrying resume after HITL decision.",
@@ -751,7 +788,7 @@ class HitlResumeService(BaseService):
 
         if not result.claimed:
             # Still retryable: the other request ended between the two reads.
-            raise self._refusal(
+            raise self.refusal(
                 HitlResumeStatusEnum.IN_PROGRESS if result.can_retry else result.status,
                 result.send_outcome,
             )
@@ -759,7 +796,7 @@ class HitlResumeService(BaseService):
         return result
 
     @staticmethod
-    def _refusal(
+    def refusal(
         resume_status: HitlResumeStatusEnum | None, send_outcome: SendOutcomeEnum | None
     ) -> ApprovalError:
         """Why a retry is not possible in this state."""
@@ -769,7 +806,10 @@ class HitlResumeService(BaseService):
                 "The approved message may already have been sent, so it is not sent again. "
                 "Check whether it arrived.",
             )
-        if resume_status is HitlResumeStatusEnum.IN_PROGRESS:
+        if (
+            resume_status is HitlResumeStatusEnum.IN_PROGRESS
+            or send_outcome is SendOutcomeEnum.NEEDS_CONFIRMATION
+        ):
             return ApprovalResumeInProgressError(
                 "This approval is already being carried out. Try again later.",
             )
@@ -793,7 +833,7 @@ class HitlResumeService(BaseService):
                 "Could not read the action's state.", extra={"agent_action_id": agent_action_id}
             )
             return None
-        return _result(shown(agent_action)) if agent_action is not None else None
+        return result_of(shown(agent_action)) if agent_action is not None else None
 
     async def _hold_back(
         self, user_id: str, agent_action_id: str, approval_id: str
@@ -907,7 +947,13 @@ class HitlResumeService(BaseService):
         outcome = _outcome_of(tool_result)
 
         if outcome is SendOutcomeEnum.NOT_SENT:
-            raise _ApprovedCallNotSentError(tool_result.execution_metadata.get(NOT_SENT_REASON_KEY))
+            raise _ApprovedCallNotSentError(
+                tool_result.execution_metadata.get(NOT_SENT_REASON_KEY),
+                tool_result.execution_metadata.get(RETRY_AT_KEY),
+            )
+
+        if outcome is SendOutcomeEnum.NEEDS_CONFIRMATION:
+            raise _ApprovedCallNeedsConfirmationError
 
         if outcome is SendOutcomeEnum.UNKNOWN:
             # Marked for the runtime too: the agent stops instead of trying
@@ -1100,7 +1146,7 @@ class HitlResumeService(BaseService):
                 AgentActionStatusEnum.COMPLETED if approved else AgentActionStatusEnum.REJECTED
             )
             await self.commit()
-            return _result(shown(agent_action))
+            return result_of(shown(agent_action))
         except Exception:
             await self.rollback()
             logger.exception(
@@ -1117,6 +1163,7 @@ class HitlResumeService(BaseService):
         approved: bool,
         error: str,
         not_sent_reason: str | None = None,
+        retry_at: str | None = None,
         shown: Callable[[AgentAction], ApprovalStateDTO],
     ) -> HitlResumeResult | None:
         """
@@ -1154,12 +1201,13 @@ class HitlResumeService(BaseService):
                 result[SEND_OUTCOME_KEY] = SendOutcomeEnum.NOT_SENT.value
                 if not_sent_reason is not None:
                     result[NOT_SENT_REASON_KEY] = not_sent_reason
+                    result[RETRY_AT_KEY] = retry_at
                 await self._send_slots.give_back(agent_action_id)
             agent_action.result = result
 
             await self.commit()
 
-            return _result(shown(agent_action))
+            return result_of(shown(agent_action))
 
         except Exception:
             await self.rollback()

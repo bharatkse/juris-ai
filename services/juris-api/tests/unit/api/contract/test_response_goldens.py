@@ -1,6 +1,6 @@
 """
 Byte-for-byte response goldens: one case per /api/v1 route, two for the
-conversation delete (56).
+conversation delete (63).
 
 Each case calls the real app (router, dependencies, middleware, exception
 handlers) with its services replaced by fixed fixtures and every volatile
@@ -55,12 +55,17 @@ from api.dependencies.authorization import bind_library_acl, require_generate
 from api.dependencies.chat import get_chat_service, get_message_service
 from api.dependencies.context import get_request_context
 from api.dependencies.conversation import get_conversation_service
-from api.dependencies.hitl_resume import get_hitl_resume_service
+from api.dependencies.hitl_resume import (
+    get_hitl_resume_service,
+    get_send_confirmation_service,
+)
 from api.dependencies.mcp_gateway import (
     get_gateway_jwks,
+    get_gmail_connections,
     get_mcp_audit_service,
     get_send_switches_service,
     require_audit_reader,
+    require_sender,
     require_sends_manager,
 )
 from api.dependencies.rate_limit import enforce_usage_limits
@@ -102,6 +107,12 @@ from config.llm_providers import default_llm_providers
 from config.settings import get_settings
 from core.credentials import ProviderKeyStatus
 from core.dto.approval import ApprovalDraftDTO, SendRouteDTO
+from core.dto.clients.gmail_connection import (
+    GmailConnectionDTO,
+    GmailStatusDTO,
+    QuestionDTO,
+    StartedSignInDTO,
+)
 from core.dto.clients.mcp_audit import AuditedCall, AuditedCallPage, AuditOpening, OpenedCall
 from core.dto.clients.send_switches import SendSwitchDTO, SendSwitchesDTO
 from core.enums import (
@@ -157,8 +168,10 @@ INTENDED_CHANGES: dict[str, str] = {
     ),
     # MCP gateway: what happened to the approved message, apart from whether
     # the conversation went on, and whether a retry is possible (additive).
-    "approvals_decide": "send_outcome and can_retry added",
-    "approvals_resume": "send_outcome and can_retry added",
+    # Sending from the user's own Gmail: whether an unsent message can be
+    # reviewed again, and the account it goes out from (additive).
+    "approvals_decide": "send_outcome, can_retry, can_renew and from_own_account added",
+    "approvals_resume": "send_outcome, can_retry, can_renew and from_own_account added",
     # feature/JA-121: each call records which key it used (global | env).
     "admin_usage_query": "calls[].key_source added",
     # feature/JA-122: Settings -> Models picks a provider, then one of its
@@ -480,6 +493,7 @@ def _approval_services() -> tuple[MagicMock, MagicMock]:
     lifecycle = MagicMock()
     lifecycle.process = AsyncMock(return_value=_approval())
     lifecycle.get = AsyncMock(return_value=_approval(status=ApprovalStatusEnum.APPROVED))
+    lifecycle.renew = AsyncMock(return_value=_approval(status=ApprovalStatusEnum.WAITING))
     resume = MagicMock()
     resume.resume_after_decision = AsyncMock(
         return_value=HitlResumeResult(
@@ -967,11 +981,20 @@ def _users() -> dict[Callable[..., Any], Any]:
 
 def _approvals() -> dict[Callable[..., Any], Any]:
     lifecycle, resume = _approval_services()
+    confirmations = MagicMock()
+    confirmations.show = AsyncMock(
+        return_value=QuestionDTO(
+            outcome="needs_confirmation", title="Allow?", text="To: a\nSubject: b", expires_at=LATER
+        )
+    )
+    confirmations.answer = AsyncMock(return_value=resume.retry.return_value)
+    confirmations.settle = AsyncMock(return_value=None)
     return {
         get_current_user: lambda: _user(role="member"),
         require_generate: lambda: None,
         get_approval_lifecycle_service: lambda: lifecycle,
         get_hitl_resume_service: lambda: resume,
+        get_send_confirmation_service: lambda: confirmations,
     }
 
 
@@ -987,6 +1010,31 @@ def _approval_draft() -> dict[Callable[..., Any], Any]:
     service = MagicMock()
     service.for_user = AsyncMock(return_value=draft)
     return _approvals() | {get_approval_draft_service: lambda: service}
+
+
+def _gmail() -> dict[Callable[..., Any], Any]:
+    connections = MagicMock()
+    connections.status = AsyncMock(
+        return_value=GmailStatusDTO(
+            available=True,
+            connection=GmailConnectionDTO(
+                id="c" * 32,
+                active=True,
+                address="me@example.org",
+                account="hash",
+                connected_at=FROZEN,
+            ),
+        )
+    )
+    connections.start = AsyncMock(
+        return_value=StartedSignInDTO(url="https://accounts.example/o", browser="b" * 43)
+    )
+    connections.finish = AsyncMock(return_value="connected")
+    connections.disconnect = AsyncMock(return_value=True)
+    return {
+        require_sender: lambda: _user(role="member"),
+        get_gmail_connections: lambda: connections,
+    }
 
 
 def _admin() -> dict[Callable[..., Any], Any]:
@@ -1287,6 +1335,57 @@ CASES: list[Case] = [
         "/api/v1/approvals/{approval_id}/resume",
         _approvals,
     ),
+    Case(
+        "approvals_question",
+        "GET",
+        f"/api/v1/approvals/{APPROVAL_ID}/confirmation",
+        "/api/v1/approvals/{approval_id}/confirmation",
+        _approvals,
+    ),
+    Case(
+        "approvals_answer",
+        "POST",
+        f"/api/v1/approvals/{APPROVAL_ID}/confirmation",
+        "/api/v1/approvals/{approval_id}/confirmation",
+        _approvals,
+        {"json": {"allow": True}},
+    ),
+    Case(
+        "approvals_renew",
+        "POST",
+        f"/api/v1/approvals/{APPROVAL_ID}/renew",
+        "/api/v1/approvals/{approval_id}/renew",
+        _approvals,
+    ),
+    Case(
+        "gmail_status",
+        "GET",
+        "/api/v1/connections/gmail",
+        "/api/v1/connections/gmail",
+        _gmail,
+    ),
+    Case(
+        "gmail_start",
+        "POST",
+        "/api/v1/connections/gmail/start",
+        "/api/v1/connections/gmail/start",
+        _gmail,
+    ),
+    Case(
+        "gmail_finish",
+        "POST",
+        "/api/v1/connections/gmail/finish",
+        "/api/v1/connections/gmail/finish",
+        _gmail,
+        {"json": {"flow": "expired", "state": "s", "code": "c"}},
+    ),
+    Case(
+        "gmail_disconnect",
+        "DELETE",
+        "/api/v1/connections/gmail",
+        "/api/v1/connections/gmail",
+        _gmail,
+    ),
     Case("capabilities", "GET", "/api/v1/capabilities", "/api/v1/capabilities", _capabilities),
     Case("admin_settings_list", "GET", "/api/v1/admin/settings", "/api/v1/admin/settings", _admin),
     Case(
@@ -1514,6 +1613,8 @@ def _frozen(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr("core.models.response.datetime", _FrozenDatetime)
     app_settings = get_settings().app
     monkeypatch.setattr(app_settings, "APP_NAME", "Juris AI")
+    # Signed, and with the time in it.
+    monkeypatch.setattr("api.v1.endpoints.connections.issue_flow", lambda **_: "signed-flow")
     monkeypatch.setattr(app_settings, "APP_VERSION", "0.0.0-golden")
     monkeypatch.setattr(app_settings, "ENVIRONMENT", "development")
     yield
@@ -1550,7 +1651,7 @@ def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
     # One per route, and a second for the delete that has a body.
-    assert len(CASES) == 56
+    assert len(CASES) == 63
     assert covered == set(_api_routes())
 
 

@@ -16,6 +16,7 @@ import { CitationDrawer } from "@/features/citations/components/citation-drawer"
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LegalDisclaimer } from "@/components/legal-disclaimer";
+import type { ApprovalStep } from "@/features/approvals/api";
 import { approvalErrorText } from "@/features/approvals/logic";
 import {
   useApprovalDecision,
@@ -243,7 +244,9 @@ export function ConversationView({
           approvalId: approvalRequest.variables.approvalId,
           message: approvalErrorText(approvalRequest.error),
         }
-      : approvalRequest === approvalResume && approvalResume.data?.can_retry
+      : approvalRequest === approvalResume &&
+          approvalResume.variables?.step.kind === "retry" &&
+          approvalResume.data?.can_retry
         ? {
             approvalId: approvalRequest.variables.approvalId,
             message: COPY.approvalRetryFailed,
@@ -344,9 +347,9 @@ export function ConversationView({
     }
   }
 
-  async function resumeApproval(approvalId: string) {
+  async function resumeApproval(approvalId: string, step: ApprovalStep) {
     try {
-      await approvalResume.mutateAsync({ approvalId });
+      await approvalResume.mutateAsync({ approvalId, step });
       void history.refetch();
     } catch {
       // Card shows the mutation error via approvalError when ids match.

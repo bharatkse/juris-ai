@@ -15,7 +15,7 @@ from typing import Protocol
 
 from adapters.clients.mcp.registry import MCPServerRegistry
 from adapters.observability.logger import get_logger
-from core.dto.clients.mcp import MCPCallOutcome
+from core.dto.clients.mcp import ApprovedSender, MCPCallOutcome
 from core.exceptions.mcp import (
     MCPConnectionError,
     MCPError,
@@ -41,6 +41,10 @@ class ApprovalTokenVerifier(Protocol):
         payload: dict[str, object],
     ) -> bool: ...
 
+    async def sender_of(self, *, token: str) -> ApprovedSender | None:
+        """The user's own account the approval is for, if any."""
+        ...
+
 
 class DenyAllApprovalVerifier:
     """
@@ -59,6 +63,9 @@ class DenyAllApprovalVerifier:
         payload: dict[str, object],
     ) -> bool:
         return False
+
+    async def sender_of(self, *, token: str) -> ApprovedSender | None:
+        return None
 
 
 class MCPMessagingTool:
@@ -170,12 +177,14 @@ class GatedMCPTool(MCPMessagingTool):
         to connect counts as proof.
         """
 
+        sender = await self._approval_service.sender_of(token=approval_id)
         try:
             result = await self._mcp_registry.call_tool(
                 server_name=server_name,
                 tool_name=tool_name,
                 arguments=arguments,
                 approval_id=approval_id,
+                sender=sender,
             )
 
         except MCPOutcomeUnknownError:

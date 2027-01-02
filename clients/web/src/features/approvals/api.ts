@@ -4,6 +4,7 @@ import type {
   ApprovalDecision,
   ApprovalDecisionResponse,
   ApprovalDraft,
+  ApprovalQuestion,
 } from "@/types/api";
 
 export interface ApprovalDecisionInput {
@@ -51,11 +52,43 @@ export function getApprovalDraft(
   );
 }
 
-export async function retryApprovalResume(
+/** Google's question about an approved email; only how it ended once it's answered. */
+export function getGoogleQuestion(
   approvalId: string,
+  signal?: AbortSignal,
+): Promise<ApprovalQuestion> {
+  return apiFetch<ApprovalQuestion>(
+    `/api/backend/approvals/${encodeURIComponent(approvalId)}/confirmation`,
+    { signal, cache: "no-store" },
+  );
+}
+
+/** What can still be done with an approval that was decided. */
+export type ApprovalStep =
+  /** Finish what stopped, or ask how a send ended. */
+  | { kind: "retry" }
+  /** The user's own answer to Google's question. */
+  | { kind: "answer"; allow: boolean }
+  /** Review an unsent message again, with a new approval. */
+  | { kind: "renew" };
+
+const STEP_PATHS = {
+  retry: "resume",
+  answer: "confirmation",
+  renew: "renew",
+} as const;
+
+export async function continueApproval(
+  approvalId: string,
+  step: ApprovalStep,
 ): Promise<ApprovalDecisionResponse> {
   return apiFetch<ApprovalDecisionResponse>(
-    `/api/backend/approvals/${encodeURIComponent(approvalId)}/resume`,
-    { method: "POST", timeoutMs: AGENT_REQUEST_TIMEOUT_MS },
+    `/api/backend/approvals/${encodeURIComponent(approvalId)}/${STEP_PATHS[step.kind]}`,
+    {
+      timeoutMs: AGENT_REQUEST_TIMEOUT_MS,
+      ...(step.kind === "answer"
+        ? jsonRequest({ allow: step.allow }, { method: "POST" })
+        : { method: "POST" }),
+    },
   );
 }

@@ -18,6 +18,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 from adapters.clients.mcp.base import MCPClient
 from adapters.observability.logger import get_logger
 from core.dto.clients.mcp import (
+    ApprovedSender,
     MCPServerConfig,
     MCPToolCallResult,
     MCPToolDescriptor,
@@ -135,6 +136,7 @@ class MCPClientImpl(MCPClient):
         name: str,
         arguments: dict[str, Any],
         approval_id: str | None = None,
+        sender: ApprovedSender | None = None,
     ) -> MCPToolCallResult:
         session = self._require_session()
 

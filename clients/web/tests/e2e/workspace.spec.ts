@@ -174,12 +174,7 @@ test("hidden settings pages are off the nav and their URLs are not found", async
   await page.goto("/settings/general");
   const nav = page.getByRole("navigation", { name: "Settings" });
   await expect(nav.getByRole("link", { name: "General" })).toBeVisible();
-  for (const label of [
-    "Notifications",
-    "Integrations",
-    "Permissions",
-    "API keys",
-  ]) {
+  for (const label of ["Notifications", "Permissions", "API keys"]) {
     await expect(nav.getByRole("link", { name: label })).toHaveCount(0);
   }
   await page.goto("/app");
@@ -188,15 +183,10 @@ test("hidden settings pages are off the nav and their URLs are not found", async
   await expect(
     menu.getByRole("menuitem", { name: "Settings", exact: true }),
   ).toBeVisible();
-  for (const label of ["Integrations", "Permissions"]) {
+  for (const label of ["Permissions"]) {
     await expect(menu.getByRole("menuitem", { name: label })).toHaveCount(0);
   }
-  for (const path of [
-    "notifications",
-    "integrations",
-    "permissions",
-    "api-keys",
-  ]) {
+  for (const path of ["notifications", "permissions", "api-keys"]) {
     // next dev streams notFound() with status 200, so check the page itself.
     await page.goto(`/settings/${path}`);
     await expect(

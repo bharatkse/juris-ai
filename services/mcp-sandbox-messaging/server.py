@@ -4,7 +4,8 @@ Sandbox messaging MCP server, for the live messaging tests only.
 Exposes the two send tools the application calls on its Gmail and Slack
 MCP servers, with the same names and inputs, over streamable HTTP:
 
-- ``send_message(to, subject, body)``: relays the message over SMTP
+- ``send_message(to, subject, body, cc, bcc)``, with the addresses as lists, as
+  Google's server takes them: relays the message over SMTP
   (``SANDBOX_SMTP_HOST``/``SANDBOX_SMTP_PORT``; Mailpit in the
   ``messaging-test`` compose profile).
 - ``chat_postMessage(channel, text)``: posts through the Slack Web API
@@ -37,10 +38,12 @@ SLACK_POST_URL = "https://slack.com/api/chat.postMessage"
 server = MCPServer(name="juris-ai-sandbox-messaging")
 
 
-def _smtp_send(*, to: str, subject: str, body: str) -> None:
+def _smtp_send(*, to: list[str], cc: list[str], bcc: list[str], subject: str, body: str) -> None:
     message = EmailMessage()
     message["From"] = os.getenv("SANDBOX_MAIL_FROM", "juris-ai-sandbox@example.org")
-    message["To"] = to
+    for header, addresses in (("To", to), ("Cc", cc), ("Bcc", bcc)):
+        if addresses:
+            message[header] = ", ".join(addresses)
     message["Subject"] = subject
     message.set_content(body)
 
@@ -52,15 +55,23 @@ def _smtp_send(*, to: str, subject: str, body: str) -> None:
 
 
 @server.tool()
-async def send_message(to: str, subject: str, body: str) -> str:
+async def send_message(
+    to: list[str],
+    subject: str,
+    body: str,
+    cc: list[str] | None = None,
+    bcc: list[str] | None = None,
+) -> str:
     """Send a plain-text email (relayed over SMTP)."""
 
     try:
-        await asyncio.to_thread(_smtp_send, to=to, subject=subject, body=body)
+        await asyncio.to_thread(
+            _smtp_send, to=to, cc=cc or [], bcc=bcc or [], subject=subject, body=body
+        )
     except (OSError, smtplib.SMTPException) as exc:
         raise ToolError(f"SMTP delivery failed: {exc}") from exc
 
-    return f"Message sent to {to}."
+    return "Message sent."
 
 
 @server.tool(name="chat_postMessage")

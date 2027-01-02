@@ -7,17 +7,21 @@ from __future__ import annotations
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from adapters.clients.mcp.gateway_client import REASONS
 from adapters.persistence.sqlalchemy.repositories.agent_action import (
     AgentActionRepository,
 )
+from adapters.persistence.sqlalchemy.repositories.approval import ApprovalRepository
 from adapters.persistence.sqlalchemy.repositories.send_slot import SendSlotRepository
 from adapters.persistence.sqlalchemy.session import get_db_session
 from agentic.orchestration.orchestrator import AIOrchestrator
 from api.dependencies.action_workflow import get_action_workflow_service
 from api.dependencies.agent_action import get_agent_action_repository
+from api.dependencies.approval import get_approval_repository
 from api.dependencies.authorization import get_authorization_service
 from api.dependencies.chat import get_message_service
 from api.dependencies.compliance_log import get_compliance_log_service
+from api.dependencies.mcp_gateway import get_gmail_connections
 from api.dependencies.rate_limit import get_token_quota_service
 from api.dependencies.user_memory import get_memory_extraction_scheduler
 from application.authorization.service import AuthorizationService
@@ -25,6 +29,7 @@ from application.services.action_workflow import ActionWorkflowService
 from application.services.compliance_log import ComplianceLogService
 from application.services.hitl_resume import HitlResumeService
 from application.services.message import MessageService
+from application.services.send_confirmation import SendConfirmationService
 from application.services.token_quota import TokenQuotaService
 from application.services.user_memory_extraction import MemoryExtractionScheduler
 
@@ -87,4 +92,28 @@ def get_hitl_resume_service(
         send_slots=SendSlotRepository(session=session),
         memory_extraction_scheduler=memory_extraction_scheduler,
         compliance_log_service=compliance_log_service,
+    )
+
+
+def get_send_confirmation_service(
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    actions: AgentActionRepository = Depends(get_agent_action_repository),
+    approvals: ApprovalRepository = Depends(get_approval_repository),
+    authorization: AuthorizationService = Depends(get_authorization_service),
+    resume: HitlResumeService = Depends(get_hitl_resume_service),
+) -> SendConfirmationService:
+    """
+    Create the service that shows Google's question and passes the answer on.
+    """
+
+    return SendConfirmationService(
+        session=session,
+        approvals=approvals,
+        actions=actions,
+        send_slots=SendSlotRepository(session=session),
+        questions=get_gmail_connections(request),
+        resume=resume,
+        authorization=authorization,
+        reasons=REASONS,
     )

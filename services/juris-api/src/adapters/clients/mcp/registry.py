@@ -20,7 +20,12 @@ from collections.abc import Callable, Collection, Mapping
 from adapters.clients.mcp.base import MCPClient
 from adapters.clients.mcp.client import MCPClientImpl
 from adapters.observability.logger import get_logger
-from core.dto.clients.mcp import MCPCallOutcome, MCPServerConfig, MCPToolCallResult
+from core.dto.clients.mcp import (
+    ApprovedSender,
+    MCPCallOutcome,
+    MCPServerConfig,
+    MCPToolCallResult,
+)
 from core.enums import NotSentReasonEnum
 from core.exceptions.mcp import MCPServerNotConfiguredError, MCPToolCallError
 
@@ -112,10 +117,12 @@ class MCPServerRegistry:
         tool_name: str,
         arguments: dict[str, object],
         approval_id: str | None = None,
+        sender: ApprovedSender | None = None,
     ) -> MCPToolCallResult:
         """
         One call: connect, invoke, disconnect. approval_id: of the user's
-        approval, for a call that sends something.
+        approval, for a call that sends something; sender: the user's own
+        account it names, if any.
         """
 
         if (
@@ -135,7 +142,7 @@ class MCPServerRegistry:
 
         async with self.client_for(server_name=server_name) as client:
             return await client.call_tool(
-                name=tool_name, arguments=arguments, approval_id=approval_id
+                name=tool_name, arguments=arguments, approval_id=approval_id, sender=sender
             )
 
     def is_available(self, *, server_name: str) -> bool:

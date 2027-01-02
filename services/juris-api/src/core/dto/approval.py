@@ -141,6 +141,9 @@ class ApprovalResponseDTO:
 
     decided_at: datetime | None
 
+    # Approved for the user's own account.
+    from_own_account: bool = False
+
     @property
     def is_expired(self) -> bool:
         """
@@ -217,6 +220,9 @@ class SendRouteDTO:
     # A test server that delivers nothing. None: not known right now.
     sandbox: bool | None
 
+    # Whether it sends from the user's own connected account. None: not known.
+    needs_connection: bool | None = False
+
 
 @dataclass(frozen=True, slots=True)
 class ApprovalDraftDTO:
@@ -236,6 +242,9 @@ class ApprovalDraftDTO:
     invalid_fields: tuple[str, ...]
 
     fingerprint: str
+
+    # The address it is sent from. None: not the user's own, or none connected.
+    sender: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,3 +267,9 @@ class ApprovalStateDTO:
 
     # When the limit that held it back has room again.
     retry_at: datetime | None = None
+
+    # Whether POST /approvals/{id}/renew would be accepted.
+    can_renew: bool = False
+
+    # It goes out, or went out, from the user's own account.
+    from_own_account: bool = False

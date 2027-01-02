@@ -11,7 +11,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any
 
-from core.dto.clients.mcp import MCPToolCallResult, MCPToolDescriptor
+from core.dto.clients.mcp import ApprovedSender, MCPToolCallResult, MCPToolDescriptor
 
 
 class MCPClient(ABC):
@@ -35,6 +35,7 @@ class MCPClient(ABC):
         name: str,
         arguments: dict[str, Any],
         approval_id: str | None = None,
+        sender: ApprovedSender | None = None,
     ) -> MCPToolCallResult:
         """
         Invoke a tool on the connected server.
@@ -45,6 +46,7 @@ class MCPClient(ABC):
                 by the server itself.
             approval_id: The user's approval, for a call that sends something.
                 The MCP gateway checks it; other servers never see it.
+            sender: The user's own account that approval is for, if any.
 
         Returns:
             Parsed tool call result.

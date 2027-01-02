@@ -58,6 +58,7 @@ from tests.e2e.hitl_helpers import (
     final_decision,
     legal_agent_may_send,
     scripted_boundaries,
+    sent_arguments,
     start_pending_send,
 )
 from tests.e2e.processes import free_port, python_process, wait_for_port
@@ -347,7 +348,7 @@ async def test_a_sandbox_tool_sends_once_per_approval(
         tools = await registry.client_for(server_name="gmail").list_tools()
         with pytest.raises(MCPToolCallError) as refused:
             await registry.call_tool(
-                server_name="gmail", tool_name="send_message", arguments=dict(DRAFT)
+                server_name="gmail", tool_name="send_message", arguments=sent_arguments(DRAFT)
             )
         assert refused.value.outcome is MCPCallOutcome.NOT_SENT
         assert stack.mail.messages == [], "sent without an approval"
@@ -355,7 +356,7 @@ async def test_a_sandbox_tool_sends_once_per_approval(
         approved: dict[str, Any] = {
             "server_name": "gmail",
             "tool_name": "send_message",
-            "arguments": dict(DRAFT),
+            "arguments": sent_arguments(DRAFT),
             "approval_id": f"appr_{registered_user['user_id']}",
         }
         result = await registry.call_tool(**approved)
@@ -381,7 +382,7 @@ async def test_an_admin_opens_what_a_call_carried_and_it_shows(
         await registry.call_tool(
             server_name="gmail",
             tool_name="send_message",
-            arguments=dict(DRAFT),
+            arguments=sent_arguments(DRAFT),
             approval_id=f"appr_{registered_user['user_id']}",
         )
     calls = "/api/v1/admin/mcp-calls"
@@ -408,7 +409,7 @@ async def test_an_admin_opens_what_a_call_carried_and_it_shows(
         f"{calls}/{call['call_id']}/open", json=reason, headers=admin["headers"]
     )
     body = opened.json()["data"]
-    assert body["request"]["arguments"] == DRAFT
+    assert body["request"]["arguments"] == sent_arguments(DRAFT)
     assert body["result"]
     assert [entry["user_id"] for entry in body["opened"]] == [admin["user_id"]]
     # The gateway erases in time, so a purge date may be promised.
@@ -455,7 +456,7 @@ async def test_approved_draft_is_sent_through_the_gateway(
         "id": approval["approval_id"],
         "server": "sandbox-messaging",
         "tool": "send_message",
-        "arguments_hash": arguments_hash(DRAFT),
+        "arguments_hash": arguments_hash(sent_arguments(DRAFT)),
     }
     for token in issued:
         claims = jwt.decode(token, options={"verify_signature": False})
@@ -470,7 +471,7 @@ async def test_approved_draft_is_sent_through_the_gateway(
             token.split(".")[2],
             DRAFT["to"],
             DRAFT["body"],
-            arguments_hash(DRAFT),
+            arguments_hash(sent_arguments(DRAFT)),
         ):
             assert secret not in log
 
@@ -1021,22 +1022,25 @@ async def test_api_starts_and_chats_without_the_gateway_and_picks_it_up(
     assert chat.json()["data"]["assistant_message"]["content"] == FINAL_ANSWER
 
     with scripted_boundaries(approve_then_final_script(), None):
-        refused = await start_pending_send(
+        card = await start_pending_send(
             e2e_client, user=registered_user, conversation_id=conversation_id
         )
-        assert await _approve(e2e_client, refused["approval_id"], registered_user) == "not_sent"
-    assert stack.mail.messages == []
-
-    await stack.start_gateway()
-    async with asyncio.timeout(10):
-        while await gateway_state() != {"gmail": "ready"}:
-            await asyncio.sleep(0.1)
-
-    with scripted_boundaries(approve_then_final_script(), None):
-        sent = await start_pending_send(
-            e2e_client, user=registered_user, conversation_id=conversation_id
+        # Nobody knows yet whose account it would go out from: the card stays open.
+        refused = await e2e_client.post(
+            f"/api/v1/approvals/{card['approval_id']}",
+            json={"decision": "approve"},
+            headers=registered_user["headers"],
         )
-        assert await _approve(e2e_client, sent["approval_id"], registered_user) == "sent"
+        assert refused.status_code == 503, refused.text
+        assert refused.json()["error"]["code"] == "CONNECTIONS_UNAVAILABLE"
+        assert stack.mail.messages == []
+
+        await stack.start_gateway()
+        async with asyncio.timeout(10):
+            while await gateway_state() != {"gmail": "ready"}:
+                await asyncio.sleep(0.1)
+
+        assert await _approve(e2e_client, card["approval_id"], registered_user) == "sent"
     assert len(stack.mail.messages) == 1
 
 
