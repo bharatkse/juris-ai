@@ -14,13 +14,13 @@ from typing import Any, cast
 from alembic import context
 from alembic.operations import ops
 from alembic.runtime.migration import MigrationInfo
-from sqlalchemy import ColumnElement, Connection, Table, func, select, text
+from sqlalchemy import Column, ColumnElement, Connection, Table, func, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from mcp_gateway.audit import privileges
 from mcp_gateway.audit.tables import SCHEMA, audit_records, metadata
-from mcp_gateway.google.tables import vendor_connections
+from mcp_gateway.connections.tables import vendor_connections, vendor_details
 from mcp_gateway.sends.tables import approval_uses, send_switches
 
 # The revision that creates each table, and with it goes what the table holds.
@@ -39,6 +39,15 @@ def _include_name(name: str | None, type_: str, _: Any) -> bool:
     return name == SCHEMA if type_ == "schema" else True
 
 
+def _adds(operations: list[Any], column: Column[Any]) -> bool:
+    return any(
+        isinstance(op, ops.AddColumnOp)
+        and (op.table_name, op.column.name) == (column.table.name, column.name)
+        for change in operations
+        for op in getattr(change, "ops", [])
+    )
+
+
 def _add_privileges(_: Any, __: Any, directives: list[Any]) -> None:
     """Puts privileges.py into the revision that creates the tables."""
 
@@ -54,10 +63,16 @@ def _add_privileges(_: Any, __: Any, directives: list[Any]) -> None:
         if vendor_connections.name in created:
             script.upgrade_ops.ops += [
                 ops.ExecuteSQLOp(sql)
-                for sql in (*privileges.CLAIM_STATES_UPGRADE, *privileges.GOOGLE_UPGRADE)
+                for sql in (*privileges.CLAIM_STATES_UPGRADE, *privileges.CONNECTIONS_UPGRADE)
             ]
             script.downgrade_ops.ops[:0] = [
                 ops.ExecuteSQLOp(sql) for sql in privileges.CLAIM_STATES_DOWNGRADE
+            ]
+        if vendor_details.name not in created and _adds(
+            script.upgrade_ops.ops, vendor_details.c.integration
+        ):
+            script.upgrade_ops.ops += [
+                ops.ExecuteSQLOp(sql) for sql in privileges.INTEGRATION_UPGRADE
             ]
         if send_switches.name in created:
             script.upgrade_ops.ops += [ops.ExecuteSQLOp(sql) for sql in privileges.SWITCHES_UPGRADE]
@@ -96,8 +111,8 @@ def _run(connection: Connection) -> None:
         elif step.up_revision_id != _SWITCHES_REVISION:
             if connections:
                 raise RuntimeError(
-                    f"Refused: {connections} user(s) have connected Gmail, and Google would"
-                    " keep those connections. Delete them first: python -m mcp_gateway.google"
+                    f"Refused: {connections} connection(s) of users exist, and the vendors would"
+                    " keep them. Delete them first: python -m mcp_gateway.connections"
                     " forget-all --confirm."
                 )
         elif blocks:

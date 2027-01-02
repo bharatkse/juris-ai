@@ -50,7 +50,9 @@ def repository() -> MagicMock:
 
 
 @pytest.fixture
-async def client(repository: MagicMock) -> AsyncIterator[tuple[AsyncClient, dict]]:
+async def client(
+    repository: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[tuple[AsyncClient, dict]]:
     """
     Real app; only the caller identity and the service's dependencies are
     replaced. ``state["user_id"]`` selects who is calling.
@@ -75,6 +77,8 @@ async def client(repository: MagicMock) -> AsyncIterator[tuple[AsyncClient, dict
     )
     app.dependency_overrides[get_hitl_resume_service] = lambda: resume
     app.dependency_overrides[require_generate] = lambda: None
+    # Set when the app starts, which it doesn't here.
+    monkeypatch.setattr(app.state, "send_routes", lambda _: None, raising=False)
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
             yield c, state

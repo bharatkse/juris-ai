@@ -73,7 +73,7 @@ async def test_a_sign_in_stores_one_connection_and_no_readable_secret(
 @pytest.mark.parametrize(
     ("scopes", "result"),
     [
-        (f"openid {EMAIL_SCOPE}", "sending_not_allowed"),
+        (f"openid {EMAIL_SCOPE}", "permission_missing"),
         (f"openid {EMAIL_SCOPE} {SEND_SCOPE} https://mail.google.com/", "refused"),
         (f"openid {EMAIL_SCOPE} {SEND_SCOPE} {READ_SCOPE}", "refused"),
     ],

@@ -104,10 +104,11 @@ export type ApprovalQuestion = Schemas["ApprovalQuestionResponse"];
 
 // --- Connections -------------------------------------------------------------
 
-export type GmailStatus = Schemas["GmailStatusResponse"];
-export type GmailDisconnected = Schemas["GmailDisconnectedResponse"];
-export type GmailSignInResult =
-  Schemas["GmailSignInResultResponse"]["result"];
+export type IntegrationStatus = Schemas["IntegrationResponse"];
+export type Integrations = Schemas["IntegrationsResponse"];
+export type Disconnected = Schemas["DisconnectedResponse"];
+export type ConnectionSignInResult =
+  Schemas["ConnectionSignInResultResponse"]["result"];
 
 /**
  * Client-side: what the web knows about one approval, merged from the

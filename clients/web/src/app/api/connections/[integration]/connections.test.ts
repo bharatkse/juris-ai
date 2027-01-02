@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { POST as proxy } from "@/app/api/backend/[...path]/route";
-import { POST as callback } from "@/app/api/connections/gmail/callback/route";
-import { POST as start } from "@/app/api/connections/gmail/start/route";
+import { POST as callback } from "@/app/api/connections/[integration]/callback/route";
+import { POST as start } from "@/app/api/connections/[integration]/start/route";
 
 const ORIGIN = "http://localhost:3100";
 const GOOGLE = "https://accounts.google.com/o/oauth2/v2/auth?state=s";
@@ -31,12 +31,13 @@ const answers = (data: unknown, status = 200) =>
   );
 
 describe("starting", () => {
-  const post = (origin = ORIGIN) =>
+  const post = (origin = ORIGIN, integration = "gmail") =>
     start(
       new Request(`${ORIGIN}/api/connections/gmail/start`, {
         method: "POST",
         headers: { origin },
       }),
+      { params: Promise.resolve({ integration }) },
     );
 
   it("gives the page Google's address and keeps the proof in a cookie", async () => {
@@ -46,7 +47,7 @@ describe("starting", () => {
 
     expect(await response.json()).toMatchObject({ data: { url: GOOGLE } });
     const cookie = response.headers.get("set-cookie") ?? "";
-    expect(cookie).toContain("juris_gmail_flow=the-proof");
+    expect(cookie).toContain("juris_connection_flow=the-proof");
     for (const attribute of [
       "HttpOnly",
       "Secure",
@@ -70,6 +71,25 @@ describe("starting", () => {
     expect(api).not.toHaveBeenCalled();
   });
 
+  it("keeps the proof for the integration that was started", async () => {
+    answers({ url: GOOGLE, flow: "the-proof" });
+    const response = await post(ORIGIN, "google-drive");
+    expect(api.mock.calls[0]![0]).toMatch(
+      /\/connections\/google-drive\/start$/u,
+    );
+    expect(response.headers.get("set-cookie")).toContain(
+      "Path=/api/connections/google-drive/callback",
+    );
+  });
+
+  it.each(["../auth", "a/b", "Gmail", ""])(
+    "knows no integration %j",
+    async (name) => {
+      expect((await post(ORIGIN, name)).status).toBe(404);
+      expect(api).not.toHaveBeenCalled();
+    },
+  );
+
   it("sends the browser to an https address only", async () => {
     answers({ url: "javascript:alert(1)", flow: "the-proof" });
     const response = await post();
@@ -79,20 +99,23 @@ describe("starting", () => {
 });
 
 describe("coming back from Google", () => {
-  const post = (fields: Record<string, string>) =>
+  const post = (fields: Record<string, string>, integration = "gmail") =>
     callback(
       new Request(`${ORIGIN}/api/connections/gmail/callback`, {
         method: "POST",
         headers: { origin: "https://accounts.google.com" },
         body: new URLSearchParams(fields),
       }),
+      { params: Promise.resolve({ integration }) },
     );
   const result = (response: Response) =>
-    response.headers.get("location")?.replace("/settings/integrations?gmail=", "");
+    response.headers
+      .get("location")
+      ?.replace("/settings/integrations?integration=gmail&result=", "");
 
   beforeEach(() => {
     // Google's POST brings no session.
-    jar = { juris_gmail_flow: "the-proof" };
+    jar = { juris_connection_flow: "the-proof" };
   });
 
   it("passes the code on and goes back to Settings without it", async () => {
@@ -116,7 +139,7 @@ describe("coming back from Google", () => {
 
   it.each([
     "connected",
-    "sending_not_allowed",
+    "permission_missing",
     "expired",
     "refused",
     "unavailable",
@@ -129,7 +152,11 @@ describe("coming back from Google", () => {
     ["the user cancelled", { state: "s", error: "access_denied" }, "cancelled"],
     ["Google refused", { state: "s", error: "server_error" }, "refused"],
     ["there is no code", { state: "s" }, "refused"],
-    ["the code is far too long", { state: "s", code: "c".repeat(5000) }, "refused"],
+    [
+      "the code is far too long",
+      { state: "s", code: "c".repeat(5000) },
+      "refused",
+    ],
   ])("asks the API nothing when %s", async (_name, fields, expected) => {
     expect(result(await post(fields))).toBe(expected);
     expect(api).not.toHaveBeenCalled();
@@ -138,6 +165,16 @@ describe("coming back from Google", () => {
   it("does nothing without the cookie of the start", async () => {
     jar = { juris_access_token: "session" };
     expect(result(await post({ state: "s", code: "c" }))).toBe("expired");
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("knows no integration with a made-up name", async () => {
+    const response = await post(
+      { state: "s", code: "c" },
+      "x&result=connected",
+    );
+    expect(response.status).toBe(404);
+    expect(response.headers.get("location")).toBeNull();
     expect(api).not.toHaveBeenCalled();
   });
 
@@ -153,7 +190,9 @@ it.each([
   ["connections/gmail/start", 404],
   ["connections/gmail/finish", 404],
   ["Connections/Gmail/Start", 404],
+  ["connections/google-drive/start", 404],
   ["connections/gmail", 200],
+  ["connections", 200],
 ])("the general proxy answers %s with %i", async (path, status) => {
   answers({});
   const response = await proxy(

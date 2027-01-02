@@ -410,17 +410,17 @@ gateway-sends-allow: ## Let them out again [REASON=... BY=... SERVER=... TOOL=..
 gateway-audit-verify: ## Check the gateway audit's chain; lists calls without an outcome [HEAD=<sequence>:<mac>]
 	@$(GATEWAY_AUDIT) verify $(if $(HEAD),--expect-head $(HEAD))
 
-gateway-audit-check-keys: ## Check that the loaded keys open every audit record and Gmail connection (after a restore)
+gateway-audit-check-keys: ## Check that the loaded keys open every audit record and user connection (after a restore)
 	@$(GATEWAY_AUDIT) check-keys
 	$(if $(GATEWAY_GMAIL),@$(GATEWAY_CONNECTIONS) check-keys)
 
 gateway-audit-rotate: ## Move stored audit records to the first content and index key; run after changing one and restarting
 	@$(GATEWAY_AUDIT) rotate
 
-# The users' Gmail connections. Forgetting them needs no key.
-GATEWAY_CONNECTIONS := $(GATEWAY_COMPOSE) run --rm --no-deps mcp-gateway python -m mcp_gateway.google
+# The users' connections to all integrations. Forgetting them needs no key.
+GATEWAY_CONNECTIONS := $(GATEWAY_COMPOSE) run --rm --no-deps mcp-gateway python -m mcp_gateway.connections
 
-gateway-connections-forget: ## Show how many Gmail connections a restored backup holds; changes nothing
+gateway-connections-forget: ## Show how many user connections a restored backup holds; changes nothing
 	@$(GATEWAY_CONNECTIONS) forget-all
 
 gateway-connections-forget-confirm: ## Delete all of them (after a restore); users connect again

@@ -121,8 +121,10 @@ async function mockBackend(page: Page, signedIn: () => boolean, data: Dataset) {
       if (history) {
         return route.fulfill(envelope(page_(data.messages[history[1]] ?? [])));
       }
-      if (backend === "/connections/gmail") {
-        return route.fulfill(envelope({ available: true }));
+      if (backend === "/connections") {
+        return route.fulfill(
+          envelope({ integrations: [{ integration: "gmail", available: true }] }),
+        );
       }
       if (backend === "/capabilities") return route.fulfill(envelope(capabilities));
       if (backend === "/memory/settings") {

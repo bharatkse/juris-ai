@@ -770,49 +770,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/connections/gmail": {
+    "/connections": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Whether Gmail is connected, and which address */
-        get: operations["get_gmail_connection"];
+        /** Every integration, and the user's connections */
+        get: operations["list_integrations"];
         put?: never;
         post?: never;
-        /**
-         * Disconnect Gmail
-         * @description Deletes the connection and everything kept with it. Emails that wait for a
-         *     confirmation are not sent.
-         */
-        delete: operations["disconnect_gmail"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/connections/gmail/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start connecting Gmail
-         * @description 409 ALREADY_CONNECTED while Gmail is connected. Ends after 10 minutes.
-         */
-        post: operations["start_gmail_sign_in"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/connections/gmail/finish": {
+    "/connections/{integration}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether an integration is connected, and which address */
+        get: operations["get_connection"];
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect an integration
+         * @description Deletes the connection and everything kept with it. Messages that wait for
+         *     a confirmation are not sent.
+         */
+        delete: operations["disconnect"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/{integration}/start": {
         parameters: {
             query?: never;
             header?: never;
@@ -822,11 +819,31 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Finish connecting Gmail with what Google sent back
-         * @description Without an access token: Google's POST doesn't bring the session along. The
-         *     `flow` from `/start` says who it is for. It works once.
+         * Start connecting an integration
+         * @description 409 ALREADY_CONNECTED while it is connected. Ends after 10 minutes.
          */
-        post: operations["finish_gmail_sign_in"];
+        post: operations["start_sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/{integration}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish connecting with what the vendor sent back
+         * @description Without an access token: a vendor's POST doesn't bring the session along.
+         *     The `flow` from `/start` says who it is for. It works once.
+         */
+        post: operations["finish_sign_in"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1140,6 +1157,26 @@ export interface components {
             /** Message */
             message?: string | null;
         };
+        /** ApiResponseModel[ConnectionSignInResponse] */
+        ApiResponseModel_ConnectionSignInResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ConnectionSignInResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[ConnectionSignInResultResponse] */
+        ApiResponseModel_ConnectionSignInResultResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["ConnectionSignInResultResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
         /** ApiResponseModel[ConversationDeletedResponse] */
         ApiResponseModel_ConversationDeletedResponse_: {
             /** Success */
@@ -1180,41 +1217,11 @@ export interface components {
             /** Message */
             message?: string | null;
         };
-        /** ApiResponseModel[GmailDisconnectedResponse] */
-        ApiResponseModel_GmailDisconnectedResponse_: {
+        /** ApiResponseModel[DisconnectedResponse] */
+        ApiResponseModel_DisconnectedResponse_: {
             /** Success */
             success: boolean;
-            data?: components["schemas"]["GmailDisconnectedResponse"] | null;
-            error?: components["schemas"]["ErrorDetailModel"] | null;
-            metadata: components["schemas"]["MetadataModel"];
-            /** Message */
-            message?: string | null;
-        };
-        /** ApiResponseModel[GmailSignInResponse] */
-        ApiResponseModel_GmailSignInResponse_: {
-            /** Success */
-            success: boolean;
-            data?: components["schemas"]["GmailSignInResponse"] | null;
-            error?: components["schemas"]["ErrorDetailModel"] | null;
-            metadata: components["schemas"]["MetadataModel"];
-            /** Message */
-            message?: string | null;
-        };
-        /** ApiResponseModel[GmailSignInResultResponse] */
-        ApiResponseModel_GmailSignInResultResponse_: {
-            /** Success */
-            success: boolean;
-            data?: components["schemas"]["GmailSignInResultResponse"] | null;
-            error?: components["schemas"]["ErrorDetailModel"] | null;
-            metadata: components["schemas"]["MetadataModel"];
-            /** Message */
-            message?: string | null;
-        };
-        /** ApiResponseModel[GmailStatusResponse] */
-        ApiResponseModel_GmailStatusResponse_: {
-            /** Success */
-            success: boolean;
-            data?: components["schemas"]["GmailStatusResponse"] | null;
+            data?: components["schemas"]["DisconnectedResponse"] | null;
             error?: components["schemas"]["ErrorDetailModel"] | null;
             metadata: components["schemas"]["MetadataModel"];
             /** Message */
@@ -1225,6 +1232,26 @@ export interface components {
             /** Success */
             success: boolean;
             data?: components["schemas"]["HealthResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[IntegrationResponse] */
+        ApiResponseModel_IntegrationResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["IntegrationResponse"] | null;
+            error?: components["schemas"]["ErrorDetailModel"] | null;
+            metadata: components["schemas"]["MetadataModel"];
+            /** Message */
+            message?: string | null;
+        };
+        /** ApiResponseModel[IntegrationsResponse] */
+        ApiResponseModel_IntegrationsResponse_: {
+            /** Success */
+            success: boolean;
+            data?: components["schemas"]["IntegrationsResponse"] | null;
             error?: components["schemas"]["ErrorDetailModel"] | null;
             metadata: components["schemas"]["MetadataModel"];
             /** Message */
@@ -1964,6 +1991,58 @@ export interface components {
             /** Snippet */
             snippet?: string | null;
         };
+        /** Connection */
+        Connection: {
+            /**
+             * Active
+             * @description False: it has ended, and the user has to connect again.
+             */
+            active: boolean;
+            /**
+             * Address
+             * @description The connected account's address. Absent once the connection ended.
+             */
+            address?: string | null;
+            /**
+             * Connected At
+             * Format: date-time
+             */
+            connected_at: string;
+        };
+        /**
+         * ConnectionSignInRequest
+         * @description What the vendor sent to the callback address, with the cookie's `flow`.
+         */
+        ConnectionSignInRequest: {
+            /** Flow */
+            flow: string;
+            /** State */
+            state: string;
+            /** Code */
+            code: string;
+        };
+        /** ConnectionSignInResponse */
+        ConnectionSignInResponse: {
+            /**
+             * Url
+             * @description The vendor's page. Send the browser there.
+             */
+            url: string;
+            /**
+             * Flow
+             * @description A secret that proves who comes back from the vendor. Keep it in an HttpOnly cookie for the callback address only.
+             */
+            flow: string;
+        };
+        /**
+         * ConnectionSignInResult
+         * @enum {string}
+         */
+        ConnectionSignInResult: "connected" | "permission_missing" | "expired" | "refused" | "unavailable";
+        /** ConnectionSignInResultResponse */
+        ConnectionSignInResultResponse: {
+            result: components["schemas"]["ConnectionSignInResult"];
+        };
         /**
          * ConversationDeletedResponse
          * @description What the user should check after deleting a conversation.
@@ -2086,6 +2165,14 @@ export interface components {
              */
             kind: components["schemas"]["UserMemoryKindEnum"];
         };
+        /** DisconnectedResponse */
+        DisconnectedResponse: {
+            /**
+             * Revoked
+             * @description Whether the vendor was told as well. If not, the user can remove the access on the vendor's own page. The connection is deleted here either way.
+             */
+            revoked: boolean;
+        };
         /** EffectiveModelResponse */
         EffectiveModelResponse: {
             /**
@@ -2144,76 +2231,6 @@ export interface components {
          * @enum {string}
          */
         GenderEnum: "male" | "female" | "other";
-        /** GmailConnection */
-        GmailConnection: {
-            /**
-             * Active
-             * @description False: it has ended, and the user has to connect again.
-             */
-            active: boolean;
-            /**
-             * Address
-             * @description Emails go out from it. Absent once the connection ended.
-             */
-            address?: string | null;
-            /**
-             * Connected At
-             * Format: date-time
-             */
-            connected_at: string;
-        };
-        /** GmailDisconnectedResponse */
-        GmailDisconnectedResponse: {
-            /**
-             * Revoked
-             * @description Whether Google was told as well. If not, the user can remove the access on Google's own page. The connection is deleted here either way.
-             */
-            revoked: boolean;
-        };
-        /**
-         * GmailSignInRequest
-         * @description What Google posted to the callback address, with the cookie's `flow`.
-         */
-        GmailSignInRequest: {
-            /** Flow */
-            flow: string;
-            /** State */
-            state: string;
-            /** Code */
-            code: string;
-        };
-        /** GmailSignInResponse */
-        GmailSignInResponse: {
-            /**
-             * Url
-             * @description Google's page. Send the browser there.
-             */
-            url: string;
-            /**
-             * Flow
-             * @description A secret that proves who comes back from Google. Keep it in an HttpOnly cookie for the callback address only.
-             */
-            flow: string;
-        };
-        /**
-         * GmailSignInResult
-         * @enum {string}
-         */
-        GmailSignInResult: "connected" | "sending_not_allowed" | "expired" | "refused" | "unavailable";
-        /** GmailSignInResultResponse */
-        GmailSignInResultResponse: {
-            result: components["schemas"]["GmailSignInResult"];
-        };
-        /** GmailStatusResponse */
-        GmailStatusResponse: {
-            /**
-             * Available
-             * @description Whether sending from Gmail is set up here.
-             */
-            available: boolean;
-            /** @description Absent: the user hasn't connected Gmail. */
-            connection?: components["schemas"]["GmailConnection"] | null;
-        };
         /**
          * HealthResponse
          * @description ``data`` of ``GET /health``. Field order is the wire order.
@@ -2241,6 +2258,32 @@ export interface components {
          * @enum {string}
          */
         HitlResumeStatusEnum: "completed" | "failed" | "not_resumed" | "in_progress";
+        /**
+         * IntegrationResponse
+         * @description A service we support, and the user's connection to it.
+         */
+        IntegrationResponse: {
+            /**
+             * Integration
+             * @description Its name in addresses, such as `gmail`.
+             */
+            integration: string;
+            /**
+             * Available
+             * @description Whether it is set up here.
+             */
+            available: boolean;
+            /** @description Absent: the user hasn't connected it. */
+            connection?: components["schemas"]["Connection"] | null;
+        };
+        /** IntegrationsResponse */
+        IntegrationsResponse: {
+            /**
+             * Integrations
+             * @description Every integration, also those not set up. Empty while the MCP gateway is off.
+             */
+            integrations: components["schemas"]["IntegrationResponse"][];
+        };
         /**
          * JsonWebKey
          * @description One public P-256 signing key.
@@ -5163,7 +5206,7 @@ export interface operations {
             };
         };
     };
-    get_gmail_connection: {
+    list_integrations: {
         parameters: {
             query?: never;
             header?: never;
@@ -5178,16 +5221,19 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseModel_GmailStatusResponse_"];
+                    "application/json": components["schemas"]["ApiResponseModel_IntegrationsResponse_"];
                 };
             };
         };
     };
-    disconnect_gmail: {
+    get_connection: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description Such as `gmail`. */
+                integration: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -5198,16 +5244,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseModel_GmailDisconnectedResponse_"];
+                    "application/json": components["schemas"]["ApiResponseModel_IntegrationResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    start_gmail_sign_in: {
+    disconnect: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description Such as `gmail`. */
+                integration: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -5218,21 +5276,65 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseModel_GmailSignInResponse_"];
+                    "application/json": components["schemas"]["ApiResponseModel_DisconnectedResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    finish_gmail_sign_in: {
+    start_sign_in: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description Such as `gmail`. */
+                integration: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseModel_ConnectionSignInResponse_"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    finish_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Such as `gmail`. */
+                integration: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GmailSignInRequest"];
+                "application/json": components["schemas"]["ConnectionSignInRequest"];
             };
         };
         responses: {
@@ -5242,7 +5344,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseModel_GmailSignInResultResponse_"];
+                    "application/json": components["schemas"]["ApiResponseModel_ConnectionSignInResultResponse_"];
                 };
             };
             /** @description Validation error */

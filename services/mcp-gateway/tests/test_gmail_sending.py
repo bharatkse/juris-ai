@@ -33,10 +33,10 @@ from mcp.types import Tool
 from starlette.responses import JSONResponse, Response
 
 from mcp_gateway.config import DEFAULT_REGISTRY_PATH
-from mcp_gateway.google.message import is_about
 from mcp_gateway.main import _JsonFormatter
 from mcp_gateway.registry.loader import load_registry
 from mcp_gateway.registry.schema_hash import tool_schema_hash
+from mcp_gateway.vendors.google.gmail.message import is_about
 
 ASKED = ("needs_confirmation", "needs_confirmation")
 TITLE = "Allow Juris AI to use send_message for this recipient?"
@@ -143,17 +143,17 @@ COMPLETE_WITHOUT_ID = result(resultType="complete", content=[], structuredConten
         # Documented refusals, by code or by their exact text.
         (refusal(), ("not_sent", "user_declined"), "released"),
         (refusal("x", "UserDeniedAction"), ("not_sent", "user_declined"), "released"),
-        (refusal("x", "AdminPolicyBlock"), ("not_sent", "google_admin_blocked"), "released"),
+        (refusal("x", "AdminPolicyBlock"), ("not_sent", "vendor_admin_blocked"), "released"),
         (
             refusal(
                 "Action could not be completed. Your administrator has blocked third-party agents"
                 " from it."
             ),
-            ("not_sent", "google_admin_blocked"),
+            ("not_sent", "vendor_admin_blocked"),
             "released",
         ),
-        (_error(-32021), ("not_sent", "google_blocked"), "released"),
-        (_error(-32021, 403), ("not_sent", "google_blocked"), "released"),
+        (_error(-32021), ("not_sent", "vendor_blocked"), "released"),
+        (_error(-32021, 403), ("not_sent", "vendor_blocked"), "released"),
         # Everything else may have been sent.
         ("lose", ("unknown", "outcome_unknown"), "open"),
         ("lose-question", ("unknown", "outcome_unknown"), "open"),
@@ -335,7 +335,7 @@ async def test_a_server_that_is_not_enabled_sends_nothing(tmp_path: Path) -> Non
         approval = gmail.approval({"id": "conn", "account": "x"})
         assert await gmail.send(approval) == ("not_sent", "not_authorized")
         found = (await gmail.ask("GET", "/connections/gmail")).json()
-        assert found == {"available": False, "connection": None}
+        assert found == {"integration": "gmail", "available": False, "connection": None}
         assert (await gmail.ask("POST", "/connections/gmail/start")).status_code == 404
 
 
@@ -454,7 +454,7 @@ async def test_the_budget_covers_both_calls_before_the_first(
         # 1 tool list and 2 reserved: one is left, and two are needed.
         answer = await gmail.send_raw(gmail.approval(connection))
         data = answer["error"]["data"]
-        assert (data["outcome"], data["reason"]) == ("not_sent", "google_day_limit")
+        assert (data["outcome"], data["reason"]) == ("not_sent", "vendor_day_limit")
         retry_at = datetime.fromisoformat(data["retry_at"])
         in_a_day = datetime.now(UTC) + timedelta(hours=24)
         assert in_a_day - timedelta(minutes=1) < retry_at < in_a_day
@@ -475,7 +475,7 @@ async def test_sends_at_once_never_pass_the_budget(tmp_path: Path) -> None:
         connection = await gmail.connect()
         outcomes = await asyncio.gather(*(gmail.send(gmail.approval(connection)) for _ in range(6)))
         assert outcomes.count(ASKED) == 3
-        assert outcomes.count(("not_sent", "google_day_limit")) == 3
+        assert outcomes.count(("not_sent", "vendor_day_limit")) == 3
 
 
 async def test_requests_are_shown_in_the_health(
@@ -483,16 +483,18 @@ async def test_requests_are_shown_in_the_health(
 ) -> None:
     await gmail.send(gmail.approval(await gmail.connect()))
     health = (await gmail.ask("GET", "/health")).json()
-    assert health["google"] == {"requests": 3, "request_budget": 4500, "details_overdue": False}
+    assert health["integrations"] == {
+        "gmail": {"requests": 3, "request_budget": 4500, "details_overdue": False}
+    }
 
 
 async def test_an_alert_at_eighty_percent(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     async with running_gmail(tmp_path, GOOGLE_REQUEST_BUDGET=5) as gmail:
         connection = await gmail.connect()
         await gmail.send(gmail.approval(connection))
-        assert "google_request_budget_high" not in caplog.text
+        assert "vendor_request_budget_high" not in caplog.text
         await gmail.send(gmail.approval(connection))
-        assert "google_request_budget_high" in caplog.text
+        assert "vendor_request_budget_high" in caplog.text
 
 
 async def test_google_is_not_asked_without_a_send(gmail: GmailGateway) -> None:
@@ -517,7 +519,7 @@ async def test_secrets_recipients_and_text_are_in_no_log_audit_or_answer(
     }
     private = ["marked-sender", "marked-recipient", "marked-subject", "marked-body"]
     answers: list[str] = []
-    settings = {"RECIPIENT_ALLOWLIST": message["to"][0]}
+    settings: dict[str, Any] = {"RECIPIENT_ALLOWLIST": message["to"][0]}
     with caplog.at_level(logging.DEBUG, logger="mcp_gateway"):
         async with running_gmail(tmp_path, google, **settings) as gmail:
             connection = await gmail.connect()

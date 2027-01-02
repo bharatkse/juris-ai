@@ -29,7 +29,7 @@ AUDIENCE = "mcp-gateway"
 # No kind of token works for another.
 AUDIT_AUDIENCE = "mcp-gateway-audit"
 SWITCHES_AUDIENCE = "mcp-gateway-switches"
-# For a user's request about their own Gmail connection and Google's questions.
+# For a user's request about their own connections and a vendor's questions.
 CONNECTIONS_AUDIENCE = "mcp-gateway-connections"
 MAX_TTL_S = 300
 

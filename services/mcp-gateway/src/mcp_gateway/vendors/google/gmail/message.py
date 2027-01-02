@@ -16,7 +16,7 @@ from mcp_gateway.errors import (
     RecipientIsSenderError,
     RecipientNotAllowedError,
 )
-from mcp_gateway.google.oauth import PLAIN_ADDRESS
+from mcp_gateway.vendors.google.oauth import PLAIN_ADDRESS
 
 _LISTS = ("to", "cc", "bcc")
 _TEXTS = ("subject", "body")

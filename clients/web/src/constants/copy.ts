@@ -133,6 +133,10 @@ export const COPY = {
   approvalNotSentAdmin:
     "Not sent: your Google administrator doesn't allow it. Ask them for access.",
   approvalRetryFailed: "That retry didn't work.",
+  integrationsUnavailable:
+    "Your integrations couldn't be loaded. Try again in a moment.",
+  integrationsNotPermitted: "Your account isn't allowed to connect integrations.",
+  integrationsNone: "No integrations are set up here.",
   gmailHowItSends:
     "Emails go out from your address. Each one needs your approval, and Google asks you again.",
   gmailNotSetUp: "Sending from Gmail isn't set up here.",
@@ -140,7 +144,7 @@ export const COPY = {
     "Your Gmail connection has ended. Connect it again to send from it.",
   gmailConnected: "Gmail is connected.",
   gmailCancelled: "Gmail wasn't connected: you cancelled on Google's page.",
-  gmailSendingNotAllowed:
+  gmailPermissionMissing:
     "Gmail isn't connected. On Google's page, tick 'Send email on your behalf' and try again.",
   gmailExpired:
     "Gmail wasn't connected: that took too long or was opened twice. Try again.",

@@ -22,7 +22,7 @@ from harness import AuditDatabase
 from juris_crypto import new_key_line
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from mcp_gateway.google.upkeep import clean_up, details_overdue
+from mcp_gateway.connections.upkeep import clean_up, details_overdue
 
 ASKED = ("needs_confirmation", "needs_confirmation")
 TABLES = ("vendor_connections", "connection_flows", "open_questions", "vendor_details")
@@ -161,7 +161,7 @@ async def test_refreshes_at_once_do_not_disturb_each_other(gmail: GmailGateway) 
 def _command(tmp_path: Path, *arguments: str) -> tuple[int, str]:
     settings = google_settings(tmp_path, "http://127.0.0.1:9", "http://127.0.0.1:9")
     result = subprocess.run(
-        [sys.executable, "-m", "mcp_gateway.google", *arguments],
+        [sys.executable, "-m", "mcp_gateway.connections", *arguments],
         env={"PYTHONPATH": ":".join(sys.path)}
         | {f"MCP_GATEWAY_{name}": str(value) for name, value in settings.items()},
         capture_output=True,
@@ -243,7 +243,7 @@ async def test_a_downgrade_keeps_no_connection_and_forgets_no_send(
     assert (await gmail.answer(unknown))[0] == "unknown"
     assert await gmail.send(waiting) == ASKED
 
-    with pytest.raises(RuntimeError, match="connected Gmail"):
+    with pytest.raises(RuntimeError, match="connection"):
         audit.server.alembic(audit.name, "downgrade", BEFORE_GMAIL)
     await gmail.ask("DELETE", "/connections/gmail")
     audit.server.alembic(audit.name, "downgrade", BEFORE_GMAIL)

@@ -28,7 +28,7 @@ class ServerRegistry:
         for server in servers:
             if server.name in self._servers:
                 raise ValueError(f"MCP server '{server.name}' is registered twice.")
-            if server.vendor is not None and any(
+            if server.integration is not None and any(
                 tool.access is ToolAccess.READ for tool in server.tools
             ):
                 raise ValueError(f"'{server.name}' is for sending only.")

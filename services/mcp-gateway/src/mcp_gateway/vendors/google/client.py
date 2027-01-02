@@ -19,6 +19,7 @@ from typing import Any
 import httpx2
 from mcp.types import Tool
 
+from mcp_gateway.connections.integration import Question
 from mcp_gateway.errors import UpstreamUnavailableError
 from mcp_gateway.upstream.egress import EgressDeniedError
 
@@ -46,18 +47,10 @@ class Meaning(StrEnum):
 
 
 @dataclass(frozen=True, slots=True, repr=False)
-class Question:
-    title: str
-    text: str
-    # Google's own, for the confirming call only.
-    state: str
-
-
-@dataclass(frozen=True, slots=True, repr=False)
 class Answer:
     meaning: Meaning
     question: Question | None = None
-    # As it came, for support (details.py). Never logged or passed on.
+    # As it came, for support (vendor_details). Never logged or passed on.
     raw: str = ""
 
 

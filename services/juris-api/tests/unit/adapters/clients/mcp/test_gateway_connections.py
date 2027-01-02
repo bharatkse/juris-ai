@@ -1,4 +1,4 @@
-"""The client of the gateway's Gmail connections, against a fake gateway."""
+"""The client of the gateway's connections, against a fake gateway."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from adapters.clients.mcp.gateway_connections import GatewayConnectionsClient
 from core.exceptions.mcp import (
     AlreadyConnectedError,
     ConnectionsUnavailableError,
-    GmailNotAvailableError,
+    IntegrationNotAvailableError,
 )
 
 ADDRESS = "asha@example.org"
@@ -51,6 +51,7 @@ class Gateway:
 async def test_the_connection_is_read_for_its_user() -> None:
     gateway = Gateway(
         {
+            "integration": "gmail",
             "available": True,
             "server": "google-gmail",
             "connection": {
@@ -63,7 +64,7 @@ async def test_the_connection_is_read_for_its_user() -> None:
         }
     )
 
-    found = (await gateway.client().status(user_id=USER)).connection
+    found = (await gateway.client().status("gmail", user_id=USER)).connection
 
     assert found is not None and found.sender is not None
     assert (found.address, found.sender.connection, found.sender.account) == (
@@ -73,6 +74,30 @@ async def test_the_connection_is_read_for_its_user() -> None:
     )
     (request,) = gateway.requests
     assert request.headers["authorization"] == "Bearer connections-token"
+    assert request.url.path == "/connections/gmail"
+
+
+async def test_every_integration_is_listed() -> None:
+    gateway = Gateway(
+        {
+            "integrations": [
+                {"integration": "gmail", "available": True, "server": "google-gmail"},
+                {"integration": "notes", "available": False, "connection": None},
+            ]
+        }
+    )
+    found = await gateway.client().all(user_id=USER)
+    assert [(one.integration, one.available) for one in found] == [
+        ("gmail", True),
+        ("notes", False),
+    ]
+
+
+async def test_a_name_cannot_lead_to_another_address() -> None:
+    gateway = Gateway({"revoked": True})
+    await gateway.client().disconnect("../send-switches?x=", user_id=USER)
+    (request,) = gateway.requests
+    assert request.url.raw_path == b"/connections/..%2Fsend-switches%3Fx%3D"
 
 
 async def test_an_answer_is_passed_on_once() -> None:
@@ -110,7 +135,7 @@ async def test_a_lost_answer_says_whether_the_gateway_had_it(error: Any, reached
 async def test_without_a_role_nothing_is_asked() -> None:
     gateway = Gateway({})
     with pytest.raises(ConnectionsUnavailableError) as refused:
-        await gateway.client().status(user_id="user_2")
+        await gateway.client().status("gmail", user_id="user_2")
     assert refused.value.reached is False
     assert gateway.requests == []
 
@@ -118,7 +143,7 @@ async def test_without_a_role_nothing_is_asked() -> None:
 @pytest.mark.parametrize(
     ("status", "answer", "error"),
     [
-        (404, {}, GmailNotAvailableError),
+        (404, {}, IntegrationNotAvailableError),
         (409, {"error": "already_connected"}, AlreadyConnectedError),
         (409, {"error": "other"}, ConnectionsUnavailableError),
         (401, {}, ConnectionsUnavailableError),
@@ -127,7 +152,7 @@ async def test_without_a_role_nothing_is_asked() -> None:
 )
 async def test_refusals(status: int, answer: Any, error: type[Exception]) -> None:
     with pytest.raises(error):
-        await Gateway(answer, status).client().start(user_id=USER)
+        await Gateway(answer, status).client().start("gmail", user_id=USER)
 
 
 @pytest.mark.parametrize("status", [200, 500])
@@ -136,6 +161,6 @@ async def test_nothing_of_an_answer_is_logged(
 ) -> None:
     caplog.set_level(logging.DEBUG)
     with pytest.raises(ConnectionsUnavailableError) as failed:
-        await Gateway({"connection": ADDRESS}, status).client().status(user_id=USER)
+        await Gateway({"connection": ADDRESS}, status).client().status("gmail", user_id=USER)
     for text in (caplog.text, str(failed.value)):
         assert ADDRESS not in text and "connections-token" not in text

@@ -12,26 +12,26 @@ import hashlib
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Any, TypeGuard
 from urllib.parse import urlencode
 
 import httpx2
 import jwt
 
-from mcp_gateway.google.settings import GoogleConfig
+from mcp_gateway.connections.integration import (
+    ConnectionEndedError,
+    SignedIn,
+    SignInRefusedError,
+    VendorUnavailableError,
+)
+from mcp_gateway.vendors.google.settings import GoogleConfig
 
 logger = logging.getLogger(__name__)
 
-SEND = "gmail.send"
-_SCOPES = ("openid", "email", "https://www.googleapis.com/auth/gmail.send")
+# Who the account belongs to. Every integration asks for these.
+_IDENTITY = ("openid", "email")
 # Google returns some permissions under another name than it was asked for.
-_MEANING = {
-    "openid": "openid",
-    "email": "email",
-    "https://www.googleapis.com/auth/userinfo.email": "email",
-    "https://www.googleapis.com/auth/gmail.send": SEND,
-}
+_SAME_AS = {"https://www.googleapis.com/auth/userinfo.email": "email"}
 _ISSUERS = ("https://accounts.google.com", "accounts.google.com")
 _LEEWAY_S = 30
 # ASCII only: no look-alike letter and no wide "@".
@@ -42,38 +42,20 @@ PLAIN_ADDRESS = re.compile(
 )
 
 
-class GoogleUnavailableError(Exception):
-    """No usable answer. Says nothing about the connection: try again later."""
-
-
-class ConnectionEndedError(Exception):
-    """``invalid_grant``: this token is never accepted again."""
-
-
-class SignInRefusedError(Exception):
-    """Google's answer isn't one we accept."""
-
-
-@dataclass(frozen=True, slots=True, repr=False)
-class SignedIn:
-    subject: str
-    address: str
-    # Without permission to send there is nothing to keep.
-    may_send: bool
-    # None if Google gave none.
-    refresh_token: str | None
-    access_token: str
-
-
 class GoogleOAuth:
+    """A SignIn (connections/integration.py) with an integration's own permissions."""
+
     def __init__(
         self,
         config: GoogleConfig,
         *,
+        # Google's names of them, next to the address. All, and no others.
+        permissions: tuple[str, ...],
         timeout_s: float,
         transport_factory: Callable[[], httpx2.AsyncBaseTransport],
     ) -> None:
         self._config = config
+        self._permissions = permissions
         self._timeout_s = timeout_s
         # With the egress guard.
         self._transport_factory = transport_factory
@@ -86,7 +68,7 @@ class GoogleOAuth:
             "response_type": "code",
             # In a POST body: in no address, history or access log.
             "response_mode": "form_post",
-            "scope": " ".join(_SCOPES),
+            "scope": " ".join((*_IDENTITY, *self._permissions)),
             "state": state,
             "nonce": nonce,
             "code_challenge": challenge.decode().rstrip("="),
@@ -97,7 +79,7 @@ class GoogleOAuth:
         return f"{self._config.authorize_url}?{urlencode(query)}"
 
     async def exchange(self, *, code: str, verifier: str, nonce: str) -> SignedIn:
-        """GoogleUnavailableError or SignInRefusedError."""
+        """VendorUnavailableError or SignInRefusedError."""
 
         status, answer = await self._post(
             self._config.token_url,
@@ -115,19 +97,19 @@ class GoogleOAuth:
         refresh, identity = answer.get("refresh_token"), answer.get("id_token")
         if not (_text(access) and _text(identity) and isinstance(scope, str)):
             raise SignInRefusedError
-        permissions = {_MEANING.get(name, "other") for name in scope.split()}
-        if "other" in permissions:
+        given = {_SAME_AS.get(name, name) for name in scope.split()}
+        if given - {*_IDENTITY, *self._permissions}:
             await self.revoke(access)
             raise SignInRefusedError
         try:
             claims = await self._identity(identity, nonce=nonce)
-        except (GoogleUnavailableError, SignInRefusedError):
+        except (VendorUnavailableError, SignInRefusedError):
             await self.revoke(access)
             raise
         return SignedIn(
             subject=claims["sub"],
             address=claims["email"],
-            may_send=SEND in permissions,
+            permitted=given >= set(self._permissions),
             refresh_token=refresh if _text(refresh) else None,
             access_token=access,
         )
@@ -136,7 +118,7 @@ class GoogleOAuth:
         """
         A new access token, and the new refresh token if Google replaced it.
         ConnectionEndedError only if Google says so; anything else is
-        GoogleUnavailableError.
+        VendorUnavailableError.
         """
 
         status, answer = await self._post(
@@ -147,7 +129,7 @@ class GoogleOAuth:
             raise self._error(status, answer, refused=ConnectionEndedError)
         token, replaced = answer.get("access_token"), answer.get("refresh_token")
         if not _text(token):
-            raise GoogleUnavailableError
+            raise VendorUnavailableError
         return token, replaced if _text(replaced) and replaced != refresh_token else None
 
     async def revoke(self, token: str) -> bool:
@@ -155,7 +137,7 @@ class GoogleOAuth:
 
         try:
             status, answer = await self._post(self._config.revoke_url, {"token": token})
-        except GoogleUnavailableError:
+        except VendorUnavailableError:
             return False
         # An unknown token is one that has ended already.
         return status == 200 or (status == 400 and answer.get("error") == "invalid_token")
@@ -177,7 +159,7 @@ class GoogleOAuth:
             "google_token_service_failed",
             extra={"fields": {"status": status, "error": known}},
         )
-        return GoogleUnavailableError()
+        return VendorUnavailableError()
 
     async def _identity(self, token: str, *, nonce: str) -> dict[str, Any]:
         """The checked claims. Keys are fetched each time: connecting is rare."""
@@ -189,7 +171,7 @@ class GoogleOAuth:
                 published = jwt.PyJWKSet.from_dict(response.json())
         except Exception as exc:
             _log_failure("keys", exc)
-            raise GoogleUnavailableError from None
+            raise VendorUnavailableError from None
         try:
             kid = jwt.get_unverified_header(token).get("kid")
             key = next(key for key in published.keys if key.key_id == kid)
@@ -223,7 +205,7 @@ class GoogleOAuth:
                 )
         except Exception as exc:
             _log_failure("post", exc)
-            raise GoogleUnavailableError from None
+            raise VendorUnavailableError from None
         try:
             answer = response.json()
         except ValueError:

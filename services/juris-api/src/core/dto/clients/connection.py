@@ -1,6 +1,7 @@
 """
-The user's own Gmail connection and Google's question to them, as the MCP
-gateway answers (services/mcp-gateway/README.md, "Gmail").
+The user's own connections to integrations (such as Gmail) and a vendor's
+question to them, as the MCP gateway answers (services/mcp-gateway/README.md,
+"Integrations").
 """
 
 from __future__ import annotations
@@ -12,10 +13,10 @@ from core.dto.clients.mcp import ApprovedSender
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class GmailConnectionDTO:
+class ConnectionDTO:
     # Every connecting makes a new one, also for the same address.
     id: str
-    # False: Google ended it, and the user has to connect again.
+    # False: the vendor ended it, and the user has to connect again.
     active: bool
     address: str | None = None
     # A keyed hash of the address, which the gateway compares.
@@ -30,16 +31,18 @@ class GmailConnectionDTO:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class GmailStatusDTO:
-    # False: sending from Gmail isn't set up in the gateway.
+class ConnectionStatusDTO:
+    # The gateway's name of it, such as "gmail".
+    integration: str
+    # False: it isn't set up in the gateway.
     available: bool
     server: str | None = None
-    connection: GmailConnectionDTO | None = None
+    connection: ConnectionDTO | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class StartedSignInDTO:
-    # Google's page.
+    # The vendor's page.
     url: str
     # Proves later that the same browser comes back. A secret.
     browser: str
@@ -47,7 +50,7 @@ class StartedSignInDTO:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class QuestionDTO:
-    """Google's question while it is open, or only how the send ended."""
+    """The vendor's question while it is open, or only how the send ended."""
 
     # A SendOutcomeEnum value; None: the gateway knows no such send.
     outcome: str | None

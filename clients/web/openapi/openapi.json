@@ -2220,20 +2220,20 @@
         ]
       }
     },
-    "/connections/gmail": {
+    "/connections": {
       "get": {
         "tags": [
           "Connections"
         ],
-        "summary": "Whether Gmail is connected, and which address",
-        "operationId": "get_gmail_connection",
+        "summary": "Every integration, and the user's connections",
+        "operationId": "list_integrations",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseModel_GmailStatusResponse_"
+                  "$ref": "#/components/schemas/ApiResponseModel_IntegrationsResponse_"
                 }
               }
             }
@@ -2244,77 +2244,189 @@
             "OAuth2PasswordBearer": []
           }
         ]
+      }
+    },
+    "/connections/{integration}": {
+      "get": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Whether an integration is connected, and which address",
+        "operationId": "get_connection",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "description": "Such as `gmail`.",
+              "title": "Integration"
+            },
+            "description": "Such as `gmail`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_IntegrationResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       },
       "delete": {
         "tags": [
           "Connections"
         ],
-        "summary": "Disconnect Gmail",
-        "description": "Deletes the connection and everything kept with it. Emails that wait for a\nconfirmation are not sent.",
-        "operationId": "disconnect_gmail",
+        "summary": "Disconnect an integration",
+        "description": "Deletes the connection and everything kept with it. Messages that wait for\na confirmation are not sent.",
+        "operationId": "disconnect",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "description": "Such as `gmail`.",
+              "title": "Integration"
+            },
+            "description": "Such as `gmail`."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseModel_GmailDisconnectedResponse_"
+                  "$ref": "#/components/schemas/ApiResponseModel_DisconnectedResponse_"
                 }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
-      }
-    },
-    "/connections/gmail/start": {
-      "post": {
-        "tags": [
-          "Connections"
-        ],
-        "summary": "Start connecting Gmail",
-        "description": "409 ALREADY_CONNECTED while Gmail is connected. Ends after 10 minutes.",
-        "operationId": "start_gmail_sign_in",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseModel_GmailSignInResponse_"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
-      }
-    },
-    "/connections/gmail/finish": {
-      "post": {
-        "tags": [
-          "Connections"
-        ],
-        "summary": "Finish connecting Gmail with what Google sent back",
-        "description": "Without an access token: Google's POST doesn't bring the session along. The\n`flow` from `/start` says who it is for. It works once.",
-        "operationId": "finish_gmail_sign_in",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GmailSignInRequest"
               }
             }
           },
-          "required": true
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/{integration}/start": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Start connecting an integration",
+        "description": "409 ALREADY_CONNECTED while it is connected. Ends after 10 minutes.",
+        "operationId": "start_sign_in",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "description": "Such as `gmail`.",
+              "title": "Integration"
+            },
+            "description": "Such as `gmail`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModel_ConnectionSignInResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/{integration}/finish": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Finish connecting with what the vendor sent back",
+        "description": "Without an access token: a vendor's POST doesn't bring the session along.\nThe `flow` from `/start` says who it is for. It works once.",
+        "operationId": "finish_sign_in",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "description": "Such as `gmail`.",
+              "title": "Integration"
+            },
+            "description": "Such as `gmail`."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionSignInRequest"
+              }
+            }
+          }
         },
         "responses": {
           "200": {
@@ -2322,7 +2434,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseModel_GmailSignInResultResponse_"
+                  "$ref": "#/components/schemas/ApiResponseModel_ConnectionSignInResultResponse_"
                 }
               }
             }
@@ -3440,6 +3552,104 @@
         ],
         "title": "ApiResponseModel[ChatResponse]"
       },
+      "ApiResponseModel_ConnectionSignInResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionSignInResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ConnectionSignInResponse]"
+      },
+      "ApiResponseModel_ConnectionSignInResultResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionSignInResultResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[ConnectionSignInResultResponse]"
+      },
       "ApiResponseModel_ConversationDeletedResponse_": {
         "properties": {
           "success": {
@@ -3636,7 +3846,7 @@
         ],
         "title": "ApiResponseModel[ConversationResponse]"
       },
-      "ApiResponseModel_GmailDisconnectedResponse_": {
+      "ApiResponseModel_DisconnectedResponse_": {
         "properties": {
           "success": {
             "type": "boolean",
@@ -3645,7 +3855,7 @@
           "data": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/GmailDisconnectedResponse"
+                "$ref": "#/components/schemas/DisconnectedResponse"
               },
               {
                 "type": "null"
@@ -3683,154 +3893,7 @@
           "success",
           "metadata"
         ],
-        "title": "ApiResponseModel[GmailDisconnectedResponse]"
-      },
-      "ApiResponseModel_GmailSignInResponse_": {
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "title": "Success"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GmailSignInResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ErrorDetailModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/MetadataModel"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "success",
-          "metadata"
-        ],
-        "title": "ApiResponseModel[GmailSignInResponse]"
-      },
-      "ApiResponseModel_GmailSignInResultResponse_": {
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "title": "Success"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GmailSignInResultResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ErrorDetailModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/MetadataModel"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "success",
-          "metadata"
-        ],
-        "title": "ApiResponseModel[GmailSignInResultResponse]"
-      },
-      "ApiResponseModel_GmailStatusResponse_": {
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "title": "Success"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GmailStatusResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ErrorDetailModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/MetadataModel"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "success",
-          "metadata"
-        ],
-        "title": "ApiResponseModel[GmailStatusResponse]"
+        "title": "ApiResponseModel[DisconnectedResponse]"
       },
       "ApiResponseModel_HealthResponse_": {
         "properties": {
@@ -3880,6 +3943,104 @@
           "metadata"
         ],
         "title": "ApiResponseModel[HealthResponse]"
+      },
+      "ApiResponseModel_IntegrationResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrationResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[IntegrationResponse]"
+      },
+      "ApiResponseModel_IntegrationsResponse_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrationsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetailModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataModel"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "metadata"
+        ],
+        "title": "ApiResponseModel[IntegrationsResponse]"
       },
       "ApiResponseModel_KeyEncryptionResponse_": {
         "properties": {
@@ -5985,6 +6146,112 @@
         "title": "Citation",
         "description": "Citation supporting the generated response.\n\nfrom_attributes=True: ResponseAggregator._aggregate_citations()\npasses core.dto.response.CitationDTO instances (a frozen dataclass,\nfield-for-field identical to this model) straight through into\nAggregatedResponse.citations: list[Citation] -- without this,\npydantic rejects a dataclass instance outright wherever a\nBaseModel is declared, since it's neither a dict nor an instance\nof this exact class. Confirmed live: this made every FINAL answer\ncarrying a non-empty citation fail at the aggregation boundary --\ncaught while verifying the HITL resume path end-to-end, since that\nwas the first thing to actually drive a real citation through this\nexact construction (see claude.md's HITL trace)."
       },
+      "Connection": {
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "description": "False: it has ended, and the user has to connect again."
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address",
+            "description": "The connected account's address. Absent once the connection ended."
+          },
+          "connected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Connected At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "active",
+          "connected_at"
+        ],
+        "title": "Connection"
+      },
+      "ConnectionSignInRequest": {
+        "properties": {
+          "flow": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Flow"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "State"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "flow",
+          "state",
+          "code"
+        ],
+        "title": "ConnectionSignInRequest",
+        "description": "What the vendor sent to the callback address, with the cookie's `flow`."
+      },
+      "ConnectionSignInResponse": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "The vendor's page. Send the browser there."
+          },
+          "flow": {
+            "type": "string",
+            "title": "Flow",
+            "description": "A secret that proves who comes back from the vendor. Keep it in an HttpOnly cookie for the callback address only."
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "flow"
+        ],
+        "title": "ConnectionSignInResponse"
+      },
+      "ConnectionSignInResult": {
+        "type": "string",
+        "enum": [
+          "connected",
+          "permission_missing",
+          "expired",
+          "refused",
+          "unavailable"
+        ],
+        "title": "ConnectionSignInResult"
+      },
+      "ConnectionSignInResultResponse": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/ConnectionSignInResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "ConnectionSignInResultResponse"
+      },
       "ConversationDeletedResponse": {
         "properties": {
           "unconfirmed_sends": {
@@ -6200,6 +6467,20 @@
         "title": "CreateMemoryRequest",
         "description": "Request payload for saving a memory the user wrote."
       },
+      "DisconnectedResponse": {
+        "properties": {
+          "revoked": {
+            "type": "boolean",
+            "title": "Revoked",
+            "description": "Whether the vendor was told as well. If not, the user can remove the access on the vendor's own page. The connection is deleted here either way."
+          }
+        },
+        "type": "object",
+        "required": [
+          "revoked"
+        ],
+        "title": "DisconnectedResponse"
+      },
       "EffectiveModelResponse": {
         "properties": {
           "provider": {
@@ -6336,151 +6617,6 @@
         ],
         "title": "GenderEnum"
       },
-      "GmailConnection": {
-        "properties": {
-          "active": {
-            "type": "boolean",
-            "title": "Active",
-            "description": "False: it has ended, and the user has to connect again."
-          },
-          "address": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Address",
-            "description": "Emails go out from it. Absent once the connection ended."
-          },
-          "connected_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Connected At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "active",
-          "connected_at"
-        ],
-        "title": "GmailConnection"
-      },
-      "GmailDisconnectedResponse": {
-        "properties": {
-          "revoked": {
-            "type": "boolean",
-            "title": "Revoked",
-            "description": "Whether Google was told as well. If not, the user can remove the access on Google's own page. The connection is deleted here either way."
-          }
-        },
-        "type": "object",
-        "required": [
-          "revoked"
-        ],
-        "title": "GmailDisconnectedResponse"
-      },
-      "GmailSignInRequest": {
-        "properties": {
-          "flow": {
-            "type": "string",
-            "maxLength": 4096,
-            "minLength": 1,
-            "title": "Flow"
-          },
-          "state": {
-            "type": "string",
-            "maxLength": 4096,
-            "minLength": 1,
-            "title": "State"
-          },
-          "code": {
-            "type": "string",
-            "maxLength": 4096,
-            "minLength": 1,
-            "title": "Code"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "flow",
-          "state",
-          "code"
-        ],
-        "title": "GmailSignInRequest",
-        "description": "What Google posted to the callback address, with the cookie's `flow`."
-      },
-      "GmailSignInResponse": {
-        "properties": {
-          "url": {
-            "type": "string",
-            "title": "Url",
-            "description": "Google's page. Send the browser there."
-          },
-          "flow": {
-            "type": "string",
-            "title": "Flow",
-            "description": "A secret that proves who comes back from Google. Keep it in an HttpOnly cookie for the callback address only."
-          }
-        },
-        "type": "object",
-        "required": [
-          "url",
-          "flow"
-        ],
-        "title": "GmailSignInResponse"
-      },
-      "GmailSignInResult": {
-        "type": "string",
-        "enum": [
-          "connected",
-          "sending_not_allowed",
-          "expired",
-          "refused",
-          "unavailable"
-        ],
-        "title": "GmailSignInResult"
-      },
-      "GmailSignInResultResponse": {
-        "properties": {
-          "result": {
-            "$ref": "#/components/schemas/GmailSignInResult"
-          }
-        },
-        "type": "object",
-        "required": [
-          "result"
-        ],
-        "title": "GmailSignInResultResponse"
-      },
-      "GmailStatusResponse": {
-        "properties": {
-          "available": {
-            "type": "boolean",
-            "title": "Available",
-            "description": "Whether sending from Gmail is set up here."
-          },
-          "connection": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GmailConnection"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Absent: the user hasn't connected Gmail."
-          }
-        },
-        "type": "object",
-        "required": [
-          "available"
-        ],
-        "title": "GmailStatusResponse"
-      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -6534,6 +6670,55 @@
         ],
         "title": "HitlResumeStatusEnum",
         "description": "Outcome of resuming a paused execution after an approval decision.\n\nReported alongside the decision, which is committed before resume\nruns and stands whatever this outcome is."
+      },
+      "IntegrationResponse": {
+        "properties": {
+          "integration": {
+            "type": "string",
+            "title": "Integration",
+            "description": "Its name in addresses, such as `gmail`."
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "Whether it is set up here."
+          },
+          "connection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Connection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent: the user hasn't connected it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "integration",
+          "available"
+        ],
+        "title": "IntegrationResponse",
+        "description": "A service we support, and the user's connection to it."
+      },
+      "IntegrationsResponse": {
+        "properties": {
+          "integrations": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationResponse"
+            },
+            "type": "array",
+            "title": "Integrations",
+            "description": "Every integration, also those not set up. Empty while the MCP gateway is off."
+          }
+        },
+        "type": "object",
+        "required": [
+          "integrations"
+        ],
+        "title": "IntegrationsResponse"
       },
       "JsonWebKey": {
         "properties": {

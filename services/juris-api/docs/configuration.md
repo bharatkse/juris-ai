@@ -1276,7 +1276,7 @@ user's own account. Then a message can be approved only with a connected account
 the token also names that connection and a keyed hash of its address: the gateway
 sends from no other. The state of a connection is read from the gateway each time and
 not stored here, but for the connection's ID and that hash on the approval. Routes:
-[api.md](api.md#gmail-connection).
+[api.md](api.md#connections).
 
 **No route.** A call to a server without a route is refused as `not_sent`
 (`direct_send_refused`), in every environment. Its tools are not offered to agents.

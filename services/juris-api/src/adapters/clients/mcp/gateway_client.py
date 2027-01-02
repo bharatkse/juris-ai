@@ -78,12 +78,12 @@ REASONS = {
     "recipient_not_allowed": NotSentReasonEnum.RECIPIENT_NOT_ALLOWED,
     "recipient_is_sender": NotSentReasonEnum.RECIPIENT_IS_SENDER,
     "message_invalid": NotSentReasonEnum.MESSAGE_INVALID,
-    "google_day_limit": NotSentReasonEnum.PROVIDER_DAY_LIMIT,
-    "google_count_unavailable": NotSentReasonEnum.SEND_COUNT_UNAVAILABLE,
+    "vendor_day_limit": NotSentReasonEnum.PROVIDER_DAY_LIMIT,
+    "vendor_count_unavailable": NotSentReasonEnum.SEND_COUNT_UNAVAILABLE,
     "confirmation_mismatch": NotSentReasonEnum.CONFIRMATION_MISMATCH,
     "asked_again": NotSentReasonEnum.CONFIRMATION_REPEATED,
-    "google_blocked": NotSentReasonEnum.PROVIDER_BLOCKED,
-    "google_admin_blocked": NotSentReasonEnum.ADMIN_BLOCKED,
+    "vendor_blocked": NotSentReasonEnum.PROVIDER_BLOCKED,
+    "vendor_admin_blocked": NotSentReasonEnum.ADMIN_BLOCKED,
 }
 
 

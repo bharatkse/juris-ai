@@ -809,25 +809,30 @@ umem_3a2c9e8f1b7d4a5c9e0f2b8d6a4c1e7d
 
 ---
 
-### Gmail connection
+### Connections
 
-The signed-in user's own Gmail, from which approved emails go out. The MCP gateway
-keeps it ([Gmail](../../mcp-gateway/README.md#gmail)); no token of Google passes
-through this API. Needs a role that may send (`403` otherwise).
+The signed-in user's own connections to integrations, such as the Gmail account
+approved emails go out from. The MCP gateway keeps them
+([Integrations](../../mcp-gateway/README.md#integrations)); no token of a vendor
+passes through this API. Needs a role that may send (`403` otherwise).
+`{integration}` is its name: `gmail`.
 
 | Method | Endpoint | Description |
 | :----: | --- | --- |
-| `GET` | `/connections/gmail` | `available` (is it set up here) and `connection`: `active`, `address`, `connected_at`. `active: false` has ended, and the user has to connect again |
-| `POST` | `/connections/gmail/start` | `url` of Google's page and `flow`, a secret for the callback. Valid for 10 minutes |
-| `POST` | `/connections/gmail/finish` | `{flow, state, code}`, from Google's POST to the callback address; no bearer token. `result`: `connected`, `sending_not_allowed`, `expired`, `refused` or `unavailable` |
-| `DELETE` | `/connections/gmail` | Disconnects. `revoked: false`: Google couldn't be told, and the user can remove the access on Google's page |
+| `GET` | `/connections` | `integrations`: every one, as below. Empty while the gateway is off |
+| `GET` | `/connections/{integration}` | `integration`, `available` (is it set up here) and `connection`: `active`, `address`, `connected_at`. `active: false` has ended, and the user has to connect again |
+| `POST` | `/connections/{integration}/start` | `url` of the vendor's page and `flow`, a secret for the callback. Valid for 10 minutes |
+| `POST` | `/connections/{integration}/finish` | `{flow, state, code}`, from the vendor's POST to the callback address; no bearer token. `result`: `connected`, `permission_missing`, `expired`, `refused` or `unavailable` |
+| `DELETE` | `/connections/{integration}` | Disconnects. `revoked: false`: the vendor couldn't be told, and the user can remove the access on its page |
 
 `flow` proves that the browser that comes back is the one that started. A web client
 keeps it in an `HttpOnly` cookie for the callback address only, never in the page.
 
-Disconnecting deletes the connection, and an email that waits for its confirmation
+`flow` is for the integration it was started for only.
+
+Disconnecting deletes the connection, and a message that waits for its confirmation
 isn't sent. `409` `ALREADY_CONNECTED`: disconnect first. `404`
-`GMAIL_NOT_AVAILABLE`: not set up here. `503` `CONNECTIONS_UNAVAILABLE`: the gateway
+`INTEGRATION_NOT_AVAILABLE`: unknown, or not set up here. `503` `CONNECTIONS_UNAVAILABLE`: the gateway
 can't be asked.
 
 ### Approvals
@@ -886,7 +891,7 @@ Load the message, show it, and send its `fingerprint` back with the decision.
   as plain text, and list a field you don't know as well.
 - `route` is the server the message goes to; `null` means that sending isn't set
   up. With `needs_connection` it goes out from the user's own
-  [Gmail](#gmail-connection): `sender` is its address, and without a `sender` the
+  [Gmail](#connections): `sender` is its address, and without a `sender` the
   message can't be approved (`409` `APPROVAL_CONNECTION_REQUIRED`). If the
   connection can't be read, the answer is `503` `CONNECTIONS_UNAVAILABLE`.
 - `invalid_fields` names the fields the tool would refuse. Such a message can be

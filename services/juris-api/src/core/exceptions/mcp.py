@@ -96,13 +96,13 @@ class SendSwitchNotFoundError(MCPError):
 
 class ConnectionsUnavailableError(MCPError):
     """
-    The gateway can't be asked about the user's Gmail connection, or about
-    Google's question. ``reached`` False: it can't have seen the request.
+    The gateway can't be asked about the user's connections, or about a
+    vendor's question. ``reached`` False: it can't have seen the request.
     """
 
     status_code = HTTP_503_SERVICE_UNAVAILABLE
     error_code = "CONNECTIONS_UNAVAILABLE"
-    default_message = "Your Gmail connection can't be checked right now. Try again later."
+    default_message = "Your connected accounts can't be checked right now. Try again later."
     expose_message = True
 
     def __init__(self, message: str | None = None, *, reached: bool = True) -> None:
@@ -110,19 +110,19 @@ class ConnectionsUnavailableError(MCPError):
         self.reached = reached
 
 
-class GmailNotAvailableError(MCPError):
-    """Sending from Gmail isn't set up here."""
+class IntegrationNotAvailableError(MCPError):
+    """There is no such integration, or it isn't set up here."""
 
     status_code = HTTP_404_NOT_FOUND
-    error_code = "GMAIL_NOT_AVAILABLE"
-    default_message = "Sending from Gmail isn't set up."
+    error_code = "INTEGRATION_NOT_AVAILABLE"
+    default_message = "This integration isn't set up here."
     expose_message = True
 
 
 class AlreadyConnectedError(MCPError):
     status_code = HTTP_409_CONFLICT
     error_code = "ALREADY_CONNECTED"
-    default_message = "Gmail is already connected. Disconnect it first."
+    default_message = "This integration is already connected. Disconnect it first."
     expose_message = True
 
 

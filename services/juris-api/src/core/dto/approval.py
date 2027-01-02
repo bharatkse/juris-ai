@@ -223,6 +223,9 @@ class SendRouteDTO:
     # Whether it sends from the user's own connected account. None: not known.
     needs_connection: bool | None = False
 
+    # Of which integration, by the gateway's name. None: of none, or not known.
+    integration: str | None = None
+
 
 @dataclass(frozen=True, slots=True)
 class ApprovalDraftDTO:

@@ -131,7 +131,7 @@ class ApprovalStore:
         return next((state for state in states if state != RELEASED), RELEASED if states else None)
 
     async def decline(self, *, token_id: str, also: Step) -> None:
-        """The user said no to Google's question: nothing was or will be sent."""
+        """The user said no to the vendor's question: nothing was or will be sent."""
 
         await self._move(
             token_id, {"state": RELEASED, "finished_at": func.now()}, before=WAITING, also=also

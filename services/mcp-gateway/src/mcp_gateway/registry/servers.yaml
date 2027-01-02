@@ -5,8 +5,8 @@
 #             servers never run in production. On any other server writes run
 #             only if MCP_GATEWAY_ENABLED_SERVERS names it.
 #   internal: run by us (true) or by a third party (false).
-#   vendor:   google for a server that is called with the user's own connection
-#             (google/). It is asked for its tools only when a send needs it.
+#   integration: gmail for a server that is called with the user's own connection
+#             (vendors/). It is asked for its tools only when a call needs it.
 #   access:   read or write, decided here, never taken from the vendor's
 #             annotations. Left out, it means write.
 #   recipients: the arguments that name who receives something. The audit can
@@ -37,7 +37,7 @@ servers:
     url: https://gmailmcp.googleapis.com/mcp/v1
     sandbox: false
     internal: false
-    vendor: google
+    integration: gmail
     tools:
       - name: send_message
         access: write

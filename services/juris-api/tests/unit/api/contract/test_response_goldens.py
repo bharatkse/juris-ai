@@ -60,8 +60,8 @@ from api.dependencies.hitl_resume import (
     get_send_confirmation_service,
 )
 from api.dependencies.mcp_gateway import (
+    get_connections,
     get_gateway_jwks,
-    get_gmail_connections,
     get_mcp_audit_service,
     get_send_switches_service,
     require_audit_reader,
@@ -107,9 +107,9 @@ from config.llm_providers import default_llm_providers
 from config.settings import get_settings
 from core.credentials import ProviderKeyStatus
 from core.dto.approval import ApprovalDraftDTO, SendRouteDTO
-from core.dto.clients.gmail_connection import (
-    GmailConnectionDTO,
-    GmailStatusDTO,
+from core.dto.clients.connection import (
+    ConnectionDTO,
+    ConnectionStatusDTO,
     QuestionDTO,
     StartedSignInDTO,
 )
@@ -1012,20 +1012,21 @@ def _approval_draft() -> dict[Callable[..., Any], Any]:
     return _approvals() | {get_approval_draft_service: lambda: service}
 
 
-def _gmail() -> dict[Callable[..., Any], Any]:
+def _connections() -> dict[Callable[..., Any], Any]:
     connections = MagicMock()
-    connections.status = AsyncMock(
-        return_value=GmailStatusDTO(
-            available=True,
-            connection=GmailConnectionDTO(
-                id="c" * 32,
-                active=True,
-                address="me@example.org",
-                account="hash",
-                connected_at=FROZEN,
-            ),
-        )
+    status = ConnectionStatusDTO(
+        integration="gmail",
+        available=True,
+        connection=ConnectionDTO(
+            id="c" * 32,
+            active=True,
+            address="me@example.org",
+            account="hash",
+            connected_at=FROZEN,
+        ),
     )
+    connections.status = AsyncMock(return_value=status)
+    connections.all = AsyncMock(return_value=(status,))
     connections.start = AsyncMock(
         return_value=StartedSignInDTO(url="https://accounts.example/o", browser="b" * 43)
     )
@@ -1033,7 +1034,7 @@ def _gmail() -> dict[Callable[..., Any], Any]:
     connections.disconnect = AsyncMock(return_value=True)
     return {
         require_sender: lambda: _user(role="member"),
-        get_gmail_connections: lambda: connections,
+        get_connections: lambda: connections,
     }
 
 
@@ -1357,34 +1358,35 @@ CASES: list[Case] = [
         "/api/v1/approvals/{approval_id}/renew",
         _approvals,
     ),
+    Case("connections_list", "GET", "/api/v1/connections", "/api/v1/connections", _connections),
     Case(
-        "gmail_status",
+        "connections_status",
         "GET",
         "/api/v1/connections/gmail",
-        "/api/v1/connections/gmail",
-        _gmail,
+        "/api/v1/connections/{integration}",
+        _connections,
     ),
     Case(
-        "gmail_start",
+        "connections_start",
         "POST",
         "/api/v1/connections/gmail/start",
-        "/api/v1/connections/gmail/start",
-        _gmail,
+        "/api/v1/connections/{integration}/start",
+        _connections,
     ),
     Case(
-        "gmail_finish",
+        "connections_finish",
         "POST",
         "/api/v1/connections/gmail/finish",
-        "/api/v1/connections/gmail/finish",
-        _gmail,
+        "/api/v1/connections/{integration}/finish",
+        _connections,
         {"json": {"flow": "expired", "state": "s", "code": "c"}},
     ),
     Case(
-        "gmail_disconnect",
+        "connections_disconnect",
         "DELETE",
         "/api/v1/connections/gmail",
-        "/api/v1/connections/gmail",
-        _gmail,
+        "/api/v1/connections/{integration}",
+        _connections,
     ),
     Case("capabilities", "GET", "/api/v1/capabilities", "/api/v1/capabilities", _capabilities),
     Case("admin_settings_list", "GET", "/api/v1/admin/settings", "/api/v1/admin/settings", _admin),
@@ -1651,7 +1653,7 @@ def test_every_api_route_has_a_golden_case() -> None:
     covered = {(case.method, case.route) for case in CASES}
 
     # One per route, and a second for the delete that has a body.
-    assert len(CASES) == 63
+    assert len(CASES) == 64
     assert covered == set(_api_routes())
 
 

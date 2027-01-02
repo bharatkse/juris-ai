@@ -72,10 +72,10 @@ CLAIM_STATES_DOWNGRADE = (
     f"REVOKE UPDATE ON {SCHEMA}.approval_uses FROM {OPERATOR_ROLE}",
 )
 
-# Of Google's tables (google/tables.py), in the revision that creates them. The
-# call path reads a token and ends a connection that Google has ended; it can't
+# Of the connections' tables (connections/tables.py), in the revision that creates them. The
+# call path reads a token and ends a connection that the vendor has ended; it can't
 # make one. The operator connects, disconnects and cleans up.
-GOOGLE_UPGRADE = (
+CONNECTIONS_UPGRADE = (
     f"GRANT SELECT (approval_id), UPDATE (confirmed_at) ON {SCHEMA}.approval_uses"
     f" TO {WRITER_ROLE}",
     f"GRANT UPDATE ON {SCHEMA}.approval_uses TO {OPERATOR_ROLE}",
@@ -90,6 +90,10 @@ GOOGLE_UPGRADE = (
     f" {SCHEMA}.connection_flows, {SCHEMA}.open_questions, {SCHEMA}.vendor_details,"
     f" {SCHEMA}.vendor_requests TO {OPERATOR_ROLE}",
 )
+
+# In the revision that adds the integration to them: ending a connection deletes
+# the details of that integration only.
+INTEGRATION_UPGRADE = (f"GRANT SELECT (integration) ON {SCHEMA}.vendor_details TO {WRITER_ROLE}",)
 
 DOWNGRADE = (
     f"DROP TRIGGER audit_records_append_only ON {SCHEMA}.audit_records",

@@ -1,6 +1,6 @@
 """
 Dependencies that read the MCP gateway client built at startup, and who may
-read its audit, change its send switches and connect Gmail.
+read its audit, change its send switches and connect accounts.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ async def require_sender(
     return current_user
 
 
-def get_gmail_connections(request: Request) -> GatewayConnectionsClient | None:
+def get_connections(request: Request) -> GatewayConnectionsClient | None:
     """None while the gateway is off."""
 
     gateway = _gateway(request)

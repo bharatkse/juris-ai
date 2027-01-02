@@ -15,7 +15,7 @@ from agentic.tools.constants import GATED_TOOLS
 from agentic.tools.messaging.draft import invalid_fields, server_of
 from application.services.approval_draft import ApprovalDraftService
 from core.dto.approval import SendRouteDTO
-from core.dto.clients.gmail_connection import GmailConnectionDTO, GmailStatusDTO
+from core.dto.clients.connection import ConnectionDTO, ConnectionStatusDTO
 from core.dto.clients.mcp import ApprovedSender
 from core.enums import (
     AgentActionStatusEnum,
@@ -78,7 +78,7 @@ class World:
         return await self.service.check(
             approval_id="appr_1",
             fingerprint=fingerprint,
-            connection=await self.service.connection_of(OWNER),
+            connection=await self.service.connection_of(approval_id="appr_1", user_id=OWNER),
             edited_payload=edit,
         )
 
@@ -241,7 +241,7 @@ async def test_a_message_that_is_done_with_is_not_shown(world: World, outcome: s
 
 # --- From the user's own Gmail ------------------------------------------------------
 
-CONNECTION = GmailConnectionDTO(
+CONNECTION = ConnectionDTO(
     id="c1",
     active=True,
     address="me@example.org",
@@ -254,8 +254,12 @@ CONNECTION = GmailConnectionDTO(
 def gmail(world: World) -> AsyncMock:
     """The connection's status, as the gateway says it."""
 
-    status = AsyncMock(return_value=GmailStatusDTO(available=True, connection=CONNECTION))
-    world.route = SendRouteDTO(server="google-gmail", sandbox=False, needs_connection=True)
+    status = AsyncMock(
+        return_value=ConnectionStatusDTO(integration="gmail", available=True, connection=CONNECTION)
+    )
+    world.route = SendRouteDTO(
+        server="google-gmail", sandbox=False, needs_connection=True, integration="gmail"
+    )
     world.service = ApprovalDraftService(
         repository=world.repository,
         routes=lambda _name: world.route,
@@ -269,6 +273,7 @@ async def test_the_draft_shows_the_sender_and_the_decision_is_bound_to_it(
 ) -> None:
     draft = await world.draft()
 
+    gmail.assert_awaited_once_with("gmail", user_id=OWNER)
     assert draft.sender == "me@example.org"
     assert await world.check(draft.fingerprint) == ApprovedSender(connection="c1", account="hash")
 
@@ -278,16 +283,20 @@ async def test_another_connection_or_address_needs_a_new_look(
     world: World, gmail: AsyncMock, changes: dict[str, str]
 ) -> None:
     seen = (await world.draft()).fingerprint
-    gmail.return_value = GmailStatusDTO(available=True, connection=replace(CONNECTION, **changes))
+    gmail.return_value = ConnectionStatusDTO(
+        integration="gmail", available=True, connection=replace(CONNECTION, **changes)
+    )
     with pytest.raises(ApprovalDraftChangedError):
         await world.check(seen)
 
 
 @pytest.mark.parametrize("connection", [None, replace(CONNECTION, active=False)])
 async def test_without_a_working_connection_it_is_shown_and_not_approved(
-    world: World, gmail: AsyncMock, connection: GmailConnectionDTO | None
+    world: World, gmail: AsyncMock, connection: ConnectionDTO | None
 ) -> None:
-    gmail.return_value = GmailStatusDTO(available=True, connection=connection)
+    gmail.return_value = ConnectionStatusDTO(
+        integration="gmail", available=True, connection=connection
+    )
     draft = await world.draft()
     assert draft.sender is None and draft.fields == EMAIL
     with pytest.raises(ApprovalConnectionRequiredError):

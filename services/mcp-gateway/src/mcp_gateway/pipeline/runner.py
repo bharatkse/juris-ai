@@ -5,7 +5,7 @@ Order: authenticate (HTTP layer) -> record -> authorize -> match a write's
 approval -> check the tool's definition -> check the send switches and claim the approval
 -> call the server -> release the approval if nothing was sent -> record the outcome.
 
-A server with a vendor (google/) has its own checks between the approval and the
+A server of an integration (vendors/) has its own checks between the approval and the
 claim, and may answer with a question: then the claim waits, and
 answer_question() makes the second call once the user has allowed it.
 """
@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from mcp_gateway.audit.recorder import Call, Caller, Recorder
 from mcp_gateway.audit.records import COMPLETED
+from mcp_gateway.connections.integration import Draft, Integration, Integrations
 from mcp_gateway.errors import (
     ApprovalMismatchError,
     GatewayError,
@@ -31,7 +32,6 @@ from mcp_gateway.errors import (
     UnknownServerError,
     UnknownToolError,
 )
-from mcp_gateway.google.sender import Draft, GmailSender
 from mcp_gateway.pipeline.approve import approval_for
 from mcp_gateway.pipeline.authorize import Authorizer
 from mcp_gateway.pipeline.context import Approval, Principal
@@ -57,9 +57,9 @@ class PipelineRunner:
         proxy: Proxy,
         recorder: Recorder,
         approvals: ApprovalStore,
-        google: GmailSender | None = None,
+        integrations: Integrations,
     ) -> None:
-        self._google = google
+        self._integrations = integrations
         self._approvals = approvals
         self._recorder = recorder
         self._registry = registry
@@ -74,10 +74,11 @@ class PipelineRunner:
         """
 
         entry = self._registry.server(server)
-        if entry.vendor is not None:
+        if entry.integration is not None:
             # Asking costs a request and needs a user's token.
-            verified = self._google.known_tools() if self._google is not None else {}
-            verified = {name: pinned_definition(tool) for name, tool in verified.items()}
+            integration = self._integrations.of_server(entry.name)
+            known = integration.calls.known_tools() if integration is not None else {}
+            verified = {name: pinned_definition(tool) for name, tool in known.items()}
         else:
             verified = await self._proxy.tools(entry)
         return ListToolsResult(
@@ -134,6 +135,8 @@ class PipelineRunner:
         outcome = Outcome.NOT_SENT.value
         answer: CallToolResult | None = None
         claimed = False
+        # Both or neither: for a server of an integration.
+        integration: Integration | None = None
         draft: Draft | None = None
 
         try:
@@ -164,10 +167,13 @@ class PipelineRunner:
                 if write
                 else None
             )
-            if server_entry.vendor is not None:
+            if server_entry.integration is not None:
                 # Every registered tool of such a server writes (loader.py).
                 assert approval is not None
-                draft = await self._prepared(principal, approval, call, tool_entry, arguments)
+                integration = self._integrations.of_server(server_entry.name)
+                draft = await self._prepared(
+                    integration, principal, approval, call, tool_entry, arguments
+                )
             else:
                 await self._proxy.check(server=server_entry, tool=tool_entry)
             if approval is not None:
@@ -178,18 +184,20 @@ class PipelineRunner:
                         approval_id=approval.id,
                         token_id=principal.token_id,
                         call_id=call.id,
-                        also=self._while_connected(draft),
+                        also=_while_connected(integration, draft),
                     )
                 except GatewayError:
-                    if draft is not None and self._google is not None:
-                        await self._google.drop(draft)
+                    if draft is not None and integration is not None:
+                        await integration.calls.drop(draft)
                     raise
                 claimed = True
 
             outcome = (Outcome.UNKNOWN if write else Outcome.FAILED).value
-            if draft is not None and self._google is not None:
+            if draft is not None and integration is not None:
                 assert approval is not None and approval.account is not None
-                result = await self._google.call(draft, tool=tool_entry, account=approval.account)
+                result = await integration.calls.call(
+                    draft, tool=tool_entry, account=approval.account
+                )
             else:
                 result = await self._proxy.call(
                     server=server_entry, tool=tool_entry, arguments=arguments
@@ -212,7 +220,7 @@ class PipelineRunner:
             fields.update(outcome=outcome, reason="caller_gone")
             raise
         finally:
-            # A claim that waits for the user is neither. With a vendor, "used"
+            # A claim that waits for the user is neither. With an integration, "used"
             # means sent; while nobody can say, the claim stays as it is.
             if claimed and not (
                 outcome == Outcome.NEEDS_CONFIRMATION.value
@@ -230,7 +238,7 @@ class PipelineRunner:
                     reason=fields["reason"],
                     rule=fields["rule"],
                     latency_ms=round(fields["latency_ms"]),
-                    # Google's data must be erasable, and the audit never is.
+                    # A vendor's data must be erasable, and the audit never is.
                     result=answer if write and draft is None else None,
                 )
                 # Kept outside the database, this shows if the end of the
@@ -244,17 +252,18 @@ class PipelineRunner:
 
     async def _prepared(
         self,
+        integration: Integration | None,
         principal: Principal,
         approval: Approval,
         call: Call,
         tool: ToolEntry,
         arguments: dict[str, Any],
     ) -> Draft:
-        if self._google is None:
+        if integration is None:
             raise NotAuthorizedError
         if approval.connection is None or approval.account is None:
             raise ApprovalMismatchError
-        return await self._google.prepare(
+        return await integration.calls.prepare(
             user_id=principal.user_id,
             agent=principal.agent,
             tool=tool,
@@ -266,21 +275,11 @@ class PipelineRunner:
             call_id=call.id,
         )
 
-    def _while_connected(self, draft: Draft | None) -> Step | None:
-        google = self._google
-        if draft is None or google is None:
-            return None
-
-        async def check(connection: AsyncConnection) -> None:
-            await google.still_connected(connection, draft)
-
-        return check
-
-    # --- Google's question --------------------------------------------------
+    # --- A vendor's question --------------------------------------------------
 
     async def outcome_of(self, approval_id: str) -> str | None:
         """
-        What is certain about an email sent through Google that has no open
+        What is certain about a call through an integration that has no open
         question (any more). None: it was never claimed.
         """
 
@@ -296,14 +295,11 @@ class PipelineRunner:
         stays open and the outcome stays "needs_confirmation".
         """
 
-        google = self._google
-        question = (
-            await google.question(approval_id=approval_id, user_id=caller.user_id)
-            if google is not None
-            else None
-        )
-        if google is None or question is None:
+        found = await self._integrations.question(approval_id=approval_id, user_id=caller.user_id)
+        if found is None:
             return {"outcome": await self.outcome_of(approval_id), "reason": "no_question"}
+        integration, question = found
+        calls = integration.calls
 
         started = time.perf_counter()
         server = self._registry.server(question.server)
@@ -332,7 +328,7 @@ class PipelineRunner:
                 recipients=tool.recipients,
             )
             if not allow:
-                await google.decline(question)
+                await calls.decline(question)
                 reason = "user_declined"
                 return {"outcome": outcome, "reason": reason}
 
@@ -350,16 +346,16 @@ class PipelineRunner:
             rule = decision.rule_id
             if not decision.allowed:
                 raise NotAuthorizedError
-            draft = await google.prepare_answer(question, tool=tool, call_id=call.id)
+            draft = await calls.prepare_answer(question, tool=tool, call_id=call.id)
 
             async def take(connection: AsyncConnection) -> None:
-                await google.take_question(connection, draft)
+                await calls.take_question(connection, draft)
 
             await self._approvals.confirm(
                 server=server.name, tool=tool.name, token_id=question.token_id, also=take
             )
             confirming, outcome = True, Outcome.UNKNOWN.value
-            await google.confirm(draft, tool=tool)
+            await calls.confirm(draft, tool=tool)
             outcome, reason = COMPLETED, "ok"
             return {"outcome": "sent", "reason": reason}
         except GatewayError as exc:
@@ -383,11 +379,12 @@ class PipelineRunner:
                 call, outcome=outcome, reason=reason, rule=rule, latency_ms=latency_ms, result=None
             )
             logger.info(
-                "google_question_answered",
+                "vendor_question_answered",
                 extra={
                     "fields": {
                         "call_id": call.id,
                         "user_id": caller.user_id,
+                        "integration": integration.name,
                         "approval_id": approval_id,
                         "allow": allow,
                         "outcome": outcome,
@@ -406,6 +403,17 @@ class PipelineRunner:
             return entry, self._registry.tool(server, tool)
         except UnknownToolError:
             return entry, None
+
+
+def _while_connected(integration: Integration | None, draft: Draft | None) -> Step | None:
+    if integration is None or draft is None:
+        return None
+    calls = integration.calls
+
+    async def check(connection: AsyncConnection) -> None:
+        await calls.still_connected(connection, draft)
+
+    return check
 
 
 def caller_of(principal: Principal) -> Caller:
@@ -445,5 +453,5 @@ _VERDICTS = {
     "message_invalid": "denied",
     "recipient_not_allowed": "denied",
     "recipient_is_sender": "denied",
-    "google_day_limit": "denied",
+    "vendor_day_limit": "denied",
 }

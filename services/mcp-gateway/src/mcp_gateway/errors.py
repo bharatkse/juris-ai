@@ -177,28 +177,29 @@ class OutcomeUnknownError(GatewayError):
         self.answer = answer
 
 
-# --- Gmail (google/). All but the last three are found before anything is sent.
+# --- Integrations. The reasons are the same for every vendor; juris-api has words
+# for each. All but the last three are found before anything is sent.
 
 
 class ConnectionMissingError(GatewayError):
-    """The approved connection was ended, by the user or by Google."""
+    """The approved connection was ended, by the user or by the vendor."""
 
     reason = "connection_ended"
-    message = "The Gmail connection has ended, so the call was not sent."
+    message = "The connection has ended, so the call was not sent."
 
 
 class ConnectionChangedError(GatewayError):
     """The user has another connection than the one they approved."""
 
     reason = "connection_changed"
-    message = "The Gmail connection changed since the approval, so the call was not sent."
+    message = "The connection changed since the approval, so the call was not sent."
 
 
 class ConnectionUnavailableError(GatewayError):
-    """Google's token service or our own store: nothing is wrong with the connection."""
+    """The vendor's token service or our own store: nothing is wrong with the connection."""
 
     reason = "connection_unavailable"
-    message = "The Gmail connection can't be used right now, so the call was not sent."
+    message = "The connection can't be used right now, so the call was not sent."
 
 
 class MessageInvalidError(GatewayError):
@@ -219,8 +220,8 @@ class RecipientIsSenderError(GatewayError):
 
 
 class RequestBudgetError(GatewayError):
-    reason = "google_day_limit"
-    message = "The daily limit of requests to Google is reached."
+    reason = "vendor_day_limit"
+    message = "The daily limit of requests to the vendor is reached."
 
     def __init__(self, retry_at: datetime) -> None:
         super().__init__()
@@ -231,43 +232,43 @@ class RequestBudgetError(GatewayError):
 
 
 class RequestCountError(GatewayError):
-    reason = "google_count_unavailable"
-    message = "Requests to Google can't be counted, so the call was not sent."
+    reason = "vendor_count_unavailable"
+    message = "Requests to the vendor can't be counted, so the call was not sent."
 
 
 class ConfirmationMismatchError(GatewayError):
-    """Google asked about something else than the approved message."""
+    """The vendor asked about something else than the approved message."""
 
     reason = "confirmation_mismatch"
-    message = "Google's question doesn't match the approved message. Nothing was sent."
+    message = "The vendor's question doesn't match the approved message. Nothing was sent."
 
 
 class AskedAgainError(GatewayError):
     reason = "asked_again"
-    message = "Google asked once more instead of sending."
+    message = "The vendor asked once more instead of sending."
 
 
 class DeclinedError(GatewayError):
-    """Google's documented answer to "Don't allow"."""
+    """The vendor's documented answer to "no"."""
 
     reason = "user_declined"
     message = "The user declined. Nothing was sent."
 
 
 class AdminBlockedError(GatewayError):
-    """A rule of the user's Google Workspace administrator."""
+    """A rule of the user's own administrator at the vendor."""
 
-    reason = "google_admin_blocked"
-    message = "The user's Google administrator doesn't allow this. Nothing was sent."
+    reason = "vendor_admin_blocked"
+    message = "The user's administrator doesn't allow this. Nothing was sent."
 
 
-class GoogleBlockedError(GatewayError):
-    reason = "google_blocked"
-    message = "Google blocked the call. Nothing was sent."
+class VendorBlockedError(GatewayError):
+    reason = "vendor_blocked"
+    message = "The vendor blocked the call. Nothing was sent."
 
 
 class ConfirmationNeededError(GatewayError):
     outcome = Outcome.NEEDS_CONFIRMATION
     reason = "needs_confirmation"
     code = _NEEDS_CONFIRMATION
-    message = "Google asks the user to confirm. Nothing has been sent yet."
+    message = "The vendor asks the user to confirm. Nothing has been sent yet."

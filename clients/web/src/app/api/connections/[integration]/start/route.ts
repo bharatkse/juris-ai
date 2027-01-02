@@ -14,7 +14,10 @@ import {
   serviceUnavailable,
   setSessionCookies,
 } from "@/lib/server/auth";
-import { setGmailFlowCookie } from "@/lib/server/gmail-flow";
+import {
+  isIntegrationName,
+  setConnectionFlowCookie,
+} from "@/lib/server/connection-flow";
 
 export const dynamic = "force-dynamic";
 
@@ -26,10 +29,17 @@ const startedSchema = z.object({
 });
 
 /**
- * Start connecting Gmail. The page gets Google's address only: the proof of who
+ * Start connecting an integration. The page gets the vendor's address only: the proof of who
  * started goes into a cookie it can't read.
  */
-export async function POST(request: Request): Promise<NextResponse> {
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ integration: string }> },
+): Promise<NextResponse> {
+  const { integration } = await params;
+  if (!isIntegrationName(integration)) {
+    return bffError(404, "NOT_FOUND", "There is no such integration.");
+  }
   if (!isSameOriginRequest(request)) {
     return bffError(403, "FORBIDDEN", "Cross-origin requests are not allowed.");
   }
@@ -42,7 +52,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   try {
     const result = await authenticatedBackendFetch({
-      path: "connections/gmail/start",
+      path: `connections/${integration}/start`,
       accessToken,
       refreshToken,
       timeoutMs: CONNECTION_REQUEST_TIMEOUT_MS,
@@ -55,7 +65,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         { success: true, data: { url: data.url }, metadata: {} },
         { headers: { "Cache-Control": "no-store" } },
       );
-      setGmailFlowCookie(response, data.flow);
+      setConnectionFlowCookie(response, integration, data.flow);
     } else {
       response = await relayBackendResponse(result.response);
     }

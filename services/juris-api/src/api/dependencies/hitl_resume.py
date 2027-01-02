@@ -21,7 +21,7 @@ from api.dependencies.approval import get_approval_repository
 from api.dependencies.authorization import get_authorization_service
 from api.dependencies.chat import get_message_service
 from api.dependencies.compliance_log import get_compliance_log_service
-from api.dependencies.mcp_gateway import get_gmail_connections
+from api.dependencies.mcp_gateway import get_connections
 from api.dependencies.rate_limit import get_token_quota_service
 from api.dependencies.user_memory import get_memory_extraction_scheduler
 from application.authorization.service import AuthorizationService
@@ -104,7 +104,7 @@ def get_send_confirmation_service(
     resume: HitlResumeService = Depends(get_hitl_resume_service),
 ) -> SendConfirmationService:
     """
-    Create the service that shows Google's question and passes the answer on.
+    Create the service that shows a vendor's question and passes the answer on.
     """
 
     return SendConfirmationService(
@@ -112,7 +112,8 @@ def get_send_confirmation_service(
         approvals=approvals,
         actions=actions,
         send_slots=SendSlotRepository(session=session),
-        questions=get_gmail_connections(request),
+        questions=get_connections(request),
+        routes=request.app.state.send_routes,
         resume=resume,
         authorization=authorization,
         reasons=REASONS,

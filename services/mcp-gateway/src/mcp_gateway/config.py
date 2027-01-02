@@ -77,7 +77,7 @@ class GatewaySettings(BaseSettings):
     GOOGLE_CLIENT_SECRET: SecretStr | None = None
     # Where Google sends the browser back to, exactly as registered there.
     GOOGLE_REDIRECT_URI: str = ""
-    # Encrypts refresh tokens, open questions and Google's error details.
+    # Encrypts refresh tokens, open questions and vendors' error details.
     CONNECTION_KEYS_FILE: Path | None = None
     CONNECTION_KEYS: SecretStr | None = None
     # Requests to Google's MCP server in any 24 hours, all users together. The

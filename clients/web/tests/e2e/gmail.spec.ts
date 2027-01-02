@@ -1,6 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 
-import type { ApprovalDraft, GmailStatus } from "../../src/types/api";
+import type { ApprovalDraft, Integrations } from "../../src/types/api";
 import { expect, test } from "../support/api-guard";
 
 const ORIGIN = "http://127.0.0.1:3110";
@@ -164,8 +164,10 @@ test("Google's POST from its own site ends signed in, in Settings", async ({
   page,
 }) => {
   await signedIn(page, (path) =>
-    path === "/connections/gmail"
-      ? ({ available: true } satisfies GmailStatus)
+    path === "/connections"
+      ? ({
+          integrations: [{ integration: "gmail", available: true }],
+        } satisfies Integrations)
       : undefined,
   );
   // The real route, without an API behind it: the flow's cookie is missing.
@@ -184,7 +186,7 @@ test("Google's POST from its own site ends signed in, in Settings", async ({
   await page.getByRole("button", { name: "Continue" }).click();
 
   // Not the login page: the session came along again.
-  await expect(page).toHaveURL(`${ORIGIN}/settings/integrations?gmail=expired`);
+  await expect(page).toHaveURL(`${ORIGIN}/settings/integrations?integration=gmail&result=expired`);
   await expect(page.getByText(/took too long or was opened twice/u)).toBeVisible();
   await expect(page.getByRole("button", { name: "Connect Gmail" })).toBeVisible();
   expect(await page.content()).not.toContain("marked-code");

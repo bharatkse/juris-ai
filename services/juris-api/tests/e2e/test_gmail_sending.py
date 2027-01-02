@@ -157,6 +157,15 @@ async def test_connecting_and_disconnecting(
     assert (connection["active"], connection["address"]) == (True, SENDER)
     assert set(connection) == {"active", "address", "connected_at"}
     assert await shown(second_registered_user) is None
+    every = await e2e_client.get("/api/v1/connections", headers=registered_user["headers"])
+    assert every.headers["cache-control"] == "no-store"
+    assert every.json()["data"] == {
+        "integrations": [{"integration": "gmail", "available": True, "connection": connection}]
+    }
+    unknown = await e2e_client.post(
+        "/api/v1/connections/google-drive/start", headers=registered_user["headers"]
+    )
+    assert _code(unknown) == (404, "INTEGRATION_NOT_AVAILABLE")
 
     again = await e2e_client.post(f"{CONNECTION}/start", headers=registered_user["headers"])
     assert _code(again) == (409, "ALREADY_CONNECTED")

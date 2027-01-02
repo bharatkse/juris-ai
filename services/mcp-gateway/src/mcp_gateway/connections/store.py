@@ -1,5 +1,5 @@
 """
-The users' Gmail connections: starting and finishing a sign-in, reading,
+The users' connections to one integration: starting and finishing a sign-in, reading,
 ending. The connection's row is the lock: a send reads it in the transaction
 that claims the approval, and ending it waits for that.
 """
@@ -7,11 +7,12 @@ that claims the approval, and ending it waits for that.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import secrets
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -19,20 +20,26 @@ from typing import Any
 
 from asyncpg import PostgresError  # type: ignore[import-untyped]
 from juris_crypto import CryptoError, KeyRing, keyed_hashes
-from sqlalchemy import delete, func, insert, null, select, update
+from sqlalchemy import ColumnElement, Table, and_, delete, func, insert, null, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from mcp_gateway.google.oauth import GoogleOAuth, GoogleUnavailableError, SignInRefusedError
-from mcp_gateway.google.tables import (
+from mcp_gateway.connections.integration import SignIn, SignInRefusedError, VendorUnavailableError
+from mcp_gateway.connections.tables import (
     ACTIVE,
     ENDED,
     connection_flows,
+    flow_id,
     open_columns,
     open_questions,
     sealed_columns,
     vendor_connections,
     vendor_details,
+)
+from mcp_gateway.errors import (
+    ConnectionChangedError,
+    ConnectionMissingError,
+    ConnectionUnavailableError,
 )
 from mcp_gateway.sends.tables import RELEASED, WAITING, approval_uses
 
@@ -56,8 +63,8 @@ class AlreadyConnectedError(Exception):
 
 class Finished(StrEnum):
     CONNECTED = "connected"
-    # Sending was left unticked on Google's page. Nothing was stored.
-    SENDING_NOT_ALLOWED = "sending_not_allowed"
+    # Something was left unticked on the vendor's page. Nothing was stored.
+    PERMISSION_MISSING = "permission_missing"
     # Unknown, used, too old, or another browser's.
     EXPIRED = "expired"
     REFUSED = "refused"
@@ -86,17 +93,19 @@ class ConnectionStore:
     def __init__(
         self,
         *,
+        integration: str,
         # With the operator's role; the call path only reads and ends.
         operator: AsyncEngine,
         writer: AsyncEngine,
-        oauth: GoogleOAuth,
+        sign_in: SignIn,
         keys: KeyRing,
         index_keys: KeyRing,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
+        self._integration = integration
         self._operator = operator
         self._writer = writer
-        self._oauth = oauth
+        self._sign_in = sign_in
         self._keys = keys
         self._index_keys = index_keys
         self._clock = clock
@@ -119,7 +128,7 @@ class ConnectionStore:
             async with self._operator.connect() as connection:
                 row = (
                     await connection.execute(
-                        select(vendor_connections).where(vendor_connections.c.user_id == user_id)
+                        select(vendor_connections).where(*self._mine(vendor_connections, user_id))
                     )
                 ).first()
         except DATABASE_ERRORS as exc:
@@ -132,12 +141,12 @@ class ConnectionStore:
         state, nonce, verifier, browser = (secrets.token_urlsafe(32) for _ in range(4))
         try:
             async with self._operator.begin() as connection:
-                await _lock_user(connection, user_id)
-                if await _is_active(connection, user_id):
+                await self._lock_user(connection, user_id)
+                if await self._is_active(connection, user_id):
                     raise AlreadyConnectedError
                 await connection.execute(
                     delete(connection_flows).where(
-                        (connection_flows.c.user_id == user_id)
+                        and_(*self._mine(connection_flows, user_id))
                         | (connection_flows.c.expires_at < self._clock())
                     )
                 )
@@ -145,21 +154,21 @@ class ConnectionStore:
                     insert(connection_flows).values(
                         state_hash=_hash(state),
                         user_id=user_id,
+                        integration=self._integration,
                         browser_hash=_hash(browser),
                         expires_at=self._clock() + FLOW_LIFETIME,
-                        **sealed_columns(
+                        **self._sealed(
                             connection_flows,
-                            user_id,
+                            flow_id(self._integration, user_id),
                             json.dumps({"verifier": verifier, "nonce": nonce}),
-                            user_id=user_id,
-                            keys=self._keys,
+                            user_id,
                         ),
                     )
                 )
         except DATABASE_ERRORS as exc:
             raise unavailable(exc) from None
         return Started(
-            url=self._oauth.authorization_url(state=state, nonce=nonce, verifier=verifier),
+            url=self._sign_in.authorization_url(state=state, nonce=nonce, verifier=verifier),
             browser=browser,
         )
 
@@ -171,7 +180,7 @@ class ConnectionStore:
                         delete(connection_flows)
                         .where(
                             connection_flows.c.state_hash == _hash(state),
-                            connection_flows.c.user_id == user_id,
+                            *self._mine(connection_flows, user_id),
                         )
                         .returning(connection_flows)
                     )
@@ -186,83 +195,81 @@ class ConnectionStore:
             return Finished.EXPIRED
         try:
             secret = json.loads(
-                open_columns(
-                    connection_flows, user_id, row._mapping, user_id=user_id, keys=self._keys
+                self._opened(
+                    connection_flows,
+                    flow_id(self._integration, user_id),
+                    row._mapping,
+                    user_id,
                 )
             )
-            account = await self._oauth.exchange(code=code, **secret)
+            account = await self._sign_in.exchange(code=code, **secret)
         except CryptoError as exc:
             raise unavailable(exc) from None
-        except GoogleUnavailableError:
+        except VendorUnavailableError:
             return Finished.UNAVAILABLE
         except SignInRefusedError:
             return Finished.REFUSED
 
-        if not account.may_send or account.refresh_token is None:
-            await self._oauth.revoke(account.refresh_token or account.access_token)
-            return Finished.REFUSED if account.may_send else Finished.SENDING_NOT_ALLOWED
+        if not account.permitted or account.refresh_token is None:
+            await self._sign_in.revoke(account.refresh_token or account.access_token)
+            return Finished.REFUSED if account.permitted else Finished.PERMISSION_MISSING
         connection_id = f"conn_{uuid.uuid4().hex}"
         try:
             async with self._operator.begin() as connection:
-                await _lock_user(connection, user_id)
-                if await _is_active(connection, user_id):
+                await self._lock_user(connection, user_id)
+                if await self._is_active(connection, user_id):
                     return Finished.EXPIRED
                 # What is left of one that ended.
-                await _forget(connection, user_id)
+                await self._forget(connection, user_id)
                 await connection.execute(
                     insert(vendor_connections).values(
                         id=connection_id,
                         user_id=user_id,
+                        integration=self._integration,
                         state=ACTIVE,
                         subject=account.subject,
                         address=account.address,
                         connected_at=self._clock(),
-                        **sealed_columns(
-                            vendor_connections,
-                            connection_id,
-                            account.refresh_token,
-                            user_id=user_id,
-                            keys=self._keys,
+                        **self._sealed(
+                            vendor_connections, connection_id, account.refresh_token, user_id
                         ),
                     )
                 )
         except DATABASE_ERRORS as exc:
             # Whether it was saved isn't known; revoked, it can't be used.
-            await self._oauth.revoke(account.refresh_token)
+            await self._sign_in.revoke(account.refresh_token)
             raise unavailable(exc) from None
-        logger.info("gmail_connected", extra={"fields": {"user_id": user_id}})
+        self._note("integration_connected", user_id)
         return Finished.CONNECTED
 
     # --- Ending -------------------------------------------------------------
 
     async def disconnect(self, user_id: str) -> bool:
         """
-        Everything of it is deleted first, then Google is told. False if it
-        couldn't be: the user can do that on Google's own page.
+        Everything of it is deleted first, then the vendor is told. False if it
+        couldn't be: the user can do that on the vendor's own page.
         """
 
         try:
             async with self._operator.begin() as connection:
-                await _lock_user(connection, user_id)
+                await self._lock_user(connection, user_id)
                 await connection.execute(
-                    delete(connection_flows).where(connection_flows.c.user_id == user_id)
+                    delete(connection_flows).where(*self._mine(connection_flows, user_id))
                 )
-                row = await _forget(connection, user_id)
+                row = await self._forget(connection, user_id)
         except DATABASE_ERRORS as exc:
             raise unavailable(exc) from None
-        logger.info("gmail_disconnected", extra={"fields": {"user_id": user_id}})
+        self._note("integration_disconnected", user_id)
         if row is None or row["state"] != ACTIVE:
             return True
         try:
-            token = open_columns(
-                vendor_connections, row["id"], row, user_id=user_id, keys=self._keys
-            )
+            token = self._opened(vendor_connections, row["id"], row, user_id)
         except CryptoError:
             return False
-        return await self._oauth.revoke(token)
+        return await self._sign_in.revoke(token)
 
     async def ended(self, connection_id: str, user_id: str) -> None:
-        """Google no longer accepts its token. With the call path's role."""
+        """The vendor no longer accepts its token. With the call path's role."""
 
         try:
             async with self._writer.begin() as connection:
@@ -270,17 +277,42 @@ class ConnectionStore:
                     update(vendor_connections)
                     .where(
                         vendor_connections.c.id == connection_id,
+                        *self._mine(vendor_connections, user_id),
                         vendor_connections.c.state == ACTIVE,
                     )
                     .values(state=ENDED, **_NOT_SEALED)
                 )
                 if changed.rowcount:
-                    await _withdraw(connection, user_id)
+                    await self._withdraw(connection, user_id)
         except DATABASE_ERRORS as exc:
             # The next send finds out again.
             unavailable(exc)
 
-    # --- For a send ---------------------------------------------------------
+    # --- For a call ---------------------------------------------------------
+
+    async def approved(self, connection_id: str, user_id: str, *, account: str) -> tuple[str, str]:
+        """
+        The address and refresh token of the connection the user approved with.
+        ConnectionMissingError, ConnectionChangedError or
+        ConnectionUnavailableError.
+        """
+
+        try:
+            found = await self.token_of(connection_id, user_id)
+            if found is None:
+                current = await self.of_user(user_id)
+                if current is not None and current.state == ACTIVE:
+                    raise ConnectionChangedError
+                raise ConnectionMissingError
+        except ConnectionsUnavailableError:
+            raise ConnectionUnavailableError from None
+        connection, refresh_token = found
+        assert connection.address is not None  # it is active
+        if not any(
+            hmac.compare_digest(known, account) for known in self.account_hashes(connection.address)
+        ):
+            raise ConnectionChangedError
+        return connection.address, refresh_token
 
     async def token_of(self, connection_id: str, user_id: str) -> tuple[Connection, str] | None:
         """The active connection and its refresh token. None: it isn't there."""
@@ -291,21 +323,21 @@ class ConnectionStore:
                     await connection.execute(
                         select(vendor_connections).where(
                             vendor_connections.c.id == connection_id,
-                            vendor_connections.c.user_id == user_id,
+                            *self._mine(vendor_connections, user_id),
                             vendor_connections.c.state == ACTIVE,
                         )
                     )
                 ).first()
             if row is None:
                 return None
-            return _connection(row._mapping), open_columns(
-                vendor_connections, connection_id, row._mapping, user_id=user_id, keys=self._keys
+            return _connection(row._mapping), self._opened(
+                vendor_connections, connection_id, row._mapping, user_id
             )
         except (*DATABASE_ERRORS, CryptoError) as exc:
             raise unavailable(exc) from None
 
     async def replace_token(self, connection_id: str, user_id: str, token: str) -> None:
-        """Google gave a new refresh token. The old one may still work."""
+        """The vendor gave a new refresh token. The old one may still work."""
 
         try:
             async with self._writer.begin() as connection:
@@ -313,23 +345,117 @@ class ConnectionStore:
                     update(vendor_connections)
                     .where(
                         vendor_connections.c.id == connection_id,
+                        *self._mine(vendor_connections, user_id),
                         vendor_connections.c.state == ACTIVE,
                     )
-                    .values(
-                        **sealed_columns(
-                            vendor_connections,
-                            connection_id,
-                            token,
-                            user_id=user_id,
-                            keys=self._keys,
-                        )
-                    )
+                    .values(**self._sealed(vendor_connections, connection_id, token, user_id))
                 )
         except DATABASE_ERRORS as exc:
             unavailable(exc)
 
+    async def keep_details(
+        self, connection_id: str, user_id: str, *, call_id: str, text: str
+    ) -> None:
+        """What the vendor answered, for support. Only while connected. Never raises."""
 
-async def holds(connection: AsyncConnection, connection_id: str) -> bool:
+        record_id = uuid.uuid4().hex
+        try:
+            async with self._writer.begin() as connection:
+                if await _holds(connection, connection_id):
+                    await connection.execute(
+                        insert(vendor_details).values(
+                            id=record_id,
+                            user_id=user_id,
+                            integration=self._integration,
+                            call_id=call_id,
+                            created_at=datetime.now(UTC),
+                            **self._sealed(vendor_details, record_id, text, user_id),
+                        )
+                    )
+        except DATABASE_ERRORS as exc:
+            logger.warning(
+                "vendor_details_not_kept", extra={"fields": {"error_type": type(exc).__name__}}
+            )
+
+    # ------------------------------------------------------------------------
+
+    def _mine(self, table: Table, user_id: str) -> tuple[ColumnElement[bool], ...]:
+        """The user's rows of this integration. No statement goes without it."""
+
+        return table.c.user_id == user_id, table.c.integration == self._integration
+
+    def _sealed(self, table: Table, record_id: str, text: str, user_id: str) -> dict[str, Any]:
+        return sealed_columns(
+            table,
+            record_id,
+            text,
+            user_id=user_id,
+            integration=self._integration,
+            keys=self._keys,
+        )
+
+    def _opened(self, table: Table, record_id: str, row: Mapping[Any, Any], user_id: str) -> str:
+        return open_columns(
+            table,
+            record_id,
+            row,
+            user_id=user_id,
+            integration=self._integration,
+            keys=self._keys,
+        )
+
+    async def _forget(self, connection: AsyncConnection, user_id: str) -> dict[str, Any] | None:
+        """The deleted connection's row."""
+
+        row = (
+            await connection.execute(
+                delete(vendor_connections)
+                .where(*self._mine(vendor_connections, user_id))
+                .returning(vendor_connections)
+            )
+        ).first()
+        await self._withdraw(connection, user_id)
+        return None if row is None else dict(row._mapping)
+
+    async def _withdraw(self, connection: AsyncConnection, user_id: str) -> None:
+        """The vendor's open questions and answers. What waited for one was never sent."""
+
+        tokens: Sequence[str] = (
+            await connection.scalars(
+                delete(open_questions)
+                .where(*self._mine(open_questions, user_id))
+                .returning(open_questions.c.token_id)
+            )
+        ).all()
+        await release_waiting(connection, list(tokens))
+        await connection.execute(delete(vendor_details).where(*self._mine(vendor_details, user_id)))
+
+    async def _lock_user(self, connection: AsyncConnection, user_id: str) -> None:
+        name = f"{self._integration}:{user_id}"
+        await connection.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(name, 0))))
+
+    async def _is_active(self, connection: AsyncConnection, user_id: str) -> bool:
+        return (
+            await connection.scalar(
+                select(vendor_connections.c.id).where(
+                    *self._mine(vendor_connections, user_id),
+                    vendor_connections.c.state == ACTIVE,
+                )
+            )
+        ) is not None
+
+    def _note(self, event: str, user_id: str) -> None:
+        logger.info(event, extra={"fields": {"user_id": user_id, "integration": self._integration}})
+
+
+async def still_connected(connection: AsyncConnection, connection_id: str) -> None:
+    """ConnectionMissingError, or it stays active until this transaction ends."""
+
+    if not await _holds(connection, connection_id):
+        raise ConnectionMissingError
+
+
+async def _holds(connection: AsyncConnection, connection_id: str) -> bool:
     """Whether it is active, and stays so until this transaction ends."""
 
     found = await connection.scalar(
@@ -340,34 +466,6 @@ async def holds(connection: AsyncConnection, connection_id: str) -> bool:
     return found is not None
 
 
-async def _forget(connection: AsyncConnection, user_id: str) -> dict[str, Any] | None:
-    """The deleted connection's row."""
-
-    row = (
-        await connection.execute(
-            delete(vendor_connections)
-            .where(vendor_connections.c.user_id == user_id)
-            .returning(vendor_connections)
-        )
-    ).first()
-    await _withdraw(connection, user_id)
-    return None if row is None else dict(row._mapping)
-
-
-async def _withdraw(connection: AsyncConnection, user_id: str) -> None:
-    """Google's open questions and answers. What waited for one was never sent."""
-
-    tokens: Sequence[str] = (
-        await connection.scalars(
-            delete(open_questions)
-            .where(open_questions.c.user_id == user_id)
-            .returning(open_questions.c.token_id)
-        )
-    ).all()
-    await release_waiting(connection, list(tokens))
-    await connection.execute(delete(vendor_details).where(vendor_details.c.user_id == user_id))
-
-
 async def release_waiting(connection: AsyncConnection, token_ids: list[str]) -> None:
     if token_ids:
         await connection.execute(
@@ -375,22 +473,6 @@ async def release_waiting(connection: AsyncConnection, token_ids: list[str]) -> 
             .where(approval_uses.c.token_id.in_(token_ids), approval_uses.c.state == WAITING)
             .values(state=RELEASED, finished_at=func.now())
         )
-
-
-async def _lock_user(connection: AsyncConnection, user_id: str) -> None:
-    await connection.execute(
-        select(func.pg_advisory_xact_lock(func.hashtextextended(f"gmail:{user_id}", 0)))
-    )
-
-
-async def _is_active(connection: AsyncConnection, user_id: str) -> bool:
-    return (
-        await connection.scalar(
-            select(vendor_connections.c.id).where(
-                vendor_connections.c.user_id == user_id, vendor_connections.c.state == ACTIVE
-            )
-        )
-    ) is not None
 
 
 def _connection(row: Any) -> Connection:

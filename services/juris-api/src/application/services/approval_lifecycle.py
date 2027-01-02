@@ -371,7 +371,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
         """
 
         try:
-            connection = await self._drafts.connection_of(user_id)
+            connection = await self._drafts.connection_of(approval_id=approval_id, user_id=user_id)
             entity = await self._get_waiting_entity(
                 approval_id,
                 user_id=user_id,
@@ -488,7 +488,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
         """
 
         try:
-            connection = await self._drafts.connection_of(user_id)
+            connection = await self._drafts.connection_of(approval_id=approval_id, user_id=user_id)
             entity = await self._get_waiting_entity(
                 approval_id,
                 user_id=user_id,
@@ -545,7 +545,7 @@ class ApprovalLifecycleService(BaseService, ApprovalLifecycleServiceProtocol):
 
     async def renew(self, *, approval_id: str, user_id: str) -> ApprovalResponseDTO:
         """
-        Ask again about a message that was not sent because its Gmail connection
+        Ask again about a message that was not sent because its connection
         ended or changed: a new approval of the same message, edits included,
         in place of this one, which is cancelled. Nothing is sent.
 

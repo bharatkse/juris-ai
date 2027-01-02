@@ -54,9 +54,9 @@ function validPath(segments: string[]): boolean {
     return false;
   }
 
-  // Answered by app/api/connections/gmail: what it holds isn't for the page.
+  // Answered by app/api/connections/[integration]: what it holds isn't for the page.
   if (
-    /^connections\/gmail\/(?:start|finish)$/iu.test(segments.join("/"))
+    /^connections\/[^/]+\/(?:start|finish)$/iu.test(segments.join("/"))
   ) {
     return false;
   }

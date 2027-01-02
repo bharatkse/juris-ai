@@ -6,10 +6,16 @@ export const metadata = pageMetadata("integrations");
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ gmail?: string | string[] }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { gmail } = await searchParams;
+  const { integration, result } = await searchParams;
   return (
-    <IntegrationsPage result={typeof gmail === "string" ? gmail : undefined} />
+    <IntegrationsPage
+      returned={
+        typeof integration === "string" && typeof result === "string"
+          ? { integration, result }
+          : undefined
+      }
+    />
   );
 }

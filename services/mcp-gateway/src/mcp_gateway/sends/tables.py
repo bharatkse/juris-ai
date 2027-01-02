@@ -12,7 +12,7 @@ from mcp_gateway.audit.tables import metadata
 
 OPEN = "open"
 USED = "used"
-# Google asked the user to confirm. Nothing has been sent.
+# The vendor asked the user to confirm. Nothing has been sent.
 WAITING = "waiting"
 # The user allowed it: the confirming call is made, or was cut short.
 CONFIRMING = "confirming"

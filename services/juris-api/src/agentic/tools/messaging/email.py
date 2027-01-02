@@ -24,7 +24,7 @@ log = get_logger(__name__)
 
 GMAIL_SERVER_NAME = "gmail"
 
-# The same rule as the MCP gateway's (mcp_gateway/google/oauth.py): plain ASCII,
+# The same rule as the MCP gateway's (mcp_gateway/vendors/google/oauth.py): plain ASCII,
 # so no look-alike letter and no display name. A plain str, not EmailStr: the
 # approved draft is compared to the sent one field by field, so the address must
 # not be normalized in between.

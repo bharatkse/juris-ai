@@ -94,10 +94,10 @@ class Metadata:
 
 SANDBOX = {
     "juris_sandbox": True,
-    "juris_needs_connection": False,
+    "juris_integration": None,
     "juris_policy_version": "policy-1",
 }
-REAL = {"juris_sandbox": False, "juris_needs_connection": False, "juris_policy_version": "policy-1"}
+REAL = {"juris_sandbox": False, "juris_integration": None, "juris_policy_version": "policy-1"}
 NOT_CONFIRMED = {
     "down": None,
     "http_500": 500,
@@ -250,7 +250,7 @@ async def test_another_policy_version_makes_the_route_unavailable_until_it_match
 
 async def test_policy_mismatch_does_not_hide_a_sandbox_in_production() -> None:
     gateway, _ = _gateway(
-        {"juris_sandbox": True, "juris_needs_connection": False, "juris_policy_version": "x"},
+        {"juris_sandbox": True, "juris_integration": None, "juris_policy_version": "x"},
         production=True,
     )
     with pytest.raises(RuntimeError, match="refusing to start in production"):

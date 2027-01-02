@@ -14,12 +14,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from agentic.tools.messaging.draft import invalid_fields, server_of
-from agentic.tools.messaging.email import GMAIL_SERVER_NAME
 from application.authorization.approval_lifecycle.fingerprint import create_draft_fingerprint
 from application.authorization.approval_lifecycle.verifier import approved_parameters
 from application.services.approval_state import ApprovalTimeLimits, approval_state
 from core.dto.approval import ApprovalDraftDTO, SendRouteDTO
-from core.dto.clients.gmail_connection import GmailConnectionDTO, GmailStatusDTO
+from core.dto.clients.connection import ConnectionDTO, ConnectionStatusDTO
 from core.dto.clients.mcp import ApprovedSender
 from core.enums import ApprovalStatusEnum, SendOutcomeEnum
 from core.exceptions.approval import (
@@ -43,12 +42,14 @@ if TYPE_CHECKING:
 SendRoutes = Callable[[str], SendRouteDTO | None]
 
 _COPIES = ("cc", "bcc")
+# Integrations that take no copies yet (services/mcp-gateway).
+_WITHOUT_COPIES = frozenset({"gmail"})
 
 
 class SendAccounts(Protocol):
     """The users' own accounts, kept by the MCP gateway."""
 
-    async def status(self, *, user_id: str) -> GmailStatusDTO:
+    async def status(self, integration: str, *, user_id: str) -> ConnectionStatusDTO:
         """ConnectionsUnavailableError if it can't be asked."""
         ...
 
@@ -67,17 +68,23 @@ class ApprovalDraftService:
         self._routes = routes
         self._accounts = accounts
 
-    async def connection_of(self, user_id: str) -> GmailConnectionDTO | None:
+    async def connection_of(self, *, approval_id: str, user_id: str) -> ConnectionDTO | None:
         """
-        The connected account the user's emails go out from, None without one or
-        where none is needed. Asked before the caller locks anything.
+        The user's connected account this message goes out from, None without
+        one or where none is needed. Asked before the caller locks anything.
         """
 
-        route = self._routes(GMAIL_SERVER_NAME)
-        if self._accounts is None or route is None or route.needs_connection is False:
+        if self._accounts is None:
             return None
+        found = await self._repository.get_with_action(approval_id)
+        server = server_of(found[1].tool_name or "") if found is not None else None
+        route = self._routes(server) if server is not None else None
+        if route is None or route.needs_connection is False:
+            return None
+        if route.integration is None:
+            return _UNKNOWN
         try:
-            return (await self._accounts.status(user_id=user_id)).connection
+            return (await self._accounts.status(route.integration, user_id=user_id)).connection
         except ConnectionsUnavailableError:
             # Raised for a message that needs it (_draft()).
             return _UNKNOWN
@@ -88,7 +95,7 @@ class ApprovalDraftService:
         can still be sent. Only for the user who asked for it.
         """
 
-        connection = await self.connection_of(user_id)
+        connection = await self.connection_of(approval_id=approval_id, user_id=user_id)
         found = await self._repository.get_with_action(approval_id)
         if found is None:
             raise ApprovalNotFoundError("Approval request was not found.")
@@ -115,7 +122,7 @@ class ApprovalDraftService:
         *,
         approval_id: str,
         fingerprint: str | None,
-        connection: GmailConnectionDTO | None,
+        connection: ConnectionDTO | None,
         edited_payload: Mapping[str, Any] | None = None,
     ) -> ApprovedSender | None:
         """
@@ -136,7 +143,9 @@ class ApprovalDraftService:
         if draft.route is not None and draft.route.needs_connection:
             sender = connection.sender if connection is not None else None
             if sender is None:
-                raise ApprovalConnectionRequiredError("Connect Gmail to approve this message.")
+                raise ApprovalConnectionRequiredError(
+                    "Connect the account this message goes out from to approve it."
+                )
         if not hmac.compare_digest((fingerprint or "").encode(), draft.fingerprint.encode()):
             raise ApprovalDraftChangedError(
                 "This is not the message that was shown. Load it again."
@@ -151,7 +160,7 @@ class ApprovalDraftService:
         return sender
 
     def _draft(
-        self, approval: Approval, action: AgentAction, connection: GmailConnectionDTO | None
+        self, approval: Approval, action: AgentAction, connection: ConnectionDTO | None
     ) -> ApprovalDraftDTO:
         tool_name = action.tool_name or ""
         server = server_of(tool_name)
@@ -190,16 +199,16 @@ class ApprovalDraftService:
 
 
 # Stands for a connection the gateway could not be asked about.
-_UNKNOWN = GmailConnectionDTO(id="", active=False, connected_at=datetime.min.replace(tzinfo=UTC))
+_UNKNOWN = ConnectionDTO(id="", active=False, connected_at=datetime.min.replace(tzinfo=UTC))
 
 
 def _invalid(
     tool_name: str, fields: Mapping[str, Any], route: SendRouteDTO | None
 ) -> tuple[str, ...]:
-    """With what the route can't carry: from Gmail no copies yet (services/mcp-gateway)."""
+    """With what the route can't carry."""
 
     invalid = set(invalid_fields(tool_name, fields))
-    if route is not None and route.needs_connection:
+    if route is not None and route.integration in _WITHOUT_COPIES:
         invalid |= {name for name in _COPIES if fields.get(name)}
     return tuple(sorted(invalid))
 

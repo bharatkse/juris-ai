@@ -1,6 +1,6 @@
 """
 What runs beside the sends, with the operator's role: letting go of questions
-nobody answered, erasing Google's details, changing the key, and deleting
+nobody answered, erasing vendors' details, changing the key, and deleting
 every connection after a restore.
 """
 
@@ -17,9 +17,9 @@ from juris_crypto import CryptoError, KeyRing, WrappedKey, check_key, rewrap
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from mcp_gateway.google.budget import WINDOW
-from mcp_gateway.google.connections import DATABASE_ERRORS, release_waiting
-from mcp_gateway.google.tables import (
+from mcp_gateway.connections.budget import WINDOW
+from mcp_gateway.connections.store import DATABASE_ERRORS, release_waiting
+from mcp_gateway.connections.tables import (
     SEALED_TABLES,
     connection_flows,
     open_questions,
@@ -31,7 +31,7 @@ from mcp_gateway.sends.tables import OPEN, WAITING, approval_uses
 
 logger = logging.getLogger(__name__)
 
-# Google allows 30 days. That leaves time for a run that comes late.
+# Google allows 30 days, and no vendor gets longer. That leaves time for a run that comes late.
 DETAILS_KEPT_FOR = timedelta(days=21)
 DETAILS_ALERT_AFTER = timedelta(days=23)
 _TABLES = (vendor_connections, connection_flows, open_questions, vendor_details)
@@ -60,12 +60,15 @@ async def clean_up(engine: AsyncEngine) -> None:
         )
 
 
-async def details_overdue(engine: AsyncEngine) -> bool | None:
-    """None if it can't be read."""
+async def details_overdue(engine: AsyncEngine, integration: str | None = None) -> bool | None:
+    """Of one integration or of all. None if it can't be read."""
 
     try:
         async with engine.connect() as connection:
-            oldest = await connection.scalar(select(func.min(vendor_details.c.created_at)))
+            stmt = select(func.min(vendor_details.c.created_at))
+            if integration is not None:
+                stmt = stmt.where(vendor_details.c.integration == integration)
+            oldest = await connection.scalar(stmt)
     except DATABASE_ERRORS:
         return None
     return oldest is not None and oldest < datetime.now(UTC) - DETAILS_ALERT_AFTER
@@ -79,10 +82,10 @@ async def keep_clean(engine: AsyncEngine, *, interval_s: float) -> None:
             await clean_up(engine)
         except Exception as exc:
             logger.warning(
-                "google_cleanup_failed", extra={"fields": {"error_type": type(exc).__name__}}
+                "connections_cleanup_failed", extra={"fields": {"error_type": type(exc).__name__}}
             )
             if await details_overdue(engine) is not False:
-                logger.error("google_details_overdue")
+                logger.error("vendor_details_overdue")
         await asyncio.sleep(interval_s)
 
 
@@ -90,7 +93,7 @@ async def forget_everything(engine: AsyncEngine, *, dry_run: bool) -> dict[str, 
     """
     Deletes all connections and whatever belongs to them, and says how many
     rows of each. For a restored database: its tokens may be of users who
-    have disconnected since. Google isn't told. Emails that waited for an
+    have disconnected since. No vendor is told. Emails that waited for an
     answer count as "may have been sent" from then on.
     """
 

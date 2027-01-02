@@ -92,23 +92,55 @@ Rows are deleted 8 days after the claim. That is longer than the API lets a
 message be retried (`HITL_SEND_WINDOW_HOURS`: 24 hours, at most 7 days), and a
 token lives for minutes.
 
+## Integrations
+
+| Word | Means | Here |
+|---|---|---|
+| Integration | A service we support and have built for: `gmail` | A package in `vendors/`, named by its server in `registry/servers.yaml` |
+| Connection | One user's own link to an integration | A row; `connections/` handles them for all integrations |
+| Vendor | The company behind it: Google | `vendors/google/` has what its integrations share |
+
+We don't say "connector" (the same as an integration) or "plugin" (somebody else's
+code, added to a running system: there is none).
+
+**Connecting** (`/connections` for all, `/connections/{integration}` for one; only for
+the API's tokens with the audience `mcp-gateway-connections` and a role that allows
+`send`). The user signs in at the vendor with exactly the integration's permissions;
+more than those is refused and given back. The refresh token is stored encrypted with
+a key of its own, for this user and this integration, and no token leaves this
+service. Each connecting makes a new connection ID.
+
+- A user has one connection per integration. Connecting, ending or using up the
+  requests of one leaves the others alone.
+- The vendor ended it: the token is deleted and the user connects again. Any other
+  failure of the vendor's token service keeps the connection.
+- Disconnecting deletes the connection, its open questions and the vendor's stored
+  details, then revokes the token. A message the vendor may have accepted stays
+  `unknown`.
+
+### Adding an integration
+
+Nothing in `connections/`, `pipeline/`, `api/` or the tables changes:
+
+1. A package in `vendors/<vendor>/<name>/` with a `SignIn` and a `CallHandler`
+   (`connections/integration.py` says what each must do) and a function that builds
+   them. Google's sign-in, client and tool check can be used again.
+2. A line in `vendors/__init__.py`, and its settings in `config.py`.
+3. Its server in `registry/servers.yaml` with `integration: <name>`, its tools in the
+   access policy. Only tools that write: nothing screens what a vendor's server returns.
+4. In the web client its texts (`src/features/integrations/catalog.ts`). The callback
+   address is `/api/connections/<name>/callback`.
+
+`tests/test_integrations.py` does this with a made-up one.
+
 ## Gmail
 
 An email goes out from the user's own Gmail account, through Google's MCP server
 (`gmailmcp.googleapis.com`), at most once. Setup: [connect Gmail](../../docs/runbooks/connect-gmail.md).
 Only its tool `send_message` exists for us, pinned like every other.
 
-**Connecting** (`/connections/gmail`, only for the API's tokens with the audience
-`mcp-gateway-connections` and a role that allows `send`). The user signs in at
-Google with permission to send and to see the address, nothing else; any other
-Gmail permission is refused and given back. The refresh token is stored encrypted
-with a key of its own, and no token leaves this service. Each connecting makes a
-new connection ID.
-
-- Google ended it (`invalid_grant`): the token is deleted and the user connects
-  again. Any other failure of Google's token service keeps the connection.
-- Disconnecting deletes the connection, its open questions and Google's stored
-  details, then revokes the token. An email Google may have accepted stays `unknown`.
+The user [connects](#integrations) with permission to send and to see the address,
+nothing else. Google has ended a connection only if it says `invalid_grant`.
 
 **Sending takes two calls.** Google asks the user to confirm a message to someone
 else, and only the user may answer (`/confirmations/{approval_id}`).
@@ -134,7 +166,7 @@ Checked before the first call, and most of it again before the second:
 - Not to the user's own address: Google sends that without asking.
 - `GOOGLE_REQUEST_BUDGET` requests in any 24 hours, over all processes, counted in
   the database before each request. Both calls are reserved before the first.
-  `google_day_limit` says when to try again.
+  `vendor_day_limit` says when to try again.
 
 Google's question must show exactly the approved message. Otherwise it is refused
 (`confirmation_mismatch`) and logged as an error.
@@ -262,7 +294,7 @@ upstream server are not followed, and every outgoing request is checked against
 
 Other routes: `GET /health` (shows which servers are available, the state of
 the audit and `writes_blocked`; none of it makes the gateway unhealthy),
-`/connections/gmail` and `/confirmations/{approval_id}` ([above](#gmail)), `/send-switches` (only for the API's tokens with the audience
+`/connections` and `/confirmations/{approval_id}` ([above](#integrations)), `/send-switches` (only for the API's tokens with the audience
 `mcp-gateway-switches` and a role that allows `manage_sends`) and
 `GET /.well-known/oauth-protected-resource/servers/{server}/mcp` (RFC 9728).
 
@@ -365,7 +397,7 @@ the keys are files (`MCP_GATEWAY_SIGNING_KEY_FILE`, `MCP_GATEWAY_SECONDARY_KEY_F
 `make gateway-lint gateway-lint-imports gateway-type-check gateway-test` (also
 part of `make lint`, `type-check`, `test-unit` and `test`). The tests need Docker:
 the audit's run on a Postgres container of their own. After a change of
-`audit/tables.py`, `sends/tables.py` or `google/tables.py`: `make gateway-alembic-revision msg="..."`. They use the shared
+`audit/tables.py`, `sends/tables.py` or `connections/tables.py`: `make gateway-alembic-revision msg="..."`. They use the shared
 root `.venv`. CI installs this project from its own lock
 (`.github/workflows/mcp-gateway.yaml`). The flow from the API through the
 gateway to the sandbox is `services/juris-api/tests/e2e/test_mcp_gateway.py`.
@@ -374,5 +406,6 @@ gateway to the sandbox is `services/juris-api/tests/e2e/test_mcp_gateway.py`.
 it. Read its source again before moving the pin.
 
 Layers, enforced by import-linter: `api/` (HTTP) → `pipeline/` (authenticate,
-authorize, approve, proxy) → `google/` (Gmail) → `sends/` (used approvals, switches) → `upstream/`
+authorize, approve, proxy) and `vendors/` (one package per integration), which don't
+import each other → `connections/` → `sends/` (used approvals, switches) → `upstream/`
 (outbound calls) and `audit/` → `registry/`.

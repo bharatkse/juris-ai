@@ -36,7 +36,7 @@ def test_the_sandbox_and_gmail_are_registered_and_marked() -> None:
     registry = load_registry(DEFAULT_REGISTRY_PATH)
 
     server, gmail = registry.servers()
-    assert (gmail.name, gmail.vendor, gmail.sandbox) == ("google-gmail", "google", False)
+    assert (gmail.name, gmail.integration, gmail.sandbox) == ("google-gmail", "gmail", False)
     assert [(tool.name, tool.access) for tool in gmail.tools] == [
         ("send_message", ToolAccess.WRITE)
     ]

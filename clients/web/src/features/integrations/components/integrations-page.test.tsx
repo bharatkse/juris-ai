@@ -7,9 +7,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { IntegrationsPage } from "@/features/integrations/components/integrations-page";
-import type { GmailStatus } from "@/types/api";
+import type { IntegrationStatus } from "@/types/api";
 
-const CONNECTED: GmailStatus = {
+const CONNECTED: IntegrationStatus = {
+  integration: "gmail",
   available: true,
   connection: {
     active: true,
@@ -18,7 +19,9 @@ const CONNECTED: GmailStatus = {
   },
 };
 
-let status: GmailStatus | number;
+let status: Omit<IntegrationStatus, "integration"> | number;
+// What the API lists next to Gmail.
+let others: IntegrationStatus[];
 let revoked: boolean;
 let requests: string[];
 
@@ -32,6 +35,7 @@ beforeEach(() => {
   };
   revoked = true;
   requests = [];
+  others = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -47,7 +51,11 @@ beforeEach(() => {
           { status },
         );
       }
-      return Response.json({ success: true, data: status });
+      const gmail = { integration: "gmail", ...status };
+      return Response.json({
+        success: true,
+        data: { integrations: [gmail, ...others] },
+      });
     }),
   );
 });
@@ -61,7 +69,9 @@ function show(result?: string) {
   const client = new QueryClient();
   render(
     <QueryClientProvider client={client}>
-      <IntegrationsPage result={result} />
+      <IntegrationsPage
+        returned={result ? { integration: "gmail", result } : undefined}
+      />
     </QueryClientProvider>,
   );
   return userEvent.setup();
@@ -71,18 +81,24 @@ describe("Settings > Integrations", () => {
   it("offers to connect", async () => {
     status = { available: true };
     const user = show();
-    await user.click(await screen.findByRole("button", { name: "Connect Gmail" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Connect Gmail" }),
+    );
     expect(requests).toContain("POST /api/connections/gmail/start");
   });
 
   it("names the connected address and disconnects after a question", async () => {
     status = CONNECTED;
     const user = show("connected");
-    expect(await screen.findByText(/Connected as asha@example\.org\./u)).toBeVisible();
+    expect(
+      await screen.findByText(/Connected as asha@example\.org\./u),
+    ).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent("Gmail is connected.");
 
     await user.click(screen.getByRole("button", { name: "Disconnect" }));
-    expect(requests.some((request) => request.startsWith("DELETE"))).toBe(false);
+    expect(requests.some((request) => request.startsWith("DELETE"))).toBe(
+      false,
+    );
     const dialog = screen.getByRole("dialog");
     await user.click(
       [...dialog.querySelectorAll("button")].find(
@@ -90,7 +106,9 @@ describe("Settings > Integrations", () => {
       )!,
     );
     expect(await screen.findByText("Gmail is disconnected.")).toBeVisible();
-    expect(await screen.findByRole("button", { name: "Connect Gmail" })).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Connect Gmail" }),
+    ).toBeVisible();
   });
 
   it("points to Google's own page when Google couldn't be told", async () => {
@@ -98,7 +116,9 @@ describe("Settings > Integrations", () => {
     revoked = false;
     const user = show();
     await user.click(await screen.findByRole("button", { name: "Disconnect" }));
-    await user.click(screen.getAllByRole("button", { name: "Disconnect" }).at(-1)!);
+    await user.click(
+      screen.getAllByRole("button", { name: "Disconnect" }).at(-1)!,
+    );
     expect(
       await screen.findByRole("link", { name: "Open your Google account" }),
     ).toHaveAttribute("href", "https://myaccount.google.com/connections");
@@ -110,20 +130,24 @@ describe("Settings > Integrations", () => {
       connection: { active: false, connected_at: "2027-01-01T10:00:00Z" },
     };
     show();
-    expect(await screen.findByText(/Your Gmail connection has ended/u)).toBeVisible();
+    expect(
+      await screen.findByText(/Your Gmail connection has ended/u),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Connect again" })).toBeVisible();
   });
 
   it("offers nothing where Gmail isn't set up", async () => {
     status = { available: false };
     show();
-    expect(await screen.findByText("Sending from Gmail isn't set up here.")).toBeVisible();
+    expect(
+      await screen.findByText("Sending from Gmail isn't set up here."),
+    ).toBeVisible();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
   it.each([
     ["cancelled", "you cancelled on Google's page"],
-    ["sending_not_allowed", "tick 'Send email on your behalf' and try again"],
+    ["permission_missing", "tick 'Send email on your behalf' and try again"],
     ["expired", "took too long or was opened twice"],
     ["refused", "Google didn't confirm the account"],
     ["unavailable", "Gmail couldn't be reached"],
@@ -131,6 +155,17 @@ describe("Settings > Integrations", () => {
     status = { available: true };
     show(result);
     expect(await screen.findByText(new RegExp(text, "u"))).toBeVisible();
+  });
+
+  it("leaves out an integration it has no texts for", async () => {
+    status = { available: true };
+    others = [
+      { integration: "notes", available: true },
+      { integration: "constructor", available: true },
+    ];
+    show();
+    await screen.findByRole("button", { name: "Connect Gmail" });
+    expect(screen.getAllByRole("button")).toHaveLength(1);
   });
 
   it("claims no connection because the address says so", async () => {
@@ -141,13 +176,16 @@ describe("Settings > Integrations", () => {
   });
 
   it.each([
-    [403, "Your account isn't allowed to send emails."],
-    [503, "Gmail couldn't be reached. Try again in a moment."],
+    [403, "Your account isn't allowed to connect integrations."],
+    [503, "Your integrations couldn't be loaded. Try again in a moment."],
   ])("HTTP %i: says so", async (code, text) => {
     status = code;
     show();
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(text), {
-      timeout: 4_000,
-    });
+    await waitFor(
+      () => expect(screen.getByRole("alert")).toHaveTextContent(text),
+      {
+        timeout: 4_000,
+      },
+    );
   });
 });

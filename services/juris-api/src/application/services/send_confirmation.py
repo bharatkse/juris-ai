@@ -1,8 +1,8 @@
 """
-Google's question about an email the user approved, and their answer.
+A vendor's question about a message the user approved, and their answer.
 
-Google asks before it sends an email to someone else. The question waits in the
-MCP gateway (services/mcp-gateway/README.md, "Gmail"); the action stays EXECUTING
+Google, for one, asks before it sends an email to someone else. The question waits in the
+MCP gateway (services/mcp-gateway/README.md, "Integrations"); the action stays EXECUTING
 with the outcome "needs_confirmation". Only the user answers, on the approval
 card: no model sees the question, and nothing answers by itself.
 
@@ -18,7 +18,9 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from adapters.observability.logger import get_logger
+from agentic.tools.messaging.draft import server_of
 from agentic.tools.result import OUTCOME_UNKNOWN_KEY, REFUSED_KEY, ToolResult
+from application.services.approval_draft import SendRoutes
 from application.services.approval_state import (
     ApprovalTimeLimits,
     approval_state,
@@ -27,7 +29,7 @@ from application.services.approval_state import (
 from application.services.base import BaseService
 from application.services.hitl_resume import HitlResumeResult, HitlResumeService, result_of
 from core.constants import NOT_SENT_REASON_KEY, RETRY_AT_KEY, SEND_OUTCOME_KEY, TOOL_RESULT_KEY
-from core.dto.clients.gmail_connection import AnsweredDTO, GmailStatusDTO, QuestionDTO
+from core.dto.clients.connection import AnsweredDTO, ConnectionStatusDTO, QuestionDTO
 from core.enums import NotSentReasonEnum, SendOutcomeEnum
 from core.exceptions.approval import (
     ApprovalConversationDeletedError,
@@ -35,7 +37,7 @@ from core.exceptions.approval import (
     ApprovalNotFoundError,
     ApprovalNotWaitingForConfirmationError,
 )
-from core.exceptions.mcp import ConnectionsUnavailableError, GmailNotAvailableError
+from core.exceptions.mcp import ConnectionsUnavailableError, IntegrationNotAvailableError
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,7 +55,7 @@ logger = get_logger(__name__)
 # The gateway's reason for a "no".
 USER_DECLINED = NotSentReasonEnum.USER_DECLINED.value
 
-# What the agent is told. Never Google's own text.
+# What the agent is told. Never the vendor's own text.
 _ACCEPTED_TEXT = "The email was accepted for sending."
 _DECLINED_TEXT = "The user decided not to send it, so it was not sent."
 
@@ -61,7 +63,7 @@ _DECLINED_TEXT = "The user decided not to send it, so it was not sent."
 class Questions(Protocol):
     """The MCP gateway (adapters/clients/mcp/gateway_connections.py)."""
 
-    async def status(self, *, user_id: str) -> GmailStatusDTO: ...
+    async def status(self, integration: str, *, user_id: str) -> ConnectionStatusDTO: ...
 
     async def question(self, *, approval_id: str, user_id: str) -> QuestionDTO: ...
 
@@ -79,6 +81,7 @@ class SendConfirmationService(BaseService):
         actions: AgentActionRepository,
         send_slots: SendSlotRepository,
         questions: Questions | None,
+        routes: SendRoutes,
         resume: HitlResumeService,
         authorization: AuthorizationService,
         reasons: dict[str, NotSentReasonEnum],
@@ -88,13 +91,14 @@ class SendConfirmationService(BaseService):
         self._actions = actions
         self._send_slots = send_slots
         self._questions = questions
+        self._routes = routes
         self._resume = resume
         self._authorization = authorization
         self._reasons = reasons
 
     async def show(self, *, approval_id: str, user_id: str) -> QuestionDTO:
         """
-        The question as Google put it, or only how the send ended. Changes
+        The question as the vendor put it, or only how the send ended. Changes
         nothing: settle() stores an end.
         """
 
@@ -140,7 +144,7 @@ class SendConfirmationService(BaseService):
             answered = await self._gateway.answer(
                 approval_id=approval_id, user_id=user_id, allow=allow
             )
-        except (ConnectionsUnavailableError, GmailNotAvailableError) as exc:
+        except (ConnectionsUnavailableError, IntegrationNotAvailableError) as exc:
             if not allow:
                 # The user never allowed it, and nobody can any more.
                 answered = AnsweredDTO(outcome=SendOutcomeEnum.NOT_SENT.value, reason=USER_DECLINED)
@@ -181,6 +185,7 @@ class SendConfirmationService(BaseService):
         ):
             return None
         action_id, connection_id = action.id, approval.connection_id
+        tool_name = action.tool_name or ""
         await self.commit()
 
         found = await self._gateway.question(approval_id=approval_id, user_id=user_id)
@@ -191,7 +196,7 @@ class SendConfirmationService(BaseService):
             return await self._current(approval_id, user_id)
         reason = None
         if found.outcome != SendOutcomeEnum.SENT.value:
-            reason = await self._why_withdrawn(user_id, connection_id)
+            reason = await self._why_withdrawn(tool_name, user_id, connection_id)
         if found.outcome == SendOutcomeEnum.NEEDS_CONFIRMATION.value:
             # Withdrawn or too old, and the claim is about to be released.
             found = QuestionDTO(outcome=SendOutcomeEnum.NOT_SENT.value)
@@ -302,11 +307,15 @@ class SendConfirmationService(BaseService):
         )
 
     async def _why_withdrawn(
-        self, user_id: str, connection_id: str | None
+        self, tool_name: str, user_id: str, connection_id: str | None
     ) -> NotSentReasonEnum | None:
+        route = self._routes(server_of(tool_name) or "")
+        if route is None or route.integration is None:
+            return None
         try:
-            connection = (await self._gateway.status(user_id=user_id)).connection
-        except ConnectionsUnavailableError:
+            status = await self._gateway.status(route.integration, user_id=user_id)
+            connection = status.connection
+        except (ConnectionsUnavailableError, IntegrationNotAvailableError):
             return None
         if connection is None or not connection.active:
             return NotSentReasonEnum.CONNECTION_ENDED
@@ -317,7 +326,7 @@ class SendConfirmationService(BaseService):
     @property
     def _gateway(self) -> Questions:
         if self._questions is None:
-            raise GmailNotAvailableError
+            raise IntegrationNotAvailableError
         return self._questions
 
     async def _current(self, approval_id: str, user_id: str) -> HitlResumeResult:

@@ -11,7 +11,7 @@ import hashlib
 import json
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,7 +33,9 @@ from starlette.routing import Route
 
 from mcp_gateway.api.app import create_app
 from mcp_gateway.config import GatewaySettings
+from mcp_gateway.connections.build import Builder
 from mcp_gateway.registry.schema_hash import tool_schema_hash
+from mcp_gateway.vendors import INTEGRATIONS
 
 DEFINITION: dict[str, Any] = json.loads(
     (Path(__file__).parent / "google_send_message.json").read_text(encoding="utf-8")
@@ -411,7 +413,13 @@ class GmailGateway(Gateway):
         return body["outcome"], body["reason"]
 
 
-def google_settings(tmp_path: Path, google_origin: str, jwks_origin: str) -> dict[str, Any]:
+def google_settings(
+    tmp_path: Path,
+    google_origin: str,
+    jwks_origin: str,
+    # Entries of servers.yaml next to Gmail's.
+    servers: Sequence[dict[str, Any]] = (),
+) -> dict[str, Any]:
     registry = tmp_path / "google-servers.yaml"
     registry.write_text(
         yaml.safe_dump(
@@ -422,7 +430,7 @@ def google_settings(tmp_path: Path, google_origin: str, jwks_origin: str) -> dic
                         "url": f"{google_origin}/mcp/v1",
                         "sandbox": False,
                         "internal": False,
-                        "vendor": "google",
+                        "integration": "gmail",
                         "tools": [
                             {
                                 "name": "send_message",
@@ -431,7 +439,8 @@ def google_settings(tmp_path: Path, google_origin: str, jwks_origin: str) -> dic
                                 "sha256": tool_schema_hash(Tool.model_validate(DEFINITION)),
                             }
                         ],
-                    }
+                    },
+                    *servers,
                 ]
             }
         )
@@ -448,7 +457,7 @@ def google_settings(tmp_path: Path, google_origin: str, jwks_origin: str) -> dic
         "EGRESS_ALLOWLIST": google_origin,
         "UPSTREAM_CONNECT_TIMEOUT_S": 2,
         "UPSTREAM_CALL_TIMEOUT_S": 2,
-        "ENABLED_SERVERS": "google-gmail",
+        "ENABLED_SERVERS": ",".join(["google-gmail", *(entry["name"] for entry in servers)]),
         "RECIPIENT_ALLOWLIST": f"{CLIENT}, {SENDER}, second@example.com",
         "GOOGLE_CLIENT_ID": CLIENT_ID,
         "GOOGLE_CLIENT_SECRET_FILE": secret,
@@ -464,7 +473,13 @@ def google_settings(tmp_path: Path, google_origin: str, jwks_origin: str) -> dic
 
 @asynccontextmanager
 async def running_gmail(
-    tmp_path: Path, google: Google | None = None, **settings: Any
+    tmp_path: Path,
+    google: Google | None = None,
+    *,
+    servers: Sequence[dict[str, Any]] = (),
+    policy: Policy = POLICY,
+    builders: Mapping[str, Builder] = INTEGRATIONS,
+    **settings: Any,
 ) -> AsyncIterator[GmailGateway]:
     google = google or Google()
     signer = Signer()
@@ -472,9 +487,10 @@ async def running_gmail(
     async with serve(jwks.app()) as jwks_origin, serve(google.app()) as google_origin:
         app = create_app(
             GatewaySettings(
-                **{**google_settings(tmp_path, google_origin, jwks_origin), **settings}
+                **{**google_settings(tmp_path, google_origin, jwks_origin, servers), **settings}
             ),
-            policy=POLICY,
+            policy=policy,
+            builders=builders,
         )
         async with serve(app) as origin:
             yield GmailGateway(

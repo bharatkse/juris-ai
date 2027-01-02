@@ -49,7 +49,7 @@ _CHECK_TIMEOUT_S = 3.0
 _CHECK_INTERVAL_S = 15.0
 # For an administrator who reads the audit, or changes a send switch.
 _ADMIN_TIMEOUT_S = 30.0
-# For a user's own Gmail connection. Longer than the gateway waits for Google.
+# For a user's own connections. Longer than the gateway waits for a vendor.
 _CONNECTION_TIMEOUT_S = 25.0
 
 
@@ -167,8 +167,8 @@ class McpGateway:
         self._states = dict.fromkeys(self._routes, RouteState.UNAVAILABLE)
         # By the gateway's name; only those it has told us about.
         self._sandbox: dict[str, bool] = {}
-        # Whether it sends from the user's own account.
-        self._needs_connection: dict[str, bool] = {}
+        # The integration it belongs to, if it sends from the user's own account.
+        self._integrations: dict[str, str | None] = {}
         self._production = production
         self._transport = transport
         self._check_interval_s = check_interval_s
@@ -236,7 +236,10 @@ class McpGateway:
         return SendRouteDTO(
             server=target,
             sandbox=self._sandbox.get(target),
-            needs_connection=self._needs_connection.get(target),
+            needs_connection=(
+                self._integrations[target] is not None if target in self._integrations else None
+            ),
+            integration=self._integrations.get(target),
         )
 
     def client_factories(self) -> dict[str, Callable[[], MCPClient]]:
@@ -291,15 +294,16 @@ class McpGateway:
             response.raise_for_status()
             metadata = response.json()
             sandbox = metadata.get("juris_sandbox")
-            needs_connection = metadata.get("juris_needs_connection")
+            # Absent is not null: then it isn't known.
+            integration = metadata["juris_integration"]
             policy_version = metadata.get("juris_policy_version")
         except Exception:
             return RouteState.UNAVAILABLE
 
-        if not isinstance(sandbox, bool) or not isinstance(needs_connection, bool):
+        if not isinstance(sandbox, bool) or not isinstance(integration, str | None):
             return RouteState.UNAVAILABLE
         self._sandbox[target] = sandbox
-        self._needs_connection[target] = needs_connection
+        self._integrations[target] = integration
         if sandbox and self._production:
             return RouteState.REFUSED
         if policy_version != self._access.policy_version:
